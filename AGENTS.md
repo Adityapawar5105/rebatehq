@@ -2,7 +2,7 @@
 
 ## Governing blueprint
 
-Read `BLUEPRINT.md` before planning or implementing RebateHQ work. The user-approved **Blueprint v2.6** governs (v2.6, 10 Nov 2026: B2B buyer gap registry, section 22 item 28; two pre-8A fixes; item 29 records the 8R retirement; item 30 the 14 Nov 2026 user feedback pass: checklist off Home, Scale 2M lines, Leak Report redesign; item 31 the operator subscriptions view, migration locked after CI #160 and Restore Drill #22; item 32 the 15 Nov 2026 Home greeting and work tabs and the trimmed command palette; item 33 the 16 Nov 2026 interface polish: checkbox size, spacing, lock screen, sub-tab search, page-scoped errors; item 34 the 21 Nov 2026 Quote Desk completion, vault v22; item 35 the 22 Nov 2026 Phase 15 pull-forward, vault v23; item 36 the 22 Nov 2026 list prices of $499 / $999 / $1,999 a month, billed annually). Section 22 records its approved changes. v2.3 UX/quoting/pricing, v2.4 multi-currency/Firefox, and v2.5 selection aggregates/row notes/grid filter-sort work have been implemented only as the verified chunks below state; other roadmap items remain future work. Later explicit user instructions take precedence. Any blueprint edit must add a section 22 entry and be reported to the user.
+Read `BLUEPRINT.md` before planning or implementing RebateHQ work. The user-approved **Blueprint v2.6** governs (v2.6, 10 Nov 2026: B2B buyer gap registry, section 22 item 28; two pre-8A fixes; item 29 records the 8R retirement; item 30 the 14 Nov 2026 user feedback pass: checklist off Home, Scale 2M lines, Leak Report redesign; item 31 the operator subscriptions view, migration locked after CI #160 and Restore Drill #22; item 32 the 15 Nov 2026 Home greeting and work tabs and the trimmed command palette; item 33 the 16 Nov 2026 interface polish: checkbox size, spacing, lock screen, sub-tab search, page-scoped errors; item 34 the 21 Nov 2026 Quote Desk completion, vault v22; item 35 the 22 Nov 2026 Phase 15 pull-forward, vault v23; item 36 the 23 Nov 2026 sidebar and shell redesign; item 38 the 24 Nov 2026 team sharing decisions and design, `SHARING_DESIGN.md`; item 39 the 26 Nov 2026 near-miss rebate tiers; item 37 the 22 Nov 2026 list prices of $499 / $999 / $1,999 a month, billed annually). Section 22 records its approved changes. v2.3 UX/quoting/pricing, v2.4 multi-currency/Firefox, and v2.5 selection aggregates/row notes/grid filter-sort work have been implemented only as the verified chunks below state; other roadmap items remain future work. Later explicit user instructions take precedence. Any blueprint edit must add a section 22 entry and be reported to the user.
 
 `BLUEPRINT_EXECUTION_PLAN.md` sequences the work into repo chunks (4.0, 4A-4E,
 5A-5B, 6A, 6R, 6B, 7A, 7U, 7B, 7V (7V-1, 7V-2, 7V-3), 7C (7C-1, 7C-2, 7C-3), 7D (7D-1, 7D-2), 7E-7F, 8A-8D, 8R, 9A) with a standard preamble and "Done when" criteria.
@@ -50,10 +50,21 @@ records; add a file to its `LEGACY_FILES` only for a deliberate bridge.
 
 The completed repository Phases 0–3 are the earlier backend foundation. The
 blueprint's product-roadmap phases are a separate sequence; do not rename past
-verification evidence or assume planned features already exist. Current code
-still has server-side business-data paths, so do not describe it as having
-achieved the blueprint's local-only privacy boundary before that is implemented
-and tested.
+verification evidence or assume planned features already exist. The server's
+business tables were dropped in 6R and 8R and the retired business routes answer
+410, but team sharing stores encrypted copies of shared data in Supabase Storage
+and the privacy gates do not yet read WebSocket frames: do not describe the
+product as having achieved a "data never leaves your device" boundary (the
+owner's decision D11).
+
+### Current state (26 November 2026)
+
+This section supersedes the dated orders in the chunk history below, such as "Do not start 7D", "Next chunk: …" and "Only 9A remains". Those orders are history.
+- **Merged on `main`:** every chunk through 8R; roadmap phases 1 to 16 apart from the owner's items; team sharing S1 to S5b; near-miss tiers (blueprint item 39). The sidebar redesign (PR #24) merged on 23 Nov 2026.
+- **Numbers:** local vault v25 / 69 tables. Supabase has 20 locked migrations, 0 pending, and 15 control-plane tables. pgTAP plans 164 fresh and 167 restore checks. Staging `rebatehq-staging` has all 20 (the R3 tenant purge migration applied on 28 Nov 2026 with `supabase db push`), with `RELAY_ENABLED` false.
+- **Excluded by the owner:** payments (Phase 12) and the mobile app (9A / 15.5).
+- **The open work list:** the 26 Nov full project review, kept in the owner's private notes and not in this public repo. R1 fixes are in progress.
+- Work follows the owner's explicit instruction for each step.
 
 Keep all applied migrations and their locked hashes unchanged. Follow
 `MIGRATION_RULES.md`, preserve validated margin-engine golden cases and security
@@ -146,7 +157,7 @@ The Safari desktop spike ran only as a WebKit pre-check, which was inconclusive 
 
 8R (wave 2 of the legacy table retirement; built by Claude Code, 13 November 2026) drops the last 12 server business tables (quote, quote_line, quote_share_link, approval, approval_rule, rebate_agreement, rebate_progress, rebate_tier, rebate_entry, supplier_credit, alert, fx_rate) in `20261113120000_chunk8r_retire_wave2.sql`, with no CASCADE. `fx_rate` goes because the vault has kept exchange rates since 7C-3a. `lib/rebates.ts` is removed and `/legacy/rebates` is a fixed not-found. The server keeps 13 control-plane tables. pgTAP plans **136** fresh and **139** restore checks, the tenant-table minimum is **13**, and the restore sentinel is a licence location. Blueprint section 22, item 29 records it. **8R passed CI** in [CI #150](https://github.com/Adityapawar5105/rebatehq/actions/runs/43453893489) on `436459c` (361 unit tests, 136-check pgTAP twice, 67 Chromium, 64 Firefox, 12 relay checks). The user-run [Restore Drill #21](https://github.com/Adityapawar5105/rebatehq/actions/runs/43467938552) (local target) on `7683d7b` passed (139 restore-mode checks, licence/relay/benchmark hashes, 13 tenant tables). **8R is complete**, and the migration is locked: 13 applied, 0 pending; the locked state passed [CI #152](https://github.com/Adityapawar5105/rebatehq/actions/runs/43469014775) on `db03d4d`. See docs/evidence/CHUNK_8R_VERIFICATION.md. **Only 9A (mobile field-rep PWA) remains, and it waits for the user's explicit prompt.**
 
-**Staging (14 November 2026):** https://rebatehq.netlify.app on Netlify (the site was renamed from `rebatehq-aditya`; the old address returns 404) (production deploys from `main`; previews behind Netlify team login) with Supabase project `rebatehq-staging` (`cgwbedmswfvbslvuihqy`, us-east-1, 14 locked migrations). The hosted pgTAP suite passed 136/136 twice, and a real sign-in, workspace, Scale pilot licence and encrypted vault worked end to end. Operator secrets live only in the git-ignored `.env.staging.local`; the app login is `rebatehq_netlify_login`. See NETLIFY_DEPLOYMENT.md. Staging is not production: a customer launch needs separate production services (OPERATIONS.md).
+**Staging (14 November 2026):** https://rebatehq.netlify.app on Netlify (the site was renamed from `rebatehq-aditya`; the old address returns 404) (production deploys from `main`; previews behind Netlify team login) with Supabase project `rebatehq-staging` (`cgwbedmswfvbslvuihqy`, us-east-1; 14 locked migrations then, 17 since 25 Nov 2026). The hosted pgTAP suite passed 136/136 twice, and a real sign-in, workspace, Scale pilot licence and encrypted vault worked end to end. Operator secrets live only in the git-ignored `.env.staging.local`; the app login is `rebatehq_netlify_login`. See NETLIFY_DEPLOYMENT.md. Staging is not production: a customer launch needs separate production services (OPERATIONS.md).
 
 **Quote flow fix (20 November 2026, after the 16–17 November product review; built by Claude Code).** A below-floor quote could get stuck in `pending` (no edit, no withdraw, no approver while sharing is off), and a price typed into a quote line was dropped if Submit was pressed before "Update prices". Now:
 - quote status moves live in one table (`TRANSITIONS`, `assertMove` in `lib/quotes/quotes.ts`);
@@ -255,3 +266,160 @@ Local vault **v23 / 65 tables** (`claim_payments`, `export_layouts`, `sim_runs`)
 - **Corrected:** the documentation that called the suspended tenant purge active. The purge itself was not switched back on.
 
 See `docs/evidence/SECOND_AUDIT_PASS.md`. The independent security review (R02, D16) is still owed before card payments.
+
+**Sidebar and shell redesign (23 Nov 2026; built by Claude Code from the user's choices on a published proposal; blueprint section 22, item 36).**
+- **N1:** each section's sub-pages are links under it in the sidebar (`components/local/SideNav.tsx`), read from the palette's registry `components/local/subtabs.ts`; the views no longer draw tab rows. Hashes and the `ops-tab-*`, `vendor-tab-*`, `supplier-tab-*` test ids are kept; Quotes gained `quotes-tab-*`.
+- **D1, D2, A1:** Data Hub is four pages and Settings three; the account pages sit under Settings in one sidebar, from the server role (`lib/account-nav.ts`).
+- **V1–V4, V6–V9:** breadcrumb header, line count and licence line in the top bar, sentence-case labels, Net pocket names its lines, 34/30 px rows, one notice group, weights 400/500/600, short transitions.
+- Not built (the user's "maybe"): N2, N3, R1, V5. No schema, migration or worker change.
+- **It passed CI** in [CI #219](https://github.com/Adityapawar5105/rebatehq/actions/runs/45226298972) on `588abb6` (PR #24): unit tests, audit and build, the authenticated Chromium privacy and relay gates, the Firefox lab gate and `verify`. The first run, CI #218, failed because the gate still looked for the removed "Account" navigation on the account pages. It merged on 23 Nov 2026 (merge `7dbd22c`) after the owner's review. See docs/evidence/SIDEBAR_REDESIGN_VERIFICATION.md.
+
+
+**Team sharing S1: the encrypted hand-off file (24 Nov 2026; built by Claude Code; blueprint section 22, item 38).**
+- Owners and Pricing Owners export a pack selection for a colleague in a chosen role. The packs are items, customers, book prices, contract prices, guardrails, cost and floors based on cost.
+- The file is encrypted with a one-time code of six groups. Cost packs are locked for roles without `cost` (D18).
+- Anyone on Professional or Scale imports it into the governed tables, tagged `shared:<pack>`. Same-key rows are replaced and local notes are kept.
+- Guardrails gain `floor_from_cost`: such a floor travels only in the cost pack.
+- Local vault **v24 / 67 tables**; no Supabase migration. See docs/evidence/SHARING_S1_VERIFICATION.md.
+- S1 merged as PR #26 after CI on `7462849`.
+
+**Team sharing S2a: pack keys, the signed grid and the sharing migration (24 Nov 2026; built by Claude Code).**
+- Epoch format 2 carries the Owner-signed grid (one role table plus pack ticks) and one wrapped key per data pack. Verifiers refuse cost for a role without cost, wraps that do not match the grid, non-publisher signers, grid edits by non-Owners, roles that do not match membership, and downgrades.
+- Pack versions are a signed chain per pack. Only a person whose device holds the pack can select its rows.
+- Migration `20261125120000_sharing_s2_packs.sql` is **pending** until CI and a **user-run Restore Drill** pass. pgTAP plans 149 checks fresh and 152 in restore mode.
+- Not reachable from the app until S2b. See docs/evidence/SHARING_S2A_VERIFICATION.md.
+
+**Team sharing S2b: the worker signs and reads the grid (25 Nov 2026; built by Claude Code).**
+- Starting or rotating sharing signs a format 2 epoch built from Team and roles (unassigned people are Sales Reps; Recommended ticks).
+- Each device stores only its pack keys.
+- A receiving vault mirrors the signed role table, so a rep who created their own vault loses cost once they join.
+- Owners with one device see a recovery-kit prompt.
+- The relay gate proves that the rep device holds no cost pack key.
+- No migration. See docs/evidence/SHARING_S2B_VERIFICATION.md.
+
+**Team sharing S3a: the signed grid as the source, and the Sharing grid screen (25 Nov 2026; built by Claude Code).**
+- Rotations sign the last signed grid plus this device's Owner draft (new people join as Sales Reps), so a second Owner device no longer demotes everyone.
+- With no draft pending, every vault, an Owner's included, mirrors the signed role table.
+- Settings › Team and roles › Who receives what: pack-by-role ticks with cost locks, presets, per-person extras, Preview as, and what changes.
+- No migration. See docs/evidence/SHARING_S3A_VERIFICATION.md.
+
+**The team sharing S2 migration is locked (25 Nov 2026).** It passed CI #229 and the user-run Restore Drills #23 and #24 (152 restore-mode checks). 15 migrations are applied and 0 are pending.
+
+**Team sharing S3b: packs published and received through Supabase Storage (25 Nov 2026; built by Claude Code).**
+- A publisher's device publishes every pack it holds after each rotation, or on **Publish now**: gzipped chunks, sealed per chunk with AES-GCM, in the private `relay-packs` bucket, listed in the signed, encrypted manifest of the pack version.
+- Receiving seats apply newer packs on sync and join. A pack that fails its checks is skipped, and the rest apply.
+- The worker calls Storage directly with the person's own session token (`/api/relay?mode=token`).
+- The Storage rule `rebatehq_storage.relay_storage_allowed` lets a holder of the pack read and the signer write. A rep device can never fetch a cost chunk.
+- Migration `20261126120000_sharing_s3_storage.sql` is **locked** (25 Nov 2026) after CI #241 and #242 and the user-run Restore Drill #25 (155 restore-mode checks); 16 migrations are applied and 0 are pending. The drill re-applies the bucket and policies with `scripts/restore-storage-objects.sql`. pgTAP plans 152 fresh and 155 restore checks.
+- Relay gate: 15 checks. See docs/evidence/SHARING_S3_VERIFICATION.md.
+
+**Settings › Team and roles › People (25 Nov 2026; built by Claude Code from a reference design the user supplied).**
+- One list of people joins the vault roles, the workspace members and invitations, and what each person receives under the sharing grid.
+  - Members and invitations are passed as props from `app/home/page.tsx` (`lib/team.ts`), so the vault page makes no new request.
+- Edit/Assign role opens a dialog; a toast with Undo confirms changes. Role pairs the S2 grid verifier refuses are caught at edit time (`roleConflict`).
+- With sharing on, a grid Owner's edits are labelled drafts and others cannot edit.
+- Workspace access, invitations and suspension stay on `/account/users`, restyled to match; its role select now uses the role id.
+- No schema, migration or privacy-gate change. See docs/evidence/TEAM_PEOPLE_VERIFICATION.md.
+
+**Team sharing S3c: read-only receiving seats (25 Nov 2026; built by Claude Code).**
+- On a device that receives relay packs and is not a publisher, the worker refuses writes to shared tables (`sharedGuard` in dispatch; every write command is classified in `lib/sharing/governed.ts`, enforced by a test).
+- Pricing, Data Hub and Rebates & Contracts show "Shared by {name}" with versions, received date and a What changed link.
+- Staleness for relay copies is measured from the last sync. Roll back is the audited price roll back plus Publish now.
+- No schema or migration change. Relay gate: 16 checks. See docs/evidence/SHARING_S3C_VERIFICATION.md.
+
+**Team sharing S4a: live updates (25 Nov 2026; built by Claude Code).**
+- A joined device syncs on the worker's 60-second tick while the app is open and unlocked: this is the path that guarantees delivery, quiet, in the worker's one queue.
+- The Realtime doorbell makes it sync at once: one private channel per held pack, version number only, the person's own token.
+- A chunk still uploading counts as not ready for 15 minutes.
+- Migration `20261127120000_sharing_s4_doorbell.sql` is **locked** (25 Nov 2026) after CI #257 and #258, a rolled-back hosted dry run and the user-run Restore Drill #27 (158 restore-mode checks). 17 migrations are applied and 0 are pending.
+- Relay gate: 17 checks (liveUpdate). See docs/evidence/SHARING_S4A_VERIFICATION.md.
+
+**Staging up to date (25 Nov 2026).** `rebatehq-staging` now has all 17 migrations (team sharing S2, S3 and S4 applied with `supabase db push`); `RELAY_ENABLED` stays false there. See NETLIFY_DEPLOYMENT.md.
+
+**Team sharing S4b: small deltas (25 Nov 2026; built by Claude Code).**
+- After the first publish only packs that changed are sent: whole rows changed plus keys removed, with the digest of the full pack after it. A cost-only change reaches no device without cost.
+- Each publish records its epoch; a version from an earlier epoch is never a delta base. Row identities are the pack key plus an ordinal, because pack keys can repeat.
+- A snapshot goes after a rotation, with no earlier publish, after 7 days or 50 deltas, above 25% changed, or when another publisher went in between. Publish now with nothing changed sends a fresh full copy (recovery).
+- The receiver rebuilds the pack from its relay copy, checks the digest and applies it like a snapshot; a missing or mismatched base starts again from the newest snapshot (`packReset`).
+- Local vault **v25 / 69 tables** (`shared_pack_rows`, `shared_published`); no Supabase migration. Compaction is not built.
+- **It passed** [CI #261](https://github.com/Adityapawar5105/rebatehq/actions/runs/45683555982) on `61f2390` and merged as PR #39. See docs/evidence/SHARING_S4B_VERIFICATION.md.
+
+**Team sharing S5a: threads, tasks, inbox and activity in the worker (26 Nov 2026; built by Claude Code).**
+- Thread and task events ride the 7A relay with no server change. The body is sealed under the pack key of its object (`TARGET_PACK` in `lib/sharing/threads.ts`), so a rep device cannot read a cost thread.
+- Fold rules: the sender, mentions and assignees must hold the pack. Worker reads (`threadList`, `inboxState`, `activityFeed`) are local; writes are `relayThread*` and `inboxSeen`, all classified for decision 16 and not governed.
+- No migration and no vault schema change. Email notices and "who's viewing" are not built.
+- **It passed** [CI #263](https://github.com/Adityapawar5105/rebatehq/actions/runs/45687045923) on `3f0cbe2` and merged as PR #40. See docs/evidence/SHARING_S5A_VERIFICATION.md.
+
+**Team sharing S5b: threads and tasks on screen (26 Nov 2026; built by Claude Code).**
+- **Discuss** (`components/local/Threads.tsx`) is on Data Hub customers and items, quotes, leak findings and supplier claims; mentions and assignees are limited to people who receive the pack.
+- The shared inbox has a **Threads and tasks** tab: for you, open tasks and activity, as shared grids, with an unread badge. Relay gate: 18 checks (`threadsUi`).
+- **Relay head fix (PR #41):** `relayHead` and `packHead` sorted a text alias, so "9" came after "10" and syncs failed past nine events. Fixed, with `tests/relay-head-order.test.ts`. It passed [CI #264](https://github.com/Adityapawar5105/rebatehq/actions/runs/45689910186) on `1ecafdf` and merged.
+- No migration and no schema change.
+- **It passed** [CI #267](https://github.com/Adityapawar5105/rebatehq/actions/runs/45693771972) on `d53d3e2` and merged as PR #42. See docs/evidence/SHARING_S5B_VERIFICATION.md.
+
+**Cloudflare Workers trial (26 Nov 2026; a desk study by Claude Code).** `CLOUDFLARE_TRIAL.md`.
+- Nothing was installed or deployed: there is no package manager here, and an account and deployment need the owner.
+- Blockers: OpenNext does not run the Node.js `proxy.ts`; the `pg` pool on `globalThis` needs per-request clients or Hyperdrive; the CA file cannot be read at run time; the `/spike/*` headers would need to move.
+- Recommendation: stay on Netlify for now. If a move is wanted, try vinext on a throwaway branch first, then OpenNext with `middleware.ts`; Vercel runs `proxy.ts` natively.
+
+**Next.js 16.4.3 to 16.4.6 (26 Nov 2026; built by Claude Code on the owner's yes).**
+- Seven moderate advisories, all fixed in 16.4.6. They cover `'use cache'` leaks and poisoning, an SVG bypass in image optimisation, HttpOnly cookies on Edge routes, and responses injected across clients.
+- It is a same-major patch with identical dependencies. With no pnpm on the authoring machine, `package.json` and `pnpm-lock.yaml` were edited by hand with the registry's integrity hashes, and CI's `pnpm install --frozen-lockfile` checks them.
+- `experimental.agentUpgrade` was not set.
+- **It passed** [CI #271](https://github.com/Adityapawar5105/rebatehq/actions/runs/45740078152) on `911a0e0` and merged as PR #44.
+
+**Near-miss rebate tiers (26 Nov 2026; built by Claude Code; blueprint section 22, item 39).**
+- `lib/rebate/nearmiss.ts` adds three columns to customer and supplier rebate progress:
+  - the extra rebate if the next tier is reached;
+  - the days left in the period;
+  - an outlook (on pace, within reach, far, top tier reached, not started, closed, not tiered) and the amount still needed per day.
+- A line above each grid gives the count and value of the near rows, with "Show them".
+- The monthly and weekly report PDFs list the ten nearest programmes.
+- Spend and tiers only: `rebateProgress` stays in the decision 16 payload scan, and supplier progress still needs `cost`.
+- No new command, schema change or migration.
+- **It passed** [CI #273](https://github.com/Adityapawar5105/rebatehq/actions/runs/45746538213) on `dbac074` and merged as PR #45. See docs/evidence/NEAR_MISS_VERIFICATION.md.
+
+**Review R1 (26 Nov 2026; built by Claude Code).**
+- **Fixed:**
+  - the `/dashboard` dead links, with a test;
+  - the read-only seat gaps in folder pickup and Fix Later recheck;
+  - removing a sharing participant's seat now answers 409;
+  - vault creation: licensed capacity by default, and a repeat-passphrase field;
+  - screen copy;
+  - the vault gate's required sections;
+  - Node pinned for Netlify and the Restore Drill;
+  - the tenant-table floor raised to 15;
+  - a docs pass.
+- **It passed** [CI #277](https://github.com/Adityapawar5105/rebatehq/actions/runs/45830750129) on `ae41d86` and merged as PR #47.
+
+**Review R2: team sharing made safe to turn on (26 Nov 2026; built by Claude Code).**
+- **Relay log checkpoint:** the 10,000-event ceiling is gone (`RELAY_TAIL`, `FoldBase`).
+- **Joining:** a device can join after a Pricing Owner rotation.
+- **Rotation:** a new device must be confirmed by its own code.
+- **Saves and caps:** quiet syncs stop saving every minute; shared items count against capacity.
+- **Rate limits:** on relay and licence.
+- **Privacy gates:** they scan WebSocket frames.
+- **Screens and records:** plain-language sharing screens, and register entries R18 to R27.
+- Migration `20261128120000_review_r2_deleted_workspaces.sql` is **locked** (26 Nov 2026) after CI #279 on `56f4fac`, CI #280 on `main` at `aed1b13`, and the user-run Restore Drill #28 (159 restore-mode checks, twice). 18 migrations are applied and 0 are pending. pgTAP plans 156 fresh and 159 restore checks.
+- **It passed** [CI #279](https://github.com/Adityapawar5105/rebatehq/actions/runs/45844379547) and merged as PR #48.
+- See docs/evidence/REVIEW_R2_VERIFICATION.md.
+
+**Review R2, the rest (27 Nov 2026; built by Claude Code).**
+- **Event quota:** a device whose person does not publish under the signed grid may send 20 relay events a minute and 2,000 a day (publishers keep 60 a minute). A refused send answers 429 `LIMIT`, not a rotation request.
+- **R25:** keys of revoked devices no longer count toward the 1,000 device-key limit; the sharing panel warns from 50 of the 60 devices.
+- **R24:** Supabase session cookies are HttpOnly, Secure in production and live 30 days (`lib/supabase/cookies.ts`).
+- **R26 (mitigated):** chunk uploads are retried, a failed publish is retried by the background tick (not yet covered by a test), and the not-ready window uses the server's receive time.
+- **R27:** a CI pass with `RELAY_ENABLED` off (`--relay-off-only`).
+- **R23:** accepted and documented; no change.
+- Migration `20261129120000_review_r2_relay_quotas.sql` is **locked** (28 Nov 2026) after CI #291 on `78b75e5`, CI #292 on `main` at `31987d4` and the user-run Restore Drill #29 (163 restore-mode checks). 19 migrations are applied and 0 are pending. Applied to staging on 28 Nov 2026.
+- It merged as PR #53 (`31987d4`); CI #289 and #290 failed first on the new relay-off step itself (the old server kept port 3000; an import waited for an acknowledgement box).
+- The independent security review (B5) is still the owner's to commission. See docs/evidence/REVIEW_R2_VERIFICATION.md.
+
+**app.rebatehq.app on Vercel (28 Nov 2026).** The Cloudflare `app` CNAME points to Vercel; `APP_BASE_URL` is `https://app.rebatehq.app`. The Netlify site stays as a rollback for a week. 16 variables added by a Supabase integration (including the service-role key and database password) were removed from the Vercel project; the app reads none of them. See VERCEL_DEPLOYMENT.md.
+
+**Review R3 (28 Nov 2026; built by Claude Code).**
+- **Monitoring and contact:** an uptime workflow checks `/api/health` and `/login` twice an hour and opens an `uptime` issue on failure (PR #56); `security.txt`, and support@ and security@rebatehq.app forward to the owner.
+- **Invite gate (B4, PR #57):** a CI pass sends a real invite through a local Resend receiver, accepts it and approves the device, with a Redis-backed rate limiter.
+- **Production control plane:** Supabase `rebatehq-production` (`aabbpshdxwzexnqaoagi`, us-east-1, Free plan) has all 20 migrations, its own keys (git-ignored `.env.production.local`), the restricted `rebatehq_runtime_login` through the `aws-2` pooler, and Auth URLs for `https://app.rebatehq.app` only. The hosted pgTAP suite passed 164/164 twice. The app still serves staging; see PRODUCTION_SETUP.md.
+- **Pre-pilot fixes (28 Nov 2026):** the Playground's 24 months end last month (`playgroundMonths`; the committed manifest is the output for `PLAYGROUND_REFERENCE_DATE`), so the 90-day cash leak never runs dry. Review flaws 10 to 16: Cancel stops only page jobs (`lib/vault/jobs.ts`); a size warning from 85% of the 512 MiB vault limit and its own over-limit message; a failed schema upgrade rolls back with its own message; the audit pack states what an unkeyed chain cannot prove; removing an Owner follows the editing rule; role-checked commands are refused while locked (only `backupStatus` passes, `LOCKED_ACTIONS`); rule approval rebuilds totals in one transaction, a failed rebuild after import is retried and then redone with the next change, and reconciliation writes an audit row. A deploy smoke test (`smoke.yml`) runs after each production deploy.
+- **30-day tenant purge:** migration `20261130120000_r3_tenant_purge.sql` (**locked** 28 Nov 2026 after CI #304 on `532cd0b`, CI #305 on `main` at `db1a1d6` and the user-run Restore Drill #30 with `1..167`; 20 applied, 0 pending; applied to staging) adds `rebatehq_private.purge_deleted_tenant`; `scripts/purge-deleted-tenants.ts` is no longer suspended. It is a dry run by default; with `--apply` and `CONFIRM_TENANT_PURGE=YES` it deletes the workspace's encrypted `relay-packs` chunks through the Storage API, then its rows in 14 tables, keeping the audit log. See MIGRATION_RULES.md.

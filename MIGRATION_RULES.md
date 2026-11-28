@@ -1,6 +1,6 @@
 # Migration rules
 
-Applied migrations are immutable. The passing Phase 1 baseline is recorded in [`migrations.lock`](./migrations.lock) from [MarginDesk CI #14](https://github.com/Adityapawar5105/rebatehq/actions/runs/40137557258) on 2026-10-24. Add schema changes in a new, timestamped SQL migration. Never edit a locked migration. When a new migration has passed CI and is applied, add its SHA-256 to `migrations.lock` and advance `appliedThrough` in a follow-up change.
+Applied migrations are immutable. The passing Phase 1 baseline is recorded in [`migrations.lock`](./migrations.lock) from [MarginDesk CI #14](https://github.com/Adityapawar5105/rebatehq/actions/runs/40137557258) on 2026-10-24. Add schema changes in a new, timestamped SQL migration. Never edit a locked migration. When a new migration has passed CI and the user-run Restore Drill, add its SHA-256 to `migrations.lock` and advance `appliedThrough` in a follow-up change.
 
 Every new application table must:
 
@@ -85,3 +85,68 @@ Two checks were rewritten for tables that remain:
 ## Operator subscriptions (locked, 15 November 2026)
 
 `20261114120000_operator_subscriptions.sql` adds `workspace_licence.plan_type` (`pilot`/`paid`, default `pilot`), the read-only view `rebatehq_private.subscriptions` and the SECURITY INVOKER function `rebatehq_private.set_subscription(text,text,text,timestamptz)`. No table is added, so the tenant-table minimum stays **13**. The view and function are revoked from `PUBLIC, anon, authenticated, service_role, rebatehq_app`, and the private schema's USAGE was already revoked from those roles; the public function ACL registry does not cover the private schema. pgTAP now plans **139** fresh and **142** restore checks (three new checks in `chunk5b_control.sql`: the pilot default, the closed ACLs, and a real `set_subscription` call that is then undone). The restore licence hash includes `plan_type`. A rolled-back dry run on `rebatehq-staging` succeeded on 14 November 2026. After [CI #158](https://github.com/Adityapawar5105/rebatehq/actions) passed on PR #1, the migration was applied to `rebatehq-staging` the same day, recorded as version `20261114120000` (14 migrations there); the view and function were checked closed to every API role. It is now **locked**: [CI #160](https://github.com/Adityapawar5105/rebatehq/actions/runs/43623569198) and [Restore Drill #22](https://github.com/Adityapawar5105/rebatehq/actions/runs/43623613500) (local target, started at the user's request) passed on `ceea3af`, and [CI #161](https://github.com/Adityapawar5105/rebatehq/actions/runs/43623806190) passed on `4ad0960`; 14 migrations are applied and 0 are pending.
+
+## Team sharing S2 inventory (locked 25 November 2026)
+
+`20261125120000_sharing_s2_packs.sql` is **locked**: 15 applied, 0 pending.
+- **CI:** it passed [CI #229](https://github.com/Adityapawar5105/rebatehq/actions/runs/45457625300) on `05dd35e`.
+- **Restore Drills:** the user-run [Restore Drill #23](https://github.com/Adityapawar5105/rebatehq/actions/runs/45539740448) and [#24](https://github.com/Adityapawar5105/rebatehq/actions/runs/45539767088) (local target) passed on `075ded4`. Both ran 152 restore-mode checks, and the relay content hashes matched, including `relay_pack_wrap` (12 rows) and `relay_pack_version` (1 row).
+
+- **New tenant tables:** `relay_pack_wrap` and `relay_pack_version` take the public tenant tables to 15.
+  - Like the 7A relay tables, they are excluded from the generic fixture graph.
+  - They are tested in `supabase/tests/sharing_s2.sql`.
+- **pgTAP:** fresh runs plan **149** checks and restore runs plan **152**.
+- **New function:** `relay_pack_reader(uuid,text)`, SECURITY DEFINER, executable by `rebatehq_app` only, is in the ACL registry.
+- **Replaced functions:** `relay_check_insert()` and `audit_row_change()` are replaced in full. The two new tables are audited as metadata only.
+- **Restore Drill:** the seed writes a format 2 epoch, pack wraps and a pack version, and equivalence now compares six relay tables.
+
+## Team sharing S3 storage (locked 25 November 2026)
+
+`20261126120000_sharing_s3_storage.sql` is **locked**: 16 applied, 0 pending.
+- **CI:** it passed [CI #241](https://github.com/Adityapawar5105/rebatehq/actions/runs/45552277036) on `3208d65` and [CI #242](https://github.com/Adityapawar5105/rebatehq/actions/runs/45555188761) on `c36bda4`, including the authenticated relay gate against real Supabase Storage.
+- **Restore Drill:** the user-run [Restore Drill #25](https://github.com/Adityapawar5105/rebatehq/actions/runs/45557077582) (local target) passed on `c36bda4`.
+  - It dumped `public,rebatehq_private,rebatehq_storage`, re-applied the bucket and policies with `scripts/restore-storage-objects.sql`, and matched the ACLs of 25 functions.
+  - It ran the 155-check restore plan twice with unchanged row counts; S3 checks 153 to 155 passed in restore mode.
+
+- **New schema `rebatehq_storage`.** It holds one function, `relay_storage_allowed(text,boolean)`: SECURITY DEFINER, `search_path=public, pg_temp`, with USAGE and EXECUTE for `authenticated` only.
+  - It is outside the public function ACL registry on purpose: that registry forbids `authenticated` grants, and the Data API does not expose this schema.
+  - pgTAP S3 check 1 proves it is the only object there, with those ACLs.
+- **Storage.** The private `relay-packs` bucket and two `storage.objects` policies (read, insert). No GRANT or REVOKE is made on the managed `storage` schema.
+- **No new tenant table.** The minimum stays **15**.
+- **pgTAP.** Fresh runs plan **152** checks and restore runs plan **155** (`supabase/tests/sharing_s3.sql`).
+- **Restore.**
+  - The dump allowlist is `public,rebatehq_private,rebatehq_storage`.
+  - Equivalence compares three schema ACLs and the `rebatehq_storage` function ACLs.
+  - The drill re-applies the bucket and policies with `scripts/restore-storage-objects.sql` before pgTAP.
+- **CI and the drill start `storage-api`.**
+
+## Team sharing S4 doorbell (locked 25 November 2026)
+
+`20261127120000_sharing_s4_doorbell.sql` is **locked**: 17 applied, 0 pending.
+- **CI:** [CI #257](https://github.com/Adityapawar5105/rebatehq/actions/runs/45646205080) passed on `3a3364d`, where the authenticated relay gate proved a Realtime ring against real Supabase (11 s, 5 rings). [CI #258](https://github.com/Adityapawar5105/rebatehq/actions/runs/45649270101) passed on `main` at `853628d`.
+- **Hosted dry run:** S2, S3 and S4 together, rolled back by a final raised error, succeeded on `rebatehq-staging` and left it unchanged.
+- **Restore Drill:** the user-run [Restore Drill #27](https://github.com/Adityapawar5105/rebatehq/actions/runs/45652954657) (local target) passed on `853628d`. It re-applied the Realtime policy and ran the 158-check restore plan twice; S4 checks 156 to 158 passed in restore mode.
+- **`public.relay_pack_doorbell()`.** An AFTER INSERT trigger on `relay_pack_version`: SECURITY DEFINER, executable by its owner only (ACL registry). It swallows every error.
+- **`rebatehq_storage.relay_channel_allowed(text)`.** Executable by `authenticated` only, beside the Storage rule. S3 pgTAP check 1 now expects both functions.
+- **Policy.** One SELECT policy on `realtime.messages`, created only where that table exists. No GRANT or REVOKE is made on the managed `realtime` schema.
+- **pgTAP.** Fresh runs plan **155** checks and restore runs plan **158** (`supabase/tests/sharing_s4.sql`).
+- **Restore.** `scripts/restore-storage-objects.sql` re-applies the Realtime policy.
+
+## Review R2 relay quotas (locked 28 November 2026)
+
+`20261129120000_review_r2_relay_quotas.sql` is **locked**: 19 applied, 0 pending.
+- **CI:** [CI #291](https://github.com/Adityapawar5105/rebatehq/actions/runs/46054705568) passed on `78b75e5` (PR #53) with four new pgTAP checks (160 fresh) and the relay-off pass; [CI #292](https://github.com/Adityapawar5105/rebatehq/actions/runs/46059293393) passed on `main` at `31987d4`.
+- **Restore Drill:** the user-run [Restore Drill #29](https://github.com/Adityapawar5105/rebatehq/actions/runs/46061068895) (local target) passed on `31987d4` with `1..163` restore-mode checks.
+- **What it changes:** `public.relay_check_insert()` only, from the S2 body. A device that does not publish under the signed grid may send 20 events a minute and 2,000 a day (publishers 60 a minute); the 1,000 device-key limit counts only keys of active devices, with a lifetime bound of 10,000. Same SECURITY DEFINER, `search_path` and grants.
+- **Staging:** applied on 28 Nov 2026 with `supabase db push` after a dry run. Read-only checks found both changes in the function, SECURITY DEFINER with `search_path=public, pg_temp`, no EXECUTE for anon, authenticated, service_role or rebatehq_app, and its 6 triggers. The security advisor showed nothing new.
+
+## Review R3 tenant purge (locked 28 November 2026)
+
+`20261130120000_r3_tenant_purge.sql` is **locked**: 20 applied, 0 pending.
+- **CI:** [CI #304](https://github.com/Adityapawar5105/rebatehq/actions/runs/46150659264) passed on `532cd0b` (PR #58) with the four new pgTAP checks (164 fresh); [CI #305](https://github.com/Adityapawar5105/rebatehq/actions/runs/46155910493) passed on `main` at `db1a1d6`.
+- **Restore Drill:** the user-run [Restore Drill #30](https://github.com/Adityapawar5105/rebatehq/actions/runs/46158386268) (local target) passed on `db1a1d6` with `1..167` restore-mode checks twice, as role `postgres` without SUPERUSER and with BYPASSRLS (the hosted shape).
+- **Staging:** applied on 28 Nov 2026 with `supabase db push` after a dry run listing only it. Read-only checks: SECURITY INVOKER, `search_path=public, pg_temp`, no EXECUTE for anon, authenticated, service_role or rebatehq_app; no workspace is due. The security advisor showed nothing new.
+- **What it adds:** `rebatehq_private.purge_deleted_tenant(uuid, interval DEFAULT '30 days')`, SECURITY INVOKER with `search_path = public, pg_temp`. It refuses a caller without SUPERUSER or BYPASSRLS, a window under 30 days, and a workspace that is live or was deleted less than the window ago. It deletes the workspace's rows from the 13 child tables, children first, then the tenant row, and returns the count per table. The audit log keeps its rows.
+- **Grants:** revoked from `PUBLIC, anon, authenticated, service_role, rebatehq_app`; the private schema's USAGE was already closed to them. No table, policy or public function changes, so the tenant-table minimum stays 15.
+- **pgTAP:** four checks at the end of `supabase/tests/sharing_s4.sql` (closed ACL; the three refusals; a real purge of relay tenant B leaving zero rows in 14 tables with its audit rows kept; tenant A unchanged). Plans: **164** fresh, **167** restore.
+- **Storage:** chunks cannot be deleted from SQL. `scripts/purge-deleted-tenants.ts` deletes the workspace's `relay-packs/<tenant>/` objects through the Storage API first, and calls the function only once none are left.

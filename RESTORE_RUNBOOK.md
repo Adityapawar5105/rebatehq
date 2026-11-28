@@ -1,5 +1,14 @@
 # RebateHQ logical restore runbook
 
+> **Current state (26 Nov 2026, review R1).** The record below grew chunk by chunk; where it disagrees, these numbers are current:
+> - **Migrations:** 20 applied and locked, 0 pending (`migrations.lock`). The latest is `20261130120000_r3_tenant_purge.sql` (review R3, the 30-day purge function), locked on 28 Nov 2026.
+> - **Tables:** 15 public control-plane (tenant) tables. Every restore check requires at least 15 (raised from 13 in review R1).
+> - **pgTAP plan:** 164 checks on a fresh database, 167 in restore mode (`supabase/tests/phase1_rls.sql`), since the R3 purge migration `20261130120000_r3_tenant_purge.sql` (four new checks in `supabase/tests/sharing_s4.sql`). It was locked after the user-run Restore Drill #30 passed with `1..167` twice. Before it, 160 and 163 applied (Restore Drill #29), and before that 156 and 159 (Restore Drill #28).
+> - **Dump scope:** `public`, `rebatehq_private` and `rebatehq_storage` (`scripts/restore-dump-scope.mjs`). The relay-packs bucket and its policies are re-applied with `scripts/restore-storage-objects.sql` (step 7a). Storage objects themselves are not restored: after a restore, a publisher presses Publish now.
+> - **Hashes compared:** licence, relay (including `relay_pack_wrap` and `relay_pack_version`) and benchmark hashes (`scripts/verify-restore-equivalence.mjs`).
+> - **Restore Drills passed:** #16, #19 to #21, #23 to #25 and #27 to #30, all against a local target. A restore into a hosted Supabase project has never run.
+> - Older inventories below (38 tables, `quote_share_link`, `approval_rule`, `plan_feature`, "public minimum 24") describe dropped tables and are history.
+
 ## Verification status and scope
 
 **Current Chunk 3C and Phase 3 acceptance is verified in [MarginDesk CI #39](https://github.com/Adityapawar5105/rebatehq/actions/runs/40937330833) and [MarginDesk Restore Drill #13](https://github.com/Adityapawar5105/rebatehq/actions/runs/40938982321), 2026-10-30 (Asia/Calcutta), commit `2f8b06d`.** The local-target drill passed end to end with **165 restore-mode checks**, while CI passed **162 fresh checks**, planned = ran and two-run repeatability, across **38 tenant tables**. All seven migrations are locked. This verifies the dump-grants plus restore-only platform cleanup procedure, including the expanded column/evidence/ingestion inventory; it does not verify hosted-target mode. Phase 4 has not started.
@@ -35,6 +44,7 @@ The locked pricing/rebate migration and local-target restore are **verified in [
 5. Install and verify `btree_gist` in the target's existing `extensions` schema, then restore owned roles and the complete `public` schema dump including its GRANT statements with `ON_ERROR_STOP=1`. Capture the after-schema function ACL checkpoint. Do not apply migration files to this restored schema.
 6. Run `scripts/restore-platform-acl-cleanup.sql` with `ON_ERROR_STOP=1`. This idempotent restore-only script removes only PUBLIC/anon/authenticated/service_role table, column, sequence, function and default privileges for application owners. It contains no function allowlist and grants nothing. Running it after schema restore also removes ACLs inherited from target defaults during object creation. All intended application grants come from the dump. The warning gate fails on ineffective privilege statements. Capture the after-cleanup checkpoint and require all application function grants to be unchanged.
 7. Prepare synthetic `auth.users` rows for only the referenced UUIDs, without source emails, password hashes or secrets. Restore only application data with `ON_ERROR_STOP=1`, then capture the after-data ACL checkpoint.
+7a. Team sharing S3: run `scripts/restore-storage-objects.sql` with `ON_ERROR_STOP=1` after the data restore. Dumps exclude the Supabase-managed `storage` schema, so this idempotent script recreates the private `relay-packs` bucket and its two policies, which call `rebatehq_storage.relay_storage_allowed` (restored from the dump with schema `rebatehq_storage`). A real restore needs the same step.
 8. Compare source/target role attributes and memberships; full table/schema/function ACLs and metadata; inventory, per-table/per-tenant counts; auth IDs; and sentinel hash. Keep every section strict. Verify the sentinel, create the restricted app login, verify runtime-role/no-context RLS, and run the complete restore-mode database suite twice (91 planned = 91 run each time for locked Chunk 2B) with unchanged row counts.
 
 For a manual check against a prepared disposable target, the relevant project commands are:
@@ -132,3 +142,30 @@ suite twice with no row-count residue (fresh CI suite: **152** checks). The new
 migration stays pending until CI and the user's manually triggered local-target
 Restore Drill both pass. Hosted target, independent protocol review, physical
 crash recovery and operational key-loss recovery remain unverified.
+
+## Team sharing S3 restore additions — verified in local Restore Drill #25
+
+Verified 25 November 2026 in the user-run [Restore Drill #25](https://github.com/Adityapawar5105/rebatehq/actions/runs/45557077582) on `c36bda4` (local target): the three schemas were dumped, step 7a re-created the bucket and both policies on the fresh target, and the 155-check restore plan passed twice. A hosted-target restore of Storage objects remains unverified.
+
+Migration `20261126120000_sharing_s3_storage.sql` adds schema `rebatehq_storage`, which holds one SECURITY DEFINER function,
+`relay_storage_allowed(text,boolean)`. Only `authenticated` may use it, and the Data API does not expose the schema.
+It also adds the private `relay-packs` bucket and two `storage.objects` policies (read, insert).
+
+- The dump allowlist is now `public,rebatehq_private,rebatehq_storage` (`scripts/restore-dump-scope.mjs`). The equivalence check compares
+  the three schema ACLs and the function ACLs of `public` and `rebatehq_storage`.
+- The bucket row and policies live in `storage`, which is never dumped. The drill re-applies them with
+  `scripts/restore-storage-objects.sql` (step 7a) before pgTAP, whose S3 checks run in restore mode too.
+- Encrypted pack chunks (Storage objects) are not restored. After a restore, a publisher opens Settings › Team and roles and
+  presses **Publish now**, or rotates keys, which publishes a fresh copy for every holder. Pack-version rows restored without their
+  chunks fail the manifest check on download and are never applied.
+
+## Team sharing S4 restore additions — verified in local Restore Drill #27
+
+Verified 25 November 2026 in the user-run [Restore Drill #27](https://github.com/Adityapawar5105/rebatehq/actions/runs/45652954657) on `853628d`. Step 7a re-created the Realtime doorbell policy on the fresh target, and the 158-check restore plan passed twice.
+
+Migration `20261127120000_sharing_s4_doorbell.sql` adds:
+- the doorbell trigger on `relay_pack_version` (public schema, dumped);
+- `rebatehq_storage.relay_channel_allowed` (dumped with that schema);
+- one SELECT policy on `realtime.messages`, which is never dumped.
+
+Step 7a (`scripts/restore-storage-objects.sql`) re-applies the policy where Realtime has created its table. Without it, joins fail closed and devices still receive on the 60-second poll.

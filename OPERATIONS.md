@@ -1,14 +1,15 @@
 # RebateHQ operations
 
-Rewritten on 21 November 2026 (roadmap 13.5) for the system as it runs now. The earlier chronological log, chunk by chunk from Phase 1, is kept unchanged in [docs/evidence/OPERATIONS_HISTORY.md](docs/evidence/OPERATIONS_HISTORY.md).
+Rewritten on 21 November 2026 (roadmap 13.5) for the system as it runs now; numbers refreshed on 26 November 2026 (review R1). The earlier chronological log, chunk by chunk from Phase 1, is kept unchanged in [docs/evidence/OPERATIONS_HISTORY.md](docs/evidence/OPERATIONS_HISTORY.md).
 
 ## What runs where
 
 | Part | Where | Holds |
 |---|---|---|
-| The app (Next.js) | Netlify, built from `main` | No business data. Server routes cover sign-in, workspaces and invites, licences and devices, the ciphertext relay, opt-in benchmarks and the operator subscriptions view |
-| Control plane (Supabase Postgres and Auth) | `rebatehq-staging` today; production is a separate project (not set up yet) | Identity, workspaces and memberships, licences, seats and devices, the relay's encrypted events, pseudonymous benchmark rows, the audit trail. 14 locked migrations; 13 control-plane tables |
-| Each user's vault | That user's browser (DuckDB-Wasm in a Web Worker, encrypted snapshots in OPFS) | All prices, costs, invoices, rules, quotes and reports. The server never receives them; **we cannot restore a vault for a customer**: only their own encrypted backup can |
+| The app (Next.js) | Vercel, built from `main` (since 28 Nov 2026, [VERCEL_DEPLOYMENT.md](VERCEL_DEPLOYMENT.md)); the old Netlify site is a rollback | No business data. Server routes cover sign-in, workspaces and invites, licences and devices, the ciphertext relay (including `/api/relay?mode=token`, which hands the signed-in person's own session token to the vault worker), opt-in benchmarks and the operator subscriptions view |
+| Control plane (Supabase Postgres and Auth) | `rebatehq-staging`, and `rebatehq-production` (set up 28 Nov 2026, not yet used by the app; [PRODUCTION_SETUP.md](PRODUCTION_SETUP.md)) | Identity, workspaces and memberships, licences, seats and devices, the relay's encrypted events, wrapped pack keys and signed pack versions, pseudonymous benchmark rows, the audit trail. 20 locked migrations, applied to both projects; 15 control-plane tables |
+| Team sharing storage (Supabase Storage and Realtime) | The private `relay-packs` bucket, and one Realtime channel per pack | With sharing on, encrypted copies of the shared prices, items, customers, guardrails and (for roles with cost) costs, as AES-GCM chunks. The server cannot read them. A channel carries only a pack version number. The worker calls both directly with the person's own session token |
+| Each user's vault | That user's browser (DuckDB-Wasm in a Web Worker, encrypted snapshots in OPFS) | All prices, costs, invoices, rules, quotes and reports. The server never receives them in readable form (shared packs arrive only as ciphertext, above); **we cannot restore a vault for a customer**: only their own encrypted backup can |
 
 The retired server business routes answer with a fixed 410 (decision D12). The legacy business pages and their switch were removed in roadmap 13.3.
 
@@ -17,8 +18,8 @@ The retired server business routes answer with a fixed 410 (decision D12). The l
 | | Address | Notes |
 |---|---|---|
 | Local | `http://localhost:3000` | `pnpm dev` (or `next dev --webpack` in a git worktree); `.env.local` from `.env.example`. `VAULT_LAB_ENABLED=true` opens `/lab/vault` without sign-in, for the browser gate only |
-| Staging | https://rebatehq.netlify.app | Production deploy of `main`; PR previews behind the Netlify team login. Supabase `rebatehq-staging`. See [NETLIFY_DEPLOYMENT.md](NETLIFY_DEPLOYMENT.md) |
-| Production | not yet | Needs the final web address first (decision D3): a vault is tied to the address it was created on. Then a separate Supabase project, Netlify site, Resend (or SMTP) sender and Upstash limiter; nothing is shared with staging |
+| Staging | https://app.rebatehq.app | Vercel Hobby, production deploy of `main` (since 28 Nov 2026; [VERCEL_DEPLOYMENT.md](VERCEL_DEPLOYMENT.md)). Also https://rebatehq.vercel.app. Supabase `rebatehq-staging`. Vercel Pro is needed before the first pilot customer. The old Netlify site (https://rebatehq.netlify.app, [NETLIFY_DEPLOYMENT.md](NETLIFY_DEPLOYMENT.md)) is kept as a rollback for a week |
+| Production | https://app.rebatehq.app (chosen 28 Nov 2026, decision D3; still serving staging) | Supabase `rebatehq-production` is set up with all 20 migrations, its own keys and the restricted `rebatehq_runtime_login` ([PRODUCTION_SETUP.md](PRODUCTION_SETUP.md)). Still needed: the app switched to it with its own Vercel values and Upstash limiter, staging moved to `staging.rebatehq.app`, a Resend sender, and Pro plans before the first pilot. Nothing is shared with staging |
 
 ## Configuration
 
@@ -26,17 +27,18 @@ Server settings live in the hosting provider's environment, never in git. `.env.
 
 - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `APP_BASE_URL`.
 - `APP_DATABASE_URL`: the restricted `rebatehq_app_login` (NOSUPERUSER, NOBYPASSRLS), never the postgres or service-role credentials. `SEED_DATABASE_URL` is for operator scripts only.
-- `ACTOR_SIGNING_SECRET`, `LICENCE_SIGNING_KEY` (server only) and `NEXT_PUBLIC_LICENCE_VERIFY_KEY` (public): generate with `node scripts/control-plane-keys.mjs`; keep the private parts in the secret manager.
-- `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`: required in production; sign-in, invite and workspace routes refuse to run without them. The limiter keys on Netlify's client address (`x-nf-client-connection-ip`, then the last `x-forwarded-for` hop; audit B-9).
+- `ACTOR_SIGNING_SECRET`, `LICENCE_SIGNING_KEY` (server only) and `NEXT_PUBLIC_LICENCE_VERIFY_KEY` (public): generate with `node scripts/control-plane-keys.mjs --install` (writes `.env.local`) or `--ci-env`; keep the private parts in the secret manager.
+- `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`: required in production; sign-in, invite and workspace routes refuse to run without them. The limiter keys on the platform's client address (`lib/db.ts` `clientIp`; audit B-9). On Netlify: `x-nf-client-connection-ip`, then `x-real-ip`, then the last `x-forwarded-for` hop. On Vercel (`VERCEL=1`): `x-real-ip`, then `x-vercel-forwarded-for`, and never the Netlify header. Neither platform's live headers are verified yet.
+- `PG_POOL_MAX` (optional, default 4): database connections per server instance.
 - `RESEND_API_KEY` and `EMAIL_FROM` for invites; Supabase Auth sends sign-in links through its own SMTP setting (roadmap 0.6: a dedicated sender is still to be configured).
 - Feature switches, off by default: `RELAY_ENABLED` (ciphertext sharing), `BENCHMARKS_ENABLED` with `BENCH_PSEUDONYM_KEY`, `VAULT_LAB_ENABLED` (never in a deployment), `DEV_IMPERSONATION_ENABLED` (development only).
 
 ## Releasing a change
 
-1. Every change goes through a pull request. The `verify` job in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) must pass before merging: typecheck, unit tests, the high/critical dependency audit, migration hashes, pgTAP on a clean local Supabase, the authenticated Chromium privacy gate with the relay gate, and the Firefox lab gate. Netlify's own checks are not enough.
+1. Every change goes through a pull request. The `verify` job in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) must pass before merging: typecheck, unit tests, the high/critical dependency audit, migration hashes, pgTAP on a clean local Supabase, the authenticated Chromium privacy gate with the relay gate, the invite → accept → device approval gate (review R3) and a pass with the relay off, and the Firefox lab gate. Netlify's own checks are not enough.
 2. Merging to `main` deploys to staging. The same `verify` job runs on `main`; a red run there is investigated before the next merge.
 3. A Supabase migration follows [MIGRATION_RULES.md](MIGRATION_RULES.md): CI passes, then the user-run Restore Drill passes, then the migration is locked in `migrations.lock`. Applied migrations are never edited.
-4. A local vault schema change is a new versioned step in `lib/vault/schema.ts` (forward-only; the committed v1 fixture must still open). The vault is v22.
+4. A local vault schema change is a new versioned step in `lib/vault/schema.ts` (forward-only; the committed v1 fixture must still open). The vault is v25 (69 tables).
 
 ## Backups and restore
 
@@ -48,10 +50,18 @@ Server settings live in the hosting provider's environment, never in git. `.env.
 | Situation | What to do |
 |---|---|
 | Forgotten passphrase | There is no recovery. On the lock screen, "Forgot your passphrase?" → "Start again on this device" deletes this device's vault; then "Restore encrypted backup" with a backup made under the old passphrase |
-| New computer or browser | Sign in there; the Owner approves the device under Account › Licence, seats and devices (a "devices waiting" badge shows on Settings). Then restore a backup |
-| Lost or stolen device | The Owner revokes it under Account › Licence, seats and devices. If sharing is set up, an administrator rotates the workspace key so the device cannot read new items |
+| New computer or browser | Sign in there; the Owner approves the device under Settings › Licence, seats and devices (a "devices waiting" badge shows on Settings). Then restore a backup |
+| Lost or stolen device | The Owner revokes it under Settings › Licence, seats and devices. If sharing is set up, an administrator rotates the workspace key so the device cannot read new items |
 | Licence offline or read-only | A server error keeps the saved licence inside its offline allowance; only a refusal or bad signature makes the vault read-only. Check the licence and device rows (operator view below) |
-| Customer leaves | The Owner uses Account › Workspace › Disable workspace. The workspace's control-plane rows stay until removed: `scripts/purge-deleted-tenants.ts` is **suspended** (it stops at its first line). Before it is switched back on, a pgTAP test must prove that deleting a tenant cascades to its control-plane rows and keeps the audit rows, and the Restore Drill must pass with it (Phase 16 audit, 22 Nov 2026). Vault data on their devices is theirs to delete |
+| Customer leaves | The Owner uses Settings › Workspace › Disable workspace. The workspace's control-plane rows and its encrypted pack chunks are kept 30 days, then removed by the operator (review R3): run `scripts/purge-deleted-tenants.ts` as a dry run, then `CONFIRM_TENANT_PURGE=YES ... --apply` with `SEED_DATABASE_URL`, `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SECRET_KEY` on the operator machine only. It deletes the workspace's `relay-packs` objects through the Storage API, checks none are left, then calls `rebatehq_private.purge_deleted_tenant`, which removes its rows from all 14 tenant tables children first and keeps the audit log. It refuses a workspace deleted less than 30 days ago. Usable once migration `20261130120000_r3_tenant_purge.sql` is applied to the target. Vault data on their devices is theirs to delete |
+
+## Contact addresses and monitoring (review R3, 28 Nov 2026)
+
+- **support@rebatehq.app** and **security@rebatehq.app** forward to the owner's inbox through Cloudflare Email Routing (free). Its MX, SPF and DKIM records sit on the apex `rebatehq.app`; a sending service such as Resend uses its own subdomain and DKIM name, so the two do not clash.
+- **`/.well-known/security.txt`** names security@rebatehq.app (RFC 9116). Renew its `Expires` date before 28 Nov 2027.
+- **Uptime:** `.github/workflows/uptime.yml` loads `/api/health` and `/login` on app.rebatehq.app every 30 minutes from GitHub's runners (three tries each). A failure opens or comments on one issue labelled `uptime`, and GitHub's issue notification is the alert; the next good run closes it. It checks that the app answers, not the database: a database outage shows as sign-in errors and in Vercel's function logs.
+- **After each deploy:** `.github/workflows/smoke.yml` runs on every push to `main` (or by hand). Vercel does not report deployments to GitHub here, so it waits until `/api/health` names the pushed commit (`commit`, from `VERCEL_GIT_COMMIT_SHA`), for up to 20 minutes; a build that never goes live fails it. It checks the health route, the sign-in page and its CSP (nonce, `frame-ancestors 'none'`, no `unsafe-eval` or inline scripts), COOP and COEP, HSTS, the vault worker and DuckDB engine files with their content types, the retired `/api/quotes` (410) and a missing page (404). A failure opens one issue labelled `deploy-smoke`; the next good run closes it.
+- **Error tracking** with an account (Sentry or similar) is not set up yet. Until then, server errors are only in Vercel's runtime logs, which Hobby keeps for a short time.
 
 ## Incidents and secrets
 

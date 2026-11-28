@@ -13,6 +13,7 @@ import { scrollToHeading } from "./scroll";
 import type { SampleState } from "@/lib/studio/playground";
 import styles from "./vault.module.css";
 import hs from "./home.module.css";
+import { useSharedLock } from "./sharedLock";
 import ui from "@/components/ui/ui.module.css";
 const money = (cents: string) => fmt.currency(cents);
 
@@ -37,9 +38,9 @@ function workLists(home: HomeData, quotes: QuoteSummary[], runs: Run[], userId: 
   if (opens("Pricing")) for (const r of runs) action.push({ id: "run:" + r.id, icon: "tag", title: r.rule ? t("home.work.preview", { rule: r.rule }) : t("home.work.previewUnnamed"), subtitle: t("home.work.previewRows", { count: Number(r.affected) }), // Only the named Pricing Owner approves price changes; everyone else sees that the preview is waiting on them.
     badge: t(approver ? "home.badge.toApprove" : "home.badge.awaiting"), tone: approver ? "warn" : "info", href: "#pricing-rules", at: r.at || null });
   if (opens("Data Hub")) {
-    if (home.openFixLater && home.openFixLater !== "0") action.push({ id: "fix", icon: "inbox", title: t("home.rejectedRowsInFix"), subtitle: t("home.work.rows", { count: Number(home.openFixLater) }), badge: t("home.badge.toFix"), tone: "warn", href: "#data-hub", anchor: "fix-heading", at: null });
-    if (home.openRecon && home.openRecon !== "0") action.push({ id: "recon", icon: "report", title: t("home.openReconciliationDifferences"), subtitle: t("home.work.open", { count: Number(home.openRecon) }), badge: t("home.badge.review"), tone: "info", href: "#data-hub", anchor: "recon-heading", at: null });
-    if (home.margin && home.margin.uncostedLines !== "0") action.push({ id: "uncosted", icon: "alert", title: t("home.linesWithoutCost"), subtitle: t("home.work.rows", { count: Number(home.margin.uncostedLines) }), badge: t("home.badge.toFix"), tone: "warn", href: "#data-hub", anchor: "basis-heading", at: null });
+    if (home.openFixLater && home.openFixLater !== "0") action.push({ id: "fix", icon: "inbox", title: t("home.rejectedRowsInFix"), subtitle: t("home.work.rows", { count: Number(home.openFixLater) }), badge: t("home.badge.toFix"), tone: "warn", href: "#data-hub-fix", anchor: "fix-heading", at: null });
+    if (home.openRecon && home.openRecon !== "0") action.push({ id: "recon", icon: "report", title: t("home.openReconciliationDifferences"), subtitle: t("home.work.open", { count: Number(home.openRecon) }), badge: t("home.badge.review"), tone: "info", href: "#data-hub-fix", anchor: "recon-heading", at: null });
+    if (home.margin && home.margin.uncostedLines !== "0") action.push({ id: "uncosted", icon: "alert", title: t("home.linesWithoutCost"), subtitle: t("home.work.rows", { count: Number(home.margin.uncostedLines) }), badge: t("home.badge.toFix"), tone: "warn", href: "#data-hub-cleanup", anchor: "basis-heading", at: null });
   }
   return { drafts: drafts.sort(newest), action: action.sort(newest) };
 }
@@ -106,6 +107,7 @@ export function CreateNew({ items }: { items: { href: string; label: string; ico
  * on 15 Nov 2026, both at the user's request (blueprint section 22). */
 export function HomeView({ client, userId, version, busy, operation, refresh, onHome, sample, afterWork }: { client: VaultClient; userId: string; version: string; busy: boolean; operation: (f: () => Promise<void>) => Promise<void>; refresh: () => Promise<void>; onHome?: (home: HomeData) => void; sample?: SampleState; /** 8.5: shown directly under the work tabs (the sharing set-up card). */ afterWork?: ReactNode }) {
   const [home, setHome] = useState<HomeData | null>(null), [owner, setOwner] = useState(""), [note, setNote] = useState("");
+  const playLock = useSharedLock()("playgroundLoad");
   const [work, setWork] = useState<{ drafts: WorkItem[]; action: WorkItem[] } | null>(null);
   const load = async () => setHome(await client.call("home", {}));
   useEffect(() => { let on = true; void client.call("home", {}).then(h => { if (on) setHome(h); }).catch(() => { if (on) setNote(msg("home.couldNotLoadHome")); }); return () => { on = false; }; }, [client, version]);
@@ -135,14 +137,14 @@ export function HomeView({ client, userId, version, busy, operation, refresh, on
       <Field label={t("home.pricingOwnerName")}><input value={owner} maxLength={160} onChange={e => setOwner(e.target.value)}/></Field>
       <Button variant="primary" disabled={busy || !owner.trim()} onClick={() => void operation(async () => { await client.call("pricingOwner", { name: owner, userId, backupDays: 7 }); setOwner(""); await load(); await refresh(); })}>{t("home.nameMeAsPricing")}</Button>
     </Notice>}
-    {sample === "empty" && has("data") && dataHub && <StartCard busy={busy} onPlayground={() => void operation(async () => { await client.call("playgroundLoad", {}); await refresh(); })}/>}
+    {sample === "empty" && has("data") && dataHub && <StartCard busy={busy || !!playLock} onPlayground={() => void operation(async () => { await client.call("playgroundLoad", {}); await refresh(); })}/>}
     {work ? <WorkTabs key={version} drafts={work.drafts} action={work.action}/> : <Card aria-busy="true"><Skeleton lines={3}/></Card>}
     {afterWork}
     {has('cost')&&<HomeMonitor client={client} version={version} sample={sample}/>}
     <Card headingId="role-view-heading" title={t("home.whatMattersForYour")} data-testid="role-view">
       <Grid min={190}>
         {home.margin && <>
-          <StatTile wide icon="coins" label={<Term id="netPocket">{t("home.netPocket")}</Term>} value={money(home.margin.netPocket)}/>
+          <StatTile wide icon="coins" label={<Term id="netPocket">{t("home.netPocket")}</Term>} value={money(home.margin.netPocket)} hint={t("home.periodLines", { count: Number(home.margin.lines) })}/>
           <StatTile wide icon="trend" tone="ok" label={<Term id="pocketMargin">{t("home.pocketMargin")}</Term>} value={money(home.margin.margin)} hint={fmt.percent(home.margin.rate)} valueProps={{ "data-testid": "home-margin" }}/>
           {!dataHub && <StatTile icon="alert" tone={home.margin.uncostedLines === "0" ? undefined : "warn"} label={t("home.linesWithoutCost")} value={fmt.int(home.margin.uncostedLines)}/>}
         </>}

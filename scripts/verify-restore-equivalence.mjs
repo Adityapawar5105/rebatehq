@@ -54,10 +54,12 @@ export const controlEvidenceSql=`
 export const relayEvidenceSql=`SELECT 'relay_device_key'::text AS table_name,md5(COALESCE(string_agg(((to_jsonb(t)-'signed_at'-'received_at')||jsonb_build_object('signed_at_utc',to_char((to_jsonb(t)->>'signed_at')::timestamptz AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),'received_at_utc',to_char(t.received_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')))::text,'|' ORDER BY tenant_id,id),'')) AS content_hash FROM public.relay_device_key t
  UNION ALL SELECT 'relay_epoch',md5(COALESCE(string_agg(((to_jsonb(t)-'signed_at'-'received_at')||jsonb_build_object('signed_at_utc',to_char((to_jsonb(t)->>'signed_at')::timestamptz AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),'received_at_utc',to_char(t.received_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')))::text,'|' ORDER BY tenant_id,id),'')) FROM public.relay_epoch t
  UNION ALL SELECT 'relay_key_wrap',md5(COALESCE(string_agg(((to_jsonb(t)-'signed_at'-'received_at')||jsonb_build_object('signed_at_utc',to_char((to_jsonb(t)->>'signed_at')::timestamptz AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),'received_at_utc',to_char(t.received_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')))::text,'|' ORDER BY tenant_id,id),'')) FROM public.relay_key_wrap t
- UNION ALL SELECT 'relay_event',md5(COALESCE(string_agg(((to_jsonb(t)-'signed_at'-'received_at')||jsonb_build_object('signed_at_utc',to_char((to_jsonb(t)->>'signed_at')::timestamptz AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),'received_at_utc',to_char(t.received_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')))::text,'|' ORDER BY tenant_id,id),'')) FROM public.relay_event t ORDER BY table_name`;
+ UNION ALL SELECT 'relay_event',md5(COALESCE(string_agg(((to_jsonb(t)-'signed_at'-'received_at')||jsonb_build_object('signed_at_utc',to_char((to_jsonb(t)->>'signed_at')::timestamptz AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),'received_at_utc',to_char(t.received_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')))::text,'|' ORDER BY tenant_id,id),'')) FROM public.relay_event t
+ UNION ALL SELECT 'relay_pack_wrap',md5(COALESCE(string_agg(((to_jsonb(t)-'signed_at'-'received_at')||jsonb_build_object('signed_at_utc',to_char((to_jsonb(t)->>'signed_at')::timestamptz AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),'received_at_utc',to_char(t.received_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')))::text,'|' ORDER BY tenant_id,id),'')) FROM public.relay_pack_wrap t
+ UNION ALL SELECT 'relay_pack_version',md5(COALESCE(string_agg(((to_jsonb(t)-'signed_at'-'received_at')||jsonb_build_object('signed_at_utc',to_char((to_jsonb(t)->>'signed_at')::timestamptz AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),'received_at_utc',to_char(t.received_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')))::text,'|' ORDER BY tenant_id,id),'')) FROM public.relay_pack_version t ORDER BY table_name`;
 export function assertRelayEvidenceEqual(source,restored){
- assert.equal(source?.length,4,'Source relay content inventory must cover four tables.');
- assert.equal(restored?.length,4,'Restored relay content inventory must cover four tables.');
+ assert.equal(source?.length,6,'Source relay content inventory must cover six tables.');
+ assert.equal(restored?.length,6,'Restored relay content inventory must cover six tables.');
  assert.deepEqual(restored,source,'Relay ciphertext/public-key/signature/metadata content hashes differ.');return true;
 }
 export function compareApplicationTableAcls(sourceTables, restoredTables) {
@@ -250,7 +252,7 @@ const publicFunctionAclSql = `
   LEFT JOIN LATERAL aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) acl ON true
   LEFT JOIN pg_roles grantor ON grantor.oid=acl.grantor
   LEFT JOIN pg_roles grantee ON grantee.oid=acl.grantee
-  WHERE n.nspname='public'
+  WHERE n.nspname IN ('public','rebatehq_storage')
   GROUP BY p.oid,n.nspname,p.proname,p.prosecdef,p.proconfig,owner.rolname
   ORDER BY p.oid::regprocedure::text
 `;
@@ -265,7 +267,7 @@ const schemaAclSql = `
   LEFT JOIN LATERAL aclexplode(COALESCE(n.nspacl,acldefault('n',n.nspowner))) acl ON true
   LEFT JOIN pg_roles grantor ON grantor.oid=acl.grantor
   LEFT JOIN pg_roles grantee ON grantee.oid=acl.grantee
-  WHERE n.nspname IN ('public','rebatehq_private')
+  WHERE n.nspname IN ('public','rebatehq_private','rebatehq_storage')
   GROUP BY n.oid,n.nspname,owner.rolname ORDER BY n.nspname
 `;
 
@@ -318,7 +320,7 @@ async function snapshot(pool, applicationTableNames, authUserIds) {
   const schemas = (await pool.query(schemaAclSql)).rows;
   const defaultPrivileges = (await pool.query(defaultPrivilegesSql)).rows;
   assert.equal(applicationTables.length, applicationTableNames.length, "Application table ACL inventory is incomplete.");
-  assert.equal(schemas.length, 2, "The application-owned schema ACL inventory must contain public and rebatehq_private exactly once.");
+  assert.equal(schemas.length, 3, "The application-owned schema ACL inventory must contain public, rebatehq_private and rebatehq_storage exactly once.");
 
   const applicationRows = {};
   const tenantRowCounts = {};
@@ -335,8 +337,8 @@ async function snapshot(pool, applicationTableNames, authUserIds) {
   const authUserCount = authUserIds.length
     ? Number((await pool.query("SELECT count(*)::int AS count FROM auth.users WHERE id=ANY($1::uuid[])", [authUserIds])).rows[0].count)
     : 0;
-  assert.ok(Object.keys(tenantRowCounts).length >= 13,
-    `Restore equivalence found only ${Object.keys(tenantRowCounts).length} tenant tables; expected at least 13 after Chunk 8R.`);
+  assert.ok(Object.keys(tenantRowCounts).length >= 15,
+    `Restore equivalence found only ${Object.keys(tenantRowCounts).length} tenant tables; expected at least 15 after team sharing S2.`);
   assert.equal(authUserCount, authUserIds.length, "A referenced auth.users ID is missing from the source or restored target.");
   const sentinelResult = await pool.query(`
     SELECT l.tenant_id::text,l.id::text,md5(jsonb_build_object(
@@ -376,8 +378,8 @@ async function main() {
   if (!databaseUrl) throw new Error(`${mode === "--snapshot" ? "RESTORE_TEST_SOURCE_DATABASE_URL" : "RESTORE_TEST_TARGET_DATABASE_URL"} is required.`);
   const inventory = JSON.parse(readFileSync(inventoryPath, "utf8"));
   assert.deepEqual(inventory.applicationSchemas, [...APPLICATION_SCHEMAS], "Restore equivalence only accepts the reviewed public application schema allowlist.");
-  assert.ok(Array.isArray(inventory.schemaTables) && inventory.schemaTables.filter(t=>t.schema==='public').length >= 13,
-    `Dump inventory contains ${inventory.schemaTables?.length ?? 0} application tables; expected at least 13 after Chunk 8R.`);
+  assert.ok(Array.isArray(inventory.schemaTables) && inventory.schemaTables.filter(t=>t.schema==='public').length >= 15,
+    `Dump inventory contains ${inventory.schemaTables?.length ?? 0} application tables; expected at least 15 after team sharing S2.`);
   const applicationTableNames = inventory.schemaTables.filter(t=>t.schema==='public').map(item => {
     assert.equal(item.schema, "public", `Unexpected non-application table ${item.schema}.${item.table}.`);
     return item.table;

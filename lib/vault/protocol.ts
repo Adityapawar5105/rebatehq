@@ -24,7 +24,9 @@ import type { LineInput, PricePoint, QuoteSummary, QuoteView } from "../quotes/q
 export type Tier = "starter" | "professional" | "scale";
 export type Scope = { userId: string; tenantId: string };
 /** What the signed-in person may do in this vault. Computed in the worker; the UI only mirrors it. */
-export type Access = { role: RoleId; roleLabel: string; assigned: boolean; viewAs: RoleId | null; caps: Cap[]; sections: string[]; ownerNamed: boolean };
+export type Access = { role: RoleId; roleLabel: string; assigned: boolean; viewAs: RoleId | null; caps: Cap[]; sections: string[]; ownerNamed: boolean;
+  /** Team sharing S3c: the packs this receiving seat holds read-only, with each publisher (lib/sharing/governed.ts). */
+  shared?: import("../sharing/governed").SharedLock };
 /** Roadmap 9.2: the vault's state as one value, decided in the worker (the older flags stay beside it). In order of
  *  precedence: no vault on this device, locked, read-only licence, unsaved changes, preparing the first change, ready. */
 export type VaultPhase = "none" | "locked" | "readOnly" | "unsaved" | "preparing" | "ready";
@@ -41,6 +43,8 @@ export type VaultStatus = {
   writable: boolean; preparing: boolean;
   lines: string; products: string; customers: string; auditEntries: string;
   currency: string; schemaVersion: string; generation: string; tier: Tier; lastSaved: string | null;
+  /** Unlocked only: the last saved snapshot's size against the 512 MiB limit; near from 85% (review flaw 11). */
+  size?: { bytes: string; limit: string; near: boolean };
   /** Unlocked only: whether the vault holds no files, only the Playground's sample files, both, or real files only. */
   sample?: import("../studio/playground").SampleState;
   /** cost and margin are null for roles that may not see cost: the worker never selects them. */
@@ -48,7 +52,10 @@ export type VaultStatus = {
   access?: Access;
 };
 export type Person = { userId: string; name: string; role: RoleId; roleLabel: string; assignedAt: string; you: boolean };
-export type RoleList = { people: Person[]; you: Access; pricingOwner: string | null; canManage: boolean };
+/** Team sharing on this vault, for Team and roles: whether this device joined, whether role edits are an unsigned Owner
+ *  draft (signed at the next key rotation), and the packs each person receives under that grid (null with no grid). */
+export type RoleSharing = { joined: boolean; canSign: boolean; draft: boolean; receives: Record<string, string[]> | null };
+export type RoleList = { people: Person[]; you: Access; pricingOwner: string | null; canManage: boolean; sharing: RoleSharing };
 export type HomeData = {
   access: Access; checklist: Checklist; pricingOwner: string | null; guardrails: string;
   /** The caller's own display name from Team and roles (or the Pricing Owner name if that is them), for the Home greeting. */
@@ -118,6 +125,7 @@ export type Commands = {
   priceLetter:{id:string;locale:import("../i18n/core").Locale};
   relayView:Record<string,never>;relayRegister:Record<string,never>;relayJoin:{fingerprint:string};relayRotate:{confirmations:{deviceId:string;fingerprint:string}[]};relaySync:Record<string,never>;
   relayShare:{input:Omit<ShareInput,'amountMinor'>&{amount:string}};relayRequest:{id:string;approvers:string[]};relayDecide:{id:string;decision:'approve'|'reject'};relayComment:{id:string;text:string;mentions:string[]};relayRetry:Record<string,never>;relayDiscard:Record<string,never>;
+  relayThreadOpen:{target:import('../sharing/threads').Target;text:string;mentions:string[];task:import('../sharing/threads').TaskState|null};relayThreadReply:{id:string;text:string;mentions:string[]};relayThreadStatus:{id:string;resolved:boolean};relayThreadTask:{id:string;task:import('../sharing/threads').TaskState};
   home: Record<string, never>;
   checklist: Record<string, never>;
   checklistMark: { step: Step };
@@ -196,6 +204,10 @@ export type Commands = {
   vaultReset: Record<string, never>; passphraseChange: { current: string; next: string };
   quoteDecide: { id: string; decision: "approve" | "reject"; note: string | null }; quoteGet: { id: string }; quoteList: { pendingOnly?: boolean };
   quoteGuidance: { id: string }; quoteCrossSell: { id: string }; relayLocal: Record<string, never>;
+  threadList: { target: { type: import("../sharing/threads").TargetType; ref: string[] } | null }; inboxState: Record<string, never>; inboxSeen: Record<string, never>; activityFeed: Record<string, never>;
+  shareState: Record<string, never>; shareCounts: Record<string, never>; shareExport: { packs: string[]; role: RoleId; name: string };
+  shareImportPreview: { file: Blob; code: string }; shareImport: { file: Blob; code: string };
+  shareGrid: Record<string, never>; shareGridSave: { grid: import("../relay/protocol").Grid }; shareGridDiscard: Record<string, never>; sharePublish: Record<string, never>;
   quoteOutcome: { id: string; input: import("../quotes/winloss").OutcomeInput }; winLoss: import("../quotes/winloss").ReportInput; auditPack: { locale: import("../i18n/core").Locale };
   templateVendors: Record<string, never>; negotiationSheet: { vendor: string; locale: import("../i18n/core").Locale }; rebateAgreement: { id: string; locale: import("../i18n/core").Locale };
   agentState: Record<string, never>; agentRows: { offset?: number; grid?: GridQuery }; agentRun: Record<string, never>; agentMark: { key: string; status: "new" | "read" | "dismissed" };
@@ -210,7 +222,8 @@ export type Commands = {
   reconRebuild: Record<string, never>;
 };
 export type LeaksView = { result: LeakResult; roi: RoiSummary; sample: boolean; recorded: number };
-export type CommitResult = { loaded: string; rejected: string; files: string; cleanup: boolean };
+/** totalsStale (review flaw 16): the rows were imported and saved, but the margin totals could not be rebuilt; the next change rebuilds them. */
+export type CommitResult = { loaded: string; rejected: string; files: string; cleanup: boolean; totalsStale?: boolean };
 export type Results = {
   reportState:Awaited<ReturnType<VaultService["reportState"]>>;
   reportCheck:Awaited<ReturnType<VaultService["reportCheck"]>>;
@@ -227,7 +240,7 @@ export type Results = {
   vendorPpv:Awaited<ReturnType<VaultService["vendorPpv"]>>;
   vendorPpvLines:Awaited<ReturnType<VaultService["vendorPpvLines"]>>;
   simOptions:Awaited<ReturnType<VaultService["simOptions"]>>;
-  relayLocal:Awaited<ReturnType<VaultService["relayLocal"]>>; quoteOutcome:Awaited<ReturnType<VaultService["quoteOutcome"]>>; winLoss:Awaited<ReturnType<VaultService["winLoss"]>>; auditPack:Awaited<ReturnType<VaultService["auditPack"]>>;
+  relayLocal:Awaited<ReturnType<VaultService["relayLocal"]>>; threadList:Awaited<ReturnType<VaultService["threadList"]>>; inboxState:Awaited<ReturnType<VaultService["inboxState"]>>; inboxSeen:Awaited<ReturnType<VaultService["inboxSeen"]>>; activityFeed:Awaited<ReturnType<VaultService["activityFeed"]>>; shareState:Awaited<ReturnType<VaultService["shareState"]>>; shareCounts:Awaited<ReturnType<VaultService["shareCounts"]>>; shareExport:Awaited<ReturnType<VaultService["shareExport"]>>; shareImportPreview:Awaited<ReturnType<VaultService["shareImportPreview"]>>; shareImport:Awaited<ReturnType<VaultService["shareImport"]>>; shareGrid:Awaited<ReturnType<VaultService["shareGrid"]>>; shareGridSave:Awaited<ReturnType<VaultService["shareGridSave"]>>; shareGridDiscard:Awaited<ReturnType<VaultService["shareGridDiscard"]>>; sharePublish:Awaited<ReturnType<VaultService["sharePublish"]>>; quoteOutcome:Awaited<ReturnType<VaultService["quoteOutcome"]>>; winLoss:Awaited<ReturnType<VaultService["winLoss"]>>; auditPack:Awaited<ReturnType<VaultService["auditPack"]>>;
   templateVendors:Awaited<ReturnType<VaultService["templateVendors"]>>; negotiationSheet:Awaited<ReturnType<VaultService["negotiationSheet"]>>; rebateAgreement:Awaited<ReturnType<VaultService["rebateAgreement"]>>;
   agentState:Awaited<ReturnType<VaultService["agentState"]>>; agentRows:Awaited<ReturnType<VaultService["agentRows"]>>; agentRun:Awaited<ReturnType<VaultService["agentRun"]>>; agentMark:Awaited<ReturnType<VaultService["agentMark"]>>;
   agentSettingsSave:Awaited<ReturnType<VaultService["agentSettingsSave"]>>; indexState:Awaited<ReturnType<VaultService["indexState"]>>; indexSkus:Awaited<ReturnType<VaultService["indexSkus"]>>;
@@ -272,7 +285,7 @@ export type Results = {
   pricePlan:Awaited<ReturnType<VaultService["pricePlan"]>>;
   priceRollback:Awaited<ReturnType<VaultService["priceRollback"]>>;
   priceLetter:Awaited<ReturnType<VaultService["priceLetter"]>>;
-  relayView:RelayView;relayRegister:RelayView;relayJoin:RelayView;relayRotate:RelayView;relaySync:RelayView;relayShare:RelayView;relayRequest:RelayView;relayDecide:RelayView;relayComment:RelayView;relayRetry:RelayView;relayDiscard:RelayView;
+  relayView:RelayView;relayRegister:RelayView;relayJoin:RelayView;relayRotate:RelayView;relaySync:RelayView;relayShare:RelayView;relayRequest:RelayView;relayDecide:RelayView;relayComment:RelayView;relayRetry:RelayView;relayDiscard:RelayView;relayThreadOpen:RelayView;relayThreadReply:RelayView;relayThreadStatus:RelayView;relayThreadTask:RelayView;
   capacityUpgrade: VaultStatus;
   licenceSet: VaultStatus;
   search: SearchHit[];
@@ -321,6 +334,8 @@ export type Response = { [K in Action]: { id: string; action: K; result: Results
   | { event: "locking" }
   | { event: "writable" }
   | { event: "agents" }
+  /** Team sharing S4: a background sync applied newer shared data or changed the inbox. */
+  | { event: "relay" }
   | { event: "pickup"; result: import("./folder").PickupResult; name: string | null }
   | { event: "licence"; status:VaultStatus };
 /** Command palette hit: IDs and names only, never cost or price (chunk 7U). */

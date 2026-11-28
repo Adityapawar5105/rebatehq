@@ -41,14 +41,22 @@ import * as pricing from '../pricing/rules';
 import { backupConfig, storeBackupConfig, writeBackup } from './backup';
 import { openMemory, snapshotBytes, closeMemory, makeWritable, readyToWrite, startWarmup, type Engine } from "./engine";
 import { VaultStorage } from "./storage";
-import { decrypt, deriveKey, type Key } from "./crypto";
+import { MAX_VAULT_BYTES, NEAR_VAULT_BYTES, decrypt, deriveKey, type Key } from "./crypto";
+/** Whole MiB, for the size messages. */
+export const mib = (bytes: number) => String(Math.ceil(bytes / (1024 * 1024)));
+/** Ten seconds plus one for every 4 MiB of the last snapshot, at most three minutes (review flaw 11). */
+export const snapshotTimeout = (bytes: number) => Math.min(180_000, 10_000 + Math.ceil(bytes / (4 * 1024 * 1024)) * 1000);
+/** The size line in the status: near from 85% of the limit. */
+export const vaultSize = (bytes: number) => bytes > 0 ? { bytes: String(bytes), limit: String(MAX_VAULT_BYTES), near: bytes >= NEAR_VAULT_BYTES } : undefined;
 import { appendAudit, verifyAudit, GENESIS } from "./audit";
 import { V1_SQL, SCHEMA_VERSION, upgradeSql } from "./schema";
 import { sqlText } from "../spike/exact";
 import { Studio, listSources, loadRecipes, recipeSql, removeSource, type Progress } from "../studio/studio";
 import type { Role, Settings, SettingsPatch } from "../studio/formats";
 import type { ErpProfile, FieldSource } from "../studio/mapper";
-import { dismissSql, fixGroups, fixRows, fixSetSql, recheck } from "../studio/fixlater";
+import { capUsage } from "../studio/load";
+import { fitsLicenceCapacity } from "../licence-policy";
+import { dismissSql, fixGroups, fixRows, fixSetSql, recheck, roleOf } from "../studio/fixlater";
 import { health } from "../studio/health";
 import { PLAYGROUND_PREFIX, SAMPLE_COUNTS_SQL, generatePlayground, sampleState } from "../studio/playground";
 import { AUTO_LOCK_MS, LOCK_WARNING_MS, LEASE_WAIT_MS, VaultError, vaultPhase, type LeaksView, type Scope, type Tier, type VaultStatus } from "./protocol";
@@ -62,29 +70,250 @@ import * as cleanup from "../cleanup/item-master";
 import { basisSql, costBasis, type BasisId } from "../cost/basis";
 import * as setup from "../setup/checklist";
 import * as roles from "../roles/store";
-import { isRole, type Cap, type RoleId } from "../roles/access";
+import { LOCKED_ACTIONS, isRole, type Cap, type RoleId } from "../roles/access";
 import type { Access, CleanupApplied, CleanupMergedAll, CleanupUndone, HomeData, RoleList, SearchHit } from "./protocol";
 import { isLocale, plainText } from "../i18n/core";
 import * as quotes from "../quotes/quotes";
 import * as documents from "../quotes/documents";
-import {RelaySession,emptyRelay,type RelayState} from '../relay/session';
+import {RelaySession,emptyRelay,relayObjects,relayThreads,type RelayState,type RelayView} from '../relay/session';
+import { doorbell, type Doorbell, type DoorbellToken } from '../relay/doorbell';
 import {relayHttp} from '../relay/http';
 import {RelayError} from '../relay/protocol';
 import {minorUnits} from '../spike/exact';
 import { msg } from "../i18n/core";
 import { businessToday } from "./today";
+import * as sharing from "../sharing/packs";
+import * as delta from "../sharing/delta";
+import { newCode, openHandoff, packHash, sealHandoff, type Payload } from "../sharing/handoff";
+import { ROLE_IDS } from "./schema";
+import { capsFor } from "../roles/access";
+import { RECOMMENDED, packsFor, type AnyPack } from "../sharing/catalog";
+import { GOVERNED, lockedPacks } from "../sharing/governed";
+import { holders, inboxFor, visibleTo, TargetSchema, TARGET_PACK, type TargetType } from "../sharing/threads";
+import { COST_PACKS, type AnyPack as SharedPack } from "../sharing/catalog";
+import { GridSchema, type Grid } from "../relay/protocol";
+import { checkGrid, gridBody, gridPublisher } from "../relay/crypto";
 export class VaultService {
   /** v2.6 gap 2: whether this device already has a relay identity, read from the vault only (no network request).
    *  Roadmap 8.4: also whether a send is waiting and when the inbox last synced, so the sharing card can show its status
    *  without opening the inbox. A conflict needs the server's head, so only the opened inbox can report one. */
+  // ---- Team sharing S1: the encrypted hand-off file (SHARING_DESIGN.md; blueprint section 22, item 38) ----------
+  private shareTier(){if(this.licence.tier==='starter')throw new VaultError('LICENCE',msg('share.err.tier'));}
+  /** What this device has received, the price changes its last copy made, and what this person may do. */
+  async shareState(){
+    const e=this.requireEngine(),a=await this.access(),cost=a.caps.includes('cost');
+    const known=(p:string):p is sharing.PackId=>(sharing.PACK_IDS as readonly string[]).includes(p);
+    const books=(await e.conn.query('SELECT pack,version,publisher_name,published_at,received_at,via,rows::VARCHAR AS rows FROM shared_books ORDER BY pack')).toArray()
+      .map(r=>({pack:String(r.pack),version:String(r.version),publisher:String(r.publisher_name),publishedAt:String(r.published_at),receivedAt:String(r.received_at),via:String(r.via),rows:String(r.rows)}))
+      .filter(b=>known(b.pack)&&(cost||!sharing.PACKS[b.pack].cost));
+    const changes=(await e.conn.query('SELECT pack,key,before_value,after_value FROM shared_changes ORDER BY pack,seq LIMIT 200')).toArray()
+      .map(r=>({pack:String(r.pack),key:String(r.key),before:r.before_value===null?null:String(r.before_value),after:r.after_value===null?null:String(r.after_value)}))
+      .filter(c=>known(c.pack)&&!sharing.PACKS[c.pack].cost);
+    // S3: a receiving seat (relay copies, not a publisher) shows shared sections as read-only; a relay copy is stale only when
+    // this device has not synced for a week, not when the publisher simply had nothing new to send.
+    const receiving=!!(await this.receivingPacks()),lastSyncedAt=(await this.relayStateRead()).lastSyncedAt??null;
+    return {books,changes,receiving,lastSyncedAt,tier:this.licence.tier,canExport:a.caps.includes('share')&&this.licence.tier!=='starter',
+      roles:ROLE_IDS.map(role=>({role,locked:!capsFor(role,false).includes('cost')}))};
+  }
+  /** Rows in each pack on this (publishing) device, for the export screen. */
+  async shareCounts(){
+    this.shareTier();const e=this.requireEngine(),out:{pack:sharing.PackId;locked:boolean;rows:string}[]=[];
+    for(const p of sharing.PACK_IDS){let n=0;for(const part of sharing.PACKS[p].parts)n+=Number((await e.conn.query(`SELECT count(*) AS n FROM ${part.table} WHERE ${part.where}`)).toArray()[0].n);out.push({pack:p,locked:sharing.PACKS[p].cost,rows:String(n)});}
+    return out;
+  }
+  /** Export a pack selection for a colleague in the given role. The one-time code is returned once and never stored. */
+  async shareExport(packs:string[],role:RoleId,name:string){
+    this.shareTier();const chosen=sharing.selection(packs);
+    if(!isRole(role))throw new VaultError('SHARE',msg('share.err.role'));
+    const recipient=typeof name==='string'?name.trim().slice(0,160):'';
+    const locked=chosen.filter(p=>!sharing.packAllowed(p,role));
+    if(locked.length)throw new VaultError('SHARE',msg('share.err.locked',{pack:msg(sharing.PACK_LABEL[locked[0]])}));
+    const a=await this.access();if(chosen.some(p=>sharing.PACKS[p].cost)&&!a.caps.includes('cost'))throw new VaultError('FORBIDDEN',msg('share.err.locked',{pack:msg('share.pack.cost')}));
+    const e=this.requireEngine(),data:Payload['packs']={},hashes:Payload['hashes']={};
+    for(const p of chosen){const d=await sharing.readPack(e,p);data[p]=d;hashes[p]=await packHash(d);}
+    const me=(await e.conn.query(`SELECT display_name FROM role_assignments WHERE user_id=${sqlText(this.identity.userId)}`)).toArray()[0];
+    const owner=(await pricing.pricingState(e)).owner;
+    const publisher=me?String(me.display_name):owner?.id===this.identity.userId?owner.name:this.identity.userId;
+    const payload:Payload={v:1,tenant:this.identity.tenantId,currency:await workspaceCurrency(e),id:crypto.randomUUID(),exportedAt:new Date().toISOString(),exportedBy:{userId:this.identity.userId,name:publisher.slice(0,160)},recipient:{role,name:recipient},packs:data,hashes};
+    const code=newCode(),blob=await sealHandoff(payload,code);
+    await this.write('share.exported',{actor:this.identity.userId,id:payload.id,packs:chosen.join(','),role},async()=>{});
+    return {name:`rebatehq-share-${payload.exportedAt.slice(0,10)}.rhqshare`,blob,code,id:payload.id,packs:chosen.map(p=>({pack:p,rows:String(data[p]!.reduce((n,d)=>n+d.rows.length,0))}))};
+  }
+  /** Open a hand-off file and check it against this vault before anything changes. */
+  private async openShare(file:Blob,code:string){
+    this.shareTier();const e=this.requireEngine();
+    if(!(file instanceof Blob))throw new VaultError('SHARE',msg('share.err.notHandoff'));
+    const payload=await openHandoff(file,code,this.identity.tenantId),packs=sharing.PACK_IDS.filter(p=>payload.packs[p]);
+    if(!packs.length)throw new VaultError('SHARE',msg('share.err.damaged'));
+    sharing.selection(packs);
+    if(payload.currency!==await workspaceCurrency(e))throw new VaultError('CURRENCY',msg('share.err.currency',{code:payload.currency}));
+    const a=await this.access();
+    if(packs.some(p=>!sharing.packAllowed(p,payload.recipient.role)))throw new VaultError('SHARE',msg('share.err.damaged'));
+    if(packs.some(p=>sharing.PACKS[p].cost)&&!a.caps.includes('cost'))throw new VaultError('FORBIDDEN',msg('share.err.costNotForYou'));
+    const held=new Map((await e.conn.query('SELECT pack,published_at FROM shared_books')).toArray().map(r=>[String(r.pack),String(r.published_at)]));
+    const older=packs.filter(p=>held.has(p)&&held.get(p)!>payload.exportedAt);
+    return {payload,packs,older};
+  }
+  async shareImportPreview(file:Blob,code:string){
+    const {payload,packs,older}=await this.openShare(file,code);
+    return {id:payload.id,publisher:payload.exportedBy.name,exportedAt:payload.exportedAt,recipientRole:payload.recipient.role,recipientName:payload.recipient.name,
+      packs:packs.map(p=>({pack:p,rows:String(payload.packs[p]!.reduce((n,d)=>n+d.rows.length,0)),older:older.includes(p)}))};
+  }
+  /** Apply every pack in the file in one audited transaction. A copy older than the one already held is refused. */
+  async shareImport(file:Blob,code:string){
+    const {payload,packs,older}=await this.openShare(file,code);
+    if(older.length)throw new VaultError('SHARE',msg('share.err.older'));
+    const changed=await this.applyShared('share.imported',{actor:this.identity.userId,id:payload.id,packs:packs.join(','),from:payload.exportedBy.userId},
+      packs.map(p=>({pack:p,data:payload.packs[p]!,version:payload.id,publisherId:payload.exportedBy.userId,publisherName:payload.exportedBy.name,publishedAt:payload.exportedAt,hash:payload.hashes[p]!})),'file',payload.recipient.role);
+    this.accessCache=null;
+    return {packs:packs.map(p=>({pack:p,rows:String(payload.packs[p]!.reduce((n,d)=>n+d.rows.length,0))})),changed:String(changed),publisher:payload.exportedBy.name,exportedAt:payload.exportedAt,state:await this.shareState()};
+  }
+  /** Apply shared packs in one audited write: governed tables, shared_books (where each came from) and shared_changes. */
+  private async applyShared(action:string,details:Record<string,string>,entries:{pack:sharing.PackId;data:sharing.PackData;version:string;publisherId:string;publisherName:string;publishedAt:string;hash:string;rows?:delta.PackRows}[],via:'file'|'relay',role:string|null){
+    const at=new Date().toISOString();let changed=0;
+    await this.write(action,details,async e=>{
+      for(const x of entries){const p=x.pack;
+        const r=await sharing.applyPack(e,p,x.data);changed+=r.changes.length;
+        await e.conn.query(`DELETE FROM shared_books WHERE pack=${sqlText(p)};INSERT INTO shared_books VALUES(${[p,x.version,x.publisherId,x.publisherName.slice(0,160),x.publishedAt,at,via].map(v=>sqlText(v)).join(',')},${r.rows},${sqlText(x.hash)},${role===null?'NULL':sqlText(role)});DELETE FROM shared_changes WHERE pack=${sqlText(p)};`);
+        for(let i=0;i<r.changes.length;i+=500)await e.conn.query(`INSERT INTO shared_changes VALUES ${r.changes.slice(i,i+500).map((c,j)=>`(${sqlText(p)},${i+j+1},${sqlText(c.key)},${c.before===null?'NULL':sqlText(c.before)},${c.after===null?'NULL':sqlText(c.after)})`).join(',')}`);
+        if(x.rows)await this.savePackRows(e,p,x.rows);
+      }
+      const packs=entries.map(x=>x.pack),lines=Number((await e.conn.query('SELECT count(*) AS n FROM (SELECT 1 FROM sales_lines LIMIT 1)')).toArray()[0].n);
+      // Review R2 (flaw 3.9): shared items count against this vault's capacity like imported ones. Over it, the whole write
+      // rolls back, so a Scale publisher cannot push a Professional seat past the cap its later imports would be refused at.
+      if(packs.includes('items')){const used=await capUsage(e,new Set(),null);if(!fitsLicenceCapacity(this.tier,used.products,BigInt(0)))throw new VaultError('LICENCE',msg('share.overCapacity',{tier:msg(`tier.${this.tier}` as import("../i18n/core").MessageKey)}));}
+      if(lines&&(packs.includes('items')||packs.includes('customers')))await this.financialBody(e);
+      else await e.conn.query('UPDATE vault_meta SET pricing_revision=pricing_revision+1 WHERE id=1');
+    });
+    return changed;
+  }
+  // Team sharing S4: while the app is open and unlocked, the worker's 60-second tick syncs a joined device (the path that
+  // guarantees delivery), and the Realtime doorbell makes it sync at once when a held pack gets a new version. Both run in
+  // the worker's one queue, so they never race a rotate or a publish; they never count as the person being active.
+  private bell: { epoch: string; door: Doorbell } | null = null;
+  private bellToken: { value: DoorbellToken; until: number } | null = null;
+  private lastBackground = 0;
+  /** Review R2: packs a relay receipt refused for this vault's capacity, with when; retried after an hour. */
+  private capacityRefused = new Map<string, number>();
+  /** Review R2 (R26): a publish that failed (a chunk that would not upload) is tried again by the background tick, after
+   *  1 minute, then 2, 4 and so on up to an hour, until one succeeds. Kept in memory: reopening the vault starts again. */
+  private republishAt = 0;
+  private republishWait = 60_000;
+  private ringHook: (() => void) | null = null;
+  /** The worker passes how to queue an immediate sync when the doorbell rings. */
+  onRelayRing(hook: () => void) { this.ringHook = hook; }
+  private stopBell() { this.bell?.door.stop(); this.bell = null; this.bellToken = null; }
+  /** Returns true when the sync applied newer shared data or changed what the inbox shows, so the page refreshes. */
+  async relayBackground(ring = false): Promise<boolean> {
+    if (!this.engine || !this.licence.claims || !this.licence.writable || this.licence.tier === "starter") { this.stopBell(); return false; }
+    const state = await this.relayStateRead();
+    if (!state.epochs.length || !state.identity) { this.stopBell(); return false; }
+    // With the doorbell joined, a slow safety poll is enough; without it, every minute.
+    if (!ring && Date.now() - this.lastBackground < (this.bell?.door.open() ? 595_000 : 55_000)) return false;
+    this.lastBackground = Date.now();
+    const seen = async () => JSON.stringify((await this.requireEngine().conn.query("SELECT pack,version FROM shared_books ORDER BY pack")).toArray().map(r => [String(r.pack), String(r.version)]));
+    const before = await seen(), head = state.head?.sequence ?? "0";
+    this.quiet = true;
+    try {
+      const session = await this.relaySession(new AbortController().signal), view = await session.sync();
+      await this.mirrorGrid(session, view);
+      if (!session.isPublisher()) await this.receiveAll(session, view, true);
+      else if (this.republishAt && Date.now() >= this.republishAt) await this.publishAll(session, false).catch(() => undefined);
+      this.relayListen(session);
+      return before !== await seen() || ((await this.relayStateRead()).head?.sequence ?? "0") !== head;
+    } catch { return false; }
+    finally { this.quiet = false; }
+  }
+  /** Join the channels of the packs this device holds; a new epoch rejoins, because the server checks the key at join. */
+  private watchBell(session: RelaySession, epoch: string) {
+    if (this.bell && this.bell.epoch !== epoch) this.stopBell();
+    const deviceId = this.licence.claims?.device ?? "";
+    if (!this.bell) {
+      const token = async () => {
+        if (!this.bellToken || this.bellToken.until < Date.now() + 120_000) {
+          const t = await relayHttp(deviceId, new AbortController().signal).token!();
+          this.bellToken = { value: t, until: Date.parse(t.expiresAt) || Date.now() + 300_000 };
+        }
+        return this.bellToken.value;
+      };
+      this.bell = { epoch, door: doorbell(this.identity.tenantId, token, () => this.ringHook?.()) };
+    }
+    this.bell.door.watch(session.heldPacks());
+  }
   async relayLocal(){
     const deviceId=this.licence.claims?.device??'',rows=(await this.requireEngine().conn.query('SELECT payload FROM relay_state WHERE id=1')).toArray();
     let identity=false,pending=false,lastSyncedAt:string|null=null;
     try{const state=rows.length?JSON.parse(String(rows[0].payload)) as RelayState:null;identity=!!state?.identity&&state.identity.device.deviceId===deviceId;
       if(identity){pending=!!state!.pending||!!state!.pendingEpoch;lastSyncedAt=typeof state!.lastSyncedAt==='string'?state!.lastSyncedAt:null;}}catch{identity=false;}
-    return {identity,pending,lastSyncedAt};
+    // S4: the doorbell's state (joined channels, rings), for the sync status and for diagnosing a socket that never joins.
+    return {identity,pending,lastSyncedAt,live:this.bell?.door.state()??null};
   }
   async relay(request:Extract<import('./protocol').Request,{action:`relay${string}`}>,signal:AbortSignal){
+    const session=await this.relaySession(signal);
+    const result=await this.relayAction(session,request);
+    await this.mirrorGrid(session,result as RelayView);
+    // Team sharing S3: a key rotation by a publisher re-publishes every pack under the new keys (so nobody removed can
+    // read what follows, and new holders can read it); a sync or join on a receiving seat applies newer packs.
+    if(request.action==='relayRotate'&&session.isPublisher())await this.publishAll(session,true);
+    if((request.action==='relaySync'||request.action==='relayJoin')&&!session.isPublisher())await this.receiveAll(session,result as RelayView);
+    // S4: a device that has just opened, joined, synced or rotated listens at once. Waiting for the first background
+    // poll left up to two minutes in which a publish could only arrive by polling (CI runs 238 to 247 of PR #37).
+    this.relayListen(session);
+    return result;
+  }
+  // ---- Team sharing S5a: threads, tasks, inbox and activity (lib/sharing/threads.ts), read from the local relay log ----
+  /** Which packs this vault role may discuss: a role without cost never opens, replies to, resolves or assigns a thread on
+   *  a cost pack, even on a device that still holds the key. */
+  private async threadGuard(){const cost=(await this.access()).caps.includes('cost');return (pack:SharedPack)=>cost||!COST_PACKS.includes(pack);}
+  private async threadContext(){
+    const state=await this.relayStateRead(),cost=(await this.access()).caps.includes('cost'),epochs=state.epochs.map(e=>e.epoch),last=epochs.at(-1)??null;
+    const threads=relayThreads(state).threads.filter(visibleTo(cost));
+    const names=new Map((await this.requireEngine().conn.query('SELECT user_id,display_name FROM role_assignments')).toArray().map(r=>[String(r.user_id),String(r.display_name)]));
+    const people=[...new Set([...(last?.members.map(m=>m.userId)??[]),...names.keys()])].sort().map(userId=>({userId,name:names.get(userId)??userId}));
+    // Who can be mentioned or assigned on a thread about each pack: the people holding it under the latest epoch.
+    const readers:Partial<Record<string,string[]>>={};
+    if(last)for(const p of new Set(Object.values(TARGET_PACK)))if(cost||!COST_PACKS.includes(p))readers[p]=[...holders(last,p)].sort();
+    return {state,threads,people,readers,joined:!!last,held:Object.keys(state.epochs.at(-1)?.packs??{})};
+  }
+  async threadList(target:{type:TargetType;ref:string[]}|null){
+    const c=await this.threadContext(),key=target?JSON.stringify([target.type,target.ref]):null;
+    const threads=c.threads.filter(t=>!key||JSON.stringify([t.target.type,t.target.ref])===key);
+    return {joined:c.joined,held:c.held,people:c.people,readers:c.readers,threads:threads.slice(0,200)};
+  }
+  async inboxState(){
+    const c=await this.threadContext(),seen=BigInt(c.state.inboxSeen??'0'),items=inboxFor(c.threads,this.identity.userId);
+    const tasks=c.threads.filter(t=>t.task&&!t.task.done).sort((a,b)=>(a.task!.due??'9999')<(b.task!.due??'9999')?-1:(a.task!.due??'9999')>(b.task!.due??'9999')?1:0);
+    return {joined:c.joined,people:c.people,items:items.slice(0,200),unread:String(items.filter(i=>BigInt(i.sequence)>seen).length),tasks:tasks.slice(0,200)};
+  }
+  async inboxSeen(){
+    const state=await this.relayStateRead();if(!state.epochs.length)return this.inboxState();
+    state.inboxSeen=state.head.sequence;
+    await this.write('relay.inbox_seen',{actor:this.identity.userId},async e=>{await e.conn.query(`UPDATE relay_state SET payload=${sqlText(JSON.stringify(state))} WHERE id=1`);});
+    return this.inboxState();
+  }
+  /** Who published, received, approved or commented, and when: this vault's relay log and its shared-data receipts. */
+  async activityFeed(){
+    const c=await this.threadContext(),items:{at:string;who:string;kind:string;label:string;pack:string|null}[]=[];
+    const titles=new Map(relayObjects(c.state).objects.map(o=>[o.id,o.subject.title]));
+    for(const {event:e,content:x} of c.state.entries){
+      if(!x||x.kind==='thread')continue;
+      const label=x.kind==='share'?x.subject.title:titles.get(e.objectId)??'';
+      items.push({at:e.createdAt,who:e.senderUser,kind:x.kind==='decision'?(x.decision==='approve'?'approved':'rejected'):x.kind==='request'?'requested':x.kind==='share'?'shared':'commented',label,pack:null});
+    }
+    for(const t of c.threads)for(const ev of t.events)items.push({at:ev.at,who:ev.author,kind:'thread.'+ev.kind,label:t.target.label,pack:t.pack});
+    const cost=(await this.access()).caps.includes('cost');
+    for(const r of (await this.requireEngine().conn.query("SELECT pack,version,publisher_id,published_at FROM shared_books WHERE via='relay'")).toArray())
+      if(cost||!COST_PACKS.includes(String(r.pack) as SharedPack))items.push({at:String(r.published_at),who:String(r.publisher_id),kind:'published',label:'',pack:String(r.pack)});
+    return {joined:c.joined,people:c.people,items:items.sort((a,b)=>a.at<b.at?1:a.at>b.at?-1:0).slice(0,200)};
+  }
+  /** Join the doorbell for this session's packs when the device has joined sharing and may write; never throws. */
+  private relayListen(session: RelaySession) {
+    try {
+      if (!this.engine || !this.licence.writable || this.licence.tier === "starter" || !session.heldPacks().length) return;
+      void this.relayStateRead().then(state => { if (state.epochs.length && state.identity) this.watchBell(session, state.epochs.at(-1)?.epoch.id ?? ""); }).catch(() => undefined);
+    } catch { /* the poll still delivers */ }
+  }
+  private async relaySession(signal:AbortSignal){
     this.licence.assert();if(this.licence.tier==='starter')throw new VaultError('LICENCE',msg("vault.workspaceSharingRequiresProfessional"));
     const deviceId=this.licence.claims?.device??'';
     if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(deviceId))throw new VaultError('LICENCE',msg("vault.reconnectToVerifyThis"));
@@ -93,12 +322,223 @@ export class VaultService {
     const session=new RelaySession({...this.identity,deviceId},state,relayHttp(deviceId,signal),async(value,stage)=>{
       await this.write('relay.'+stage,{actor:this.identity.userId},async e=>{await e.conn.query(`INSERT INTO relay_state VALUES(1,${sqlText(JSON.stringify(value))}) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload`);});
     },signal);
+    return session;
+  }
+  /** S4b: the rows this vault last published or applied for a pack, key → row per part (see schema V25_SQL). */
+  private async packRows(e:Engine,p:sharing.PackId):Promise<delta.PackRows>{
+    const rows=sharing.PACKS[p].parts.map(()=>new Map<string,string>());
+    for(const r of (await e.conn.query(`SELECT part,row_key,row_json FROM shared_pack_rows WHERE pack=${sqlText(p)}`)).toArray())rows[Number(r.part)]?.set(String(r.row_key),String(r.row_json));
+    return rows;
+  }
+  private async savePackRows(e:Engine,p:sharing.PackId,rows:delta.PackRows){
+    await e.conn.query(`DELETE FROM shared_pack_rows WHERE pack=${sqlText(p)}`);
+    const all=rows.flatMap((m,i)=>[...m].map(([k,v])=>`(${sqlText(p)},${i},${sqlText(k)},${sqlText(v)})`));
+    for(let i=0;i<all.length;i+=500)await e.conn.query(`INSERT INTO shared_pack_rows VALUES ${all.slice(i,i+500).join(',')}`);
+  }
+  /**
+   * Publish the packs this device holds (a publisher only). Team sharing S4b (SHARING_DESIGN.md section 5):
+   * - after a key rotation every pack goes out as a full snapshot, under the new keys. The epoch of each publish is
+   *   recorded, so if that re-publish failed, the next publish still sends full copies of every pack;
+   * - otherwise only packs that changed are sent, so a change to cost alone reaches no device without cost;
+   * - a changed pack goes out as a delta (rows changed, keys removed) unless a snapshot is due: no earlier publish here,
+   *   a week or 50 deltas since the last snapshot, more than a quarter of the pack changed, or another publisher went in
+   *   between (the relay session checks the server's head);
+   * - when nothing changed at all, Publish now sends a fresh full copy of every pack, which is how a seat whose copy
+   *   failed recovers.
+   * The publisher's record is written only once the version and all its chunks are on the server.
+   */
+  private async publishAll(session:RelaySession,rotated:boolean){
+    try { const r = await this.publishAllOnce(session, rotated); this.republishAt = 0; this.republishWait = 60_000; return r; }
+    catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) { this.republishAt = Date.now() + this.republishWait; this.republishWait = Math.min(this.republishWait * 2, 3_600_000); }
+      throw error;
+    }
+  }
+  private async publishAllOnce(session:RelaySession,rotated:boolean){
+    const e=this.requireEngine(),out:{pack:string;version:string;rows:string;kind:'snapshot'|'delta'}[]=[];
+    const plans=[],epoch=session.epochId()??'';
+    for(const p of sharing.PACK_IDS){
+      if(!session.heldPacks().includes(p))continue;
+      const full=await sharing.readPack(e,p),next=delta.toRows(p,full);
+      const row=(await e.conn.query(`SELECT epoch,version,hash,snapshot_version,snapshot_at,deltas_since FROM shared_published WHERE pack=${sqlText(p)}`)).toArray()[0];
+      const last=row?{epoch:String(row.epoch),version:String(row.version),hash:String(row.hash),snapshotVersion:String(row.snapshot_version),snapshotAt:String(row.snapshot_at),deltas:Number(row.deltas_since)}:null;
+      // A pack last published under an earlier epoch (or never) must go in full and must not be skipped.
+      const forced=rotated||!last||last.epoch!==epoch;
+      plans.push({p,full,next,last,forced,d:last&&!forced?await delta.diffPack(p,await this.packRows(e,p),next,last.version):null});
+    }
+    const fresh=plans.every(x=>!x.forced&&x.d&&x.d.size===0);
+    for(const {p,full,next,last,forced,d} of plans){
+      if(!forced&&!fresh&&d&&d.size===0)continue;
+      const snapshot=forced||fresh||!d||delta.needsSnapshot({rotated:forced,last,size:d.size,total:d.total});
+      const r=await session.packPublish(p,full,snapshot?undefined:{data:{kind:'delta',base:d!.base,result:d!.result,parts:d!.parts},baseHash:last!.hash});
+      const snap=r.kind==='snapshot',at=new Date().toISOString();
+      await this.write('share.published',{actor:this.identity.userId,pack:p,version:r.version,kind:r.kind},async w=>{
+        await this.savePackRows(w,p,next);
+        await w.conn.query(`DELETE FROM shared_published WHERE pack=${sqlText(p)};INSERT INTO shared_published VALUES(${[p,r.epoch,r.version,r.hash,snap?r.version:last!.snapshotVersion,snap?at:last!.snapshotAt].map(v=>sqlText(v)).join(',')},${snap?0:last!.deltas+1})`);
+      });
+      out.push({pack:p,version:r.version,rows:r.rows,kind:r.kind});
+    }
+    return {published:out,fresh};
+  }
+  /**
+   * S4b: what one pack's chain gives this vault, rebuilt into full rows. A chain that starts with a delta applies to the
+   * relay copy this vault holds; when that copy is not the delta's base (an upgrade from v24, a file import in between,
+   * a role change) or the rebuilt rows do not match the publisher's digest, the walk starts again from the newest
+   * snapshot, once.
+   */
+  private async receivePack(session:RelaySession,p:sharing.PackId){
+    const e=this.requireEngine();
+    for(let attempt=0;;attempt++){
+      const got=await session.packReceive(p);if(!got)return null;
+      try{
+        let rows:delta.PackRows|null=null;
+        for(const step of got.steps){
+          if(step.kind==='snapshot'){rows=delta.toRows(p,step.data);continue;}
+          if(!rows){
+            const book=(await e.conn.query(`SELECT version,via FROM shared_books WHERE pack=${sqlText(p)}`)).toArray()[0];
+            if(!book||String(book.via)!=='relay'||String(book.version)!==step.data.base)throw new RelayError('CONTENT',msg('share.err.damaged'));
+            rows=await this.packRows(e,p);
+          }
+          rows=await delta.applyDelta(p,rows,step.data);
+        }
+        if(!rows)return null;
+        return {got,rows};
+      }catch(error){
+        if(attempt||!(error instanceof RelayError&&error.code==='CONTENT'))throw error;
+        session.packReset(p);
+      }
+    }
+  }
+  /** On a receiving seat, bring each pack this device holds up to its newest version, verified end to end. */
+  private async receiveAll(session:RelaySession,view:RelayView|undefined,quiet=false){
+    const labels=new Map((view?.devices??[]).map((d:{userId:string;label:string})=>[d.userId,d.label]));
+    // One pack that fails its checks (a chunk missing after a restore or a half-finished publish, or changed bytes) is
+    // skipped without touching the vault; the others still apply, and the person is told to ask for a fresh publish.
+    let failed=0,overCapacity=false;const cost=(await this.access()).caps.includes('cost');
+    for(const p of sharing.PACK_IDS){
+      if(sharing.PACKS[p].cost&&!cost){
+        // S4b: a seat that lost cost (the signed grid changed its role, so it no longer holds the key either) keeps no
+        // cost rows as a delta base.
+        if(Number((await this.requireEngine().conn.query(`SELECT count(*) AS n FROM shared_pack_rows WHERE pack=${sqlText(p)}`)).toArray()[0].n))
+          await this.write('share.base_cleared',{actor:this.identity.userId,pack:p},async w=>{await w.conn.query(`DELETE FROM shared_pack_rows WHERE pack=${sqlText(p)}`);});
+        continue;
+      }
+      if(!session.heldPacks().includes(p))continue;
+      // Review R2: a pack refused for capacity is not downloaded and applied again on every tick; retry after an hour.
+      if((this.capacityRefused.get(p)??0)>Date.now()-3_600_000){overCapacity=true;continue;}
+      let got:Awaited<ReturnType<VaultService['receivePack']>>;
+      // S4: a version whose chunks are still uploading (the doorbell can ring first) is not ready yet, not a failure.
+      try{got=await this.receivePack(session,p);}catch(error){if(error instanceof DOMException&&error.name==='AbortError')throw error;if(!(error instanceof RelayError&&error.code==='NOT_READY'))failed++;continue;}
+      if(!got)continue;
+      const full=delta.toData(p,got.rows),g=got.got;
+      try{await this.applyShared('share.received',{actor:this.identity.userId,pack:p,version:g.version,from:g.sender},[{pack:p,data:full,version:g.version,publisherId:g.sender,publisherName:labels.get(g.sender)??g.sender,publishedAt:g.createdAt,hash:await packHash(full),rows:got.rows}],'relay',null);}
+      catch(error){if(error instanceof VaultError&&error.code==='LICENCE'){this.capacityRefused.set(p,Date.now());overCapacity=true;continue;}throw error;} // over capacity: the other packs still apply
+      this.capacityRefused.delete(p);
+      await session.packMarkApplied(p,g.version,g.head);
+    }
+    this.accessCache=null;
+    if(overCapacity&&!quiet)throw new VaultError('LICENCE',msg('share.overCapacity',{tier:msg(`tier.${this.tier}` as import("../i18n/core").MessageKey)}));
+    if(failed&&!quiet)throw new VaultError('SHARE',msg('share.receiveFailed',{count:failed}));
+  }
+  /** Settings › Who receives what › Publish now: send every pack this publisher's device holds to the team. */
+  async sharePublish(signal:AbortSignal){
+    const session=await this.relaySession(signal);await session.sync();
+    if(!session.isPublisher())throw new VaultError('FORBIDDEN',msg('share.grid.ownerOnly'));
+    return await this.publishAll(session,false);
+  }
+  /** Team sharing S2b: the grid an Owner or Pricing Owner signs, built from this vault's Team and roles. Anyone without a
+   *  role here is a Sales Rep (least privilege, as in accessFor); the ticks are the "Recommended" preset until the
+   *  Settings › Sharing grid (S3). Only an Owner changes the grid, so anyone else rotates with the previous grid unchanged. */
+  private async gridBuilder(){
+    const e=this.requireEngine(),me=this.identity.userId,state=await this.relayStateRead(),draft=state.gridDraft??null,draftBase=state.gridDraftBase??null;
+    const roles=new Map((await e.conn.query('SELECT user_id,role FROM role_assignments')).toArray().map(r=>[String(r.user_id),String(r.role)]));
+    const named=(await e.conn.query('SELECT owner_id FROM pricing_settings WHERE id=1')).toArray()[0]?.owner_id;
+    return (users:string[],previous:Grid|null):Grid=>{
+      if(previous&&previous.people.find(p=>p.userId===me)?.role!=='owner')return previous;
+      // S3a (advisor review of S2b): once a grid is signed, it is the base. An Owner on a second device, or a second Owner,
+      // signs the same grid plus this device's draft edits; people new to the roster are Sales Reps until an Owner says
+      // otherwise; people who left the roster drop out. Local Team and roles only seed the very first grid.
+      // A draft edited from an older signed grid could undo another Owner's newer change: refuse it until reviewed again.
+      if(draft&&previous&&draftBase!==this.signedHash(previous))throw new VaultError('SHARE',msg('share.grid.stale'));
+      const base=draft??previous;
+      if(base)return {v:'1',namedOwner:base.namedOwner&&users.includes(base.namedOwner)?base.namedOwner:null,
+        people:users.map(u=>base.people.find(p=>p.userId===u)??{userId:u,role:'sales_rep' as const,extras:[]}),ticks:base.ticks};
+      const role=(u:string)=>{const r=roles.get(u)??(roles.size===0&&u===me?'owner':'sales_rep');return isRole(r)?r:'sales_rep';};
+      return {v:'1',namedOwner:typeof named==='string'&&users.includes(named)?named:null,people:users.map(u=>({userId:u,role:role(u),extras:[]})),ticks:ROLE_IDS.map(r=>[r,[...RECOMMENDED[r]]]) as Grid['ticks']};
+    };
+  }
+  /**
+   * Team sharing S2b: on a device whose person is not a grid Owner, the signed role table becomes this vault's Team and
+   * roles, and the grid's named Pricing Owner its Pricing Owner. A rep's own vault therefore stops treating them as its
+   * Owner once they join, and loses cost (decision 16). An Owner's vault is the grid's source and is never overwritten.
+   */
+  private async mirrorGrid(session:RelaySession,view:RelayView|undefined){
+    const grid=session.grid();if(!grid||!view)return;
+    const pending=await this.relayStateRead(),me=grid.people.find(p=>p.userId===this.identity.userId);if(!me||(pending.gridDraft&&!this.draftStale(pending)))return;
+    const e=this.requireEngine(),labels=new Map<string,string>((view.devices??[]).map((d:{userId:string;label:string})=>[d.userId,d.label]));
+    const current=(await e.conn.query('SELECT user_id,display_name,role FROM role_assignments ORDER BY user_id')).toArray().map(r=>[String(r.user_id),String(r.role)].join('|')).join(',');
+    const wanted=[...grid.people].sort((a,b)=>a.userId<b.userId?-1:1).map(p=>[p.userId,p.role].join('|')).join(',');
+    const owner=(await e.conn.query('SELECT owner_id FROM pricing_settings WHERE id=1')).toArray()[0]?.owner_id??null;
+    if(current===wanted&&(owner??'')===(grid.namedOwner??''))return;
+    const names=new Map((await e.conn.query('SELECT user_id,display_name FROM role_assignments')).toArray().map(r=>[String(r.user_id),String(r.display_name)]));
+    const at=new Date().toISOString(),name=(u:string)=>(names.get(u)??labels.get(u)??u).slice(0,160)||u;
+    await this.write('roles.mirrored_from_grid',{actor:this.identity.userId,people:String(grid.people.length)},async w=>{
+      await w.conn.query(`DELETE FROM role_assignments;INSERT INTO role_assignments VALUES ${grid.people.map(p=>`(${sqlText(p.userId)},${sqlText(name(p.userId))},${sqlText(p.role)},'relay',${sqlText(at)})`).join(',')};`);
+      await w.conn.query(grid.namedOwner?`INSERT INTO pricing_settings VALUES(1,${sqlText(grid.namedOwner)},${sqlText(name(grid.namedOwner))},7) ON CONFLICT(id) DO UPDATE SET owner_id=excluded.owner_id,owner_name=excluded.owner_name`:`UPDATE pricing_settings SET owner_id='',owner_name='' WHERE id=1`);
+    });
+    this.accessCache=null;
+  }
+  // ---- Team sharing S3a: the signed grid, the Owner's draft, and the Settings › Sharing grid ----
+  private async relayStateRead():Promise<RelayState>{const rows=(await this.requireEngine().conn.query('SELECT payload FROM relay_state WHERE id=1')).toArray();return rows.length?JSON.parse(String(rows[0].payload)):emptyRelay();}
+  private signedGrid(state:RelayState):Grid|null{const e=state.epochs.at(-1)?.epoch;return e?.v==='2'?e.grid:null;}
+  /** A stable fingerprint of a signed grid, to tie a draft to the grid it was edited from. */
+  private signedHash(grid:Grid){return JSON.stringify(gridBody(grid));}
+  private draftStale(state:RelayState){const signed=this.signedGrid(state);return !!state.gridDraft&&!!signed&&state.gridDraftBase!==this.signedHash(signed);}
+  private async gridDraftSet(draft:Grid|null,action:string){
+    const state=await this.relayStateRead();if(!draft&&!state.gridDraft)return;
+    if(draft){const signed=this.signedGrid(state);state.gridDraft=draft;if(signed)state.gridDraftBase=this.signedHash(signed);}
+    else{delete state.gridDraft;delete state.gridDraftBase;}
+    await this.write(action,{actor:this.identity.userId},async w=>{await w.conn.query(`INSERT INTO relay_state VALUES(1,${sqlText(JSON.stringify(state))}) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload`);});
+  }
+  /** A Team and roles change on a vault that has a signed grid becomes part of the draft signed at the next rotation. */
+  private async gridDraftPerson(userId:string,role:RoleId){
+    const state=await this.relayStateRead(),signed=this.signedGrid(state),base=(this.draftStale(state)?null:state.gridDraft)??signed;
+    // Only a grid Owner drafts: anyone else's local edit is overwritten by the next signed grid they receive.
+    if(!base||!signed?.people.some(p=>p.userId===this.identity.userId&&p.role==="owner"))return;
+    const people=[...base.people.filter(p=>p.userId!==userId),{userId,role,extras:base.people.find(p=>p.userId===userId)?.extras??[]}].sort((a,b)=>a.userId<b.userId?-1:a.userId>b.userId?1:0);
+    await this.gridDraftSet({...base,people},'sharing.grid_drafted');
+  }
+  async shareGrid(){
+    const state=await this.relayStateRead(),signed=this.signedGrid(state),draft=state.gridDraft??null,e=this.requireEngine();
+    const names=new Map((await e.conn.query('SELECT user_id,display_name FROM role_assignments')).toArray().map(r=>[String(r.user_id),String(r.display_name)]));
+    const grid=draft??signed;
+    return {signed,draft,stale:this.draftStale(state),joined:state.epochs.length>0,canSign:!!signed&&signed.people.some(p=>p.userId===this.identity.userId&&p.role==='owner'),
+      canPublish:!!signed&&gridPublisher(signed,this.identity.userId),
+      people:(grid?.people??[]).map(p=>({userId:p.userId,name:names.get(p.userId)??p.userId,you:p.userId===this.identity.userId}))};
+  }
+  async shareGridSave(grid:unknown){
+    const state=await this.relayStateRead(),signed=this.signedGrid(state);
+    if(!signed)throw new VaultError('SHARE',msg('share.grid.notStarted'));
+    if(!signed.people.some(p=>p.userId===this.identity.userId&&p.role==='owner'))throw new VaultError('FORBIDDEN',msg('share.grid.ownerOnly'));
+    const parsed=GridSchema.safeParse(grid);if(!parsed.success)throw new VaultError('SHARE',msg('share.grid.invalid'));
+    try{checkGrid(parsed.data,[]);}catch{throw new VaultError('SHARE',msg('share.grid.invalid'));}
+    if(JSON.stringify(parsed.data.people.map(p=>p.userId))!==JSON.stringify(signed.people.map(p=>p.userId)))throw new VaultError('SHARE',msg('share.grid.invalid'));
+    await this.gridDraftSet(parsed.data,'sharing.grid_drafted');return this.shareGrid();
+  }
+  async shareGridDiscard(){await this.gridDraftSet(null,'sharing.grid_discarded');return this.shareGrid();}
+  private async relayAction(session:RelaySession,request:Extract<import('./protocol').Request,{action:`relay${string}`}>){
     switch(request.action){
       case 'relayView':return session.view();case 'relayRegister':return session.register();case 'relayJoin':return session.join(request.data.fingerprint);
-      case 'relayRotate':return session.rotate(request.data.confirmations);case 'relaySync':return session.sync();
+      case 'relayRotate':{const view=await session.rotate(request.data.confirmations,await this.gridBuilder());await this.gridDraftSet(null,'sharing.grid_signed');return view;}case 'relaySync':return session.sync();
       case 'relayShare':{const {amount,...input}=request.data.input;const currency=await workspaceCurrency(this.requireEngine());if(input.currency!==currency)throw new VaultError('CURRENCY',msg('fx.current',{code:currency}));let amountMinor:string;try{amountMinor=minorUnits(amount).toString();}catch{throw new RelayError('CONTENT',msg("vault.enterANonNegative"));}return session.share({...input,amountMinor});}
       case 'relayRequest':return session.request(request.data.id,request.data.approvers);case 'relayDecide':return session.decide(request.data.id,request.data.decision);
       case 'relayComment':return session.comment(request.data.id,request.data.text,request.data.mentions);case 'relayRetry':return session.retry();case 'relayDiscard':return session.discard();
+      // S5a security review: the vault role's cost check is enforced by the session after its sync, on the thread actually
+      // written to, and fails closed (a thread it cannot find is refused).
+      case 'relayThreadOpen':{const d=request.data,target=TargetSchema.parse(d.target);session.packGuard=await this.threadGuard();return session.threadOpen(target,d.text,d.mentions,d.task);}
+      case 'relayThreadReply':session.packGuard=await this.threadGuard();return session.threadReply(request.data.id,request.data.text,request.data.mentions);
+      case 'relayThreadStatus':session.packGuard=await this.threadGuard();return session.threadStatus(request.data.id,request.data.resolved);
+      case 'relayThreadTask':session.packGuard=await this.threadGuard();return session.threadTask(request.data.id,request.data.task);
     }
   }
   engine: Engine | null = null;
@@ -111,6 +551,25 @@ export class VaultService {
   // Starting again on this device deletes only local files: it never needs a licence (audit B-3).
   /** 9.3: the licence rule comes from ACTIONS (vaultReset is marked "always": a forgotten passphrase needs no licence). */
   licenceGuard(action:Action) { this.licence.guard(action); }
+  /** Team sharing S3: on a receiving seat, refuse a write to data the publisher shares through the relay. The publisher is
+   *  authoritative, so a local edit would be replaced at the next publish (lib/sharing/governed.ts classifies every write). */
+  async sharedGuard(action:Action, data?:unknown) {
+    if (!GOVERNED[action] || !this.engine) return;
+    const held = (await this.access()).shared ?? null; if (!held) return;
+    // An import is decided by the kinds of the files it writes: the staged batch, or for Fix Later the one earlier file.
+    const sourceId = action === "fixRecheck" ? (data as { sourceId?: unknown } | undefined)?.sourceId : undefined;
+    const roles = GOVERNED[action] !== "import" ? [] : action === "fixRecheck" ? (typeof sourceId === "string" ? [await roleOf(this.engine, sourceId)] : []) : (await this.studioState()).files.map(f => f.role);
+    const hit = lockedPacks(action, held, roles)[0]; if (!hit) return;
+    throw new VaultError("SHARE", msg("share.readOnly", { name: held.packs[hit], pack: msg(`share.pack.${hit}` as import("../i18n/core").MessageKey) }));
+  }
+  /** The packs this device received through the relay while it is not a publisher under the signed grid, with each
+   *  publisher's name; null on a publisher, without sharing, or with nothing received. */
+  private async receivingPacks(): Promise<Map<string, string> | null> {
+    const state = await this.relayStateRead(), signed = this.signedGrid(state);
+    if (!state.epochs.length || !signed || gridPublisher(signed, this.identity.userId)) return null;
+    const rows = (await this.requireEngine().conn.query("SELECT pack,publisher_name FROM shared_books WHERE via='relay'")).toArray();
+    return rows.length ? new Map(rows.map(r => [String(r.pack), String(r.publisher_name)])) : null;
+  }
   async licenceSet(envelope:import("../licence-policy").LicenceEnvelope|null,device:string,offline:boolean){try{await this.licence.set(envelope,this.identity,device,offline);}catch{/* Invalid assertions clear authority but never prevent read-only unlock/recovery. */}this.tier=this.licence.effective(this.tier);return this.status();}
   private identity!: Scope;
   storage!: VaultStorage;
@@ -119,6 +578,10 @@ export class VaultService {
   private lastSaved: string | null = null;
   private dirty = false;
   private recovered = false;
+  /** Bytes of the last snapshot read or written (review flaw 11). */
+  private snapshotSize = 0;
+  /** Review flaw 16: an import committed but its totals rebuild failed twice; the next change rebuilds them. */
+  private derivedStale = false;
   private tier: Tier = "starter";
   private accessCache: Access | null = null;
   private viewAs: RoleId | null = null;
@@ -197,9 +660,17 @@ export class VaultService {
     if (!sql) return;
     await makeWritable(engine);
     // v5 adds the margin pre-aggregate; build it from the lines already in the vault.
-    await engine.conn.query(`BEGIN; ${sql} ${version < 5 ? REBUILD_SQL : ""} UPDATE vault_meta SET schema_version=${SCHEMA_VERSION} WHERE id=1`);
-    try { await appendAudit(engine, "vault.schema_upgraded", { from: String(version), to: String(SCHEMA_VERSION) }); await engine.conn.query("COMMIT"); this.dirty = true; }
-    catch (error) { await engine.conn.query("ROLLBACK"); throw error; }
+    // Review flaw 12: any failure, the upgrade statements included, rolls back to the old version in memory; nothing
+    // is saved, so the encrypted snapshot on disk is unchanged and the next open tries again. The person gets the
+    // upgrade's own message rather than "wrong passphrase".
+    await engine.conn.query("BEGIN");
+    try {
+      await engine.conn.query(`${sql} ${version < 5 ? REBUILD_SQL : ""} UPDATE vault_meta SET schema_version=${SCHEMA_VERSION} WHERE id=1`);
+      await appendAudit(engine, "vault.schema_upgraded", { from: String(version), to: String(SCHEMA_VERSION) }); await engine.conn.query("COMMIT"); this.dirty = true;
+    } catch {
+      await engine.conn.query("ROLLBACK").catch(() => undefined);
+      throw new VaultError("UPGRADE", msg("vault.upgradeFailed", { from: String(version), to: String(SCHEMA_VERSION) }));
+    }
   }
   async unlock(passphrase: string) {
     if (this.engine) throw new VaultError("STATE", msg("vault.theVaultIsAlready"));
@@ -217,7 +688,7 @@ export class VaultService {
       }
       passphrase = "";
       if (!decoded) throw new VaultError("UNLOCK_FAILED", msg("vault.wrongPassphraseOrDamaged"));
-      this.key = decoded.key; this.generation = decoded.sequence;
+      this.key = decoded.key; this.generation = decoded.sequence; this.snapshotSize = decoded.bytes.byteLength;
       // The passphrase was right once decrypt succeeded: an engine that fails to start is not a "wrong passphrase" (audit B-11).
       try { this.engine = await openMemory(decoded.bytes); } // one engine; registered RAM buffer only
       catch { throw new VaultError("ENGINE", msg("vault.engineFailed")); }
@@ -268,11 +739,15 @@ export class VaultService {
   async save() {
     const engine = this.requireEngine();
     if (!this.dirty) return this.status();
-    const bytes = await snapshotBytes(engine);
+    const bytes = await snapshotBytes(engine, snapshotTimeout(this.snapshotSize));
+    if (bytes.byteLength > MAX_VAULT_BYTES) {
+      const size = mib(bytes.byteLength); bytes.fill(0);
+      throw new VaultError("SAVE", msg("vault.size.tooLarge", { size, limit: mib(MAX_VAULT_BYTES) }));
+    }
     try {
       const sequence = (BigInt(this.generation) + BigInt(1)).toString();
       const head = await this.storage.publish(bytes, this.key!, sequence);
-      this.generation = sequence; this.lastSaved = head.savedAt; this.dirty = false;
+      this.generation = sequence; this.lastSaved = head.savedAt; this.dirty = false; this.snapshotSize = bytes.byteLength;
     } catch { throw new VaultError("SAVE", msg("vault.theChangeIsIn")); }
     finally { if (bytes.byteLength) bytes.fill(0); }
     return this.status();
@@ -313,7 +788,10 @@ export class VaultService {
       const files = await folderFiles(d, name => !!kindOf(name));
       const st = files.length ? await this.studioFolder(files) : null, added = st?.folder.added.length ?? 0, skipped = st?.folder.skipped.length ?? 0;
       let imported = false;
-      if (added && c.auto && this.licence.writable) {
+      // Review R1: the page's commands pass sharedGuard in dispatch; this background import must too, or a receiving
+      // seat would write data its publisher shares. A refusal leaves the files staged for review.
+      const shared = added && c.auto && this.licence.writable ? await this.sharedGuard("studioCommit").then(() => false, () => true) : false;
+      if (added && c.auto && this.licence.writable && !shared) {
         const planned = await this.studioPlan(new AbortController().signal, () => undefined);
         if (cleanForAuto(planned.report, planned.files.map(f => f.role))) { await this.studioCommit(false, () => undefined); imported = true; }
       }
@@ -356,10 +834,14 @@ export class VaultService {
     const engine = await this.writable(progress);
     progress(msg("vault.loadingRowsIntoThe"), "0", "1");
     const result = await this.studio.commit(engine, acknowledge);
-    this.dirty = true; progress(msg("vault.updatingMarginTotals2"), "0", "1"); await this.derived(engine, false);
+    // The rows are committed. Review flaw 16: a failed totals rebuild is tried once more; if it fails again the rows are
+    // still saved, the totals are rebuilt with the next change, and the person is told (Reconciliation shows the gap).
+    this.dirty = true; progress(msg("vault.updatingMarginTotals2"), "0", "1");
+    const rebuilt = await this.derived(engine, false).then(() => true, () => this.derived(engine, false).then(() => true, () => false));
+    this.derivedStale = !rebuilt;
     progress(msg("vault.savingEncryptedSnapshot"), "0", "1", "save"); await this.save();
     progress(msg("vault.saved"), "1", "1", "save"); this.touch();
-    return { status: await this.status(), studio: await this.studioState(), result };
+    return { status: await this.status(), studio: await this.studioState(), result: rebuilt ? result : { ...result, totalsStale: true } };
   }
   async studioDownload(id: string, signal: AbortSignal) { this.requireEngine(); return this.studio.download(id, signal); }
   async studioZip(signal: AbortSignal) { this.requireEngine(); return this.studio.zip(signal); }
@@ -566,14 +1048,16 @@ export class VaultService {
   private async quoteView(id: string) { const a = await this.access(); return quotes.view(this.requireEngine(), id, this.identity.userId, a.caps.includes("cost"), a.caps.includes("quoteApprove")); }
   private async ownQuote(id: string) { const v = await this.quoteView(id); const a = await this.access(); if (!v.mine && !a.caps.includes("quoteApprove") && !a.caps.includes("cost")) throw new VaultError("FORBIDDEN", msg("vault.cannotDoThisAsk", { roleLabel: a.roleLabel })); return v; }
   /** Price Check: book price, start/target/floor and the zone for one SKU and customer. Never cost (decision 16). */
-  async priceCheck(productId: string, customerId: string | null, quantity: string) { this.quoteTier(); return quotes.pricePoint(this.requireEngine(), productId, customerId, quantity || "1"); }
+  /** Team sharing: a floor flagged as based on cost reaches only roles with cost; others get the target in its place. */
+  private async costFloors() { return (await this.access()).caps.includes("cost"); }
+  async priceCheck(productId: string, customerId: string | null, quantity: string) { this.quoteTier(); return quotes.pricePoint(this.requireEngine(), productId, customerId, quantity || "1", undefined, await this.costFloors()); }
   async quoteCreate(customerId: string) {
     this.quoteTier(); const at = new Date().toISOString(), plan = await quotes.createSql(this.requireEngine(), customerId, this.identity.userId, at);
     await this.write("quote.created", { quote_id: plan.id, actor: this.identity.userId }, async w => { await w.conn.query(plan.sql); });
     return this.quoteView(plan.id);
   }
   async quoteLines(id: string, lines: quotes.LineInput[]) {
-    this.quoteTier(); const sql = await quotes.linesSql(this.requireEngine(), id, lines, this.identity.userId, new Date().toISOString());
+    this.quoteTier(); const sql = await quotes.linesSql(this.requireEngine(), id, lines, this.identity.userId, new Date().toISOString(), await this.costFloors());
     await this.write("quote.lines", { quote_id: id, lines: String(lines.length) }, async w => { await w.conn.query(sql); });
     return this.quoteView(id);
   }
@@ -597,14 +1081,14 @@ export class VaultService {
   // ---- Roadmap Phase 11: copy and revise, validity date, customer PDF, branding, price list and mailing list -------
   /** 11.1: a new draft of the caller's own from any quote they can open. */
   async quoteCopy(id: string) {
-    this.quoteTier(); await this.ownQuote(id); const plan = await quotes.copySql(this.requireEngine(), id, this.identity.userId, new Date().toISOString());
+    this.quoteTier(); await this.ownQuote(id); const plan = await quotes.copySql(this.requireEngine(), id, this.identity.userId, new Date().toISOString(), await this.costFloors());
     await this.write("quote.copied", { quote_id: plan.id, from: id, actor: this.identity.userId }, async w => { await w.conn.query(plan.sql); });
     return this.quoteView(plan.id);
   }
   /** 11.1: a sent quote changed as a new version; the approval is never carried over. */
   async quoteRevise(id: string) {
     this.quoteTier(); await this.ownQuote(id); const a = await this.access();
-    const plan = await quotes.reviseSql(this.requireEngine(), id, this.identity.userId, a.caps.includes("quoteApprove"), new Date().toISOString());
+    const plan = await quotes.reviseSql(this.requireEngine(), id, this.identity.userId, a.caps.includes("quoteApprove"), new Date().toISOString(), a.caps.includes("cost"));
     await this.write("quote.revised", { quote_id: plan.id, from: id, actor: this.identity.userId }, async w => { await w.conn.query(plan.sql); });
     return this.quoteView(plan.id);
   }
@@ -818,7 +1302,7 @@ export class VaultService {
     if (this.licence.writable && await differencesChanged(engine, d.found)) {
       const w = await this.writable();
       await w.conn.query("BEGIN");
-      try { await w.conn.query(await recordSql(d.found, at)); await w.conn.query("COMMIT"); } catch (error) { await w.conn.query("ROLLBACK").catch(() => undefined); throw error; }
+      try { await w.conn.query(await recordSql(d.found, at)); await appendAudit(w, "reconcile.recorded", { open: String(d.found.length) }); await w.conn.query("COMMIT"); } catch (error) { await w.conn.query("ROLLBACK").catch(() => undefined); throw error; }
       this.dirty = true; await this.save();
     }
     return reconSummary(engine, d, at);
@@ -849,16 +1333,29 @@ export class VaultService {
   /** One audited, atomic change that is saved before it returns. */
   private async write(action: string, details: Record<string, string>, work: (e: Engine) => Promise<void>) {
     const e=await this.writable(); await e.conn.query('BEGIN');
-    try {await work(e);await appendAudit(e,action,details);await e.conn.query('COMMIT');}
+    // Review flaw 16: totals left out of date by a failed rebuild after an import are rebuilt inside the next change.
+    try {await work(e);if(this.derivedStale)await this.financialBody(e);await appendAudit(e,action,details);await e.conn.query('COMMIT');this.derivedStale=false;}
     catch(error){await e.conn.query('ROLLBACK').catch(()=>undefined);throw error;}
     this.dirty=true;this.dataVersion++;this.leakCache=null;await this.save();this.touch();
   }
   // ---- 5A: access, home, checklist, item cleanup, cost basis -----------------------------
   /** What the signed-in person may do here (cached until a role, the owner or the preview changes). */
-  async access(): Promise<Access> { const e = this.requireEngine(); return this.accessCache ??= await roles.accessFor(e, this.identity.userId, this.viewAs); }
+  async access(): Promise<Access> {
+    const e = this.requireEngine();
+    // S3c: what this seat holds read-only travels with the role, so screens can disable those writes before they are tried.
+    if (!this.accessCache) { const a = await roles.accessFor(e, this.identity.userId, this.viewAs);
+      // Vaults since v9 always have relay_state; a hand-built test vault without it simply shares nothing.
+      const held = await this.receivingPacks().catch(error => { if (/relay_state/.test(String(error))) return null; throw error; }); this.accessCache = { ...a, shared: held ? { packs: Object.fromEntries(held) } : null }; }
+    return this.accessCache;
+  }
   /** Called by the command dispatcher before every command: a role that may not do something never reaches its query. */
-  async guard(cap: Cap | null) {
-    if (!cap || !this.engine) return;
+  /**
+   * Review flaw 15: roles live inside the encrypted vault, so while it is locked no role can be checked. A command
+   * that needs one is refused then, except those in LOCKED_ACTIONS (the restore card reads its backup reminder).
+   */
+  async guard(cap: Cap | null, action?: Action) {
+    if (!cap) return;
+    if (!this.engine) { if (action && LOCKED_ACTIONS.has(action)) return; throw new VaultError("LOCKED", msg("vault.unlockYourVaultFirst")); }
     const a = await this.access();
     if (!a.caps.includes(cap)) throw new VaultError("FORBIDDEN", msg("vault.cannotDoThisAsk", { roleLabel: a.roleLabel }));
   }
@@ -902,18 +1399,26 @@ export class VaultService {
   async roleList(): Promise<RoleList> {
     await this.seedRoles();
     const e = this.requireEngine(), you = await this.access(), canManage = you.caps.includes("roles"), all = await roles.people(e, this.identity.userId);
-    return { people: canManage ? all : all.filter(p => p.you), you, pricingOwner: (await pricing.pricingState(e)).owner?.name ?? null, canManage };
+    return { people: canManage ? all : all.filter(p => p.you), you, pricingOwner: (await pricing.pricingState(e)).owner?.name ?? null, canManage, sharing: await this.roleSharing(canManage) };
+  }
+  /** What Team and roles shows about sharing: the draft or signed grid decides who receives which built packs. */
+  private async roleSharing(canManage: boolean): Promise<import("./protocol").RoleSharing> {
+    const state = await this.relayStateRead(), signed = this.signedGrid(state), draft = this.draftStale(state) ? null : state.gridDraft ?? null, grid = draft ?? signed;
+    const canSign = !!signed && signed.people.some(p => p.userId === this.identity.userId && p.role === "owner"), built = new Set<string>(sharing.PACK_IDS);
+    const receives = grid && canManage ? Object.fromEntries(grid.people.map(p => [p.userId,
+      packsFor(p.role, grid.namedOwner === p.userId, Object.fromEntries(grid.ticks) as Partial<Record<typeof p.role, readonly AnyPack[]>>, p.extras).filter(x => built.has(x))])) : null;
+    return { joined: state.epochs.length > 0, canSign, draft: !!draft, receives };
   }
   async roleSet(userId: string, name: string, role: RoleId) {
     await this.seedRoles();
     const e = this.requireEngine(), plan = await roles.setSql(e, await this.actor(), { userId, name, role }, new Date().toISOString());
     await this.write("roles.assigned", { actor: this.identity.userId, user: plan.userId, role }, async w => { await w.conn.query(plan.sql); });
-    this.accessCache = null; return this.roleList();
+    this.accessCache = null; await this.gridDraftPerson(plan.userId, role); return this.roleList();
   }
   async roleRemove(userId: string) {
-    const sql = await roles.removeSql(this.requireEngine(), { userId: this.identity.userId }, userId);
+    const sql = await roles.removeSql(this.requireEngine(), await this.actor(), userId);
     await this.write("roles.removed", { actor: this.identity.userId, user: userId }, async w => { await w.conn.query(sql); });
-    this.accessCache = null; return this.roleList();
+    this.accessCache = null; await this.gridDraftPerson(userId, "sales_rep"); return this.roleList();
   }
   /** Preview another role's view. It only ever removes capabilities from your own, and resets on lock. */
   async rolePreview(role: RoleId | null) {
@@ -1002,7 +1507,10 @@ export class VaultService {
   async pricePlan(input:ops.PlanInput){this.opsTier();await this.requireOwnerNamed();let run='';const details={actor:this.identity.userId,run_id:''};await this.write('pricing.plan_drafted',details,async e=>{run=await ops.planDraft(e,input,this.identity.userId);details.run_id=run;});return this.rulePreview(run);}
   async priceRollback(version:string){this.opsTier();await this.requireOwnerNamed();let run='';const details={actor:this.identity.userId,run_id:'',version_id:version};await this.write('pricing.rollback_drafted',details,async e=>{run=await grid.gridRollback(e,version,this.identity.userId,this.licence.tier)??await ops.rollbackDraft(e,version,this.identity.userId);details.run_id=run;});return this.rulePreview(run);}
   async priceLetter(id:string,locale:import('../i18n/core').Locale){this.opsTier();const file=await ops.increaseLetter(this.requireEngine(),id,locale);await this.pricingWrite('pricing.letter_exported',async()=>{});return file;}
-  async pricingState(){const state=await pricing.pricingState(this.requireEngine());if((await this.access()).caps.includes('pricing'))return state;return {...state,rules:[],runs:[]};}
+  async pricingState(){const state=await pricing.pricingState(this.requireEngine()),caps=(await this.access()).caps;
+    // Team sharing: a floor based on cost is shown only to a role that can see cost (the same rule as the shared guardrails pack).
+    const guards=caps.includes('cost')?state.guards:state.guards.map(g=>({tier:g.tier,category:g.category,start:g.start,target:g.target,floor:g.protectedFloor?g.target:g.floor,protectedFloor:false}));
+    if(caps.includes('pricing'))return {...state,guards};return {...state,guards,rules:[],runs:[]};}
   /** Pricing changes need a named Pricing Owner (required at setup). */
   private async requireOwnerNamed(){if(!(await pricing.pricingState(this.requireEngine())).owner)throw new VaultError('OWNER',msg("vault.nameAPricingOwner"));}
   async pricingOwner(name:string, userId:string, backupDays=7){
@@ -1020,7 +1528,7 @@ export class VaultService {
     return {...await pricing.preview(this.requireEngine(),result!.id),ms:result!.ms};
   }
   async rulePreview(id:string,offset=0,query?:unknown){if(id.startsWith("ops-"))this.opsTier();return id.startsWith("grid-")?grid.gridPreview(this.requireEngine(),id,this.licence.tier,offset,query):pricing.preview(this.requireEngine(),id,offset,query);}
-  async ruleApprove(id:string){if(id.startsWith("ops-"))this.opsTier();await this.pricingWrite('pricing.approved',async e=>{const isGrid=id.startsWith('grid-');await e.conn.query(await pricing.approveSql(e,id,this.identity.userId,isGrid?await grid.gridApproval(e,id,this.licence.tier):await ops.approvalMatrixSql(e,id),isGrid?await grid.gridPreview(e,id,this.licence.tier):undefined));});await this.derived(this.requireEngine());await this.save();const config=await backupConfig(this.storage.scope);if(config.directory)await this.backupNow().catch(()=>undefined);return {preview:await this.rulePreview(id),backup:await this.backupStatus()};}
+  async ruleApprove(id:string){if(id.startsWith("ops-"))this.opsTier();await this.pricingWrite('pricing.approved',async e=>{const isGrid=id.startsWith('grid-');await e.conn.query(await pricing.approveSql(e,id,this.identity.userId,isGrid?await grid.gridApproval(e,id,this.licence.tier):await ops.approvalMatrixSql(e,id),isGrid?await grid.gridPreview(e,id,this.licence.tier):undefined));await this.financialBody(e);});const config=await backupConfig(this.storage.scope);if(config.directory)await this.backupNow().catch(()=>undefined);return {preview:await this.rulePreview(id),backup:await this.backupStatus()};}
   // Roadmap 15.6: a workspace's own export layouts. Listing them needs export rights, as does changing them.
   async exportLayouts(){return layouts.layouts(this.requireEngine());}
   async exportLayoutSave(input:unknown,id?:unknown){const p=await layouts.saveSql(this.requireEngine(),input,id,this.identity.userId,new Date().toISOString());await this.write('pricing.layout_saved',{id:p.id,actor:this.identity.userId},e=>e.conn.query(p.sql).then(()=>undefined));return this.exportLayouts();}
@@ -1055,7 +1563,7 @@ export class VaultService {
     if(this.engine||await this.storage.exists())throw new VaultError('BACKUP',msg("vault.restoreIntoAnEmpty"));
     if(file.size>600*1024*1024)throw new VaultError('BACKUP',msg("vault.thisBackupExceedsThe"));
     await this.lease();let bytes:Uint8Array|undefined;
-    try {const value=await decrypt(file,passphrase,this.storage.scope);passphrase='';bytes=value.bytes;this.engine=await openMemory(bytes);this.key=value.key;
+    try {const value=await decrypt(file,passphrase,this.storage.scope);passphrase='';bytes=value.bytes;this.snapshotSize=bytes.byteLength;this.engine=await openMemory(bytes);this.key=value.key;
       const meta=(await this.engine.conn.query('SELECT scope,tier FROM vault_meta WHERE id=1')).toArray()[0];if(meta.scope!==this.storage.scope||!['starter','professional','scale'].includes(meta.tier))throw new Error('metadata');
       if(!(await verifyAudit(this.engine)).valid)throw new Error('audit');this.tier=this.licence.effective(meta.tier as Tier);await this.migrate();await makeWritable(this.engine);
       await this.engine.conn.query('BEGIN');await appendAudit(this.engine,'backup.restored',{});await this.engine.conn.query('COMMIT');this.dirty=true;this.generation=value.sequence;await this.save();this.touch();return this.status();
@@ -1074,10 +1582,10 @@ export class VaultService {
     return saved;
   }
   private async dispose() {
-    if (this.timer) clearTimeout(this.timer); this.timer = null;
+    if (this.timer) clearTimeout(this.timer); this.timer = null; this.stopBell(); this.lastBackground = 0;
     const engine = this.engine; this.engine = null; this.key = null; this.packLast=null; this.agentsOpened = false; this.studio.clear(); this.leakCache = null; this.accessCache = null; this.viewAs = null;
     if (engine) await closeMemory(engine).catch(() => undefined);
-    this.releaseLease?.(); this.releaseLease = null; this.dirty = false;
+    this.releaseLease?.(); this.releaseLease = null; this.dirty = false; this.snapshotSize = 0;
   }
   async currencySet(currency: string) {
     await this.write('workspace.currency_set', {}, async e => { const sql = await currencyChangeSql(e, currency); if (sql) await e.conn.query(sql); });
@@ -1094,6 +1602,6 @@ export class VaultService {
     const access = await this.access(), cost = access.caps.includes("cost");
     const files = (await this.engine.conn.query(SAMPLE_COUNTS_SQL)).toArray()[0], sample = sampleState(Number(files.sample), Number(files.real));
     const totals = (await this.engine.conn.query(`SELECT coalesce(sum(list_cents),0)::VARCHAR AS list,coalesce(sum(discount_cents),0)::VARCHAR AS discounts,coalesce(sum(freight_cents),0)::VARCHAR AS freight,coalesce(sum(rebate_cents),0)::VARCHAR AS rebates,coalesce(sum(list_cents-discount_cents-freight_cents-rebate_cents),0)::VARCHAR AS pocket${cost ? `,coalesce(sum(cost_cents),0)::VARCHAR AS cost,coalesce(sum(list_cents-discount_cents-freight_cents-rebate_cents-cost_cents),0)::VARCHAR AS margin` : ""} FROM ${await salesInput(this.engine)}`)).toArray()[0];
-    return { ...base, currency: await workspaceCurrency(this.requireEngine()), lines: String(data.lines), products: String(data.products), customers: String(data.customers), auditEntries: String(data.entries), schemaVersion: String(data.version), sample, totals: { cost: null, margin: null, ...totals } as VaultStatus["totals"], access };
+    return { ...base, size: vaultSize(this.snapshotSize), currency: await workspaceCurrency(this.requireEngine()), lines: String(data.lines), products: String(data.products), customers: String(data.customers), auditEntries: String(data.entries), schemaVersion: String(data.version), sample, totals: { cost: null, margin: null, ...totals } as VaultStatus["totals"], access };
   }
 }

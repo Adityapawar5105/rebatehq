@@ -1,4 +1,5 @@
 import { createServerClient } from "@supabase/ssr";
+import { authCookie, authCookieOptions } from "./lib/supabase/cookies";
 import { NextResponse, type NextRequest } from "next/server";
 import { randomBytes } from "node:crypto";
 
@@ -24,17 +25,19 @@ export async function proxy(request:NextRequest){
  }
  const requestHeaders=new Headers(request.headers);const nonce=randomBytes(18).toString("base64");
  const supabaseUrl=process.env.NEXT_PUBLIC_SUPABASE_URL||"";let connectOrigin="";try{connectOrigin=new URL(supabaseUrl).origin}catch{}
+ // Team sharing S4: the worker's Realtime doorbell socket, ws: or wss: by the same scheme as the Supabase URL.
+ const socketOrigin=connectOrigin.replace(/^http/,"ws");
  const dev=process.env.NODE_ENV!=="production";
  // Header configuration only: local Wasm/workers on the lab and local shell.
  const lab=["/lab/vault","/home"].includes(request.nextUrl.pathname)||request.nextUrl.pathname.startsWith("/spike/");
  // Only engine workers fetch verified in-memory WASM blobs. Page fetch policy
  // stays self-only; no external host or JS unsafe-eval is added.
  const workerAsset=request.nextUrl.pathname.startsWith("/spike/");
- const policy=["default-src 'self'",`script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev?" 'unsafe-eval'":""}${lab?" 'wasm-unsafe-eval'":""}`,...(lab?["worker-src 'self' blob:"]:[]),"style-src 'self' 'unsafe-inline'","img-src 'self' data: blob:","font-src 'self' data:",`connect-src 'self' ${workerAsset?"blob:":lab?"":connectOrigin}`.trim(),"object-src 'none'","base-uri 'self'","form-action 'self'","frame-ancestors 'none'",...(dev?[]:["upgrade-insecure-requests"])].join("; ");
+ const policy=["default-src 'self'",`script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev?" 'unsafe-eval'":""}${lab?" 'wasm-unsafe-eval'":""}`,...(lab?["worker-src 'self' blob:"]:[]),"style-src 'self' 'unsafe-inline'","img-src 'self' data: blob:","font-src 'self' data:",`connect-src 'self' ${workerAsset?`blob: ${connectOrigin} ${socketOrigin}`.trim():lab?"":connectOrigin}`.trim(),"object-src 'none'","base-uri 'self'","form-action 'self'","frame-ancestors 'none'",...(dev?[]:["upgrade-insecure-requests"])].join("; ");
  requestHeaders.set("x-nonce",nonce);requestHeaders.set("Content-Security-Policy",policy);
  let response=NextResponse.next({request:{headers:requestHeaders}});
  if(supabaseUrl&&process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY){
-  const supabase=createServerClient(supabaseUrl,process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,{cookies:{getAll:()=>request.cookies.getAll(),setAll(values){values.forEach(({name,value})=>request.cookies.set(name,value));requestHeaders.set("cookie",request.cookies.toString());response=NextResponse.next({request:{headers:requestHeaders}});values.forEach(({name,value,options})=>response.cookies.set(name,value,options));}}});
+  const supabase=createServerClient(supabaseUrl,process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,{cookieOptions:authCookieOptions(),cookies:{getAll:()=>request.cookies.getAll(),setAll(values){values.forEach(({name,value})=>request.cookies.set(name,value));requestHeaders.set("cookie",request.cookies.toString());response=NextResponse.next({request:{headers:requestHeaders}});values.forEach(({name,value,options})=>response.cookies.set(name,value,authCookie(options)));}}});
   await supabase.auth.getClaims();
  }
  response.headers.set("Content-Security-Policy",policy);response.headers.set("X-Content-Type-Options","nosniff");response.headers.set("Referrer-Policy","strict-origin-when-cross-origin");response.headers.set("X-Frame-Options","DENY");response.headers.set("Permissions-Policy","camera=(), microphone=(), geolocation=()");response.headers.set("Cross-Origin-Opener-Policy","same-origin");if(!dev)response.headers.set("Strict-Transport-Security","max-age=63072000; includeSubDomains; preload");

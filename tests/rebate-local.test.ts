@@ -26,7 +26,7 @@ async function fixture(){const c=await duckdbConnection();c.query('DROP VIEW IF 
  INSERT INTO sales_lines(source_id,line_id,product_id,customer_id,sale_date,quantity,list_cents,discount_cents,freight_cents,rebate_cents,cost_cents,source_row,invoice_id) VALUES('sales',1,'A','C','2026-03-31',1,2950000,0,0,35000,1000000,2,'I');`);
  return {c,e:{conn:{query:async(s:string)=>c.query(s)}} as unknown as Engine};}
 test('7D-1 schema v13 upgrades with AR sidecar intact; three new tables and a nonmutating financial view',async()=>{
- const {c}=await fixture();try{c.query('DROP VIEW rebate_sales');for(const t of ['rebate_accruals','rebate_tiers','rebate_programs'])c.query('DROP TABLE '+t);c.query("INSERT INTO source_kinds VALUES('old-ar','ar_aging')");c.query(V14_SQL);assert.equal(rows(c,'SELECT kind FROM source_kinds')[0].kind,'ar_aging');assert.ok(upgradeSql(13).startsWith(V14_SQL));assert.equal(tablesFor(13).length,42);assert.equal(TABLES.length,65);assert.equal(rows(c,'SELECT rebate_cents::VARCHAR r FROM rebate_sales')[0].r,'35000');}finally{c.close();}
+ const {c}=await fixture();try{c.query('DROP VIEW rebate_sales');for(const t of ['rebate_accruals','rebate_tiers','rebate_programs'])c.query('DROP TABLE '+t);c.query("INSERT INTO source_kinds VALUES('old-ar','ar_aging')");c.query(V14_SQL);assert.equal(rows(c,'SELECT kind FROM source_kinds')[0].kind,'ar_aging');assert.ok(upgradeSql(13).startsWith(V14_SQL));assert.equal(tablesFor(13).length,42);assert.equal(TABLES.length,69);assert.equal(rows(c,'SELECT rebate_cents::VARCHAR r FROM rebate_sales')[0].r,'35000');}finally{c.close();}
 });
 test('7D-1 CAD customer accruals reconcile booked 350 + adjustment 240 = liability 590; additional and returns allocate exactly',async()=>{
  const {c,e}=await fixture();try{
@@ -106,7 +106,10 @@ test('7D-1 app-open reminder uses the next threshold and the local period end; S
  const {c,e}=await fixture();try{
   const today=businessToday(),input={reference:'REMINDER',customer:'C',mode:'retroactive' as const,treatment:'additional' as const,from:today,to:today,eligible:'A',excluded:'',enabled:true,tiers:[{from:'5000',to:'',rate:'4'}]};const p=await rebates.saveSql(e,input,'actor');c.query(p.sql);await rebates.rebuildAccruals(e);
   let progress=(await rebates.progress(e)).rows[0];assert.equal(progress.remaining,'500000');assert.equal(progress.nextRate,'4.000');assert.equal(progress.reminder,true);
-  c.query("UPDATE rebate_programs SET enabled=false");await rebates.rebuildAccruals(e);progress=(await rebates.progress(e)).rows[0];assert.equal(progress.reminder,false);
+  // Item 39: no spend on the last day is far from a $5,000 tier worth $200; nothing is near.
+  assert.equal(progress.outlook,'far');assert.equal(progress.extra,'20000');assert.equal(progress.daysLeft,'1');assert.equal(progress.perDay,'500000');assert.deepEqual((await rebates.progress(e)).near,{count:'0',extra:'0'});
+  assert.equal((await rebates.progress(e,0,{filters:[{col:'outlook',values:['far']}]})).rows.length,1,'the outlook column filters in the worker');
+  c.query("UPDATE rebate_programs SET enabled=false");await rebates.rebuildAccruals(e);progress=(await rebates.progress(e)).rows[0];assert.equal(progress.reminder,false);assert.equal(progress.outlook,'ended','a paused program has no outlook');assert.equal(progress.extra,null);
   c.query("INSERT INTO products(product_id) VALUES('a')");await assert.rejects(cleanupPlan(e,'merge_duplicates','A',null,'actor','2026-11-08'),/agreement inclusion/);
  }finally{c.close();}
 });

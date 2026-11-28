@@ -11,21 +11,26 @@ import { getWorkspaceCurrency, fmt, msg, say, t, type MessageKey } from "@/lib/i
 import styles from './vault.module.css';
 import {Badge,Button,Card,Field,Notice,Tabs,tabPanelProps,type Tone} from '@/components/ui/ui';
 import {Icon} from '@/components/ui/Icon';
+import {ThreadsInbox} from './Threads';
+// Review R2 (R25): a key publication holds at most RELAY_LIMITS.devices (60) devices; warn from 50.
+const DEVICE_LIMIT = 60, DEVICE_WARN = 50;
 const RELAY_ROLE: Record<string, MessageKey> = { owner: "relay.role.owner", manager: "relay.role.manager", rep: "relay.role.rep", analyst: "relay.role.analyst" };
 const relayRole = (r: string) => r in RELAY_ROLE ? t(RELAY_ROLE[r]) : r;
+/** Team sharing S2b: the data packs this device holds a key for, by name. */
+const PACK_NAME: Record<string, MessageKey> = { items: "share.pack.items", customers: "share.pack.customers", book: "share.pack.book", contracts: "share.pack.contracts", guards: "share.pack.guards", cost: "share.pack.cost", cost_floors: "share.pack.cost_floors", supplier: "share.pack.supplier", rules: "share.pack.rules", competitors: "share.pack.competitors", documents: "share.pack.documents", results: "share.pack.results" };
 const KIND: Record<string, MessageKey> = { price_change: "relay.priceChange", quote: "relay.quoteReference", rebate: "relay.rebateReference" };
 const STATUS: Record<string, MessageKey> = { pending: "relay.status.pending", approved: "relay.status.approved", rejected: "relay.status.rejected" };
 type Sync=RelayView['sync'];
 const SYNC_TONE:Record<Sync['status'],Tone>={synced:'ok',pending:'warn',conflict:'bad'};
 const SYNC_TEXT:Record<Sync['status'],MessageKey>={synced:'monitor.synced',pending:'monitor.pending',conflict:'monitor.conflict'};
 type RelayAction=Extract<Action,`relay${string}`>;
-type Tab='inbox'|'share'|'keys';
+type Tab='inbox'|'threads'|'share'|'keys';
 /** v2.6 gap 2: this browser remembers that the user dismissed the sharing set-up card (a preference, never business data). */
 const onboardKey=(tenant:string,user:string)=>`rebatehq.relayOnboarding.dismissed:${tenant}:${user}`;
 const dismissed=(tenant:string,user:string)=>{try{return localStorage.getItem(onboardKey(tenant,user))==="yes";}catch{return false;}};
 /** The set-up card's button opens the inbox on the device-key step through this page event (no data is carried). */
 const SETUP_EVENT='rebatehq:relay-setup';
-type Local={identity:boolean;pending:boolean;lastSyncedAt:string|null};
+type Local={identity:boolean;pending:boolean;lastSyncedAt:string|null;live?:{joined:string[];rings:number;statuses?:Record<string,string>}|null};
 
 /** 8.5: "Turn on sharing" card, shown under the Home work tabs on Professional or Scale when the server has sharing on,
  *  this device has no key and the card was not dismissed. Both checks are local: the server flag comes from the page. */
@@ -58,26 +63,34 @@ export function RelaySetupLine({client,userId,tenantId,relayEnabled}:{client:Vau
 
 export function RelayPanel({client,userId,tenantId,relayEnabled,onChange}:{client:VaultClient;userId:string;tenantId:string;relayEnabled:boolean;onChange:()=>Promise<void>}){
  const dialog=useRef<HTMLDialogElement>(null),[open,setOpen]=useState(false),[view,setView]=useState<RelayView|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
- const [tab,setTab]=useState<Tab>('inbox'),[selected,setSelected]=useState(''),[pin,setPin]=useState(''),[confirmed,setConfirmed]=useState<string[]>([]);
+ const [tab,setTab]=useState<Tab>('inbox'),[selected,setSelected]=useState(''),[pin,setPin]=useState(''),[codes,setCodes]=useState<Record<string,string>>({});
+ // Review R2 (flaw 3.2): a device is confirmed when the last signed epoch already carries its keys, when it is this device,
+ // or when the code typed for it matches. A new or changed device's code is not shown here, so only the real device has it.
+ const normal=(v:string)=>v.replace(/[\s-]/g,'').toLowerCase();
+ const confirmed=view?view.devices.filter(d=>d.known||(d.deviceId===view.deviceId&&d.fingerprint===view.fingerprint)||normal(codes[d.deviceId]??'')===d.fingerprint).map(d=>d.deviceId):[];
  const currency=getWorkspaceCurrency();
  const [title,setTitle]=useState(''),[reference,setReference]=useState(''),[amount,setAmount]=useState(''),[kind,setKind]=useState<ShareInput['objectKind']>('price_change'),[preset,setPreset]=useState<ShareInput['preset']>('standard');
  const [first,setFirst]=useState(''),[second,setSecond]=useState(''),[text,setText]=useState(''),[mentions,setMentions]=useState<string[]>([]);
  // 8.4: the last status this page knows. It starts from the vault's own relay row and is replaced by the inbox's full
  // status (which can also report a conflict) once the inbox has been opened.
  const [local,setLocal]=useState<Local|null>(null),[live,setLive]=useState<Sync|null>(null);
+ // Team sharing S5b: what needs this person (mentions, replies, tasks) since they last looked, read locally.
+ const [unread,setUnread]=useState(0);
+ const readUnread=useCallback(async()=>{try{setUnread(Number((await client.call("inboxState",{})).unread));}catch{setUnread(0);}},[client]);
+ useEffect(()=>{void readUnread();const go=()=>void readUnread();window.addEventListener('rebatehq:threads-changed',go);return()=>window.removeEventListener('rebatehq:threads-changed',go);},[readUnread]);
  const readLocal=useCallback(async()=>{try{setLocal(await client.call("relayLocal",{}));}catch{setLocal(null);}},[client]);
  useEffect(()=>{void readLocal();},[readLocal]);
  const start=(next:Tab)=>{setTab(next);setSelected('');setView(null);setError('');setBusy(true);setOpen(true);};
  useEffect(()=>{const go=()=>start('keys');window.addEventListener(SETUP_EVENT,go);return()=>window.removeEventListener(SETUP_EVENT,go);},[]);
  useEffect(()=>{if(!open)return;let active=true;dialog.current?.showModal();setView(null);setError('');setBusy(true);
-  void client.call('relayView',{}).then(v=>{if(active){setView(v);setLive(v.sync);}}).catch(e=>{if(active)setError(e instanceof Error&&e.message?e.message:msg("relay.sharingCouldNotFinish"));}).finally(()=>{if(active)setBusy(false);});
+  void readLocal();void client.call('relayView',{}).then(v=>{if(active){setView(v);setLive(v.sync);}}).catch(e=>{if(active)setError(e instanceof Error&&e.message?e.message:msg("relay.sharingCouldNotFinish"));}).finally(()=>{if(active)setBusy(false);});
   return()=>{active=false;dialog.current?.close();};
  },[client,open]);
  async function run<K extends RelayAction>(action:K,data:Commands[K],message:string){
   setBusy(true);setError('');setNotice('');
   try{const value=await client.call(action,data) as RelayView;setView(value);setLive(value.sync);setNotice(message);await onChange();return true;}
   catch(e){setError(e instanceof Error&&e.message?e.message:msg("relay.sharingCouldNotFinish"));try{const v=await client.call('relayView',{});setView(v);setLive(v.sync);}catch{/* Keep the last confirmed view when offline. */}return false;}
-  finally{setBusy(false);void readLocal();}
+  finally{setBusy(false);void readLocal();void readUnread();}
  }
  const object=view?.objects.find(o=>o.id===selected),request=object?.approval,canDecide=!!request&&request.status==='pending'&&request.approvers[request.decisions.length]===userId,canRequest=!!object&&!request&&object.author===userId;
  const admins=[...new Map((view?.devices??[]).filter(d=>['owner','manager'].includes(d.role)&&d.userId!==userId).map(d=>[d.userId,d])).values()];
@@ -88,10 +101,12 @@ export function RelayPanel({client,userId,tenantId,relayEnabled,onChange}:{clien
  return <Card headingId="relay-card-heading" title={t("relay.workspaceSharing2")} description={t("relay.shareAnEncryptedReference")}
   actions={cardSync&&<Badge tone={SYNC_TONE[cardSync.status]} data-testid="relay-card-status" title={cardSync.lastSyncedAt?t('monitor.lastSynced',{date:fmt.dateTime(cardSync.lastSyncedAt)}):t('monitor.neverSynced')}>{t(SYNC_TEXT[cardSync.status])}</Badge>}>
   {cardSync&&<p className={styles.small}>{cardSync.lastSyncedAt?t('monitor.lastSynced',{date:fmt.dateTime(cardSync.lastSyncedAt)}):t('monitor.neverSynced')}</p>}
-  <Button onClick={()=>start('inbox')}>{t("relay.openSharedInbox")}</Button>
+  <div className={styles.row}><Button onClick={()=>start('inbox')}>{t("relay.openSharedInbox")}</Button>
+   {unread>0&&<Button variant="ghost" data-testid="relay-unread" onClick={()=>start('threads')}><Badge tone="accent">{t("thread.unread",{count:unread})}</Badge></Button>}</div>
   <dialog ref={dialog} className={styles.relayDialog} aria-labelledby="relay-title" aria-busy={open&&(busy||(!view&&!error))} onCancel={()=>setOpen(false)}>
    <div className={styles.row}><h2 id="relay-title">{t("relay.sharedInbox")}</h2>
     {view&&<span data-testid="relay-sync-status"><Badge tone={SYNC_TONE[view.sync.status]}>{t(SYNC_TEXT[view.sync.status])}</Badge> {view.sync.lastSyncedAt?t('monitor.lastSynced',{date:fmt.dateTime(view.sync.lastSyncedAt)}):t('monitor.neverSynced')}</span>}
+    {local?.live&&<span data-testid="relay-live" data-joined={local.live.joined.join(',')} data-rings={String(local.live.rings)} data-statuses={JSON.stringify(local.live.statuses??{})} title={t('relay.liveHint')}>{local.live.joined.length>0&&<Badge tone="ok" icon="checkCircle">{t('relay.live')}</Badge>}</span>}
     <Button onClick={()=>setOpen(false)}>{t("relay.closeSharedInbox")}</Button></div>
    <p className={styles.muted}>{t("relay.sharedWithEveryApproved")}</p>
    {error&&<Notice tone="bad" role="alert">{say(error)}</Notice>}
@@ -101,11 +116,11 @@ export function RelayPanel({client,userId,tenantId,relayEnabled,onChange}:{clien
     {!view.registered?<><p>{t("relay.setUpASharing")}</p><Button variant="primary" disabled={busy} onClick={()=>void run('relayRegister',{},msg("relay.note2"))}>{t("relay.setUpThisSharing")}</Button></>:
     !view.joined?<>
      <p>{t("relay.yourDeviceFingerprint")}{" "}<code data-testid="relay-own-fingerprint">{view.fingerprint}</code></p>
-     {view.canStart?<><p>{t("relay.beforeStartingVerifyEach")}</p><DeviceChecks view={view} confirmed={confirmed} setConfirmed={setConfirmed} disabled={busy}/><Button variant="primary" disabled={busy||confirmed.length!==view.devices.length} onClick={()=>rotate("relay.note3")}>{t("relay.startWorkspaceSharing")}</Button></>:
+     {view.canStart?<><p>{t("relay.beforeStartingVerifyEach")}</p><DeviceChecks view={view} codes={codes} setCodes={setCodes} confirmed={confirmed} disabled={busy}/><Button variant="primary" disabled={busy||confirmed.length!==view.devices.length} onClick={()=>rotate("relay.note3")}>{t("relay.startWorkspaceSharing")}</Button></>:
      view.administratorFingerprint?<form onSubmit={e=>{e.preventDefault();void run('relayJoin',{fingerprint:pin},msg("relay.note4"));}}><p>{t("relay.askATrustedAdministrator")}</p><Field label={t("relay.verifiedAdministratorFingerprint")}><input value={pin} onChange={e=>setPin(e.target.value)} autoComplete="off" required/></Field><Button variant="primary" type="submit" disabled={busy||!pin.trim()}>{t("relay.verifyAndJoinSharing")}</Button></form>:<><p>{t("relay.askYourAdministratorTo")}</p><Button variant="primary" disabled={busy} onClick={()=>void run('relayView',{},msg("relay.note5"))}>{t("relay.refreshSharingSetup")}</Button></>}
     </>:<>
      <div className={styles.row}>
-      <Tabs label={t("relay.workspaceSharing")} idPrefix="relay" active={tab} onChange={x=>{if(x==='keys')setConfirmed([]);setTab(x);}} tabs={[{id:'inbox',label:t("relay.inbox")},{id:'share',label:t("relay.shareAReference2")},{id:'keys',label:t("relay.deviceKeys")}]}/>
+      <Tabs label={t("relay.workspaceSharing")} idPrefix="relay" active={tab} onChange={x=>{if(x==='keys')setCodes({});setTab(x);}} tabs={[{id:'inbox',label:t("relay.inbox")},{id:'threads',label:unread?`${t("thread.tab")} (${unread})`:t("thread.tab")},{id:'share',label:t("relay.shareAReference2")},{id:'keys',label:t("relay.deviceKeys")}]}/>
       <Button variant={tab==='inbox'&&!object?'primary':'secondary'} disabled={busy} onClick={()=>void run('relaySync',{},msg("relay.note6"))}>{t("relay.syncInbox")}</Button>
      </div>
      {view.rotationRequired&&<Notice tone="warn" role="alert">{t("relay.theMemberDeviceList")}</Notice>}
@@ -113,10 +128,13 @@ export function RelayPanel({client,userId,tenantId,relayEnabled,onChange}:{clien
       <Button size="sm" disabled={busy} onClick={()=>void run('relayRetry',{},msg("relay.note7"))}>{t("relay.retryPendingSend")}</Button>
       <Button size="sm" disabled={busy} onClick={()=>void run('relayDiscard',{},msg("relay.note8"))}>{t("relay.discardPendingCopy")}</Button></>}>{t("relay.aSendIsPending")}</Notice>}
      {view.rejected.length>0&&<Notice tone="bad" role="alert">{t("relay.signedOperationsWereRejected", { count: view.rejected.length })}</Notice>}
+     {view.grid&&view.grid.people.some(p=>p.userId===userId&&p.role==='owner')&&view.ownerDevices<2&&<Notice tone="warn" data-testid="relay-recovery-kit" title={t("relay.recoveryTitle")}>{t("relay.recoveryBody")}</Notice>}
+     {view.grid&&<p className={styles.small} data-testid="relay-packs">{view.packs.length?t("relay.packsHeld",{packs:view.packs.map(p=>p in PACK_NAME?t(PACK_NAME[p]):p).join(', ')}):t("relay.packsNone")}</p>}
      <div {...tabPanelProps("relay",tab)}>
      {tab==='keys'&&<section><h3>{t("relay.deviceVerification")}</h3><p>{t("relay.yourFingerprint")}{" "}<code data-testid="relay-own-fingerprint">{view.fingerprint}</code></p>
       <details className={styles.small}><summary>{t("relay.techDetails")}</summary><p>{t("relay.currentVerificationHeadEpoch", { epoch: Number(view.head.epoch), sequence: Number(view.head.sequence) })}{" "}<code>{view.head.hash}</code>{t("relay.compareThisHeadWith")}</p></details>
-      <DeviceChecks view={view} confirmed={confirmed} setConfirmed={setConfirmed} disabled={busy}/>{['owner','manager'].includes(view.role)&&<Button variant="primary" disabled={busy||confirmed.length!==view.devices.length} onClick={()=>rotate("relay.note9")}>{t("relay.rotateWorkspaceKey")}</Button>}<p className={styles.muted}>{t("relay.revokeLostDevicesIn")}</p></section>}
+      <DeviceChecks view={view} codes={codes} setCodes={setCodes} confirmed={confirmed} disabled={busy}/>{['owner','manager'].includes(view.role)&&<Button variant="primary" disabled={busy||confirmed.length!==view.devices.length} onClick={()=>rotate("relay.note9")}>{t("relay.rotateWorkspaceKey")}</Button>}<p className={styles.muted}>{t("relay.revokeLostDevicesIn")}</p></section>}
+     {tab==='threads'&&<ThreadsInbox client={client} userId={userId} onUnread={setUnread}/>}
      {tab==='share'&&<form onSubmit={e=>{e.preventDefault();void run('relayShare',{input:{objectKind:kind,title,reference,amount,currency,preset}},msg("relay.note10")).then(ok=>{if(ok){setTitle('');setReference('');setAmount('');setTab('inbox');setSelected('');}});}}>
       <h3>{t("relay.shareAReference")}</h3><p>{t("relay.thisSharesASummary")}</p>
       <Field label={t("relay.referenceType")}><select value={kind} onChange={e=>setKind(e.target.value as ShareInput['objectKind'])}><option value="price_change">{t("relay.priceChange")}</option><option value="quote">{t("relay.quoteReference")}</option><option value="rebate">{t("relay.rebateReference")}</option></select></Field>
@@ -140,6 +158,10 @@ export function RelayPanel({client,userId,tenantId,relayEnabled,onChange}:{clien
   </dialog>
  </Card>;
 }
-function DeviceChecks({view,confirmed,setConfirmed,disabled}:{view:RelayView;confirmed:string[];setConfirmed:(v:string[])=>void;disabled:boolean}){
- return <fieldset className={styles.relayChecks}><legend>{t("relay.verifiedDeviceFingerprints")}</legend>{view.devices.map(d=><label key={d.deviceId}><input type="checkbox" disabled={disabled} checked={confirmed.includes(d.deviceId)} onChange={e=>setConfirmed(e.target.checked?[...confirmed,d.deviceId]:confirmed.filter(id=>id!==d.deviceId))}/><span>{t("relay.personRole", { name: d.label, role: relayRole(d.role) })}<br/><code>{d.fingerprint}</code><br/>{t("relay.iVerifiedThisFingerprint")}</span></label>)}</fieldset>;
+function DeviceChecks({view,codes,setCodes,confirmed,disabled}:{view:RelayView;codes:Record<string,string>;setCodes:(v:Record<string,string>)=>void;confirmed:string[];disabled:boolean}){
+ return <fieldset className={styles.relayChecks} data-testid="relay-device-checks"><legend>{t("relay.verifiedDeviceFingerprints")}</legend><p>{t("relay.deviceCodeHelp")}</p>{view.devices.length>=DEVICE_WARN&&<p role="status" data-testid="relay-device-limit">{t("relay.deviceLimitNear",{count:String(view.devices.length),max:String(DEVICE_LIMIT)})}</p>}{view.devices.map(d=>{
+  const name=t("relay.personRole",{name:d.label,role:relayRole(d.role)}),self=d.deviceId===view.deviceId&&d.fingerprint===view.fingerprint,ok=confirmed.includes(d.deviceId);
+  return d.known||self?<p key={d.deviceId} data-testid="relay-device-known"><span>{name}</span><br/><span className={styles.muted}>{t(self?"relay.deviceThis":"relay.deviceKnown")}</span></p>
+   :<Field key={d.deviceId} label={t("relay.deviceCodeFor",{name})} hint={ok?t("relay.deviceCodeMatches"):t("relay.deviceCodeNew")}><input data-testid="relay-device-code" autoComplete="off" spellCheck={false} disabled={disabled} value={codes[d.deviceId]??""} onChange={e=>setCodes({...codes,[d.deviceId]:e.target.value})}/></Field>;
+ })}</fieldset>;
 }
