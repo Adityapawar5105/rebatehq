@@ -68,6 +68,16 @@ Netlify (`NETLIFY_DEPLOYMENT.md`) stays as the fallback until Vercel is proven.
 - **Rollback:** point the `app` CNAME back to `rebatehq.netlify.app` and set `APP_BASE_URL` back to `https://rebatehq.vercel.app`. Netlify and its domain entry are kept for a week.
 - **Vaults are tied to the address they were made on.** A vault made on rebatehq.vercel.app stays there; carry it to app.rebatehq.app with an encrypted backup.
 
+## Production split off (29 November 2026)
+
+- `app.rebatehq.app` now belongs to a second Vercel project, **`rebatehq-production`**, which serves Supabase `rebatehq-production`. See PRODUCTION_SETUP.md for its variables and checks.
+- This project, **`rebatehq`**, is now staging:
+  - it serves `https://staging.rebatehq.app` (Cloudflare CNAME `staging` to `f31ad4a210a5e679.vercel-dns-017.com`, DNS only) and `https://rebatehq.vercel.app`;
+  - its `APP_BASE_URL` is `https://staging.rebatehq.app` (deleted and added again as Config).
+- Staging Supabase: Site URL `https://staging.rebatehq.app`. `https://staging.rebatehq.app/auth/callback**` was added and `https://app.rebatehq.app/auth/callback**` removed, so a staging email link cannot land on production.
+- Both projects deploy every push to `main`. Only this project builds pull-request previews.
+- Vaults made on app.rebatehq.app before the split hold staging data and stay on that address. Carry one to staging.rebatehq.app with an encrypted backup.
+
 **A Supabase integration was installed on 27 Nov 2026 (outside the deployment work).** It added 16 Production variables: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, `SUPABASE_SECRET_KEY`, `POSTGRES_PASSWORD` and the other `POSTGRES_*` and `SUPABASE_*` names. The app reads none of them (`scripts/check-service-role.mjs`), but admin keys must never sit in the app runtime, so all 16 were deleted on 28 Nov 2026. Deleting them does not revoke them. If the integration was linked to `rebatehq-staging`, rotate that project's service-role key, JWT secret and database password, and uninstall the integration in Vercel.
 
 The project now has exactly the 15 variables listed above.
