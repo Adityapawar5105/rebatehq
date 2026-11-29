@@ -85,7 +85,7 @@ test('7D-1 recognized rebates feed waterfall, math, drill and reconciliation; re
  const {c,e}=await fixture();try{
   await stage(e,[agreement()]);await commit(e);await rebuildAggregates(e);
   const w=await waterfall(e);assert.equal(w.sales.rebate,'59000');assert.equal(w.rebateReconciliation?.valid,true);assert.equal(w.netPocket,'2891000');
-  const m=await math(e,'rebate');assert.equal(m.value,'59000');assert.equal(m.rows[0].contribution,'59000');assert.equal(m.check.agrees,true);assert.equal(m.rowsAgree,true);assert.equal((await drill(e,'product')).rows[0].rebate,'59000');assert.equal((await findDifferences(e)).found.length,0);
+  const m=await math(e,'rebate');assert.equal(m.value,'59000');assert.equal(m.rows[0].contribution,'59000');assert.equal(m.rows[0].rebate,'59000');assert.equal(m.rows[0].recordedRebate,'35000','the imported rebate, before programmes');assert.equal(m.check.agrees,true);assert.equal(m.rowsAgree,true);assert.equal((await drill(e,'product')).rows[0].rebate,'59000');assert.equal((await findDifferences(e)).found.length,0);
   c.query('BEGIN');c.query(removeChildrenSql('agreement',true));await rebates.rebuildAccruals(e);assert.equal(rows(c,'SELECT rebate_cents::VARCHAR r FROM rebate_sales')[0].r,'35000');c.query('ROLLBACK');assert.equal((await rebates.programs(e)).length,1);
   c.query(removeChildrenSql('sales',true));await rebates.rebuildAccruals(e);assert.equal((await rebates.progress(e)).rows[0].earned,'0');
   c.query(removeChildrenSql('agreement',true));await rebates.rebuildAccruals(e);assert.equal((await rebates.programs(e)).length,0);assert.equal(rows(c,'SELECT count(*)::VARCHAR n FROM rebate_tiers')[0].n,'0');assert.equal(rows(c,'SELECT count(*)::VARCHAR n FROM rebate_accruals')[0].n,'0');

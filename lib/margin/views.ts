@@ -153,6 +153,23 @@ export type MathRow = { sourceCurrency:string;workspaceCurrency:string;fxRate:st
   recordedRebate: string; list: string; discount: string; rebate: string; freight: string; cost: string | null; pocket: string; margin: string | null; contribution: string };
 export type MathPanel = { grid?: GridMeta; metric: Metric; label: string; value: string; formula: string; inputs: Array<{ label: string; cents: string }>; check: { engine: string; agrees: boolean };
   rows: MathRow[]; rowCount: string; rowsSum: string; rowsAgree: boolean; offset: number };
+/** Per-row details of one page of source rows, in page order: the import's currency and exchange rate,
+ * line kind, quantity, the rebate after programmes, the rebate as imported, and the line margin. */
+async function pageDetails(engine: Engine, input: string, page: Array<Record<string, unknown>>): Promise<Array<Record<string, unknown>>> {
+  if (!page.length) return [];
+  const keys = page.map((r, i) => `(${sqlText(String(r.source_id))}, ${BigInt(String(r.line_id))}, ${i})`).join(", ");
+  // One currency row per source file (earliest import first), instead of four lookups on every line.
+  const pick = (c: string) => `first(${c} ORDER BY imported_at, id) AS ${c}`;
+  const recorded = input === "sales_lines" ? "s.rebate_cents" : "raw.rebate_cents";
+  const raw = input === "sales_lines" ? "" : " JOIN sales_lines raw ON raw.source_id = k.source_id AND raw.line_id = k.line_id";
+  const found = (await engine.conn.query(`WITH k(source_id, line_id, ord) AS (VALUES ${keys}),
+ fx AS (SELECT source_id, ${["source_currency", "workspace_currency", "fx_rate", "header_fx"].map(pick).join(", ")} FROM import_batches WHERE source_id IN (SELECT source_id FROM k) GROUP BY source_id)
+SELECT k.ord, fx.source_currency, fx.workspace_currency, fx.fx_rate, fx.header_fx, s.line_kind, s.quantity::VARCHAR AS q, s.rebate_cents::VARCHAR AS rebate, ${recorded}::VARCHAR AS recorded_rebate,
+ (CASE WHEN s.cost_cents IS NULL THEN NULL ELSE s.list_cents - s.discount_cents - s.rebate_cents - s.freight_cents - s.cost_cents END)::VARCHAR AS margin
+FROM k JOIN ${input} s ON s.source_id = k.source_id AND s.line_id = k.line_id${raw} LEFT JOIN fx ON fx.source_id = k.source_id`)).toArray();
+  const byOrd = new Map(found.map(r => [Number(r.ord), r as Record<string, unknown>]));
+  return page.map((_, i) => byOrd.get(i) ?? {});
+}
 /** The formula, its inputs (recomputed by the JS engine) and the source rows behind one waterfall number. */
 export async function math(engine: Engine, metric: Metric, filters?: Filters, offset = 0, grid?: unknown): Promise<MathPanel> {
   const input=await salesInput(engine);
@@ -181,12 +198,16 @@ export async function math(engine: Engine, metric: Metric, filters?: Filters, of
   const j = needsJoin(f), base = `FROM ${input} s${j.c ? " JOIN customers c ON c.customer_id = s.customer_id" : ""}${j.p ? " JOIN products p ON p.product_id = s.product_id" : ""} ${conds.length ? "WHERE " + conds.join(" AND ") : ""}`;
   const agg = (await engine.conn.query(`SELECT count(*)::VARCHAR AS n, coalesce(sum(${spec.expr}),0)::VARCHAR AS total ${base}`)).toArray()[0];
   const at = Math.max(0, Math.floor(offset));
-  const mathBase = `SELECT (SELECT source_currency FROM import_batches b WHERE b.source_id=s.source_id LIMIT 1) AS source_currency,(SELECT workspace_currency FROM import_batches b WHERE b.source_id=s.source_id LIMIT 1) AS workspace_currency,(SELECT fx_rate FROM import_batches b WHERE b.source_id=s.source_id LIMIT 1) AS fx_rate,(SELECT header_fx FROM import_batches b WHERE b.source_id=s.source_id LIMIT 1) AS header_fx, f.name AS file, s.source_id, s.source_row::VARCHAR AS source_row, s.line_id::VARCHAR AS line_id, coalesce(s.invoice_id,'') AS invoice, s.sale_date::VARCHAR AS d, s.product_id, s.customer_id, s.line_kind, s.quantity::VARCHAR AS q,
- (SELECT raw.rebate_cents::VARCHAR FROM sales_lines raw WHERE raw.source_id=s.source_id AND raw.line_id=s.line_id) AS recorded_rebate,s.list_cents::VARCHAR AS list, s.discount_cents::VARCHAR AS discount, s.rebate_cents::VARCHAR AS rebate, s.freight_cents::VARCHAR AS freight, s.cost_cents::VARCHAR AS cost, ${POCKET.replaceAll("list_cents", "s.list_cents").replaceAll("discount_cents", "s.discount_cents").replaceAll("rebate_cents", "s.rebate_cents").replaceAll("freight_cents", "s.freight_cents")}::VARCHAR AS pocket,
- (CASE WHEN s.cost_cents IS NULL THEN NULL ELSE s.list_cents - s.discount_cents - s.rebate_cents - s.freight_cents - s.cost_cents END)::VARCHAR AS margin, (${spec.expr})::VARCHAR AS contribution, abs(${spec.expr}) AS order_n, s.source_row AS row_n
+  // Page first, then details (QA report 29 Nov 2026: out of memory at 1M and 2M lines). The page query holds only
+  // the grid's own columns, with no per-row subqueries, so sorting, filtering and counting stream over the lines.
+  // Currency, quantity and the recorded rebate are then read for the 25 rows on the page alone.
+  const mathBase = `SELECT f.name AS file, s.source_id, s.line_id, s.source_row::VARCHAR AS source_row, coalesce(s.invoice_id,'') AS invoice, s.sale_date::VARCHAR AS d, s.product_id, s.customer_id,
+ s.list_cents::VARCHAR AS list, s.discount_cents::VARCHAR AS discount, s.freight_cents::VARCHAR AS freight, s.cost_cents::VARCHAR AS cost, ${POCKET.replaceAll("list_cents", "s.list_cents").replaceAll("discount_cents", "s.discount_cents").replaceAll("rebate_cents", "s.rebate_cents").replaceAll("freight_cents", "s.freight_cents")}::VARCHAR AS pocket,
+ (${spec.expr})::VARCHAR AS contribution, abs(${spec.expr}) AS order_n, s.source_row AS row_n
  ${base.replace(`FROM ${input} s`, `FROM ${input} s JOIN source_files f ON f.id = s.source_id`)}`;
   const paged = await gridPage(engine, mathBase, MATH_ROWS_GRID, gridQuery(MATH_ROWS_GRID, grid), { fallback: "g.order_n DESC, g.source_id, g.row_n", limit: 25, offset: at });
-  const rows = paged.rows;
+  const extra = await pageDetails(engine, input, paged.rows);
+  const rows = paged.rows.map((r, i) => ({ ...r, ...extra[i] }));
   const label = w.steps.find(x => x.key === metric)?.label ?? (metric === "rate" ? msg("waterfall.pocketMarginRate") : msg("waterfall.lines"));
   const value = shown[metric];
   return { metric, label, value, formula: metric === "rate" ? msg("waterfall.pocketMarginRatePocket") : spec.formula,
