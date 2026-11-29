@@ -5,7 +5,7 @@ Set up on 28 November 2026 by Claude Code (review R3), at the owner's "Yes, set 
 ## What exists
 
 - **Supabase project `rebatehq-production`** (ref `aabbpshdxwzexnqaoagi`, us-east-1, the region of the Vercel functions in iad1), Free plan. Nothing in it is shared with `rebatehq-staging`.
-- **Web address:** `https://app.rebatehq.app` (the owner's choice, decision D3). The address still serves staging until the app is switched (below).
+- **Web address:** `https://app.rebatehq.app` (the owner's choice, decision D3). It has served this project since 29 November 2026 (below).
 - **Operator file:** the git-ignored `.env.production.local` in the main checkout. It holds production's own actor signing secret, benchmark pseudonym key, licence signing and verify key pair, the runtime login's password and the database password, which the owner set in the dashboard (Database › Settings › Reset database password). Never deploy `SUPABASE_DB_PASSWORD` or an admin URL to the app.
 
 ## What was done
@@ -22,10 +22,42 @@ Set up on 28 November 2026 by Claude Code (review R3), at the owner's "Yes, set 
 - **The full pgTAP suite passed on the hosted database: 164 of 164, run twice.** Users, workspaces, audit rows and the extension list were identical before and after (the suite is one transaction that rolls back). As on staging, `postgres` got SET on `rebatehq_app` for the runs only; the grant was revoked, leaving Supabase's original membership (ADMIN, no SET).
 - Security advisor: the same notes as staging and nothing new: five INFO for the `rebatehq_private` tables without policies (they deny every app and platform role by design) and one WARN for `prevent_audit_mutation()` without a fixed `search_path`.
 
+## The app switched to production (29 November 2026)
+
+Done by Claude Code at the owner's "Yes, switch now". Secrets went from the operator file into a git-ignored import file, built by a script that printed only names and lengths. The owner pasted in the two new secrets and imported the file, and the file was then deleted.
+
+- **Vercel project `rebatehq-production`** (same repository, production branch `main`), separate from the staging project `rebatehq`. It has 17 Secret variables:
+  - `APP_BASE_URL=https://app.rebatehq.app` and the three `NEXT_PUBLIC_*` values;
+  - `APP_DATABASE_URL`: `rebatehq_runtime_login` through `aws-2`, `sslmode=verify-full` with the bundled CA;
+  - `ACTOR_SIGNING_SECRET`, `LICENCE_SIGNING_KEY`, the Upstash URL and token, `RESEND_API_KEY`, `EMAIL_FROM`, `PG_POOL_MAX=4`;
+  - `RELAY_ENABLED`, `BENCHMARKS_ENABLED`, `LEGACY_BUSINESS_ENABLED`, `VAULT_LAB_ENABLED` and `DEV_IMPERSONATION_ENABLED`, all `false`.
+  - No admin URL, database password, service-role key or benchmark key. No Vercel integration was added.
+  - The import scoped the variables to Production and Preview, so the project's Ignored Build Step is **Only build production**: it never builds pull-request previews.
+- **Checks before import:** the licence private key derives the public verify key; the actor secret is 64 hex; the exact `APP_DATABASE_URL` connected with the certificate checked, and `SET LOCAL ROLE rebatehq_app` saw 0 workspaces; the Upstash token answered `PONG`; the Resend key has the `re_` form.
+- **Checks on `rebatehq-production.vercel.app` (commit `fffaa73`):**
+  - `/api/health` ok with the commit;
+  - `/login` sends the nonce CSP, COOP, COEP and HSTS, and its `connect-src` names only `aabbpshdxwzexnqaoagi`;
+  - the worker and DuckDB files load, `/api/quotes` answers 410 and a missing page 404;
+  - a sign-in request with a bad email passed the Upstash limiter and answered 400.
+- **Rate limiter:** Upstash `rebatehq-production-rate-limit` (us-east-1, pay as you go, $20 monthly budget cap). At the cap Upstash stops the database, and sign-in, invite and workspace routes fail closed. Staging's `rebatehq-staging-rate-limit` moved to pay as you go with the same cap when the owner added a card.
+- **Email:**
+  - Resend sending domain `mail.rebatehq.app` (us-east-1, open and click tracking off), verified. Its DKIM, SPF and report-only DMARC records were added by hand in Cloudflare.
+  - Supabase Auth sends through custom SMTP `smtp.resend.com:465`, user `resend`, sender `RebateHQ <invites@mail.rebatehq.app>`. The Auth email limit is 30 an hour.
+  - Invitations use the same key and sender.
+- **The switch:** `app.rebatehq.app` was removed from the staging project and added to `rebatehq-production`. The Cloudflare CNAME (`f31ad4a210a5e679.vercel-dns-017.com`, DNS only) did not change. Within a minute `/login` named only the production project, and the manual smoke run (#3) passed against it.
+- **First real sign-up:**
+  - The owner signed in by magic link and created a workspace; production showed 1 user and 1 workspace.
+  - A **Scale pilot licence until 28 February 2027** and the Owner's seat were issued with the SQL of `scripts/issue-licence.ts`, as the administrator. Both are audited (`workspace_licence.insert`, `licence_seat.insert`); no payment was taken.
+  - The owner then created an encrypted vault, and the device registered (`licence_device.insert`).
+- **Rollback:**
+  1. Remove `app.rebatehq.app` from `rebatehq-production` and add it back to `rebatehq`.
+  2. Set staging's `APP_BASE_URL` back and redeploy.
+  3. Restore staging Supabase's Site URL and callback.
+
+  Workspaces created in production stay there.
+
 ## Not done yet
 
-- **The app still serves staging.** Switching `app.rebatehq.app` to this project means a production Vercel project (or the same one with production values) with `APP_DATABASE_URL` for `rebatehq_runtime_login` through `aws-2`, the new `ACTOR_SIGNING_SECRET`, licence keys and publishable key, its own Upstash limiter, and staging moved to `staging.rebatehq.app` with its own Supabase URLs. Vaults created on `app.rebatehq.app` against staging (test data) will not work against production. This waits for the owner.
-- **Email:** Supabase's built-in sender is rate-limited and not for customers. Resend (owner's account, a sending subdomain) comes next; invitations stay off until then.
 - **Backups and pausing:** the Free plan has no managed backups or point-in-time recovery and pauses a project after a week without activity. Move to Pro before the first pilot customer.
 - **Hosted Restore Drill:** it needs a disposable hosted source and a fresh hosted target. The Free plan allows two projects, both now in use (staging and production), and production must not be used as either. It stays unrun.
-- **First licence:** issue with `scripts/issue-licence.ts` against the production admin URL once a real workspace exists.
+- **Pro plans:** Vercel Pro (Hobby is for non-commercial use) and Supabase Pro, before the first pilot customer.

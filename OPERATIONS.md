@@ -7,7 +7,7 @@ Rewritten on 21 November 2026 (roadmap 13.5) for the system as it runs now; numb
 | Part | Where | Holds |
 |---|---|---|
 | The app (Next.js) | Vercel, built from `main` (since 28 Nov 2026, [VERCEL_DEPLOYMENT.md](VERCEL_DEPLOYMENT.md)); the old Netlify site is a rollback | No business data. Server routes cover sign-in, workspaces and invites, licences and devices, the ciphertext relay (including `/api/relay?mode=token`, which hands the signed-in person's own session token to the vault worker), opt-in benchmarks and the operator subscriptions view |
-| Control plane (Supabase Postgres and Auth) | `rebatehq-staging`, and `rebatehq-production` (set up 28 Nov 2026, not yet used by the app; [PRODUCTION_SETUP.md](PRODUCTION_SETUP.md)) | Identity, workspaces and memberships, licences, seats and devices, the relay's encrypted events, wrapped pack keys and signed pack versions, pseudonymous benchmark rows, the audit trail. 20 locked migrations, applied to both projects; 15 control-plane tables |
+| Control plane (Supabase Postgres and Auth) | `rebatehq-staging`, and `rebatehq-production` (set up 28 Nov 2026, serving app.rebatehq.app since 29 Nov 2026; [PRODUCTION_SETUP.md](PRODUCTION_SETUP.md)) | Identity, workspaces and memberships, licences, seats and devices, the relay's encrypted events, wrapped pack keys and signed pack versions, pseudonymous benchmark rows, the audit trail. 20 locked migrations, applied to both projects; 15 control-plane tables |
 | Team sharing storage (Supabase Storage and Realtime) | The private `relay-packs` bucket, and one Realtime channel per pack | With sharing on, encrypted copies of the shared prices, items, customers, guardrails and (for roles with cost) costs, as AES-GCM chunks. The server cannot read them. A channel carries only a pack version number. The worker calls both directly with the person's own session token |
 | Each user's vault | That user's browser (DuckDB-Wasm in a Web Worker, encrypted snapshots in OPFS) | All prices, costs, invoices, rules, quotes and reports. The server never receives them in readable form (shared packs arrive only as ciphertext, above); **we cannot restore a vault for a customer**: only their own encrypted backup can |
 
@@ -18,8 +18,8 @@ The retired server business routes answer with a fixed 410 (decision D12). The l
 | | Address | Notes |
 |---|---|---|
 | Local | `http://localhost:3000` | `pnpm dev` (or `next dev --webpack` in a git worktree); `.env.local` from `.env.example`. `VAULT_LAB_ENABLED=true` opens `/lab/vault` without sign-in, for the browser gate only |
-| Staging | https://app.rebatehq.app | Vercel Hobby, production deploy of `main` (since 28 Nov 2026; [VERCEL_DEPLOYMENT.md](VERCEL_DEPLOYMENT.md)). Also https://rebatehq.vercel.app. Supabase `rebatehq-staging`. Vercel Pro is needed before the first pilot customer. The old Netlify site (https://rebatehq.netlify.app, [NETLIFY_DEPLOYMENT.md](NETLIFY_DEPLOYMENT.md)) is kept as a rollback for a week |
-| Production | https://app.rebatehq.app (chosen 28 Nov 2026, decision D3; still serving staging) | Supabase `rebatehq-production` is set up with all 20 migrations, its own keys and the restricted `rebatehq_runtime_login` ([PRODUCTION_SETUP.md](PRODUCTION_SETUP.md)). Still needed: the app switched to it with its own Vercel values and Upstash limiter, staging moved to `staging.rebatehq.app`, a Resend sender, and Pro plans before the first pilot. Nothing is shared with staging |
+| Staging | https://staging.rebatehq.app | Vercel project `rebatehq` (Hobby), production deploy of `main` (since 29 Nov 2026; [VERCEL_DEPLOYMENT.md](VERCEL_DEPLOYMENT.md)). Also https://rebatehq.vercel.app. Supabase `rebatehq-staging`. Vercel Pro is needed before the first pilot customer. The old Netlify site (https://rebatehq.netlify.app, [NETLIFY_DEPLOYMENT.md](NETLIFY_DEPLOYMENT.md)) is kept as a rollback for a week |
+| Production | https://app.rebatehq.app (decision D3; since 29 Nov 2026) | Vercel project `rebatehq-production` (builds production only) and Supabase `rebatehq-production`, with its own keys, the restricted `rebatehq_runtime_login`, its own Upstash limiter and Resend email from `mail.rebatehq.app` ([PRODUCTION_SETUP.md](PRODUCTION_SETUP.md)). Still needed: Vercel Pro and Supabase Pro before the first pilot. Nothing is shared with staging |
 
 ## Configuration
 
@@ -36,7 +36,7 @@ Server settings live in the hosting provider's environment, never in git. `.env.
 ## Releasing a change
 
 1. Every change goes through a pull request. The `verify` job in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) must pass before merging: typecheck, unit tests, the high/critical dependency audit, migration hashes, pgTAP on a clean local Supabase, the authenticated Chromium privacy gate with the relay gate, the invite → accept → device approval gate (review R3) and a pass with the relay off, and the Firefox lab gate. Netlify's own checks are not enough.
-2. Merging to `main` deploys to staging. The same `verify` job runs on `main`; a red run there is investigated before the next merge.
+2. Merging to `main` deploys to staging and to production. The same `verify` job runs on `main`; a red run there is investigated before the next merge.
 3. A Supabase migration follows [MIGRATION_RULES.md](MIGRATION_RULES.md): CI passes, then the user-run Restore Drill passes, then the migration is locked in `migrations.lock`. Applied migrations are never edited.
 4. A local vault schema change is a new versioned step in `lib/vault/schema.ts` (forward-only; the committed v1 fixture must still open). The vault is v25 (69 tables).
 

@@ -415,6 +415,8 @@ See `docs/evidence/SECOND_AUDIT_PASS.md`. The independent security review (R02, 
 - It merged as PR #53 (`31987d4`); CI #289 and #290 failed first on the new relay-off step itself (the old server kept port 3000; an import waited for an acknowledgement box).
 - The independent security review (B5) is still the owner's to commission. See docs/evidence/REVIEW_R2_VERIFICATION.md.
 
+**Production switched on (29 Nov 2026).** app.rebatehq.app serves Supabase `rebatehq-production` from its own Vercel project, `rebatehq-production` (17 secrets, builds production only), with its own Upstash limiter ($20 cap) and sign-in and invite email through Resend from `mail.rebatehq.app`. Staging moved to https://staging.rebatehq.app (the `rebatehq` project and Supabase `rebatehq-staging`). The owner's first production workspace has a Scale pilot licence until 28 Feb 2027. See PRODUCTION_SETUP.md.
+
 **app.rebatehq.app on Vercel (28 Nov 2026).** The Cloudflare `app` CNAME points to Vercel; `APP_BASE_URL` is `https://app.rebatehq.app`. The Netlify site stays as a rollback for a week. 16 variables added by a Supabase integration (including the service-role key and database password) were removed from the Vercel project; the app reads none of them. See VERCEL_DEPLOYMENT.md.
 
 **Review R3 (28 Nov 2026; built by Claude Code).**
