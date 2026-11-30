@@ -43,14 +43,14 @@ test("B-6: commands marked read-only do not write without a writable licence", (
   assert.ok(!READ_ONLY_ACTIONS.has("benchWithdrawn"), "benchWithdrawn records the withdrawal, so it is a write");
   const src = readFileSync("lib/vault/service.ts", "utf8");
   const body = (name: string) => src.slice(src.indexOf(name), src.indexOf("\n  async ", src.indexOf(name) + name.length));
-  assert.match(body("async leaks()"), /if \(changed && this\.licence\.writable\)/);
+  assert.match(body("async leaks("), /if \(changed && this\.licence\.writable\)/);
   assert.match(body("async reconcile()"), /if \(this\.licence\.writable && await differencesChanged\(/);
   assert.match(body("private async seedRoles()"), /if \(!this\.licence\.writable\) return;/);
 });
 
 test("B-11: an engine that fails after a correct passphrase is not reported as a wrong passphrase", () => {
   const src = readFileSync("lib/vault/service.ts", "utf8"), unlock = src.slice(src.indexOf("async unlock("), src.indexOf("private requireEngine()"));
-  assert.match(unlock, /try \{ this\.engine = await openMemory\(decoded\.bytes\); \}[^]*?catch \{ throw new VaultError\("ENGINE", msg\("vault\.engineFailed"\)\); \}/);
+  assert.match(unlock, /try \{ await attachSnapshot\(booted, decoded\.bytes\); \}[^]*?catch \{ throw new VaultError\("ENGINE", msg\("vault\.engineFailed"\)\); \}/);
 });
 
 test("B-8: a warning a minute before the idle lock, and a short grace lock after a long job", async () => {

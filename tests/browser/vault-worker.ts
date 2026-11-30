@@ -99,11 +99,12 @@ async function integrity() {
   await new Promise(resolve => setTimeout(resolve, 400)); assert(idle && (await service.status()).state === "locked", "Auto-lock failed");
   (service as unknown as { idleMs: number }).idleMs = 10000;
   await service.unlock(secret);
-  const query = service.engine!.conn.query.bind(service.engine!.conn);
   let injected = false;
-  service.engine!.conn.query = async function(sql: string) { if (!injected && sql.startsWith("INSERT INTO products SELECT")) { injected = true; throw new Error("simulated first-change copy failure"); } return query(sql); } as typeof query;
+  // QA 30 Nov 2026: the copy's INSERTs run as pending queries (`send`), so the failure is injected there.
+  const send = service.engine!.conn.send.bind(service.engine!.conn);
+  service.engine!.conn.send = async function(sql: string) { if (!injected && sql.startsWith("INSERT INTO products SELECT")) { injected = true; throw new Error("simulated first-change copy failure"); } return send(sql); } as typeof send;
   let copyFailed = false; try { await makeWritable(service.engine!); } catch { copyFailed = true; }
-  service.engine!.conn.query = query;
+  service.engine!.conn.send = send;
   assert(copyFailed && service.engine!.warm !== "writable" && (await service.verify()).valid, "Failed first-change copy altered the readable snapshot");
   await makeWritable(service.engine!);
   const extra = new VaultService(() => undefined, undefined, 500); await extra.init(scope);
@@ -139,7 +140,9 @@ async function firstChange(rows: number) {
   const service = new VaultService(() => undefined); await service.init(labScope);
   try {
     const before = await service.unlock(secret), unlocked = performance.now();
-    assert(before.lines === String(rows) && service.engine!.warm !== "writable" && before.preparing, "First-change benchmark did not start warm-up from an untouched read-only snapshot");
+    // QA 30 Nov 2026: the copy waits for a quiet moment after unlock; this measurement starts it at once.
+    assert(before.lines === String(rows) && service.engine!.warm === "snapshot" && !before.preparing, "First-change benchmark did not start from an untouched read-only snapshot");
+    void service.warmNow(); assert((await service.status()).preparing, "The copy for the first change did not start");
     const readStart = performance.now(); assert((await service.status()).lines === String(rows), "Vault not readable during warm-up");
     const readDuringWarmupMs = Math.round(performance.now() - readStart);
     assert(await service.warmup() === true, "Background warm-up failed");
@@ -193,10 +196,19 @@ async function studioBenchmark(rows: number) {
   const file = new File(parts, "synthetic-1m.csv"); parts.length = 0;
   try {
     const t0 = performance.now(); await service.studioAdd([file]); const addMs = Math.round(performance.now() - t0);
-    const t1 = performance.now(); const plan = (await service.studioPlan(signal(), noop)).report!; const planMs = Math.round(performance.now() - t1);
+    // QA 30 Nov 2026: time each step of the plan, and the slowest SQL statements, so the slowest step is known.
+    const conn = service.engine!.conn, original = conn.query.bind(conn), spans: Array<[number, string]> = [];
+    conn.query = (async (sql: string) => { const t = performance.now(); try { return await original(sql); } finally { spans.push([performance.now() - t, sql.replace(/\s+/g, " ").slice(0, 90)]); } }) as typeof conn.query;
+    let planMs = 0, steps: Record<string, number> = {}, slowest: string[] = [];
+    let plan: Awaited<ReturnType<typeof service.studioPlan>>["report"];
+    try {
+      const t1 = performance.now(); plan = (await service.studioPlan(signal(), noop)).report!; planMs = Math.round(performance.now() - t1);
+      steps = { ...(service as unknown as { studio: { timings: Record<string, number> } }).studio.timings };
+      slowest = spans.sort((a, b) => b[0] - a[0]).slice(0, 8).map(([ms, sql]) => `${Math.round(ms)}ms ${sql}`);
+    } finally { conn.query = original as typeof conn.query; }
     const t2 = performance.now(); const out = await service.studioCommit(false, noop); const commitMs = Math.round(performance.now() - t2);
-    assert(plan.loaded === String(rows) && out.status.lines === String(rows), "1M studio import incomplete");
-    return { rows: String(rows), bytes: String(file.size), addMs, convertStageValidateMs: planMs, commitAndEncryptedSaveMs: commitMs, totalMs: addMs + planMs + commitMs, parseAndLoadUnder10s: addMs + planMs < 10000 };
+    assert(plan!.loaded === String(rows) && out.status.lines === String(rows), "1M studio import incomplete");
+    return { rows: String(rows), bytes: String(file.size), addMs, convertStageValidateMs: planMs, steps, slowest, commitAndEncryptedSaveMs: commitMs, totalMs: addMs + planMs + commitMs, parseAndLoadUnder10s: addMs + planMs < 10000 };
   } finally { await service.lock(); await reset(scope); }
 }
 async function studio() {
@@ -624,8 +636,29 @@ SELECT '${source}', i+1, 'P' || ((i % 100000)+1), 'C' || ((i*13 % 2000)+1), (DAT
 FROM range(${at},${Math.min(rows, at + 100_000)})t(i) ORDER BY 4,5,2`);
     await engine.conn.query("COMMIT"); mark("seed", tS);
     stage = "rebuild"; const t0 = performance.now(); await (service as unknown as { derived(e: typeof engine): Promise<void> }).derived(engine); const rebuildAndReconcileMs = Math.round(performance.now() - t0); stage = "save";
-    let tx = performance.now(); await service.save(); mark("save", tx); tx = performance.now(); await service.lock(); await service.unlock(secret); mark("unlock", tx);
-    const cold = await timed(1, () => service.marginWaterfall()); tx = performance.now(); await service.warmup(); mark("warmupAfterUnlock", tx);
+    let tx = performance.now(); await service.save(); mark("save", tx); tx = performance.now(); await service.lock();
+    // The warm-up copy's slowest statements (its own connection), to see what a read during warm-up waits behind.
+    const connect = duckdb.AsyncDuckDB.prototype.connect, copyTrace: Array<[number, string]> = [];
+    let opened = 0; // the first connection is the engine's own; the second is the copy's
+    duckdb.AsyncDuckDB.prototype.connect = async function (this: duckdb.AsyncDuckDB) { const c = await connect.call(this); if (opened++ === 0) return c; const q = c.query.bind(c);
+      c.query = (async (sql: string) => { const t = performance.now(); try { return await q(sql); } finally { copyTrace.push([performance.now() - t, sql.replace(/\s+/g, " ").slice(0, 70)]); } }) as typeof c.query; return c; };
+    try { await service.unlock(secret); } finally { duckdb.AsyncDuckDB.prototype.connect = connect; } mark("unlock", tx);
+    (stages as Record<string, unknown>).unlockSteps = { ...service.unlockTimings };
+    // QA 30 Nov 2026: waterfalls back to back from unlock until the background copy finishes, so a read that queues
+    // behind a long copy statement is always seen (first, slowest and how many ran), not only when the race goes that way.
+    // The first report right after unlock (the QA retest's "first waterfall after unlock"), then waterfalls back to back
+    // while the copy for the first change runs, so a read that queues behind a copy statement is always seen.
+    tx = performance.now(); await service.marginWaterfall(); const cold = { medianMs: Math.round((performance.now() - tx) * 10) / 10 };
+    (stages as Record<string, unknown>).copyStartedAtUnlock = service.engine!.warm === "copying";
+    duckdb.AsyncDuckDB.prototype.connect = async function (this: duckdb.AsyncDuckDB) { const c = await connect.call(this); const q = c.query.bind(c), send = c.send.bind(c);
+      c.query = (async (sql: string) => { const t = performance.now(); try { return await q(sql); } finally { copyTrace.push([performance.now() - t, sql.replace(/\s+/g, " ").slice(0, 70)]); } }) as typeof c.query;
+      c.send = (async (sql: string) => { const t = performance.now(); try { return await send(sql); } finally { copyTrace.push([performance.now() - t, "send " + sql.replace(/\s+/g, " ").slice(0, 60)]); } }) as typeof c.send; return c; };
+    tx = performance.now(); let copied = false; const copy = service.warmNow(); duckdb.AsyncDuckDB.prototype.connect = connect; void copy?.then(() => { copied = true; });
+    const during: number[] = []; do { const t = performance.now(); await service.marginWaterfall(); during.push(performance.now() - t); } while (!copied && performance.now() - tx < 120_000);
+    await copy; mark("warmupAfterUnlock", tx);
+    (stages as Record<string, unknown>).waterfallsDuringWarmup = { first: Math.round(during[0]), max: Math.round(Math.max(...during)), count: during.length };
+    (stages as Record<string, unknown>).copySlowest = [...copyTrace].sort((a, b) => b[0] - a[0]).slice(0, 6).map(([ms, sql]) => `${Math.round(ms)}ms ${sql}`); stages.copyStatements = copyTrace.length;
+    { const t = performance.now(); const boot = await openMemory(); stages.engineBootOnly = Math.round(performance.now() - t); await closeMemory(boot); }
     const aggRows = String((await service.engine!.conn.query("SELECT count(*)::VARCHAR AS n FROM agg_cpm")).toArray()[0].n);
     const probe = async (label: string, sql: string) => { stages[label] = (await timed(3, () => service.engine!.conn.query(sql))).medianMs; };
     await probe("select1", "SELECT 1"); await probe("countAgg", "SELECT count(*) FROM agg_cpm"); await probe("sumAggList", "SELECT sum(list_cents)::VARCHAR FROM agg_cpm");
@@ -647,11 +680,15 @@ FROM range(${at},${Math.min(rows, at + 100_000)})t(i) ORDER BY 4,5,2`);
     const traced = { ...real, conn: { query: async (sql: string) => { const t = performance.now(); try { return await real.conn.query(sql); } finally { const m = (await real.conn.query("SELECT tag, (memory_usage_bytes // 1048576)::VARCHAR AS mb FROM duckdb_memory() WHERE memory_usage_bytes > 8388608")).toArray().map(r => `${r.tag}=${r.mb}`).join(","); trace.push(`${Math.round(performance.now() - t)}ms ${sql.replace(/\s+/g, " ").slice(0, 60)} [${m}]`); } } } } as unknown as typeof real;
     const t1 = performance.now(); const leaks = await findLeaks(traced).catch(e => { throw new Error(`${(e as Error).message.split("\n")[0]} TRACE ${trace.slice(-6).join(" | ")}`); });
     (stages as Record<string, unknown>).leakTrace = trace.filter(t => !t.startsWith("0ms") && !t.startsWith("1ms")); const leakMs = Math.round(performance.now() - t1);
+    // QA 30 Nov 2026: a fresh scan (above) and a repeat scan of the same data, apart; the findings must not change.
+    const t3 = performance.now(); const again = await findLeaks(service.engine!); const leakRepeatMs = Math.round(performance.now() - t3);
+    assert(JSON.stringify(again.findings) === JSON.stringify(leaks.findings) && again.dedupedCents === leaks.dedupedCents, "A repeat leak scan of the same data differs");
+    const t4 = performance.now(); await service.leaks(); const leakServiceMs = Math.round(performance.now() - t4), t5 = performance.now(); await service.leaks(); const leakServiceCachedMs = Math.round(performance.now() - t5);
     stage = "reconcile"; const t2 = performance.now(); const diff = await findDifferences(service.engine!); const reconcileMs = Math.round(performance.now() - t2);
     assert(wf.last.lines === String(rows) && diff.found.length === 0, `Benchmark waterfall/reconciliation wrong: ${wf.last.lines} lines, ${diff.found.length} differences ${JSON.stringify(diff.found.slice(0, 2))}`);
     const under = (x: { medianMs: number }) => x.medianMs < 300;
     return { rows: String(rows), aggRows, rebuildAndReconcileMs, waterfallMs: wf.medianMs, waterfallMaxMs: wf.maxMs, waterfallBranchMs: wfBranch.medianMs, drillProductMs: product.medianMs, drillCustomerMs: customer.medianMs, drillBranchMs: branch.medianMs,
-      drillCategoryInBranchMs: category.medianMs, whaleMs: whaleT.medianMs, mathMs: mathT.medianMs, leakFinderMs: leakMs, findings: String(leaks.findings.length), reconcileMs,
+      drillCategoryInBranchMs: category.medianMs, whaleMs: whaleT.medianMs, mathMs: mathT.medianMs, leakFinderMs: leakMs, leakRepeatMs, leakServiceMs, leakServiceCachedMs, findings: String(leaks.findings.length), reconcileMs,
       waterfallAndDrillUnder300ms: [wf, wfBranch, product, customer, branch, category].every(under), waterfallDuringWarmupMs: cold.medianMs, stages };
   } catch (error) { throw new Error(`${stage}: ${(error as Error).message.split("\n")[0]} ${JSON.stringify(stages)}`); }
   finally { await service.lock().catch(() => undefined); await reset(scope); }

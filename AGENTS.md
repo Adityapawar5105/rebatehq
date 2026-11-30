@@ -451,3 +451,10 @@ See `docs/evidence/SECOND_AUDIT_PASS.md`. The independent security review (R02, 
 - Part 3 merged as PR #67 (CI on `1428ad9`). Every PDF now uses the shared format.
 
 **Wide grids keep their first column in view (30 Nov 2026; built by Claude Code after the 29 Nov QA report).** `DataGrid` fixes the selection column and the first column on the left while the rest scrolls sideways (`stickyFirst`, default on; not on phones). The selection column's width is fixed in CSS (`--sel-w`). The browser gate's `gridsUi` checks it on the price grid. See docs/evidence/GRID_FIRST_COLUMN_VERIFICATION.md.
+
+**Speed at the Scale tier after the 30 Nov QA retest (30 Nov 2026; built by Claude Code).** Worker and engine only; one line in `VaultApp.tsx`. Local timings on the QA laptop and fixtures, before → after:
+- **1M-line CSV import:** amounts were parsed as 128-bit decimals six times per row; now 64-bit first, once (`amountDecimalSql`, `convertAmountParts`). Before the commit 63.9 s → 17.5 s; total 76.5 s → 29.3 s.
+- **First report after unlock:** the copy for the first change waits for a quiet moment (`WARM_QUIET_MS`, `warmNow`), its INSERTs run as pending queries, and the engine starts during decryption; unlock shows three stages. First waterfall 6.3 s / 10.4 s (QA) → about 0.1 s at 1M and 2M. A read landing on the copy's final COMMIT still waits (3.6 s at 1M, 7 s at 2M).
+- **Leak scan:** the discount rules read the lines three times instead of seven (`lf_rates`, `lf_cc`); cost-to-serve groups on key columns; the scan shows progress and can be cancelled (`progressEnd` event). 2M fresh 19.6 s → about 10 s.
+- **Category within branch:** grouped once for page and counts (`gridPageGrouped`, drill-downs only). 2M 574 ms → about 310 ms; 1M under 300 ms.
+- Tests: `leak-passes`, `studio-amounts`, `grid-grouped`, pinned to `7a733c4` output; the Chrome gate passed (73 groups). No schema or migration change. See docs/evidence/QA_SCALE_SPEED_VERIFICATION.md.

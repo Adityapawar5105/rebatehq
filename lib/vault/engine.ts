@@ -15,7 +15,18 @@ export type Engine = { db: duckdb.AsyncDuckDB; conn: duckdb.AsyncDuckDBConnectio
 /** True when the first change needs no copy (already writable, or the background copy is ready). */
 export const readyToWrite = (engine: Pick<Engine, "warm">) => engine.warm === "writable" || engine.warm === "copied";
 export const MEMORY_PATH = "opfs://vault-ram.duckdb";
+/** One engine, with the snapshot attached when bytes are given (a new vault has none). */
 export async function openMemory(bytes?: Uint8Array): Promise<Engine> {
+  const engine = await bootMemory();
+  if (!bytes) return engine;
+  try { await attachSnapshot(engine, bytes); return engine; }
+  catch (error) { await closeMemory(engine).catch(() => undefined); throw error; }
+}
+/**
+ * Start the engine with no data: verify and load the pinned assets, open the RAM catalog, connect. QA 30 Nov 2026: about
+ * 2 to 3 seconds whatever the vault's size, so unlock starts it while the snapshot is still being decrypted.
+ */
+export async function bootMemory(): Promise<Engine> {
   const workerUrl = await verifiedAssetUrl("vault-ram-worker.js");
   let wasmUrl: string;
   try { wasmUrl = await verifiedAssetUrl("duckdb-eh.wasm"); }
@@ -30,30 +41,36 @@ export async function openMemory(bytes?: Uint8Array): Promise<Engine> {
     await db.open({ path: MEMORY_PATH, accessMode: duckdb.DuckDBAccessMode.READ_WRITE, maximumThreads: 1, opfs: { fileHandling: "manual" }, query: { castBigIntToDouble: false, castDecimalToDouble: false } });
     const conn = await db.connect();
     await conn.query("SET autoinstall_known_extensions=false; SET autoload_known_extensions=false; SET memory_limit='512MB'; SET temp_directory=''");
-    if (bytes) {
-      await db.registerFileBuffer("vault-input.duckdb", bytes);
-      await conn.query("ATTACH 'vault-input.duckdb' AS incoming (READ_ONLY)");
-      const version = Number((await conn.query("SELECT schema_version FROM incoming.vault_meta WHERE id=1")).toArray()[0]?.schema_version);
-      upgradeSql(version); // Reject future/invalid versions before creating tables.
-      const inventory = (await conn.query("SELECT table_name FROM information_schema.tables WHERE table_catalog='incoming' AND table_schema='main' AND table_type='BASE TABLE' ORDER BY table_name")).toArray().map(row => String(row.table_name));
-      if (JSON.stringify(inventory) !== JSON.stringify([...tablesFor(version)].sort())) throw new Error("Unsupported vault table inventory");
-      await conn.query("USE incoming");
-    }
-    return { db, conn, worker, warm: bytes ? "snapshot" : "writable", warming: null };
+    return { db, conn, worker, warm: "writable", warming: null };
   } catch (error) { try { await db.terminate(); } finally { worker.terminate(); } throw error; }
   finally { URL.revokeObjectURL(workerUrl); URL.revokeObjectURL(wasmUrl); }
+}
+/** Attach the decrypted snapshot read-only to a booted engine and read from it (no writes until the copy). */
+export async function attachSnapshot(engine: Engine, bytes: Uint8Array) {
+  const { db, conn } = engine;
+  await db.registerFileBuffer("vault-input.duckdb", bytes);
+  await conn.query("ATTACH 'vault-input.duckdb' AS incoming (READ_ONLY)");
+  const version = Number((await conn.query("SELECT schema_version FROM incoming.vault_meta WHERE id=1")).toArray()[0]?.schema_version);
+  upgradeSql(version); // Reject future/invalid versions before creating tables.
+  const inventory = (await conn.query("SELECT table_name FROM information_schema.tables WHERE table_catalog='incoming' AND table_schema='main' AND table_type='BASE TABLE' ORDER BY table_name")).toArray().map(row => String(row.table_name));
+  if (JSON.stringify(inventory) !== JSON.stringify([...tablesFor(version)].sort())) throw new Error("Unsupported vault table inventory");
+  await conn.query("USE incoming"); engine.warm = "snapshot";
 }
 // Copy the authenticated read-only snapshot into the writable RAM catalog on
 // `conn`. Lazy copy-on-write within the SAME instance: unlock stays fast, and FK
 // validation is paid once. Never reopen the pinned build's read-only handle for
 // writes. No untrusted schema SQL is executed.
+// QA 30 Nov 2026: the engine runs one statement at a time, and copying a large table (keys, indexes and references
+// kept row by row) is one INSERT of several seconds, so a read from the page waited behind it. The INSERTs now run as
+// pending queries (`send`), which DuckDB-Wasm executes in short slices between which it answers the other connection,
+// so the page's reads interleave with the copy. The copy is still one transaction.
 async function copyToWritable(engine: Engine, conn: duckdb.AsyncDuckDBConnection) {
   const version = Number((await conn.query("SELECT schema_version FROM incoming.vault_meta WHERE id=1")).toArray()[0].schema_version);
   await conn.query('USE "vault-ram"; BEGIN');
   try {
     await conn.query(schemaSql(version));
-    for (const table of tablesFor(version)) await conn.query(`INSERT INTO ${table} SELECT * FROM incoming.${table}`);
-    await conn.query("COMMIT");
+    for (const table of tablesFor(version)) for await (const batch of await conn.send(`INSERT INTO ${table} SELECT * FROM incoming.${table}`)) void batch;
+    await conn.query("COMMIT"); // one step in DuckDB either way (3.8 s at 1M lines in the QA benchmark): reads wait for it
   } catch (error) { await conn.query("ROLLBACK").catch(() => undefined); throw error; }
 }
 async function switchToWritable(engine: Engine) {
