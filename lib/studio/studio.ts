@@ -140,6 +140,8 @@ export class Studio {
   private order: string[] = [];
   private report: BatchReport | null = null;
   private staged: { files: StagedFile[]; stats: Map<number, Stats>; entries: Entry[]; replaces: string | null; roles: Set<Role> } | null = null;
+  /** QA 30 Nov 2026: milliseconds per step of the last plan (convert, stage, validate, report), for the benchmarks. */
+  timings: Record<string, number> = {};
 
   clear() { this.entries.clear(); this.order = []; this.report = null; this.staged = null; }
   private invalidate() { this.report = null; this.staged = null; }
@@ -508,6 +510,8 @@ export class Studio {
     const rowCap = CAPS[tier].lines; let batchRows = 0;
     const tooBig = () => new StudioError(msg("import.thisBatchHasMore", { rowCap: rowCap, tier: tierRef(tier) }));
     const dateAt = ROLE_FIELDS.sales_history.findIndex(f => f.name === "sale_date");
+    const timings: Record<string, number> = { convert: 0, stage: 0, validate: 0, report: 0 }; this.timings = timings;
+    let clock = performance.now(); const lap = (step: string) => { const now = performance.now(); timings[step] = Math.round(timings[step] + now - clock); clock = now; };
     try {
       await resetStage(engine);
       for (const role of roles) await createStage(engine, role);
@@ -537,8 +541,8 @@ export class Studio {
         const alignment = Object.entries(mapping).flatMap(([field, s]) => { const index = columnOf(s); return index === null ? [] : [{ field, index }]; });
         const staged: StagedFile = { ord, role, name: e.file.name, bytes: e.file.size, fingerprint: await fileFingerprint(e.file), alignment, settings: e.settings, keyed: !!e.grid?.keyed, headers, colOffset: e.grid?.colOffset ?? 0, generatedIds: mapping.line_id?.kind === "generate" && mapping.line_id.lineNo === null,
           fromHeader: Object.entries(mapping).flatMap(([field, s]) => s.kind === "header" ? [field] : []), itemCost: mapping.cost_amount?.kind === "item_cost" };
-        signal.throwIfAborted();
-        await stageFile(engine, staged, writer.blob());
+        signal.throwIfAborted(); lap("convert");
+        await stageFile(engine, staged, writer.blob()); lap("stage");
         const structure = [...(normalizer.headings ? [{ field: "rows", note: msg("import.sectionHeadingsCopiedInto"), count: String(normalizer.headings) }] : []),
           ...(nonItem ? [{ field: "line_type", note: msg("import.skippedLinesThatAre"), count: String(nonItem) }] : []),
           ...(outside ? [{ field: "sale_date", note: msg("import.skippedRowsOutsideThe2", { value: range!.from ?? msg("import.rangeStart"), value2: range!.to ?? msg("import.rangeEnd") }), count: String(outside) }] : []),
@@ -576,6 +580,7 @@ export class Studio {
           }
         }
       }
+      lap("validate");
       const reports: FileReport[] = [];
       let loaded = BigInt(0), rejected = BigInt(0);
       for (const f of files) if (f.role === "order_header") cleanups.get(f.ord)!.push({ field: "rows", note: msg("import.orderHeaderRowsOnly"), count: "all" });
@@ -606,7 +611,7 @@ export class Studio {
       const capOk = fitsLicenceCapacity(tier,usage.products,usage.lines);
       this.report = { rebateTerms:roles.has("rebate_agreement"),skippedPages:load.some(e => e.blankPages.length > 0),files: reports.sort((a, b) => load.findIndex(e => e.id === a.id) - load.findIndex(e => e.id === b.id)), warnings, loaded: loaded.toString(), rejected: rejected.toString(), capOk,
         capMessage: capOk ? null : msg("import.thisImportExceedsYour", { tier: tierRef(tier), lines: cap.lines, products: cap.products, lines2: usage.lines.toString(), products2: usage.products.toString() }), replaces };
-      this.staged = { files, stats, entries: load, replaces, roles };
+      this.staged = { files, stats, entries: load, replaces, roles }; lap("report");
       return this.report;
     } catch (error) { await resetStage(engine).catch(() => undefined); throw error; }
   }

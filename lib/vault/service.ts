@@ -39,7 +39,7 @@ import { VaultLicence, capacitySql } from "./licence";
 import type { Action } from "./protocol";
 import * as pricing from '../pricing/rules';
 import { backupConfig, storeBackupConfig, writeBackup } from './backup';
-import { openMemory, snapshotBytes, closeMemory, makeWritable, readyToWrite, startWarmup, type Engine } from "./engine";
+import { openMemory, bootMemory, attachSnapshot, snapshotBytes, closeMemory, makeWritable, readyToWrite, startWarmup, type Engine } from "./engine";
 import { VaultStorage } from "./storage";
 import { MAX_VAULT_BYTES, NEAR_VAULT_BYTES, decrypt, deriveKey, type Key } from "./crypto";
 /** Whole MiB, for the size messages. */
@@ -59,10 +59,10 @@ import { fitsLicenceCapacity } from "../licence-policy";
 import { dismissSql, fixGroups, fixRows, fixSetSql, recheck, roleOf } from "../studio/fixlater";
 import { health } from "../studio/health";
 import { PLAYGROUND_PREFIX, SAMPLE_COUNTS_SQL, generatePlayground, sampleState } from "../studio/playground";
-import { AUTO_LOCK_MS, LOCK_WARNING_MS, LEASE_WAIT_MS, VaultError, vaultPhase, type LeaksView, type Scope, type Tier, type VaultStatus } from "./protocol";
+import { AUTO_LOCK_MS, WARM_QUIET_MS, WARM_LATEST_MS, LOCK_WARNING_MS, LEASE_WAIT_MS, VaultError, vaultPhase, type LeaksView, type Scope, type Tier, type VaultStatus } from "./protocol";
 import { REBUILD_SQL, differencesChanged, effectiveRebuildSql, findDifferences, reconSummary, recordSql } from "../margin/aggregate";
 import { drill, math, waterfall, whale, type Dim, type Filters, type Metric } from "../margin/views";
-import { findLeaks, leakRows, scopeTotals, type LeakResult } from "../margin/leaks";
+import { findLeaks, leakRows, scopeTotals, type LeakResult, type LeakWatch } from "../margin/leaks";
 import { REMOVE_SAMPLE_SQL, ledgerSql, roiSummary } from "../margin/roi";
 import { leakReport } from "../margin/report";
 import { loadCredits } from "../margin/credits";
@@ -672,12 +672,19 @@ export class VaultService {
       throw new VaultError("UPGRADE", msg("vault.upgradeFailed", { from: String(version), to: String(SCHEMA_VERSION) }));
     }
   }
-  async unlock(passphrase: string) {
+  async unlock(passphrase: string, progress?: Progress) {
     if (this.engine) throw new VaultError("STATE", msg("vault.theVaultIsAlready"));
     await this.lease();
+    // QA 30 Nov 2026: the engine takes 2 to 3 seconds to start whatever the vault's size, so it starts while the snapshot
+    // is decrypted. A wrong passphrase still reads as one; the engine started for it is closed.
+    let booting: Promise<{ engine?: Engine }> | null = null;
+    const stage = (key: "vault.unlockStage.decrypt" | "vault.unlockStage.engine" | "vault.unlockStage.check", done: number) => progress?.(msg(key), String(done), "3", "save");
     try {
       const candidates = await this.storage.candidates();
       if (!candidates.length) throw new VaultError("RECOVERY", msg("vault.noValidVaultPointer"));
+      const t0 = performance.now(), times: Record<string, number> = {}; let clock = t0; const lap = (k: string) => { const now = performance.now(); times[k] = Math.round(now - clock); clock = now; };
+      stage("vault.unlockStage.decrypt", 0);
+      booting = bootMemory().then(engine => ({ engine }), () => ({}));
       let decoded: Awaited<ReturnType<typeof decrypt>> | null = null, chosen = candidates[0];
       for (const candidate of candidates) {
         try {
@@ -688,20 +695,27 @@ export class VaultService {
       }
       passphrase = "";
       if (!decoded) throw new VaultError("UNLOCK_FAILED", msg("vault.wrongPassphraseOrDamaged"));
-      this.key = decoded.key; this.generation = decoded.sequence; this.snapshotSize = decoded.bytes.byteLength;
+      this.key = decoded.key; this.generation = decoded.sequence; this.snapshotSize = decoded.bytes.byteLength; lap("decrypt");
       // The passphrase was right once decrypt succeeded: an engine that fails to start is not a "wrong passphrase" (audit B-11).
-      try { this.engine = await openMemory(decoded.bytes); } // one engine; registered RAM buffer only
+      stage("vault.unlockStage.engine", 1);
+      const booted = (await booting).engine; booting = null;
+      if (!booted) throw new VaultError("ENGINE", msg("vault.engineFailed"));
+      this.engine = booted; lap("engineWait");
+      try { await attachSnapshot(booted, decoded.bytes); } // one engine; registered RAM buffer only
       catch { throw new VaultError("ENGINE", msg("vault.engineFailed")); }
+      lap("attach"); stage("vault.unlockStage.check", 2);
       this.storage.activeHead = { format: 1, current: chosen.name, previous: null, sequence: decoded.sequence, savedAt: chosen.savedAt || "" };
       const rows = (await this.engine.conn.query("SELECT scope,tier FROM vault_meta WHERE id=1")).toArray();
       if (rows.length !== 1 || rows[0].scope !== this.storage.scope || !["starter", "professional", "scale"].includes(String(rows[0].tier))) throw new Error("metadata");
       this.tier = this.licence.effective(rows[0].tier as Tier);
-      const audit = await verifyAudit(this.engine); if (!audit.valid) throw new VaultError("AUDIT", msg("vault.theVaultAuditChain"));
+      const audit = await verifyAudit(this.engine); if (!audit.valid) throw new VaultError("AUDIT", msg("vault.theVaultAuditChain")); lap("audit");
       this.recovered = chosen.recovered; this.lastSaved = chosen.savedAt;
-      await this.migrate(); if (this.dirty) await this.save();
-      if (this.autoWarm) startWarmup(this.engine);
+      await this.migrate(); if (this.dirty) await this.save(); lap("migrate"); this.unlockTimings = times;
+      if (this.autoWarm) { let resolve: (copied: boolean) => void = () => undefined; this.warmDone = { promise: new Promise<boolean>(r => { resolve = r; }), resolve }; this.warmLatest = Date.now() + WARM_LATEST_MS; this.scheduleWarm(); }
       this.touch(); return this.status();
-    } catch (error) { await this.dispose(); if (error instanceof VaultError && error.code === "SAVE") throw new VaultError("SAVE", msg("vault.theSchemaUpgradeCould")); throw error instanceof VaultError ? error : new VaultError("UNLOCK_FAILED", msg("vault.wrongPassphraseDamagedVault")); }
+    } catch (error) {
+      if (booting) void booting.then(r => r.engine ? closeMemory(r.engine) : undefined).catch(() => undefined);
+      await this.dispose(); if (error instanceof VaultError && error.code === "SAVE") throw new VaultError("SAVE", msg("vault.theSchemaUpgradeCould")); throw error instanceof VaultError ? error : new VaultError("UNLOCK_FAILED", msg("vault.wrongPassphraseDamagedVault")); }
   }
   /**
    * Audit B-3: "Start again on this device" for a forgotten passphrase. Deletes this vault's files on this device only,
@@ -753,13 +767,37 @@ export class VaultService {
     return this.status();
   }
   /** Resolves when the background copy finishes (true) or failed (false); null when not running. */
-  warmup() { return this.engine?.warming ?? null; }
+  warmup() { return this.engine?.warming ?? this.warmDone?.promise ?? null; }
+  // QA 30 Nov 2026 (first report after unlock: 6.3 s at 1M lines, 10.4 s at 2M): the copy for the first change is
+  // secondary work, and the engine runs one statement at a time, so it no longer starts with the unlock. It starts once
+  // the page has made no request for WARM_QUIET_MS (the first screen's reports run on an idle engine), WARM_LATEST_MS
+  // after the unlock at the latest, or at once when a change needs it. `warmup()` resolves when it has finished, as before.
+  private warmTimer: ReturnType<typeof setTimeout> | null = null; private warmLatest = 0;
+  private warmDone: { promise: Promise<boolean>; resolve: (copied: boolean) => void } | null = null;
+  private pageBusy = 0;
+  /** The worker runs each page request through this, so the deferred copy waits for a quiet moment. */
+  async pageWork<T>(work: () => Promise<T>): Promise<T> { this.pageBusy++; if (this.warmTimer) this.scheduleWarm(); try { return await work(); } finally { this.pageBusy--; } }
+  private scheduleWarm() {
+    if (this.warmTimer) clearTimeout(this.warmTimer);
+    const wait = Math.max(0, Math.min(WARM_QUIET_MS, this.warmLatest - Date.now()));
+    this.warmTimer = setTimeout(() => { this.warmTimer = null; if (!this.engine) return; if (this.pageBusy > 0 && Date.now() < this.warmLatest) this.scheduleWarm(); else void this.warmNow(); }, wait);
+  }
+  /** Start the deferred copy now; resolves like `warmup()`. */
+  warmNow() {
+    const engine = this.engine, done = this.warmDone;
+    if (!engine || !done) return this.warmup();
+    if (this.warmTimer) { clearTimeout(this.warmTimer); this.warmTimer = null; }
+    this.warmDone = null;
+    const copy = startWarmup(engine) ?? Promise.resolve(engine.warm === "writable");
+    void copy.then(done.resolve, () => done.resolve(false));
+    return copy;
+  }
   /** Wait for the background copy (or do it now) before the first change. */
   private async writable(progress?: Progress) {
     this.licence.assert();
     const engine = this.requireEngine();
     if (this.dirty) throw new VaultError("SAVE", msg("vault.saveThePendingChange"));
-    if (engine.warm !== "writable") { progress?.(engine.warm === "copying" || engine.warm === "copied" ? msg("vault.finishingPreparingTheVault") : msg("vault.preparingTheVaultFor"), "0", "1"); await makeWritable(engine); }
+    if (engine.warm !== "writable") { progress?.(engine.warm === "copying" || engine.warm === "copied" ? msg("vault.finishingPreparingTheVault") : msg("vault.preparingTheVaultFor"), "0", "1"); void this.warmNow(); await makeWritable(engine); }
     return engine;
   }
   private async recipes() { return loadRecipes(this.requireEngine()); }
@@ -913,6 +951,8 @@ export class VaultService {
   // Roadmap 14.1 (audit B-7): leak results are kept per date window for the current data version, so Home (90 days)
   // and Margin (full history) each run the finder once and no longer throw each other's result away. The finder's
   // temporary tables hold only the last window it ran; `tables` names that window, for the evidence rows and totals.
+  /** QA 30 Nov 2026: milliseconds per step of the last unlock (decrypt, engine, audit, migrate), for the benchmarks. */
+  unlockTimings: Record<string, number> = {};
   private leakCache: { engine: Engine; version: number; results: Map<string, LeakResult>; tables: string | null } | null = null;
   /** After any change to sales lines: rebuild the pre-aggregate and reconcile it with the lines (same transaction).
    * Roadmap 14.2 (audit B-14): an import or a file removal already rebuilt the rebate accruals inside its own
@@ -961,19 +1001,20 @@ export class VaultService {
   async marginWhale(filters?: Filters) { return whale(this.requireEngine(), this.tier, filters); }
   async marginMath(metric: Metric, filters?: Filters, offset = 0, grid?: unknown) { return math(this.requireEngine(), metric, filters, offset, grid); }
   private async isSample(engine: Engine) { const s = await listSources(engine); return s.length > 0 && s.every(x => x.name.startsWith(PLAYGROUND_PREFIX)); }
-  private async leakFor(window?: { from: string; to: string }, tables = false) {
+  private async leakFor(window?: { from: string; to: string }, tables = false, watch?: LeakWatch) {
     const engine = this.requireEngine(), costToServe = this.licence.tier !== 'starter', key = [costToServe, window?.from ?? '', window?.to ?? ''].join('|');
     if (!this.leakCache || this.leakCache.engine !== engine || this.leakCache.version !== this.dataVersion) this.leakCache = { engine, version: this.dataVersion, results: new Map(), tables: null };
     const cache = this.leakCache;
     let result = cache.results.get(key);
     // The temporary tables name no window while the finder runs, so a run that fails part-way is never read as complete.
-    if (!result || (tables && cache.tables !== key)) { cache.tables = null; result = await findLeaks(engine, costToServe, window); cache.results.set(key, result); cache.tables = key; }
+    if (!result || (tables && cache.tables !== key)) { cache.tables = null; result = await findLeaks(engine, costToServe, window, watch); cache.results.set(key, result); cache.tables = key; }
     return result;
   }
-  private leakResult() { return this.leakFor(); }
+  private leakResult(watch?: LeakWatch) { return this.leakFor(undefined, false, watch); }
   /** Run the leak finder and record new or changed findings in the ROI ledger (audited, saved). */
-  async leaks(): Promise<LeaksView> {
-    const result = await this.leakResult(), engine = this.requireEngine(), sample = await this.isSample(engine);
+  /** signal and progress: the person's own scan shows its steps and can be cancelled (QA 30 Nov 2026); a cached result returns at once. */
+  async leaks(signal?: AbortSignal, progress?: Progress): Promise<LeaksView> {
+    const result = await this.leakResult({ signal, progress }), engine = this.requireEngine(), sample = await this.isSample(engine);
     const { sql, changed } = await ledgerSql(engine, result.findings, sample, new Date().toISOString());
     // A read-only command (audit B-6): the ROI ledger is updated only while the licence allows writes; the findings show either way.
     if (changed && this.licence.writable) {
@@ -1583,6 +1624,7 @@ export class VaultService {
   }
   private async dispose() {
     if (this.timer) clearTimeout(this.timer); this.timer = null; this.stopBell(); this.lastBackground = 0;
+    if (this.warmTimer) clearTimeout(this.warmTimer); this.warmTimer = null; this.warmDone?.resolve(false); this.warmDone = null;
     const engine = this.engine; this.engine = null; this.key = null; this.packLast=null; this.agentsOpened = false; this.studio.clear(); this.leakCache = null; this.accessCache = null; this.viewAs = null;
     if (engine) await closeMemory(engine).catch(() => undefined);
     this.releaseLease?.(); this.releaseLease = null; this.dirty = false; this.snapshotSize = 0;

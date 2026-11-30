@@ -99,6 +99,7 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
       if (!active) return;
       if(event.event === "licence"){setStatus(event.status);}
       else if (event.event === "locking") setLocking(true);
+      else if (event.event === "progressEnd") setProgress(null);
       else if (event.event === "progress") { setProgress(event); window.dispatchEvent(new CustomEvent("vault-progress", { detail: { stage: event.stage } })); }
       else if (event.event === "writable" || event.event === "agents" || event.event === "relay") { if (event.event === "relay") threadsChanged(); void c.call("status", {}).then(s => { if (active) setStatus(s); }).catch(() => undefined); }
       else if (event.event === "pickup") {

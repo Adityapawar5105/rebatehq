@@ -17,10 +17,15 @@ const service = new VaultService(() => {
   if (inFlight > 0) { lockAfterWork = true; return; }
   queue = queue.then(() => jobs.background(async () => { const saved = await service.autoLock(); post({ event: "locked", reason: saved ? msg("vault.worker.lockedAfter10Minutes") : msg("vault.worker.autoLockedTheLast") }); }));
 }, undefined, undefined, undefined, () => post({ event: "locking" }));
-const progress = (stage: string, done: string, total: string, kind?: import("../studio/studio").ProgressKind) => post({ event: "progress", stage, done, total, ...(kind ? { kind } : {}) });
+let reported = false;
+const progress = (stage: string, done: string, total: string, kind?: import("../studio/studio").ProgressKind) => { reported = true; post({ event: "progress", stage, done, total, ...(kind ? { kind } : {}) }); };
 async function handle(request: Request, controller: AbortController) {
-  const result = await jobs.page(request.id, controller, () => dispatch(service, request, { signal: () => controller.signal, progress, unlocked: () => { void service.warmup()?.then(() => { post({ event: "writable" }); agentsDue(); relayDue(); }); } }));
-  post({ id: request.id, action: request.action, result } as Response);
+  reported = false;
+  try {
+    const work = () => jobs.page(request.id, controller, () => dispatch(service, request, { signal: () => controller.signal, progress, unlocked: () => { void service.warmup()?.then(() => { post({ event: "writable" }); agentsDue(); relayDue(); }); } }));
+    const result = await service.pageWork(work);
+    post({ id: request.id, action: request.action, result } as Response);
+  } finally { if (reported) { reported = false; post({ event: "progressEnd" }); } }
 }
 scope.onmessage = event => {
   const request = event.data as Request;

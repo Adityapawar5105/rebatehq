@@ -6,7 +6,7 @@
 
 /** Page jobs that report progress and offer Cancel. */
 export const CANCELLABLE = (action: string) =>
-  /^(studio(Commit|Plan|Add|Download|Zip)|simRun|reportCheck|agentRun|sharePublish|priceLandedCheck|playgroundLoad|quoteShare|quoteRelaySync|relay[A-Z]\w*)$/.test(action);
+  /^(studio(Commit|Plan|Add|Download|Zip)|leaks|simRun|reportCheck|agentRun|sharePublish|priceLandedCheck|playgroundLoad|quoteShare|quoteRelaySync|relay[A-Z]\w*)$/.test(action);
 
 export class Jobs {
   private running: { page: boolean; controller: AbortController } | null = null;

@@ -12,6 +12,7 @@ import { atRateSql, discountBpSql, POCKET, MARGIN } from "./sql";
 import { bpText, rha } from "./decimal";
 import { lineFromCents } from "./engine";
 import { msg } from "../i18n/core";
+import { VaultError } from "../vault/protocol";
 import { gridPage, gridQuery } from "../grid/sql";
 import type { GridMeta, GridSpec } from "../grid/core";
 export const LEAK_ROWS_GRID: GridSpec = { file: "text", source_row: "int", invoice: "text", d: "date", product_id: "text", customer_id: "text", list: "money", discount: "money", freight: "money", cost: "money", pocket: "money", leak: "money" };
@@ -37,45 +38,59 @@ export type LeakResult = { findings: Finding[]; totalCents: string; overlapCents
   checked: { saleLines: string; creditLines: string; uncostedLines: string; untieredLines: string; tiers: string }; ms: number };
 const q = async (engine: Engine, sql: string) => (await engine.conn.query(sql)).toArray().map(r => ({ ...r }) as Record<string, unknown>);
 const S = (v: unknown) => v === null || v === undefined ? "" : String(v);
-export async function findLeaks(engine: Engine,costToServe=true,window?:{from:string;to:string}): Promise<LeakResult> {
+/** Progress and Cancel for a scan the person started (QA 30 Nov 2026): one step per statement, stopped between them. */
+export type LeakWatch = { signal?: AbortSignal; progress?: (stage: string, done: string, total: string, kind?: "check") => void };
+/** Steps a full scan reports: about the statements of the blocks below and the summary queries (the bar's length only). */
+const SCAN_STEPS = 40;
+export async function findLeaks(engine: Engine,costToServe=true,window?:{from:string;to:string},watch:LeakWatch={}): Promise<LeakResult> {
   const t0 = performance.now(), R = RULES;
+  const cancelled = () => new VaultError("CANCELLED", msg("leak.scanCancelled"));
+  let step = 0; const tick = () => { if (watch.signal?.aborted) throw cancelled(); watch.progress?.(msg("leak.scanProgress"), String(Math.min(++step, SCAN_STEPS)), String(SCAN_STEPS), "check"); };
   // Scope the input, never the rules or final amounts. The default remains the
   // original full-history finder. Service-order rules use the same scoped input.
   await engine.conn.query(`CREATE OR REPLACE TEMP VIEW lf_input AS SELECT * FROM ${await salesInput(engine)} ${window?`WHERE sale_date>=DATE ${sqlText(window.from)} AND sale_date<DATE ${sqlText(window.to)}`:''}`);
   // Statement by statement, so an engine failure names the step (SQL text only, never values).
-  const run = async (sql: string) => { for (const stmt of sql.replaceAll(/\bsales_lines\b/g,'lf_input').split(/;\s*\n/)) if (stmt.trim()) { try { await engine.conn.query(stmt); } catch { throw new Error(msg('monitor.finderFailed')); } } };
+  const run = async (sql: string) => { for (const stmt of sql.replaceAll(/\bsales_lines\b/g,'lf_input').split(/;\s*\n/)) if (stmt.trim()) { tick(); try { await engine.conn.query(stmt); } catch { if (watch.signal?.aborted) throw cancelled(); throw new Error(msg('monitor.finderFailed')); } } };
   // Memory: lf_lines and lf_excess are views (never materialised) and a hit is five numbers
   // (finding hash, source number, line, leak, basis), so a 2M-line vault fits the 512 MB guardrail.
-  await run(`DROP VIEW IF EXISTS temp.lf_excess; DROP VIEW IF EXISTS temp.lf_lines; DROP TABLE IF EXISTS temp.lf_tiers; DROP TABLE IF EXISTS temp.lf_hits; DROP TABLE IF EXISTS temp.lf_keys; DROP TABLE IF EXISTS temp.lf_shift; DROP TABLE IF EXISTS temp.lf_shift0; DROP TABLE IF EXISTS temp.lf_floor; DROP TABLE IF EXISTS temp.lf_scatter; DROP TABLE IF EXISTS temp.lf_src;
+  // QA 30 Nov 2026 (speed): every pass over lf_excess recomputes each line's rate, excess and flag, about 1.9 s at
+  // 2M lines, and the discount rules took seven such passes. They now take three: lf_rates (per customer and rate)
+  // gives the tier rates and each customer's typical rate; lf_cc (per customer and category) gives the pattern counts;
+  // one INSERT then writes every discount hit. The aggregates are at most one row per group, never one per line.
+  await run(`DROP VIEW IF EXISTS temp.lf_excess; DROP VIEW IF EXISTS temp.lf_lines; DROP TABLE IF EXISTS temp.lf_tiers; DROP TABLE IF EXISTS temp.lf_hits; DROP TABLE IF EXISTS temp.lf_keys; DROP TABLE IF EXISTS temp.lf_shift; DROP TABLE IF EXISTS temp.lf_shift0; DROP TABLE IF EXISTS temp.lf_floor; DROP TABLE IF EXISTS temp.lf_scatter; DROP TABLE IF EXISTS temp.lf_src; DROP TABLE IF EXISTS temp.lf_rates; DROP TABLE IF EXISTS temp.lf_cc;
 CREATE TEMP TABLE lf_src AS SELECT id AS source_id, (row_number() OVER (ORDER BY id))::INTEGER AS sid FROM source_files;
 CREATE TEMP VIEW lf_lines AS SELECT x.sid, s.source_id, s.line_id, s.source_row, s.invoice_id, s.product_id, s.customer_id, s.sale_date, s.quantity, c.tier, p.category, s.list_cents, s.discount_cents, s.rebate_cents, s.freight_cents, s.cost_cents,
  ${POCKET} AS pocket, ${MARGIN} AS margin, ${discountBpSql()} AS rate_bp
 FROM sales_lines s JOIN lf_src x USING (source_id) JOIN customers c USING (customer_id) JOIN products p USING (product_id) WHERE s.line_kind = 'sale';
-CREATE TEMP TABLE lf_tiers AS WITH t AS (SELECT tier, count(*) AS n, count(DISTINCT customer_id) AS nc FROM lf_lines WHERE tier <> '' GROUP BY tier),
- m AS (SELECT tier, rate_bp, count(*) AS k FROM lf_lines WHERE tier <> '' AND list_cents >= ${R.modeMinListCents} GROUP BY tier, rate_bp),
+CREATE TEMP TABLE lf_rates AS SELECT customer_id, any_value(tier) AS tier, rate_bp, count(*) AS n, count(*) FILTER (WHERE list_cents >= ${R.modeMinListCents}) AS k FROM lf_lines WHERE tier <> '' GROUP BY customer_id, rate_bp;
+CREATE TEMP TABLE lf_tiers AS WITH t AS (SELECT tier, sum(n) AS n, count(DISTINCT customer_id) AS nc FROM lf_rates GROUP BY tier),
+ m AS (SELECT tier, rate_bp, sum(k) AS k FROM lf_rates WHERE k > 0 GROUP BY tier, rate_bp),
  r AS (SELECT tier, rate_bp, k, row_number() OVER (PARTITION BY tier ORDER BY k DESC, rate_bp) AS rk, sum(k) OVER (PARTITION BY tier) AS mk FROM m)
 SELECT t.tier, CAST(r.rate_bp AS INTEGER) AS tier_bp FROM t JOIN r ON r.tier = t.tier AND r.rk = 1 WHERE t.nc >= ${R.minTierCustomers} AND t.n >= ${R.minTierLines} AND r.k * 100 >= r.mk * ${Math.round(R.modeShare * 100)};
 CREATE TEMP VIEW lf_excess AS SELECT l.*, t.tier_bp, CAST(l.discount_cents - ${atRateSql("l.list_cents", "t.tier_bp")} AS BIGINT) AS excess,
  (NOT EXISTS(SELECT 1 FROM price_guardrails g WHERE g.tier=l.tier AND g.category=l.category) AND l.discount_cents - ${atRateSql("l.list_cents", "t.tier_bp")} > 0 AND l.rate_bp - t.tier_bp >= ${R.excessBp}) AS flag FROM lf_lines l JOIN lf_tiers t USING (tier);
 CREATE TEMP TABLE lf_keys(h UBIGINT, finding VARCHAR, type VARCHAR);
 CREATE TEMP TABLE lf_hits(h UBIGINT, sid INTEGER, line_id BIGINT, leak BIGINT, basis_bp INTEGER);
-CREATE TEMP TABLE lf_shift0 AS WITH c AS (SELECT customer_id, any_value(tier) AS tier, any_value(tier_bp) AS tier_bp, count(*) AS n, count(*) FILTER (WHERE flag) AS nf FROM lf_excess GROUP BY customer_id),
- md AS (SELECT customer_id, rate_bp, row_number() OVER (PARTITION BY customer_id ORDER BY count(*) DESC, rate_bp) AS rk FROM lf_excess WHERE list_cents >= ${R.modeMinListCents} GROUP BY customer_id, rate_bp)
+CREATE TEMP TABLE lf_cc AS SELECT customer_id, category, any_value(tier) AS tier, any_value(tier_bp) AS tier_bp, count(*) AS n, count(*) FILTER (WHERE flag) AS nf,
+ count(*) FILTER (WHERE flag AND rate_bp - tier_bp >= ${R.scatteredBp}) AS ns FROM lf_excess GROUP BY customer_id, category;
+CREATE TEMP TABLE lf_shift0 AS WITH c AS (SELECT customer_id, any_value(tier) AS tier, any_value(tier_bp) AS tier_bp, sum(n) AS n, sum(nf) AS nf FROM lf_cc GROUP BY customer_id),
+ md AS (SELECT customer_id, rate_bp, row_number() OVER (PARTITION BY customer_id ORDER BY k DESC, rate_bp) AS rk FROM lf_rates WHERE k > 0)
 SELECT c.customer_id, c.tier, c.tier_bp, md.rate_bp AS modal_bp, (SELECT min(t.tier) FROM lf_tiers t WHERE t.tier_bp = md.rate_bp AND t.tier_bp > c.tier_bp AND t.tier <> c.tier) AS matched,
  CASE WHEN (SELECT min(t.tier) FROM lf_tiers t WHERE t.tier_bp = md.rate_bp AND t.tier_bp > c.tier_bp AND t.tier <> c.tier) IS NOT NULL THEN 'below_lower_tier' ELSE 'discount_outlier' END AS type
 FROM c LEFT JOIN md ON md.customer_id = c.customer_id AND md.rk = 1 WHERE c.n >= ${R.minCustomerLines} AND c.nf * 100 >= c.n * ${Math.round(R.patternShare * 100)};
 CREATE TEMP TABLE lf_shift AS SELECT *, CASE WHEN type = 'below_lower_tier' THEN 'below_lower_tier|' || customer_id || '|' || matched ELSE 'discount_outlier|' || customer_id END AS finding FROM lf_shift0; DROP TABLE lf_shift0;
-CREATE TEMP TABLE lf_floor AS SELECT customer_id, category, 'below_floor|' || customer_id || '|' || category AS finding FROM lf_excess WHERE customer_id NOT IN (SELECT customer_id FROM lf_shift)
- GROUP BY customer_id, category HAVING count(*) >= ${R.minPatternLines} AND count(*) FILTER (WHERE flag) * 100 >= count(*) * ${Math.round(R.patternShare * 100)};`);
-  // 1. Whole-customer discount shifts (billed at a better tier's schedule, or an outlier), then category patterns below the tier floor.
+CREATE TEMP TABLE lf_floor AS SELECT customer_id, category, 'below_floor|' || customer_id || '|' || category AS finding FROM lf_cc WHERE customer_id NOT IN (SELECT customer_id FROM lf_shift)
+ AND n >= ${R.minPatternLines} AND nf * 100 >= n * ${Math.round(R.patternShare * 100)};`);
+  // 1. Whole-customer discount shifts (billed at a better tier's schedule, or an outlier), then category patterns below the tier floor,
+  // then scattered lines far above the tier rate that neither pattern took. A flagged line gets at most one of the three.
   await run(`INSERT INTO lf_keys SELECT hash(finding), finding, type FROM lf_shift;
-INSERT INTO lf_hits SELECT hash(s.finding), e.sid, e.line_id, e.excess, e.tier_bp FROM lf_excess e JOIN lf_shift s USING (customer_id) WHERE e.flag;
 INSERT INTO lf_keys SELECT hash(finding), finding, 'below_floor' FROM lf_floor;
-INSERT INTO lf_hits SELECT hash(g.finding), e.sid, e.line_id, e.excess, e.tier_bp FROM lf_excess e JOIN lf_floor g USING (customer_id, category) WHERE e.flag;
-CREATE TEMP TABLE lf_scatter AS SELECT 'discount_outlier|' || e.customer_id || '|lines' AS finding, e.sid, e.line_id, e.excess, e.tier_bp FROM lf_excess e
- WHERE e.flag AND e.rate_bp - e.tier_bp >= ${R.scatteredBp} AND NOT EXISTS (SELECT 1 FROM lf_hits h WHERE h.sid = e.sid AND h.line_id = e.line_id);
-INSERT INTO lf_keys SELECT DISTINCT hash(finding), finding, 'discount_outlier' FROM lf_scatter;
-INSERT INTO lf_hits SELECT hash(finding), sid, line_id, excess, tier_bp FROM lf_scatter; DROP TABLE lf_scatter; DROP TABLE lf_floor;
+INSERT INTO lf_keys SELECT DISTINCT hash(f), f, 'discount_outlier' FROM (SELECT 'discount_outlier|' || x.customer_id || '|lines' AS f FROM lf_cc x WHERE x.ns > 0 AND x.customer_id NOT IN (SELECT customer_id FROM lf_shift)
+ AND NOT EXISTS (SELECT 1 FROM lf_floor g WHERE g.customer_id = x.customer_id AND g.category = x.category));
+INSERT INTO lf_hits SELECT hash(coalesce(s.finding, g.finding, 'discount_outlier|' || e.customer_id || '|lines')), e.sid, e.line_id, e.excess, e.tier_bp
+ FROM lf_excess e LEFT JOIN lf_shift s ON s.customer_id = e.customer_id LEFT JOIN lf_floor g ON g.customer_id = e.customer_id AND g.category = e.category
+ WHERE e.flag AND (s.customer_id IS NOT NULL OR g.customer_id IS NOT NULL OR e.rate_bp - e.tier_bp >= ${R.scatteredBp}) AND e.customer_id IN (SELECT customer_id FROM lf_cc WHERE nf > 0);
+DROP TABLE lf_floor; DROP TABLE lf_rates; DROP TABLE lf_cc;
 INSERT INTO lf_keys VALUES (hash('unrecovered_freight|small_lines'), 'unrecovered_freight|small_lines', 'unrecovered_freight'), (hash('negative_margin|cost_rise'), 'negative_margin|cost_rise', 'negative_margin'),
  (hash('below_cost|all'), 'below_cost|all', 'below_cost'), (hash('negative_margin|other'), 'negative_margin|other', 'negative_margin');
 INSERT INTO lf_hits SELECT hash('unrecovered_freight|small_lines'), sid, line_id, freight_cents, NULL FROM lf_lines WHERE CAST(freight_cents AS HUGEINT) * 10000 > CAST(list_cents AS HUGEINT) * ${R.freightShareBp};
@@ -92,19 +107,19 @@ INSERT INTO lf_hits SELECT hash(finding),sid,line_id,leak,NULL FROM lf_guard WHE
   if(costToServe)await run(SERVICE_LEAK_SQL);
   else await run("DROP TABLE IF EXISTS temp.lf_service_alloc;CREATE TEMP TABLE lf_service_alloc(sid INTEGER,line_id BIGINT,loss BIGINT,weight BIGINT,total HUGEINT,cumulative HUGEINT)");
   await run("DELETE FROM lf_keys WHERE h NOT IN (SELECT DISTINCT h FROM lf_hits)");
-  const keys = (await q(engine, "SELECT count(*) AS n, count(DISTINCT h) AS d FROM lf_keys"))[0];
+  tick(); const keys = (await q(engine, "SELECT count(*) AS n, count(DISTINCT h) AS d FROM lf_keys"))[0];
   if (String(keys.n) !== String(keys.d)) throw new Error(msg("leak.leakFindingKeysCollided"));
   // Narrow join on sales_lines (product and customer only), so the hash table is built on the hits.
-  const groups = await q(engine, `WITH g AS (SELECT h, count(*)::VARCHAR AS n, sum(leak)::VARCHAR AS cents, sum(leak) AS c, any_value(basis_bp)::VARCHAR AS basis FROM lf_hits GROUP BY h),
+  tick(); const groups = await q(engine, `WITH g AS (SELECT h, count(*)::VARCHAR AS n, sum(leak)::VARCHAR AS cents, sum(leak) AS c, any_value(basis_bp)::VARCHAR AS basis FROM lf_hits GROUP BY h),
  pc AS (SELECT h.h, count(DISTINCT s.product_id)::VARCHAR AS products, count(DISTINCT s.customer_id)::VARCHAR AS customers FROM lf_hits h JOIN lf_src x ON x.sid = h.sid JOIN sales_lines s ON s.source_id = x.source_id AND s.line_id = h.line_id GROUP BY h.h)
 SELECT k.finding, k.type, g.n, g.cents, g.basis, pc.products, pc.customers FROM lf_keys k JOIN g ON g.h = k.h JOIN pc ON pc.h = k.h ORDER BY g.c DESC, k.finding`);
-  const shift = new Map((await q(engine, "SELECT customer_id, tier, tier_bp::VARCHAR AS tier_bp, modal_bp::VARCHAR AS modal_bp, matched FROM lf_shift")).map(r => [S(r.customer_id), r]));
+  tick(); const shift = new Map((await q(engine, "SELECT customer_id, tier, tier_bp::VARCHAR AS tier_bp, modal_bp::VARCHAR AS modal_bp, matched FROM lf_shift")).map(r => [S(r.customer_id), r]));
   const tiers = new Map((await q(engine, "SELECT tier, tier_bp::VARCHAR AS bp FROM lf_tiers")).map(r => [S(r.tier), S(r.bp)]));
   const rise = await q(engine, "SELECT min(since)::VARCHAR AS a, max(since)::VARCHAR AS b, count(*)::VARCHAR AS n FROM lf_rise");
   const findings = groups.map(g => describe(S(g.finding), g, shift, tiers, rise[0]));
-  const tot = (await q(engine, `SELECT coalesce(sum(leak),0)::VARCHAR AS total FROM lf_hits`))[0];
-  const ov = (await q(engine, `SELECT coalesce(sum(t - mx),0)::VARCHAR AS c, count(*)::VARCHAR AS n FROM (SELECT sum(leak) AS t, max(leak) AS mx FROM lf_hits GROUP BY sid, line_id HAVING count(*) > 1)`))[0];
-  const checked = (await q(engine, `SELECT (SELECT count(*) FROM lf_input WHERE line_kind='sale')::VARCHAR AS sale, (SELECT count(*) FROM lf_input WHERE line_kind='credit')::VARCHAR AS credit,
+  tick(); const tot = (await q(engine, `SELECT coalesce(sum(leak),0)::VARCHAR AS total FROM lf_hits`))[0];
+  tick(); const ov = (await q(engine, `SELECT coalesce(sum(t - mx),0)::VARCHAR AS c, count(*)::VARCHAR AS n FROM (SELECT sum(leak) AS t, max(leak) AS mx FROM lf_hits GROUP BY sid, line_id HAVING count(*) > 1)`))[0];
+  tick(); const checked = (await q(engine, `SELECT (SELECT count(*) FROM lf_input WHERE line_kind='sale')::VARCHAR AS sale, (SELECT count(*) FROM lf_input WHERE line_kind='credit')::VARCHAR AS credit,
  (SELECT count(*) FROM lf_lines WHERE cost_cents IS NULL)::VARCHAR AS uncosted, (SELECT count(*) FROM lf_lines WHERE tier NOT IN (SELECT tier FROM lf_tiers))::VARCHAR AS untiered, (SELECT count(*) FROM lf_tiers)::VARCHAR AS tiers`))[0];
   const total = BigInt(S(tot.total)), overlap = BigInt(S(ov.c));
   return { findings, totalCents: String(total), overlapCents: String(overlap), overlapLines: S(ov.n), dedupedCents: String(total - overlap),

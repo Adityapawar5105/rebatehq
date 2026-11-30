@@ -31,7 +31,16 @@ export function batchFx(source: string, workspace: string, rate: string) {
 export const convertCents = (cents: bigint, rate: string) => { const p = rateParts(rate); return rha(cents * p.numerator, p.denominator); };
 export const convertCentsSql = (cents: string, rate: string) => { const p = rateParts(rate); return `CAST(${rhaSql(`CAST(${cents} AS HUGEINT)*${p.numerator}`, `CAST(${p.denominator} AS HUGEINT)`)} AS BIGINT)`; };
 /** Decimal source amount (up to six places) -> workspace cents, one final rounding. */
-export const convertAmountSql = (amount: string, rate: string) => { const p = rateParts(rate); return `TRY_CAST(${rhaSql(`CAST(try_cast(${amount} AS DECIMAL(20,6))*1000000 AS HUGEINT)*${p.numerator}`, `CAST(${p.denominator * BigInt(10000)} AS HUGEINT)`)} AS BIGINT)`; };
+/** Text to DECIMAL(20,6). QA 30 Nov 2026 (speed): DuckDB-Wasm parses text into a 128-bit decimal about 25 times slower
+ * than into a 64-bit one, and this ran several times per amount of every imported row (66 s of a 1M-line import). The
+ * 64-bit DECIMAL(18,6) is tried first; a value it cannot hold (13 or more whole digits) falls back to the 128-bit parse.
+ * Both widths parse and round alike, so the value is the same (tests/studio-amounts.test.ts). */
+export const amountDecimalSql = (amount: string) => `coalesce(try_cast(${amount} AS DECIMAL(18,6)), try_cast(${amount} AS DECIMAL(20,6)))`;
+/** The conversion in two steps, so a query can parse the text once (micro: millionths times the rate's numerator, at
+ * most about 1e38, inside HUGEINT for every DECIMAL(20,6)) and round that column (cents). */
+export const convertAmountParts = (amount: string, rate: string) => { const p = rateParts(rate);
+  return { micro: `CAST(${amountDecimalSql(amount)}*1000000 AS HUGEINT)*${p.numerator}`, cents: (micro: string) => `TRY_CAST(${rhaSql(micro, `CAST(${p.denominator * BigInt(10000)} AS HUGEINT)`)} AS BIGINT)` }; };
+export const convertAmountSql = (amount: string, rate: string) => { const p = convertAmountParts(amount, rate); return p.cents(p.micro); };
 export async function workspaceCurrency(e: Engine): Promise<string> {
   return String((await e.conn.query('SELECT currency FROM vault_meta WHERE id=1')).toArray()[0]?.currency ?? 'USD');
 }

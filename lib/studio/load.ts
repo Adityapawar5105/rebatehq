@@ -1,4 +1,4 @@
-import { convertAmountSql } from '../vault/currency';
+import { convertAmountParts } from '../vault/currency';
 import {validateRebateGroups,rebateCommitSql} from '../rebate/import';
 // DuckDB side of the Import Studio: stage converted files, validate exactly, find
 // duplicates, then commit or remove with source tracking. Only row/column
@@ -25,7 +25,9 @@ export function output(field: Field) {
   if (field.type === "amount") return { name: field.name.replace(/_amount$/, "") + (field.name.endsWith("_amount") ? "_cents" : ""), type: "BIGINT" };
   return { name: field.name, type: field.type === "line_id" ? "BIGINT" : field.type === "date" ? "DATE" : field.type==='rate'?'DECIMAL(6,3)':field.type.startsWith("quantity") ? "DECIMAL(18,4)" : "VARCHAR" };
 }
-function fieldSql(field: Field, settings: Pick<Settings, "decimal" | "dateFormat">, rate = "1") {
+/** ok and value of one staged field. An amount's value is a column (`__v_<field>`) that `pre` computes beforehand,
+ * from its parsed text (`__m_<field>`, `micro`), so each amount is parsed once per row (QA 30 Nov 2026). */
+function fieldSql(field: Field, settings: Pick<Settings, "decimal" | "dateFormat">, rate = "1"): { ok: string; value: string; micro?: string; pre?: string } {
   const x = q(field.name), sep = settings.decimal === "comma" ? "," : "\\.", fmt = sqlText(STRPTIME[settings.dateFormat]);
   const num = (digits: number, scale: number) => `regexp_full_match(${x},'^(0|[1-9][0-9]{0,${digits}})(${sep}[0-9]{1,${scale}})?$')`;
   const dec = (scale: number) => `try_cast(replace(${x},',','.') AS DECIMAL(18,${scale}))`;
@@ -37,7 +39,8 @@ function fieldSql(field: Field, settings: Pick<Settings, "decimal" | "dateFormat
     case "quantity": return { ok: `${num(13, 4)} AND ${dec(4)}>0`, value: dec(4) };
     case "quantity0": return { ok: num(13, 4), value: dec(4) };
     case 'rate':return {ok:`${num(2,3)} AND ${dec(3)}<=100`,value:dec(3)};
-    case "amount": { const value = convertAmountSql(x, rate); return {ok: `${num(12, rate === "1" ? 2 : 6)} AND ${value} IS NOT NULL`, value}; }
+    case "amount": { const parts = convertAmountParts(x, rate), m = q(`__m_${field.name}`), value = q(`__v_${field.name}`);
+      return { ok: `${num(12, rate === "1" ? 2 : 6)} AND ${value} IS NOT NULL`, value, micro: `${parts.micro} AS ${m}`, pre: `${parts.cents(m)} AS ${value}` }; }
   }
 }
 export function issueMessage(code: string, settings: Settings) {
@@ -106,7 +109,10 @@ export async function validate(engine: Engine, role: Role, files: StagedFile[], 
     const sql = fields.map(f => ({ f, ...fieldSql(f, CANONICAL, file.settings.fxRate ?? "1"), out: output(f) }));
     const signed = (f: Field) => f.type === "amount" || f.type.startsWith("quantity");
     const err = `coalesce(${sql.map(s => `CASE WHEN ${q(s.f.name)} IS NULL THEN ${s.f.required ? sqlText(s.f.name + ":required") : "NULL"}${signed(s.f) ? ` WHEN ${q(s.f.name)} LIKE '-%' THEN ${sqlText(s.f.name + ":negative")}` : ""} WHEN NOT coalesce(${s.ok},false) THEN ${sqlText(s.f.name + ":invalid")} END`).join(",")})`;
-    return `SELECT file_ord, src_row, ${sql.map(s => `CASE WHEN ${q(s.f.name)} IS NOT NULL AND coalesce(${s.ok},false) THEN ${s.value} END::${s.out.type} AS ${q(s.out.name)}`).join(",")}, ${err} AS err FROM ${stage(role)} WHERE file_ord=${file.ord}`;
+    // Amounts are parsed (micro) and rounded (pre) in inner queries, so the checks below read columns, not text.
+    const micro = sql.flatMap(s => s.micro ? [s.micro] : []), pre = sql.flatMap(s => s.pre ? [s.pre] : []);
+    const from = `(SELECT *${pre.map(p => ", " + p).join("")} FROM (SELECT *${micro.map(p => ", " + p).join("")} FROM ${stage(role)} WHERE file_ord=${file.ord}))`;
+    return `SELECT file_ord, src_row, ${sql.map(s => `CASE WHEN ${q(s.f.name)} IS NOT NULL AND coalesce(${s.ok},false) THEN ${s.value} END::${s.out.type} AS ${q(s.out.name)}`).join(",")}, ${err} AS err FROM ${from}`;
   });
   await engine.conn.query(`CREATE TEMP TABLE ${typed(role)} AS ${parts.join(" UNION ALL ")}`);
   const t = typed(role), outs = fields.map(f => q(output(f).name)), key = KEYS[role].map(k => q(output(fields.find(f => f.name === k)!).name));

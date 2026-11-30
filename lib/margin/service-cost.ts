@@ -23,9 +23,15 @@ export async function serviceFlagSql(e:Engine,key:string,free:boolean,actor:stri
  if(!(await rows(e,`SELECT invoice_key FROM (${SERVICE_ORDERS})o WHERE invoice_key=${Q(key)}`)).length)fail();
  return `DELETE FROM sales_service_flags WHERE invoice_key=${Q(key)};INSERT INTO sales_service_flags VALUES(${Q(key)},${free},${Q(actor)},${Q(new Date().toISOString())});`;
 }
+// QA 30 Nov 2026 (speed): the leak finder groups orders on the invoice key's own columns (all NOT NULL but the invoice,
+// whose absence makes the line its own order), which forms exactly the groups of SERVICE_ORDERS, and builds the text key
+// only for the few orders that qualify, instead of for every line. Lines join their order the same way.
+const ORDER_COLUMNS=`s.source_id,s.invoice_id,CASE WHEN s.invoice_id IS NULL THEN s.line_id END,s.customer_id,s.sale_date`;
 export const SERVICE_LEAK_SQL=`DROP TABLE IF EXISTS temp.lf_service_alloc;
-CREATE TEMP TABLE lf_service_alloc AS WITH orders AS(${SERVICE_ORDERS}),qualifying AS(SELECT o.*,coalesce(f.free_delivery,false) free_delivery FROM orders o LEFT JOIN sales_service_flags f USING(invoice_key) WHERE o.costed=o.lines AND o.margin<0 AND o.freight>0 AND o.margin+o.freight>=0),
-weights AS(SELECT l.sid,l.line_id,o.invoice_key,-o.margin AS loss,-l.margin AS weight,o.net<=${SMALL_ORDER_CENTS} AS small,o.free_delivery FROM lf_lines l JOIN qualifying o ON o.invoice_key=${invoiceKey('l')} WHERE l.margin<0),
+CREATE TEMP TABLE lf_service_alloc AS WITH orders AS(SELECT s.source_id,s.invoice_id,CASE WHEN s.invoice_id IS NULL THEN s.line_id END line_id,s.customer_id,s.sale_date,count(*) lines,count(s.cost_cents) costed,sum(s.list_cents-s.discount_cents) net,sum(s.freight_cents) freight,sum(${MARGIN}) margin FROM sales_lines s WHERE s.line_kind='sale' GROUP BY ${ORDER_COLUMNS}),
+qualifying AS(SELECT o.*,coalesce(f.free_delivery,false) free_delivery FROM (SELECT *,${invoiceKey('orders')} invoice_key FROM orders WHERE costed=lines AND margin<0 AND freight>0 AND margin+freight>=0) o LEFT JOIN sales_service_flags f USING(invoice_key)),
+weights AS(SELECT l.sid,l.line_id,o.invoice_key,-o.margin AS loss,-l.margin AS weight,o.net<=${SMALL_ORDER_CENTS} AS small,o.free_delivery FROM lf_lines l JOIN qualifying o ON o.source_id=l.source_id AND o.customer_id=l.customer_id AND o.sale_date=l.sale_date
+ AND o.invoice_id IS NOT DISTINCT FROM l.invoice_id AND o.line_id IS NOT DISTINCT FROM (CASE WHEN l.invoice_id IS NULL THEN l.line_id END) WHERE l.margin<0),
 cumulative AS(SELECT *,sum(weight) OVER(PARTITION BY invoice_key) total,sum(weight) OVER(PARTITION BY invoice_key ORDER BY sid,line_id ROWS UNBOUNDED PRECEDING) cumulative FROM weights)
 SELECT *,CAST((CAST(loss AS HUGEINT)*cumulative)//total-(CAST(loss AS HUGEINT)*(cumulative-weight))//total AS BIGINT) allocation FROM cumulative;
 INSERT INTO lf_keys VALUES(hash('small_order_loss|all'),'small_order_loss|all','small_order_loss'),(hash('free_delivery_loss|all'),'free_delivery_loss|all','free_delivery_loss');

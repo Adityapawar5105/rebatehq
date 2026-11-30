@@ -51,6 +51,23 @@ export async function gridPage(e: Engine, base: string, spec: GridSpec, q: GridQ
   const data = await rows(e, `SELECT * FROM (${base}) g ${where(c)} ORDER BY ${order(spec, q, page.fallback)} LIMIT ${limit} OFFSET ${offset}`);
   return { rows: data, grid: await gridMeta(e, base, spec, q) };
 }
+/**
+ * gridPage for a grouped base: one row per group, never one per line (QA 30 Nov 2026). The groups are computed once,
+ * and the page and the counts come from one statement, instead of grouping once for the page and again for the
+ * counts. An empty page still returns the counts. Distinct lists and totals (a filter panel or a total open) use
+ * gridPage. Never for a per-line base: holding every line at once would undo the 512 MB guardrail of Show the math.
+ */
+export async function gridPageGrouped(e: Engine, base: string, spec: GridSpec, q: GridQuery, page: { fallback: string; limit: number; offset: number }) {
+  if (q.distinct || q.totals?.length) return gridPage(e, base, spec, q, page);
+  const c = conditions(q), limit = Math.max(1, Math.min(500, Math.floor(page.limit))), offset = Math.max(0, Math.min(10_000_000, Math.floor(page.offset)));
+  const sorted = order(spec, q, page.fallback);
+  const data = await rows(e, `WITH d AS MATERIALIZED (${base}),
+ n AS (SELECT count(*)::VARCHAR AS __total, count(*) FILTER (WHERE ${c.length ? c.join(" AND ") : "TRUE"})::VARCHAR AS __matched FROM d g),
+ p AS (SELECT g.*, TRUE AS __row FROM d g ${where(c)} ORDER BY ${sorted} LIMIT ${limit} OFFSET ${offset})
+SELECT g.*, n.__total, n.__matched FROM n LEFT JOIN p g ON TRUE ORDER BY ${sorted}`);
+  const meta: GridMeta = { matched: String(data[0].__matched), total: String(data[0].__total) };
+  return { rows: data.filter(r => r.__row === true).map(({ __row: _r, __total: _t, __matched: _m, ...r }) => r), grid: meta };
+}
 /** Counts, distinct values and totals for a worker grid, without a page. */
 export async function gridMeta(e: Engine, base: string, spec: GridSpec, q: GridQuery): Promise<GridMeta> {
   const c = conditions(q);

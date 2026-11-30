@@ -332,6 +332,9 @@ export type Response = { [K in Action]: { id: string; action: K; result: Results
   | { event: "locked"; reason: string }
   /** Sent LOCK_WARNING_MS before the idle lock (audit B-8): the page offers "Stay unlocked". */
   | { event: "locking" }
+  /** QA 30 Nov 2026: a page job that reported progress has ended, so the page clears its progress bar even when the
+   * job was not started from a page operation (the Margin page's leak scan). */
+  | { event: "progressEnd" }
   | { event: "writable" }
   | { event: "agents" }
   /** Team sharing S4: a background sync applied newer shared data or changed the inbox. */
@@ -348,6 +351,9 @@ export class VaultError extends Error {
 export { LICENCE_LIMITS as CAPS } from '../licence-policy';
 export const MAX_CSV_BYTES = 256 * 1024 * 1024;
 export const AUTO_LOCK_MS = 10 * 60 * 1000;
+/** QA 30 Nov 2026: after unlock, the copy for the first change starts once the page has been quiet this long, and at
+ * the latest this long after the unlock. */
+export const WARM_QUIET_MS = 1500, WARM_LATEST_MS = 10_000;
 export const LOCK_WARNING_MS = 60 * 1000;
 // A closed or crashed tab's lease is released by the browser shortly after its
 // worker dies; wait this long before reporting that another tab holds the vault.

@@ -41,7 +41,7 @@ test("roadmap 9.2: the vault status carries one phase, decided in the worker, be
 test("roadmap 9.4: the engine warm-up is one value that moves snapshot, copying, copied or failed, then writable", async () => {
   const { startWarmup, makeWritable, readyToWrite } = await import("../lib/vault/engine");
   type E = Parameters<typeof startWarmup>[0];
-  const conn = (fail: boolean) => ({ query: async (sql: string) => { if (fail && !/ROLLBACK/.test(sql)) throw new Error("copy failed"); return { toArray: () => [{ schema_version: 21 }] }; }, close: async () => undefined });
+  const conn = (fail: boolean) => ({ query: async (sql: string) => { if (fail && !/ROLLBACK/.test(sql)) throw new Error("copy failed"); return { toArray: () => [{ schema_version: 21 }] }; }, send: async () => { if (fail) throw new Error("copy failed"); return []; }, close: async () => undefined });
   const engine = (fail: boolean) => ({ warm: "snapshot", warming: null, conn: conn(false), db: { connect: async () => conn(fail), dropFile: async () => undefined } }) as unknown as E;
   const ok = engine(false);
   assert.equal(readyToWrite(ok), false);

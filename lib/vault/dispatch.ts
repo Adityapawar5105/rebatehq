@@ -155,7 +155,7 @@ export async function dispatch(service: VaultService, request: Request, hooks: H
       if (typeof request.data.ownerName !== "string" || !request.data.ownerName.trim()) throw new VaultError("OWNER", msg("vault.dispatch.nameThePricingOwner"));
       return service.create(request.data.passphrase, request.data.tier, request.data.ownerName);
     }
-    case "unlock": { const result = await service.unlock(request.data.passphrase); hooks.unlocked?.(); return result; }
+    case "unlock": { const result = await service.unlock(request.data.passphrase, progress); hooks.unlocked?.(); return result; }
     case "lock": return service.lock();
     case "touch": return service.touch();
     case "status": return service.status();
@@ -188,7 +188,7 @@ export async function dispatch(service: VaultService, request: Request, hooks: H
     case "marginDrill": return service.marginDrill(request.data.dim, request.data.filters, request.data.sort, request.data.grid);
     case "marginWhale": return service.marginWhale(request.data.filters);
     case "marginMath": return service.marginMath(request.data.metric, request.data.filters, request.data.offset ?? 0, request.data.grid);
-    case "leaks": return service.leaks();
+    case "leaks": return service.leaks(hooks.signal(), progress);
     case "leakRows": return service.leakRows(request.data.id, request.data.offset ?? 0, request.data.grid);
     case "leakReport": return service.leakReport(request.data.locale, request.data.ids);
     case "search": return service.search(request.data.text);
