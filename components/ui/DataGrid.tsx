@@ -75,8 +75,10 @@ type Props<R> = {
   caption?: ReactNode;
   /** Local grids: called with the selected rows (in screen order) whenever the selection changes. */
   onSelectionChange?: (rows: R[]) => void;
+  /** The selection column and the first column stay in view while a wide grid scrolls sideways (default on; 30 Nov 2026 QA report). */
+  stickyFirst?: boolean;
 };
-export function DataGrid<R>({ label, columns, rows, rowKey, remote, footer, selectable = true, tall, className, testId, rowProps, caption, onSelectionChange }: Props<R>) {
+export function DataGrid<R>({ label, columns, rows, rowKey, remote, footer, selectable = true, tall, className, testId, rowProps, caption, onSelectionChange, stickyFirst = true }: Props<R>) {
   useLocale();
   const locale = getLocale();
   const [local, setLocal] = useState<GridQuery>({});
@@ -150,6 +152,8 @@ export function DataGrid<R>({ label, columns, rows, rowKey, remote, footer, sele
   const [moreOpen, setMoreOpen] = useState(false);
   const cols = (selectable ? 1 : 0) + columns.length;
   const statusId = useId();
+  // Sticky first column: it sits right of the selection column, whose width is fixed in CSS (--sel-w), so no measuring.
+  const stick = stickyFirst ? s.stickyCol : undefined;
   return <div className={s.gridBox} data-testid={testId}>
     {/* Always rendered at a fixed height, so the first tick never pushes the table down (UI handoff 1.1). */}
     <div className={s.gridBar}>
@@ -160,18 +164,19 @@ export function DataGrid<R>({ label, columns, rows, rowKey, remote, footer, sele
       {count > 0 && <button type="button" className={s.chip} onClick={() => { setAll(false); setPicked(new Set()); }}>{t("grid.clearSelection")}</button>}
     </div>
     {/* 8.18: every grid scrolls inside a bounded box, so its sticky header stays visible (short grids never reach the limit). */}
-    <div className={cx(s.tableWrap, s.tall, className)} data-tall={tall ? "yes" : undefined} role="region" aria-label={label} tabIndex={0}>
-      <table className={s.table} aria-label={label} aria-describedby={count ? statusId : undefined}>
+    <div className={cx(s.tableWrap, s.tall, className)} data-tall={tall ? "yes" : undefined} role="region" aria-label={label} tabIndex={0}
+      onScroll={stickyFirst ? e => { const el = e.currentTarget, on = el.scrollLeft > 0 ? "yes" : ""; if (el.dataset.scrolled !== on) el.dataset.scrolled = on; } : undefined}>
+      <table className={s.table} aria-label={label} aria-describedby={count ? statusId : undefined} data-selectable={selectable ? "yes" : undefined}>
         {caption && <caption>{caption}</caption>}
         <thead><tr>
-          {selectable && <th scope="col" className={s.selCol}><input type="checkbox" aria-label={remote ? t("grid.selectAllMatching", { count: fmt.int(matched) }) : t("grid.selectAll")} checked={all || everyShown} onChange={toggleAll} data-testid="grid-select-all"/></th>}
-          {columns.map(c => <HeaderCell key={c.id} col={c} query={query} setQuery={setQuery} open={openCol === c.id} setOpen={o => setOpenCol(o ? c.id : null)}
+          {selectable && <th scope="col" className={cx(s.selCol, stick)}><input type="checkbox" aria-label={remote ? t("grid.selectAllMatching", { count: fmt.int(matched) }) : t("grid.selectAll")} checked={all || everyShown} onChange={toggleAll} data-testid="grid-select-all"/></th>}
+          {columns.map((c, ci) => <HeaderCell key={c.id} sticky={ci === 0 && stickyFirst} col={c} query={query} setQuery={setQuery} open={openCol === c.id} setOpen={o => setOpenCol(o ? c.id : null)}
             distinct={(search: string) => c.value ? remote ? remote.fetch({ ...query, distinct: { col: c.id, search } }).then(m => m.distinct ?? { values: [], more: false }) : Promise.resolve(distinctOf(rows, keyed, query, c.id, locale, search)) : Promise.resolve({ values: [], more: false })}/>)}
         </tr></thead>
         <tbody>
           {visible.map((r, i) => { const key = visibleKeys[i], on = all || picked.has(key); return <tr key={key} data-selected={on ? "yes" : undefined} {...(rowProps?.(r) ?? {})}>
-            {selectable && <td className={s.selCol}><input type="checkbox" aria-label={t("grid.selectRow", { row: i + 1 })} checked={on} onChange={() => undefined} onClick={e => toggle(i, e.shiftKey)} data-testid="grid-select"/></td>}
-            {columns.map(c => <td key={c.id} className={cx(c.num && s.num, c.className)}>{c.cell ? c.cell(r) : c.value ? cellText(c.type ?? "text", c.value(r)) : null}</td>)}
+            {selectable && <td className={cx(s.selCol, stick)}><input type="checkbox" aria-label={t("grid.selectRow", { row: i + 1 })} checked={on} onChange={() => undefined} onClick={e => toggle(i, e.shiftKey)} data-testid="grid-select"/></td>}
+            {columns.map((c, ci) => <td key={c.id} className={cx(c.num && s.num, c.className, ci === 0 && stick, ci === 0 && stickyFirst && s.stickyEdge)}>{c.cell ? c.cell(r) : c.value ? cellText(c.type ?? "text", c.value(r)) : null}</td>)}
           </tr>; })}
           {/* An empty table and a table filtered to nothing say different things; the filtered one offers to clear. */}
           {!visible.length && <tr><td colSpan={cols} className={s.gridEmpty} data-testid={filtered ? "grid-no-matches" : "grid-empty"}>{filtered ? <>{t("grid.noMatches")}{" "}<button type="button" className={s.chip} onClick={() => setQuery({ ...query, filters: [] })}>{t("grid.clearFilters")}</button></> : t("grid.noRows")}</td></tr>}
@@ -199,14 +204,14 @@ export function DataGrid<R>({ label, columns, rows, rowKey, remote, footer, sele
   </div>;
 }
 
-function HeaderCell<R>({ col, query, setQuery, open, setOpen, distinct }: { col: GridColumn<R>; query: GridQuery; setQuery: (q: GridQuery) => void; open: boolean; setOpen: (o: boolean) => void; distinct: (search: string) => Promise<{ values: DistinctValue[]; more: boolean }> }) {
+function HeaderCell<R>({ col, query, setQuery, open, setOpen, distinct, sticky }: { sticky?: boolean; col: GridColumn<R>; query: GridQuery; setQuery: (q: GridQuery) => void; open: boolean; setOpen: (o: boolean) => void; distinct: (search: string) => Promise<{ values: DistinctValue[]; more: boolean }> }) {
   const sortable = !!col.value && col.sort !== false, filterable = !!col.value && col.filter !== false;
   const dir = query.sort?.col === col.id ? query.sort.dir : null;
   const filter = (query.filters ?? []).find(f => f.col === col.id);
   const filterBtn = useRef<HTMLButtonElement>(null);
   const cycle = () => setQuery({ ...query, sort: dir === null ? { col: col.id, dir: "asc" } : dir === "asc" ? { col: col.id, dir: "desc" } : null });
   const sortLabel = t(dir === "asc" ? "grid.sortedAsc" : dir === "desc" ? "grid.sortedDesc" : "grid.sortBy", { name: col.name });
-  return <th scope="col" aria-label={col.name} className={cx(col.num && s.num)} aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : undefined}>
+  return <th scope="col" aria-label={col.name} className={cx(col.num && s.num, sticky && s.stickyCol, sticky && s.stickyEdge)} aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : undefined}>
     <span className={s.thInner}>
       {sortable && !col.header ? <button type="button" className={s.sortBtn} onClick={cycle} aria-label={sortLabel} data-testid={`grid-sort-${col.id}`}>{col.name}<Icon name={dir === "desc" ? "sortDown" : dir === "asc" ? "sortUp" : "sort"} size={14}/></button>
         : <>{col.header ?? col.name}{sortable && <button type="button" className={s.iconBtn} onClick={cycle} aria-label={sortLabel} data-testid={`grid-sort-${col.id}`}><Icon name={dir === "desc" ? "sortDown" : dir === "asc" ? "sortUp" : "sort"} size={14}/></button>}</>}

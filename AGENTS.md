@@ -448,3 +448,6 @@ See `docs/evidence/SECOND_AUDIT_PASS.md`. The independent security review (R02, 
 - The Review Pack and weekly digest open with a summary (headline figures, plain sentences) and recommended actions worked out from the pack's own figures, ranked by money at stake, each saying where in RebateHQ to act. One table per section follows.
 - The audit pack cover shows the verification result in a coloured panel, the facts an auditor checks, the full latest hash and the files in the pack.
 - No schema or migration change. See docs/evidence/PDF_FORMAT_PART3_VERIFICATION.md.
+- Part 3 merged as PR #67 (CI on `1428ad9`). Every PDF now uses the shared format.
+
+**Wide grids keep their first column in view (30 Nov 2026; built by Claude Code after the 29 Nov QA report).** `DataGrid` fixes the selection column and the first column on the left while the rest scrolls sideways (`stickyFirst`, default on; not on phones). The selection column's width is fixed in CSS (`--sel-w`). The browser gate's `gridsUi` checks it on the price grid. See docs/evidence/GRID_FIRST_COLUMN_VERIFICATION.md.
