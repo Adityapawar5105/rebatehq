@@ -40,7 +40,7 @@ export const frCA: Partial<Catalog> = {
   "api.invite.anActiveInvitationAlready": "Une invitation active existe déjà pour ce courriel.",
   "studio.filesAdded": { one: "{count} fichier ajouté pour examen. Rien n'est téléversé.", other: "{count} fichiers ajoutés pour examen. Rien n'est téléversé." },
   "shell.report.body": "Un PDF de votre cascade et des principales fuites avec leurs lignes justificatives, généré sur cet appareil. Rien n'est téléversé; chaque export est consigné dans le journal d'audit.",
-  "report.rebatehqMarginLeakReport2": "RebateHQ - Rapport des fuites de marge - généré sur cet appareil; rien n'a été téléversé",
+  "report.footer": "Généré par RebateHQ sur cet appareil; rien n'a été téléversé. Confidentiel.",
   "margin.reportCreated": "Rapport des fuites PDF créé sur cet appareil ({bytes} octets); rien n'a été téléversé. L'export figure dans le journal d'audit.",
   "quotes.linesLabel": "Lignes de la soumission",
   "vendor.quotes": "Soumissions ouvertes concernées",

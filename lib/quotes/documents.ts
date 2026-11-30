@@ -27,6 +27,11 @@ export async function branding(e: Engine): Promise<Branding | null> {
   const r = (await rows(e, "SELECT company, address, terms, logo_jpeg, updated_at FROM quote_branding WHERE id=1"))[0];
   return r ? { company: S(r.company), address: S(r.address), terms: S(r.terms), logo: r.logo_jpeg === null ? null : S(r.logo_jpeg), updatedAt: S(r.updated_at) } : null;
 }
+/** The saved branding as every PDF uses it: the company name and the logo's JPEG bytes (30 Nov 2026 document format). */
+export async function documentBrand(e: Engine): Promise<{ company: string; logo: Uint8Array | null } | null> {
+  const b = await branding(e);
+  return b && b.company ? { company: b.company, logo: b.logo ? base64Bytes(b.logo) : null } : null;
+}
 function base64Bytes(b64: string): Uint8Array {
   const bin = atob(b64), out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
