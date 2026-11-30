@@ -44,14 +44,23 @@ export class Doc {
   constructor(readonly o: DocOptions) {}
 
   // ---------------------------------------------------------------- pages
-  /** The first page: company name or logo and the date on top, then the title, its subtitle lines and a rule. */
-  start(subtitle: string[]) {
+  /**
+   * The first page: company name or logo and the date on top, then the title, its subtitle lines and a rule.
+   * An external document opens with a letterhead instead: the logo on the left (or the company name), and the
+   * company name and `address` lines on the right; its date goes in the document's own details.
+   */
+  start(subtitle: string[], o: { address?: string[] } = {}) {
     const { pdf, L, R, W } = this; pdf.page();
     let top = 792 - 46;
-    const logo = this.o.brand?.logo ? Pdf.jpegInfo(this.o.brand.logo) : null;
-    if (logo && this.o.brand?.logo) { const k = Math.min(150 / logo.width, 34 / logo.height), w = logo.width * k, h = logo.height * k; pdf.image(L, top - h + 10, w, h, this.o.brand.logo); top -= Math.max(0, h - 10); }
-    else if (this.o.brand?.company) pdf.text(L, top, Pdf.fit(this.o.brand.company, 11, W - 160), 11, true, INK);
-    pdf.text(R, 792 - 46, this.o.date, 8.5, false, MUTED, "right");
+    const brand = this.o.brand, logo = brand?.logo ? Pdf.jpegInfo(brand.logo) : null, external = this.o.kind === "external";
+    if (logo && brand?.logo) { const k = Math.min(150 / logo.width, (external ? 48 : 34) / logo.height), w = logo.width * k, h = logo.height * k; pdf.image(L, top - h + 10, w, h, brand.logo); top -= Math.max(0, h - 10); }
+    else if (brand?.company) pdf.text(L, top, Pdf.fit(brand.company, external ? 14 : 11, W - 200), external ? 14 : 11, true, INK);
+    if (external) {
+      let ry = 792 - 46;
+      if (brand?.company && logo) { pdf.text(R, ry, Pdf.fit(brand.company, 11, 230), 11, true, INK, "right"); ry -= 14; }
+      for (const line of (o.address ?? []).slice(0, 6)) { pdf.text(R, ry, Pdf.fit(line, 8.5, 230), 8.5, false, MUTED, "right"); ry -= 11.5; }
+      top = Math.min(top, ry + 11.5);
+    } else pdf.text(R, 792 - 46, this.o.date, 8.5, false, MUTED, "right");
     let y = top - 40;
     for (const line of Pdf.wrap(this.o.title, 24, W)) { pdf.text(L, y, line, 24, true, INK); y -= 28; }
     y += 6;
@@ -162,6 +171,35 @@ export class Doc {
     const size = o.size ?? 8.5, lead = size + 3.5, gap = o.compact ? 2 : 6, maxLines = o.maxLines ?? 3;
     const rowH = (cells: Cell[]) => Math.max(...cells.map((c, i) => cols[i].align === "right" ? 1 : Math.min(maxLines, Pdf.wrap(typeof c === "string" ? c : c.text, size, cols[i].width - 10).length))) * lead + gap;
     return (o.compact ? lead + 4 : lead + 8) + rows.reduce((s, r) => s + rowH(r), 0) + (o.compact ? 4 : 10);
+  }
+  /** A tinted panel of label and value rows at (x, top), `w` wide; returns its height. Does not move the cursor. */
+  details(x: number, top: number, w: number, rows: [string, string][], o: { labelW?: number } = {}) {
+    const lw = o.labelW ?? Math.min(110, w * 0.42), h = 12 + rows.length * 15;
+    this.pdf.rect(x, top - h, w, h, PANEL); this.pdf.rect(x, top - h, 2.5, h, BRAND);
+    rows.forEach(([k, v], i) => { const y = top - 15 - i * 15; this.pdf.text(x + 12, y, Pdf.fit(k, 8, lw - 8), 8, false, MUTED); this.pdf.text(x + 12 + lw, y, Pdf.fit(v, 9, w - lw - 20), 9, true, INK); });
+    return h;
+  }
+  /** Signature blocks side by side (for the supplier, for the customer...), each a title and lines to write on, kept whole. */
+  /** The height `signatures` will take. */
+  static signaturesHeight(rows: number) { return 14 + rows * 30 + 6; }
+  signatures(blocks: { title: string; lines: string[] }[]) {
+    const gap = 24, n = blocks.length, w = (this.W - gap * (n - 1)) / n, rows = Math.max(...blocks.map(b => b.lines.length)), h = 14 + rows * 30;
+    this.need(h + 8);
+    const top = this.y;
+    blocks.forEach((b, i) => {
+      const x = this.L + i * (w + gap);
+      this.pdf.text(x, top, Pdf.fit(b.title, 9.5, w), 9.5, true, BRAND);
+      b.lines.forEach((label, k) => { const y = top - 30 - k * 30; this.pdf.line(x, y, x + w, y, BODY, 0.6); this.pdf.text(x, y - 10, Pdf.fit(label, 7.5, w), 7.5, false, MUTED); });
+    });
+    this.y = top - h - 6;
+    return this;
+  }
+  /** Lines to fill in by hand (a payment term, an agreed cost): the label on the left, a rule to its right. */
+  blank(label: string, labelW = 150) {
+    this.need(26); this.y -= 8;
+    this.pdf.text(this.L, this.y, Pdf.fit(label, 9, labelW - 8), 9, false, BODY); this.pdf.line(this.L + labelW, this.y - 2, this.R, this.y - 2, MUTED, 0.6);
+    this.y -= 16;
+    return this;
   }
   /** The height `columns` will take. */
   static columnsHeight(notes: string[], size = 8, width = 504, after?: string) {

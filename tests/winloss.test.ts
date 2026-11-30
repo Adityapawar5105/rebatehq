@@ -151,6 +151,25 @@ INSERT INTO rebate_tiers(program_id,from_cents,to_cents,rate_milli) VALUES('rp',
       assert.ok(agreement.includes(want), `agreement is missing "${want}"`);
     assert.ok(pdfText((await rebateAgreement(e, "rp", "es", "USD")).bytes).includes("Acuerdo de reembolso"));
     await assert.rejects(rebateAgreement(e, "nope", "en", "USD"), VaultError);
+
+    // 30 Nov 2026 document format. The sheet's talking points come from its own figures, largest first.
+    for (const want of ["1. Ask for the cost rise on P1 · Valve to be justified or rolled back: $50.00 to $55.00 (10.00%) from Sep 1, 2026. On last year's 10 units that is $50.00 a year.",
+      "2. Ask V to match $52.00 on P1 · Valve (now $55.00), the price another vendor quotes. On last year's 10 units that saves $30.00.",
+      "3. Use the volume: $550.00 bought from V in the last 12 months, across 2 items.", "4. Agree the new costs", "Items with a cost rise", "Saving if matched", "Total"])
+      assert.ok(text.includes(want), `negotiation sheet is missing "${want}"`);
+    // It is internal (other vendors' prices, our tactics): the RebateHQ mark and "for internal use" on every page.
+    const raw = Buffer.from(sheet.bytes).toString("latin1");
+    assert.ok(raw.includes(" f*") && text.includes("Confidential: for internal use") && text.includes("Page 1 of 1"));
+    // The agreement goes to the customer: numbered clauses, the company's own letterhead and no RebateHQ mark.
+    c.query(`INSERT INTO quote_branding VALUES(1,'Acme Supply Co','1 Main St\nSpringfield',NULL,NULL,'own','${AT}')`);
+    const signed = await rebateAgreement(e, "rp", "en", "USD", "2026-11-11"), body = pdfText(signed.bytes), rawA = Buffer.from(signed.bytes).toString("latin1");
+    for (const want of ["1. Parties", "2. Term", "3. How the rebate is calculated", "4. Eligible items", "5. Settlement", "6. Signatures", "Supplier: Acme Supply Co", "For the supplier: Acme Supply Co", "For the customer: Acme", "1 Main St", "Springfield", "Draft rebate agreement ACME-2026"])
+      assert.ok(body.includes(want), `agreement is missing "${want}"`);
+    assert.ok(!rawA.includes(" f*") && !body.includes("RebateHQ on this device"), "an external document carries no RebateHQ mark");
+    // The settlement clause and the signatures are on the same page: a signature block never stands alone.
+    const pages = [...rawA.matchAll(/stream\n([\s\S]*?)\nendstream/g)].map(m => m[1]);
+    const sig = pages.findIndex(s => s.includes("(6. Signatures) Tj"));
+    assert.ok(sig >= 0 && pages[sig].includes("(5. Settlement) Tj") && pages[sig].includes("(For the customer: Acme) Tj"));
   } finally { c.close(); }
 });
 
