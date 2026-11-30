@@ -1236,7 +1236,7 @@ try {
   const quoteNumber=/Q-\d{4}-\d{4}/.exec(await page.locator('#quote-heading').innerText())?.[0];assert.ok(quoteNumber,'The open quote shows no number');
   await page.getByRole('link',{name:'Settings',exact:true}).click();await page.locator('[data-testid="quote-branding"][data-loaded="yes"]').waitFor();
   await page.getByTestId('branding-company').fill('Gate Supply Co');await page.getByTestId('branding-terms').fill('Net 30 gate terms');
-  await page.getByTestId('branding-save').click();await page.getByRole('status').filter({hasText:'Quote branding saved.'}).waitFor();
+  await page.getByTestId('branding-save').click();await page.getByRole('status').filter({hasText:'Document branding saved.'}).waitFor();
   await page.getByRole('link',{name:'Quotes',exact:true}).click();await page.getByTestId('quotes-tab-history').click();
   await page.getByRole('table',{name:'Quote history',exact:true}).locator('tbody').getByRole('button',{name:quoteNumber,exact:true}).click();
   await page.locator('[data-testid="quote"][data-status="submitted"]').waitFor();

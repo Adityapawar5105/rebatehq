@@ -436,3 +436,9 @@ See `docs/evidence/SECOND_AUDIT_PASS.md`. The independent security review (R02, 
 - Logos: internal reports show the workspace's company name and logo (the quote branding) in the header and the RebateHQ mark in the footer; documents for customers or vendors carry only the company's own name and logo.
 - The Leak Report is the first on it: specific next steps (who acts, where in RebateHQ, a link to the evidence page), two-column method notes, and one page when there are no findings (the 29 Nov QA finding).
 - Part 2 (quote, rebate agreement, negotiation sheet) and part 3 (Review Pack, weekly digest, audit cover) follow. No schema or migration change. See docs/evidence/PDF_FORMAT_PART1_VERIFICATION.md.
+- Part 1 merged as PR #65 (CI on `2addf62`; the first run failed because a table cut "$108,243.79", and right-aligned cells are now never cut).
+
+**PDF document format, part 2 (30 Nov 2026; built by Claude Code).**
+- The customer quote and the rebate agreement are external: the company's letterhead only. The quote has a details panel, a repeating line table, terms and an acceptance block. The agreement has numbered clauses, and its settlement clause keeps with the side-by-side signatures.
+- The negotiation sheet is internal (other vendors' prices, our tactics): headline figures and talking points worked out from its own figures, ranked by value.
+- Quote branding is now "Document branding". No schema or migration change. See docs/evidence/PDF_FORMAT_PART2_VERIFICATION.md.

@@ -1,5 +1,6 @@
 // Roadmap Phase 11 (blueprint section 22, item 34): documents a customer may receive, built in the vault worker.
-// - Quote branding: the workspace's company name, address, quote terms and a small JPEG logo (one row per vault).
+// - Document branding (named quote branding until 30 Nov 2026): the workspace's company name, address, quote terms and a
+//   small JPEG logo (one row per vault). Every PDF uses it: the letterhead of quotes and agreements, the header of reports.
 // - The customer quote PDF (11.3): prices only. It is drawn from a quote view built WITHOUT cost, so cost, margin,
 //   floor, target, start, book price and zone can never reach it (decision 16; tests/quotes.test.ts scans it).
 // - The customer price list (11.4): the book price at quantity 1 for every item, as CSV or XLSX (formula-safe).
@@ -8,7 +9,8 @@
 import * as XLSX from "xlsx";
 import type { Engine } from "../vault/engine";
 import { sqlText as Q } from "../spike/exact";
-import { Pdf, type Color } from "../margin/pdf";
+import { Pdf } from "../margin/pdf";
+import { Doc, BRAND, INK, MUTED } from "../pdf/document";
 import { centsText } from "../margin/decimal";
 import { csvRow, csvSafeCell } from "../csv";
 import { resolvedBook } from "../pricing/book";
@@ -28,9 +30,9 @@ export async function branding(e: Engine): Promise<Branding | null> {
   return r ? { company: S(r.company), address: S(r.address), terms: S(r.terms), logo: r.logo_jpeg === null ? null : S(r.logo_jpeg), updatedAt: S(r.updated_at) } : null;
 }
 /** The saved branding as every PDF uses it: the company name and the logo's JPEG bytes (30 Nov 2026 document format). */
-export async function documentBrand(e: Engine): Promise<{ company: string; logo: Uint8Array | null } | null> {
-  const b = await branding(e);
-  return b && b.company ? { company: b.company, logo: b.logo ? base64Bytes(b.logo) : null } : null;
+export async function documentBrand(e: Engine): Promise<{ company: string; logo: Uint8Array | null; address: string[] } | null> {
+  const b = await branding(e), logo = b?.logo ? base64Bytes(b.logo) : null;
+  return b && b.company ? { company: b.company, logo: logo && Pdf.jpegInfo(logo) ? logo : null, address: b.address.split(/\r?\n/).filter(Boolean) } : null;
 }
 function base64Bytes(b64: string): Uint8Array {
   const bin = atob(b64), out = new Uint8Array(bin.length);
@@ -55,41 +57,40 @@ export async function brandingSql(e: Engine, input: unknown, userId: string, at:
   return `DELETE FROM quote_branding; INSERT INTO quote_branding VALUES(1,${Q(company)},${address ? Q(address) : "NULL"},${terms ? Q(terms) : "NULL"},${logo === null ? "NULL" : Q(logo)},${Q(userId)},${Q(at)});`;
 }
 
-const INK: Color = [.1, .1, .12], MUTED: Color = [.36, .38, .41];
 /** 11.3: the quote as a customer receives it. `v` must come from quotes.view(..., withCost=false). */
 export function quotePdf(v: QuoteView, b: Branding | null, locale: Locale, code: string, issued: string) {
   if (v.status !== "submitted" && v.status !== "approved") bad("qdoc.pdfSentOnly");
   if ("costCents" in v || v.lines.some(l => "costCents" in l)) bad("qdoc.pdfSentOnly"); // never from a cost view
-  const pdf = new Pdf(), L = 48, R = 564, tr = (k: MessageKey, p?: Params) => translate(locale, k, p), money = (c: string) => currency(locale, c, code);
-  let y = 0;
-  const page = () => { pdf.page(); y = 744; };
-  const need = (h: number) => { if (y - h < 60) page(); };
-  const wrap = (s: string, size: number, x = L, width = R - L, bold = false, color = MUTED) => { for (const line of s.split(/\r?\n/).flatMap(p => Pdf.wrap(p, size, width))) { need(size + 6); pdf.text(x, y, line, size, bold, color); y -= size + 5; } };
-  page();
-  // Header: logo on the left, company and address on the right.
-  let top = y;
-  if (b?.logo) {
-    const bytes = base64Bytes(b.logo), info = Pdf.jpegInfo(bytes);
-    if (info) { const scale = Math.min(140 / info.width, 56 / info.height), w = info.width * scale, h = info.height * scale; pdf.image(L, y - h + 12, w, h, bytes); top = Math.min(top, y - h); }
-  }
-  if (b) { pdf.text(R, y, b.company, 13, true, INK, "right"); let ay = y - 16; for (const line of b.address.split(/\r?\n/).filter(Boolean).slice(0, 6)) { pdf.text(R, ay, Pdf.fit(line, 9, 260), 9, false, MUTED, "right"); ay -= 12; } top = Math.min(top, ay); }
-  y = top - 18;
-  pdf.text(L, y, tr("qdoc.title", { number: v.number }), 20, true, INK); y -= 24;
-  const facts: [string, string][] = [[tr("qdoc.customer"), v.customerName ? `${v.customerName} (${v.customerId})` : v.customerId], [tr("qdoc.issued"), fmtDate(locale, issued)],
-    [tr("qdoc.validUntil"), v.validUntil ? fmtDate(locale, v.validUntil) : tr("qdoc.noValidity")], ...(v.revisionOf ? [[tr("qdoc.revisionOf"), v.revisionOf.number] as [string, string]] : [])];
-  for (const [k, val] of facts) { pdf.text(L, y, k, 9, true, INK); pdf.text(L + 110, y, Pdf.fit(val, 9, R - L - 110), 9, false, MUTED); y -= 13; }
-  y -= 10;
-  // Lines: item, quantity, unit price, line total. Nothing else from the quote view is printed.
-  const cols: [number, "left" | "right"][] = [[L, "left"], [400, "right"], [480, "right"], [R, "right"]];
-  const row = (cells: string[], bold: boolean) => { need(16); cells.forEach((c, i) => pdf.text(cols[i][0], y, i === 0 ? Pdf.fit(c, 9, 300) : c, 9, bold, bold ? INK : MUTED, cols[i][1])); y -= 14; };
-  row([tr("qdoc.colItem"), tr("qdoc.colQty"), tr("qdoc.colUnit"), tr("qdoc.colTotal")], true); pdf.line(L, y + 10, R, y + 10);
-  for (const l of v.lines) row([l.productId + (l.description ? " · " + l.description : ""), decimal(locale, l.quantity.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "")), money(l.unitCents), money(l.totalCents)], false);
-  pdf.line(L, y + 10, R, y + 10); y -= 4;
-  pdf.text(480, y, tr("qdoc.total"), 11, true, INK, "right"); pdf.text(R, y, money(v.totalCents), 11, true, INK, "right"); y -= 18;
-  pdf.text(L, y, tr("qdoc.currency", { code }), 8, false, MUTED); y -= 20;
-  if (b?.terms) { need(40); pdf.text(L, y, tr("qdoc.terms"), 11, true, INK); y -= 16; wrap(b.terms, 9); }
-  pdf.eachPage((i, n) => pdf.text(L, 30, tr("qdoc.footer", { company: b?.company || "", page: integer(locale, i + 1), pages: integer(locale, n) }), 8, false, MUTED));
-  return { name: `${v.number.replace(/[^A-Za-z0-9_-]+/g, "-")}.pdf`, bytes: pdf.bytes(tr("qdoc.title", { number: v.number })) };
+  // 30 Nov 2026 document format: the company's letterhead (its logo, name and address; no RebateHQ mark), the quote's
+  // details beside who it is prepared for, a line table that repeats its heading on each page, the total, the
+  // terms and an acceptance block. Nothing from the quote view except items, quantities and prices is printed.
+  const tr = (k: MessageKey, p?: Params) => translate(locale, k, p), money = (c: string) => currency(locale, c, code), title = tr("qdoc.title", { number: v.number });
+  const logo = b?.logo ? base64Bytes(b.logo) : null;
+  const doc = new Doc({ title, kind: "external", brand: b ? { company: b.company, logo: logo && Pdf.jpegInfo(logo) ? logo : null } : null, date: fmtDate(locale, issued),
+    labels: { page: (p, of) => tr("report.page", { page: integer(locale, p), pages: integer(locale, of) }), footer: title, contents: tr("report.contents") } });
+  const { pdf, L, R, W } = doc;
+  doc.start([], { address: b?.address.split(/\r?\n/).filter(Boolean) ?? [] });
+  // Who it is for, on the left; the quote's details in a panel on the right.
+  const top = doc.y + 4, customer = v.customerName ? `${v.customerName} (${v.customerId})` : v.customerId;
+  pdf.text(L, top - 10, tr("qdoc.preparedFor"), 8, true, BRAND);
+  Pdf.wrap(customer, 12, W - 270).slice(0, 2).forEach((line, i) => pdf.text(L, top - 26 - i * 15, line, 12, true, INK));
+  const rows: [string, string][] = [[tr("qdoc.number"), v.number], [tr("qdoc.issued"), fmtDate(locale, issued)], [tr("qdoc.validUntil"), v.validUntil ? fmtDate(locale, v.validUntil) : tr("qdoc.noValidity")],
+    ...(v.revisionOf ? [[tr("qdoc.revisionOf"), v.revisionOf.number] as [string, string]] : [])];
+  const h = doc.details(R - 240, top, 240, rows);
+  doc.y = top - Math.max(h, 50) - 26;
+  // The lines, then the total.
+  const qty = (q: string) => decimal(locale, q.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, ""));
+  doc.table([{ label: "#", width: 26 }, { label: tr("qdoc.colItem"), width: 238 }, { label: tr("qdoc.colQty"), width: 70, align: "right" }, { label: tr("qdoc.colUnit"), width: 84, align: "right" }, { label: tr("qdoc.colTotal"), width: 86, align: "right" }],
+    v.lines.map((l, i) => [integer(locale, i + 1), l.productId + (l.description ? " · " + l.description : ""), qty(l.quantity), money(l.unitCents), money(l.totalCents)]),
+    { size: 9, totals: [["", { text: tr("qdoc.total"), color: BRAND }, "", "", { text: money(v.totalCents), color: BRAND }]] });
+  doc.para(tr("qdoc.currency", { code }), { size: 8, color: MUTED, after: 10 });
+  if (b?.terms) { doc.subheading(tr("qdoc.terms"), 30); doc.para(b.terms, { size: 9, after: 12 }); }
+  // Acceptance: kept whole on one page.
+  const accept = v.validUntil ? tr("qdoc.acceptBy", { date: fmtDate(locale, v.validUntil) }) : tr("qdoc.acceptAny");
+  doc.need(30 + Doc.paraHeight(accept, 9, W) + Doc.signaturesHeight(2));
+  doc.subheading(tr("qdoc.acceptance"), 80); doc.para(accept, { size: 9, after: 4 });
+  doc.signatures([{ title: customer, lines: [tr("qdoc.signature"), tr("qdoc.nameTitle")] }, { title: " ", lines: [tr("qdoc.signedOn"), tr("qdoc.po")] }]);
+  return { name: `${v.number.replace(/[^A-Za-z0-9_-]+/g, "-")}.pdf`, bytes: doc.finish({ subject: title }) };
 }
 
 export const PRICE_LIST_HEADERS = ["product_id", "description", "category", "uom", "barcode", "unit_price", "price_basis"] as const;
