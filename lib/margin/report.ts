@@ -155,16 +155,16 @@ function build(r: ReportInput, compact: boolean): { bytes: Uint8Array; pages: nu
     const totals: Cell[][] = [["", "", "", tr("report.sumOfFindings"), "", $(sumOf), ""]];
     if (leaks.overlapLines !== "0") totals.push(["", "", "", tr("report.lessOverlap"), "", $(-BigInt(leaks.overlapCents)), ""]);
     totals.push(["", "", "", { text: tr("report.kpi.leak"), color: LOSS }, "", { text: $(headline), color: LOSS }, ""]);
-    doc.table([{ label: "#", width: 22 }, { label: tr("report.priority"), width: 56 }, { label: tr("report.type"), width: 104 }, { label: tr("report.finding"), width: 180 },
-      { label: tr("report.lines"), width: 42, align: "right" }, { label: tr("report.leak2"), width: 62, align: "right" }, { label: tr("report.share"), width: 38, align: "right" }],
+    doc.table([{ label: "#", width: 22 }, { label: tr("report.priority"), width: 56 }, { label: tr("report.type"), width: 98 }, { label: tr("report.finding"), width: 170 },
+      { label: tr("report.lines"), width: 42, align: "right" }, { label: tr("report.leak2"), width: 78, align: "right" }, { label: tr("report.share"), width: 38, align: "right" }],
       findings.map((f, i) => { const p = priorityOf(BigInt(f.cents), sumOf); return [n(i + 1), { text: tr(PRIORITY[p].key), bold: true, color: PRIORITY[p].color }, text(f.label), text(f.title), n(f.lines), { text: $(f.cents), bold: true, color: LOSS }, pct(share(BigInt(f.cents), sumOf))]; }),
       { totals });
 
     // -------------------------------------------------------------- 6. Evidence for the largest findings
     doc.space(4).heading(tr("report.evidence"), 150);
     doc.para(tr("report.evidenceHelp"), { size: 8, color: MUTED, after: 8 });
-    const evCols = [{ label: tr("report.sourceFileRow"), width: 136 }, { label: tr("report.invoice"), width: 66 }, { label: tr("report.product"), width: 112 }, { label: tr("report.customer"), width: 106 },
-      { label: tr("report.list"), width: 42, align: "right" as const }, { label: tr("report.leak"), width: 42, align: "right" as const }];
+    const evCols = [{ label: tr("report.sourceFileRow"), width: 126 }, { label: tr("report.invoice"), width: 62 }, { label: tr("report.product"), width: 106 }, { label: tr("report.customer"), width: 102 },
+      { label: tr("report.list"), width: 54, align: "right" as const }, { label: tr("report.leak"), width: 54, align: "right" as const }];
     for (const f of findings.slice(0, 6)) {
       const rows = (r.evidence[f.id] ?? []).slice(0, 5), formula = Doc.lines(text(f.formula), 8, W - 16), detail = Doc.lines(text(f.detail), 8, W - 16), more = Number(f.lines) > rows.length;
       const cells = rows.map(e => [tr("report.row", { sourceFile: e.sourceFile, sourceRow: Number(e.sourceRow) }), e.invoice, e.product, e.customer, $(e.list), { text: $(e.leak), bold: true, color: LOSS }] as Cell[]);

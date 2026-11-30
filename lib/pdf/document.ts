@@ -129,7 +129,8 @@ export class Doc {
     const size = o.size ?? 8.5, lead = size + 3.5, pad = 5, gap = o.compact ? 2 : 6, maxLines = o.maxLines ?? 3, { pdf, L } = this;
     const xs: number[] = []; let x = L; for (const c of cols) { xs.push(x); x += c.width; }
     const text = (c: Cell) => typeof c === "string" ? c : c.text;
-    const wrapCell = (c: Cell, i: number) => { const ls = Pdf.wrap(text(c), size, cols[i].width - pad * 2); return ls.length > maxLines ? [...ls.slice(0, maxLines - 1), Pdf.fit(ls.slice(maxLines - 1).join(" "), size, cols[i].width - pad * 2)] : ls; };
+    // A right-aligned cell is a number or an amount: it is never wrapped or cut, so the full figure is always printed.
+    const wrapCell = (c: Cell, i: number) => { if (cols[i].align === "right") return [text(c)]; const ls = Pdf.wrap(text(c), size, cols[i].width - pad * 2); return ls.length > maxLines ? [...ls.slice(0, maxLines - 1), Pdf.fit(ls.slice(maxLines - 1).join(" "), size, cols[i].width - pad * 2)] : ls; };
     const headH = o.compact ? lead + 4 : lead + 8;
     const head = () => {
       pdf.rect(L, this.y - headH + lead, this.W, headH, o.light ? PANEL : BRAND);
@@ -159,7 +160,7 @@ export class Doc {
   /** The height `table` will take, when it fits on the page. */
   static tableHeight(cols: Column[], rows: Cell[][], o: { size?: number; maxLines?: number; compact?: boolean } = {}) {
     const size = o.size ?? 8.5, lead = size + 3.5, gap = o.compact ? 2 : 6, maxLines = o.maxLines ?? 3;
-    const rowH = (cells: Cell[]) => Math.max(...cells.map((c, i) => Math.min(maxLines, Pdf.wrap(typeof c === "string" ? c : c.text, size, cols[i].width - 10).length))) * lead + gap;
+    const rowH = (cells: Cell[]) => Math.max(...cells.map((c, i) => cols[i].align === "right" ? 1 : Math.min(maxLines, Pdf.wrap(typeof c === "string" ? c : c.text, size, cols[i].width - 10).length))) * lead + gap;
     return (o.compact ? lead + 4 : lead + 8) + rows.reduce((s, r) => s + rowH(r), 0) + (o.compact ? 4 : 10);
   }
   /** The height `columns` will take. */

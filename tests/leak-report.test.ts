@@ -43,6 +43,14 @@ test("a next step names the customer and category, who acts, where, and the larg
   assert.match(out, /\(Evidence: page \d\) Tj/);
   assert.match(out, /\/Subtype \/Link \/Rect \[[^\]]+\] \/Border \[0 0 0\] \/Dest \[\d+ 0 R \/XYZ/);
 });
+test("every finding's full amount is printed, also for findings shown only in the table (PR #65 CI, 30 Nov 2026)", () => {
+  // The browser gate looks for each Playground leak's dollars. A table cell once cut "$108,243.79" to "$108,24...".
+  const amounts = ["123320176", "64972728", "23021196", "17931000", "10824379", "9999999999", "1000"];
+  const many = amounts.map((c, i) => finding(`below_cost|${i}`, "below_cost", c, "3", `Finding ${i + 1}`));
+  const out = text(leakReport(base(many)));
+  for (const c of amounts) { const s = "$" + (Number(c) / 100).toLocaleString("en-US", { minimumFractionDigits: 2 }); assert.ok(out.includes(`(${s}) Tj`), `${s} is printed whole`); }
+  assert.ok(!/\(\$[\d,.]*\.\.\.\) Tj/.test(out), "no amount is cut short");
+});
 test("a selection is named in the scope line and drives every total", () => {
   const out = text(leakReport(base([finding("below_cost|all", "below_cost", "6000", "10", "Lines priced below cost")], { chosen: 1, of: 4, affectedLines: "10" })));
   assert.ok(out.includes("Scope: 1 of 4 findings, as selected in RebateHQ"));
