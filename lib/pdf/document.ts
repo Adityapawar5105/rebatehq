@@ -205,6 +205,7 @@ export class Doc {
   static columnsHeight(notes: string[], size = 8, width = 504, after?: string) {
     const lead = size * 1.4, colW = (width - 20) / 2, heights = notes.map(t => Doc.lines(t, size, colW).length * lead + 4), total = heights.reduce((s, h) => s + h, 0);
     let split = 0, run = 0; while (split < heights.length && run + heights[split] <= total / 2 + lead) run += heights[split++];
+    if (split === 0 && heights.length > 1) run = heights[split++]; // a long first note still takes the left column
     return Math.max(run, total - run) + 4 + (after ? Doc.lines(after, size + 0.5, width).length * lead + 8 : 0);
   }
   /** Short notes in two balanced columns, kept whole on one page (a method or notes section). */
@@ -212,6 +213,7 @@ export class Doc {
     const size = o.size ?? 8, lead = size * 1.4, colW = (this.W - 20) / 2, blocks = notes.map(t => Doc.lines(t, size, colW));
     const heights = blocks.map(b => b.length * lead + 4), total = heights.reduce((s, h) => s + h, 0);
     let split = 0, run = 0; while (split < blocks.length && run + heights[split] <= total / 2 + lead) run += heights[split++];
+    if (split === 0 && blocks.length > 1) run = heights[split++]; // a long first note still takes the left column
     const left = heights.slice(0, split).reduce((s, h) => s + h, 0), right = total - left;
     const closing = o.after ? Doc.lines(o.after, size + 0.5, this.W) : [];
     this.need(Math.max(left, right) + (closing.length ? closing.length * lead + 8 : 0));

@@ -6,8 +6,9 @@ import JSZip from "jszip";
 import Papa from "papaparse";
 import type { Engine } from "../vault/engine";
 import { verifyAudit, GENESIS } from "../vault/audit";
-import { Pdf, type Color } from "../margin/pdf";
-import { dateTime, integer, translate, type Locale, type MessageKey, type Params } from "../i18n/core";
+import { Doc, type Brand } from "../pdf/document";
+import { documentBrand } from "../quotes/documents";
+import { date, dateTime, integer, translate, type Locale, type MessageKey, type Params } from "../i18n/core";
 
 const rows = async (e: Engine, sql: string) => (await e.conn.query(sql)).toArray().map(r => ({ ...r }) as Record<string, unknown>);
 const S = (v: unknown) => v === null || v === undefined ? "" : String(v);
@@ -47,24 +48,36 @@ export async function auditPack(e: Engine, locale: Locale, at = new Date().toISO
   zip.file("role-changes.csv", csv(auditFields, roleEvents));
   zip.file("current-roles.csv", csv(["user_id", "role", "assigned_by", "assigned_at"], current));
   zip.file("verification.json", JSON.stringify(verification, null, 2) + "\n");
-  zip.file("cover.pdf", cover(verification, locale));
+  zip.file("cover.pdf", cover(verification, locale, await documentBrand(e)));
   const bytes = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
   return { name: `rebatehq-audit-pack-${at.slice(0, 10)}.zip`, bytes, verification };
 }
 
-const INK: Color = [.1, .1, .12], MUTED: Color = [.36, .38, .41];
-function cover(v: { generated_at: string; schema_version: number; entries: string; chain_valid: boolean; tip_hash: string; first_entry_at: string | null; last_entry_at: string | null; counts: Record<string, number> }, locale: Locale) {
-  const pdf = new Pdf(), L = 48, R = 564, tr = (k: MessageKey, p?: Params) => translate(locale, k, p); let y = 0;
-  const page = () => { pdf.page(); y = 738; };
-  const lines = (text: string, size = 10, bold = false) => { let line = ""; const flush = () => { if (y < 60) page(); pdf.text(L, y, line, size, bold, bold ? INK : MUTED); y -= size + 7; line = ""; };
-    for (const word of text.split(/\s+/)) { if (Pdf.widthOf(line + (line ? " " : "") + word, size) > R - L && line) flush(); if (Pdf.widthOf(word, size) > R - L) { for (const ch of word) { if (Pdf.widthOf(line + ch, size) > R - L) flush(); line += ch; } } else line += (line ? " " : "") + word; } if (line) flush(); };
-  page(); lines(tr("auditpack.title"), 22, true); lines(tr("auditpack.generated", { at: dateTime(locale, v.generated_at, true) + " UTC" }), 9);
-  y -= 8; lines(tr(v.chain_valid ? "auditpack.valid" : "auditpack.invalid", { entries: integer(locale, v.entries) }), 13, true);
-  lines(tr("auditpack.period", { from: v.first_entry_at ? dateTime(locale, v.first_entry_at, true) : "-", to: v.last_entry_at ? dateTime(locale, v.last_entry_at, true) : "-" }));
-  lines(tr("auditpack.schema", { version: integer(locale, v.schema_version) })); lines(tr("auditpack.tip"), 10); lines(v.tip_hash, 9);
-  y -= 8; lines(tr("auditpack.contents"), 13, true);
-  for (const [key, n] of [["auditpack.approvals", v.counts.approvals], ["auditpack.exportEvents", v.counts.export_events], ["auditpack.receipts", v.counts.export_receipts], ["auditpack.roleEvents", v.counts.role_events], ["auditpack.currentRoles", v.counts.current_roles]] as const)
-    lines(tr(key, { count: integer(locale, n) }));
-  y -= 8; lines(tr("auditpack.howTo"), 13, true); lines(tr("auditpack.howToBody")); lines(tr("auditpack.limits")); lines(tr("auditpack.neutral"), 9);
-  return pdf.bytes(tr("auditpack.title"));
+type Verification = { generated_at: string; schema_version: number; entries: string; chain_valid: boolean; tip_hash: string; first_entry_at: string | null; last_entry_at: string | null; counts: Record<string, number> };
+/**
+ * The cover page (30 Nov 2026 document format): the company's name in the header and the RebateHQ mark in the footer,
+ * the verification result in a coloured panel, the facts an auditor checks, the files in the pack, and how to check
+ * the chain independently, with what it does and does not prove.
+ */
+function cover(v: Verification, locale: Locale, brand: Brand | null) {
+  const tr = (k: MessageKey, p?: Params) => translate(locale, k, p), n = (x: number | string) => integer(locale, x), title = tr("auditpack.title");
+  const doc = new Doc({ title, kind: "internal", brand, date: date(locale, v.generated_at.slice(0, 10)),
+    labels: { page: (pg, of) => tr("report.page", { page: n(pg), pages: n(of) }), footer: tr("auditpack.footer"), contents: tr("report.contents") } });
+  const { pdf, L, W } = doc;
+  doc.start([tr("auditpack.generated", { at: dateTime(locale, v.generated_at, true) + " UTC" })]);
+  doc.callout(tr(v.chain_valid ? "auditpack.valid" : "auditpack.invalid", { entries: n(v.entries) }), { tone: v.chain_valid ? "brand" : "loss", size: 11, bold: true });
+  const top = doc.y + 6;
+  const h = doc.details(L, top, W, [[tr("auditpack.col.entries"), n(v.entries)], [tr("auditpack.col.first"), v.first_entry_at ? dateTime(locale, v.first_entry_at, true) : "-"],
+    [tr("auditpack.col.last"), v.last_entry_at ? dateTime(locale, v.last_entry_at, true) : "-"], [tr("auditpack.col.schema"), n(v.schema_version)]], { labelW: 150 });
+  doc.y = top - h - 22;
+  doc.para(tr("auditpack.tip"), { size: 8.5, after: 2 });
+  pdf.rect(L, doc.y - 5, W, 16, [0.957, 0.965, 0.969]); pdf.text(L + 8, doc.y, v.tip_hash, 7.6, true, [0.11, 0.13, 0.16]); doc.y -= 24;
+  doc.heading(tr("auditpack.contents"), 90);
+  for (const [key, count] of [["auditpack.approvals", v.counts.approvals], ["auditpack.exportEvents", v.counts.export_events], ["auditpack.receipts", v.counts.export_receipts], ["auditpack.roleEvents", v.counts.role_events], ["auditpack.currentRoles", v.counts.current_roles]] as const)
+    doc.para("•  " + tr(key, { count: n(count) }), { size: 9.5, after: 2 });
+  doc.space(4).heading(tr("auditpack.howTo"), 80);
+  doc.para(tr("auditpack.howToBody"), { size: 9 });
+  doc.para(tr("auditpack.limits"), { size: 9 });
+  doc.para(tr("auditpack.neutral"), { size: 8, color: [0.42, 0.45, 0.49] });
+  return doc.finish({ subject: title });
 }
