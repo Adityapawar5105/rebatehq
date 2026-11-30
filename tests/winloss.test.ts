@@ -122,6 +122,10 @@ UPDATE products SET notes='NOTE-SENTINEL-8C' WHERE product_id='P1'`);
     assert.ok(cover.includes("Audit chain verified: 3 entries") && cover.includes(previous), cover);
     const coverOf = async (bytes: Uint8Array) => pdfText(await (await JSZip.loadAsync(bytes)).file("cover.pdf")!.async("uint8array"));
     assert.ok((await coverOf((await auditPack(e, "fr")).bytes)).includes("Chaîne d'audit vérifiée"), "the cover page follows the user's language");
+    // 30 Nov 2026 document format: the result in a panel, the facts an auditor checks, the full hash, page numbers and the mark.
+    const enPack = await auditPack(e, "en", "2026-11-11T00:00:00.000Z"), enCover = await coverOf(enPack.bytes);
+    for (const want of ["Audit chain verified", "Entries checked", "First entry", "Last entry", "Local vault schema version", enPack.verification.tip_hash, "What is in this pack", "How to check it independently", "Page 1 of 1", "Prepared with RebateHQ on this device. Confidential."])
+      assert.ok(enCover.includes(want), `audit cover is missing "${want}"`);
     c.query(`UPDATE audit_log SET details='{"actor":"someone else"}' WHERE sequence=2`);
     const tampered = await auditPack(e, "en");
     assert.deepEqual([tampered.verification.chain_valid, tampered.verification.entries], [false, "2"]);

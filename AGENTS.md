@@ -442,3 +442,9 @@ See `docs/evidence/SECOND_AUDIT_PASS.md`. The independent security review (R02, 
 - The customer quote and the rebate agreement are external: the company's letterhead only. The quote has a details panel, a repeating line table, terms and an acceptance block. The agreement has numbered clauses, and its settlement clause keeps with the side-by-side signatures.
 - The negotiation sheet is internal (other vendors' prices, our tactics): headline figures and talking points worked out from its own figures, ranked by value.
 - Quote branding is now "Document branding". No schema or migration change. See docs/evidence/PDF_FORMAT_PART2_VERIFICATION.md.
+- Part 2 merged as PR #66 (CI on `521dd96`).
+
+**PDF document format, part 3 (30 Nov 2026; built by Claude Code).** Every PDF now uses the shared format.
+- The Review Pack and weekly digest open with a summary (headline figures, plain sentences) and recommended actions worked out from the pack's own figures, ranked by money at stake, each saying where in RebateHQ to act. One table per section follows.
+- The audit pack cover shows the verification result in a coloured panel, the facts an auditor checks, the full latest hash and the files in the pack.
+- No schema or migration change. See docs/evidence/PDF_FORMAT_PART3_VERIFICATION.md.
