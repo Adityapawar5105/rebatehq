@@ -1162,6 +1162,14 @@ try {
   await page.locator('nav a[href="#pricing"]').click();await page.getByRole('link',{name:'Price grid',exact:true}).click();await page.getByLabel('Filter product, category or customer',{exact:true}).fill('');await page.getByRole('button',{name:'Load local rows',exact:true}).click();
   const priceTable=page.getByTestId('price-grid-table');await priceTable.waitFor();await priceTable.getByTestId('grid-sort-price').click();await priceTable.getByTestId('grid-sort-price').click();await priceTable.locator('th[aria-sort="descending"]').waitFor();
   await until(async()=>{const v=(await gridColumn(priceTable,4)).map(centsOf);return v.length>1&&ordered(v,'desc');},'Price grid did not sort by price in the worker');
+  // 30 Nov 2026 (QA report): on a wide grid the first column stays in view while the rest scrolls sideways. The box is
+  // narrowed here so the grid overflows at any window size, scrolled to its right end, then restored. (A box narrower than
+  // the two fixed columns lets the browser clamp them, as it must; phones do not fix them at all.)
+  const stuck=await priceTable.evaluate(async box=>{const wrap=box.querySelector('[role=region]'),row=wrap.querySelector('tbody tr'),cell=row&&[...row.children].find(td=>!td.querySelector('[data-testid="grid-select"]'));
+    // Narrow enough to overflow, wide enough to show the two fixed columns and some of the rest beside them.
+    const keep=Math.ceil(cell.getBoundingClientRect().right-wrap.getBoundingClientRect().left)+160;const old=wrap.style.maxWidth;wrap.style.maxWidth=Math.min(keep,wrap.scrollWidth-80)+'px';const before=cell.getBoundingClientRect().left-wrap.getBoundingClientRect().left;wrap.scrollLeft=wrap.scrollWidth;wrap.dispatchEvent(new Event('scroll'));await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+    const after=cell.getBoundingClientRect().left-wrap.getBoundingClientRect().left,out={wide:wrap.scrollWidth>wrap.clientWidth,moved:wrap.scrollLeft>0,before,after,scrolled:wrap.dataset.scrolled};wrap.scrollLeft=0;wrap.dispatchEvent(new Event('scroll'));wrap.style.maxWidth=old;return out;});
+  assert.ok(stuck.wide&&stuck.moved&&Math.abs(stuck.after-stuck.before)<1&&stuck.scrolled==='yes','The first grid column scrolled out of view: '+JSON.stringify(stuck));
   // 7V-3b row notes: written under the same request/console marker sensors, so a note never leaves the device.
   const pickOnly=async(grid,col,value)=>{await grid.getByTestId('grid-filter-'+col).click();const panel=page.getByRole('dialog',{name:/^Filter /});await panel.getByTestId('grid-filter-search').fill(value);await panel.getByRole('checkbox',{name:new RegExp('^'+value+'\\b')}).first().waitFor();await panel.getByRole('button',{name:'Select none',exact:true}).click();await panel.getByRole('checkbox',{name:new RegExp('^'+value+'\\b')}).first().check();await panel.getByTestId('grid-filter-apply').click();await grid.getByTestId('grid-count').filter({hasText:/^1 of /}).waitFor();};
   await openSub('data-hub-records');const customerGrid=page.getByTestId('customer-grid');await customerGrid.waitFor({timeout:60000});
@@ -1180,7 +1188,7 @@ try {
   assert.equal(await page.getByRole('option',{name:/E-CUSTOMER/}).count(),0,'A Sales Rep can find a customer by its private note');assert.ok(!(await page.getByTestId('command-palette').innerText()).includes('prefers email'),'A Sales Rep sees a row note');
   await page.keyboard.press('Escape');await page.getByRole('button',{name:'Return to my own view'}).click();await page.getByTestId('preview-banner').waitFor({state:'detached'});
   results.checks.notesUi={customerNote:true,itemNote:true,limit1000:true,plainText:true,persistsAndFilters:true,paletteSearch:true,repCannotSearchNotes:true,markerSensorsActive:true};
-  results.checks.gridsUi={pagedWorkerSort:true,workerFilterOneOfN:true,totalsAllMatching:true,shiftRangeTotals:true,browserGridSort:true,browserGridTotals:true,priceGridSort:true,rebateTotalsInCurrency:'checked in rebatesUi'};
+  results.checks.gridsUi={pagedWorkerSort:true,workerFilterOneOfN:true,totalsAllMatching:true,shiftRangeTotals:true,browserGridSort:true,browserGridTotals:true,priceGridSort:true,stickyFirstColumn:true,rebateTotalsInCurrency:'checked in rebatesUi'};
 
   // 7B: Price Check answers on Enter (barcode scanners send Enter), a below-floor quote asks for a
   // reason, the Owner sees margin, the Sales Rep preview never does, and the quote fits a phone.

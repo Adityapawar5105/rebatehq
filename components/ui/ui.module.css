@@ -191,6 +191,19 @@
 .table th[aria-sort]{color:var(--heading)}
 .selCol{width:1%;padding-right:var(--space-2);vertical-align:middle}
 .table tbody tr[data-selected=yes]{background:var(--accent-surface)}
+/* 30 Nov 2026 (QA report): on a wide grid the selection column and the first column stay in view while the rest
+   scrolls sideways. Sticky cells need a solid background that follows the row's hover and selection; once the grid
+   is scrolled (data-scrolled on its box) the first column casts a soft edge. Phones scroll the whole row instead. */
+.table{--sel-w:calc(var(--space-4) * 2 + 20px)}
+.table .selCol{box-sizing:border-box;width:var(--sel-w);min-width:var(--sel-w);max-width:var(--sel-w);padding-left:var(--space-4);padding-right:var(--space-4)}
+.table .stickyCol{position:sticky;left:0;z-index:1;background:var(--surface)}
+.table[data-selectable=yes] .stickyCol:not(.selCol){left:var(--sel-w)}
+.table thead th{z-index:2}
+.table th.stickyCol{z-index:3;background:var(--surface-2)}
+.table tbody tr:hover .stickyCol{background:var(--surface-2)}
+.table tbody tr[data-selected=yes] .stickyCol{background:var(--accent-surface)}
+.tableWrap[data-scrolled=yes] .stickyEdge{box-shadow:8px 0 8px -8px var(--shadow-color)}
+@media(max-width:600px){.table .stickyCol{position:static}.tableWrap[data-scrolled=yes] .stickyEdge{box-shadow:none}}
 .gridEmpty{text-align:center;color:var(--text-muted)}
 .gridStatus{display:flex;flex-wrap:wrap;gap:var(--space-2) var(--space-4);font-size:var(--fs-xs);color:var(--text);min-height:1em}
 .gridStatus:empty{display:none}
