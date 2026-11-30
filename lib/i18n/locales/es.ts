@@ -1169,7 +1169,7 @@ export const es: Catalog = {
   "shell.closeMenu": "Cerrar menú",
   "shell.collapseNav": "Contraer la barra lateral",
   "shell.expandNav": "Expandir la barra lateral",
-  "shell.searchLabel": "Buscar o ejecutar un comando",
+  "shell.searchLabel": "Buscar", // short and never clipped (UI audit I08); the button's full name says the rest
   "shell.paletteShortcut": "Ctrl K",
   "shell.summaryLabel": "Resumen del almacén",
   "shell.desc.home": "Su rol, las cifras que importan hoy y dónde el margen requiere atención.",
@@ -1477,6 +1477,7 @@ export const es: Catalog = {
   "shell.passphraseNote": "Su frase de contraseña permanece en este dispositivo. No hay recuperación de la frase de contraseña en el servidor. Guarde una copia segura.",
   "shell.vaultReady": "Bóveda lista. Los cambios se guardan como instantáneas cifradas en este dispositivo.",
   "shell.passphrase": "Frase de contraseña de la bóveda",
+  "common.showPassphrase": "Mostrar la frase de contraseña", // Show/Hide toggle on passphrase fields (UI audit I07)
   "shell.passphraseHint": "Al menos 12 caracteres. No se puede recuperar; guárdela en un lugar seguro.",
   "shell.passphraseRepeat": "Escriba la frase de contraseña otra vez",
   "shell.passphraseMismatch": "Las dos frases de contraseña no coinciden.",

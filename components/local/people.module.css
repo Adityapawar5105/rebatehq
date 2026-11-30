@@ -8,10 +8,10 @@
 
 .toolbar{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;padding:0 0 var(--space-3);border-bottom:1px solid var(--border-subtle);margin-bottom:var(--space-3)}
 .search{display:flex;align-items:center;gap:var(--space-2);flex:1 1 240px;max-width:360px;padding:0 var(--space-3);height:32px;border:1px solid var(--control-border);border-radius:var(--radius-md);background:var(--surface);color:var(--text-muted)}
-.search:focus-within{border-color:var(--focus);box-shadow:0 0 0 3px var(--focus-ring)}
+.search:focus-within{border-color:var(--focus);outline:3px solid var(--focus);outline-offset:1px}
 .search input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--control-text);font:inherit;font-size:var(--fs-sm)}
 .chip{display:inline-flex;align-items:center;gap:var(--space-1);height:32px;padding:0 var(--space-1) 0 var(--space-2);border:1px solid var(--control-border);border-radius:var(--radius-pill);background:var(--surface);color:var(--text-muted)}
-.chip:focus-within{border-color:var(--focus);box-shadow:0 0 0 3px var(--focus-ring)}
+.chip:focus-within{border-color:var(--focus);outline:3px solid var(--focus);outline-offset:1px}
 .chip select{border:0;background:transparent;color:var(--control-text);font:inherit;font-size:var(--fs-sm);padding:0 var(--space-1);height:30px;cursor:pointer}
 .chip select:focus{outline:0}
 .sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}

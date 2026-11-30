@@ -1,7 +1,7 @@
 "use client";
 // Shared UI components (chunk 7V). Every visible string is passed in by the caller (already translated with
 // t() or say()); these components hold no text of their own. Styling comes from ui.module.css and theme tokens.
-import { useEffect, useId, useRef, type ButtonHTMLAttributes, type HTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
+import { cloneElement, isValidElement, useEffect, useId, useRef, useState, type ReactElement, type ButtonHTMLAttributes, type HTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { Icon, type IconName } from "./Icon";
 import { nextTabIndex } from "./tabKeys";
 import s from "./ui.module.css";
@@ -70,9 +70,30 @@ export function Checkbox({ label, hint, className, ...rest }: { label: ReactNode
 }
 
 /** A label wrapping its control, so the visible label is the accessible name. */
+/** A labelled form control (UI audit I06, 30 Nov 2026). The label names the control by id, so its accessible name
+ *  is the label alone; the hint and the error are separate elements the control points to with aria-describedby,
+ *  so each is announced once. A control that is not a native element opts in with a static `fieldControl` flag
+ *  (it must pass id and aria-* to its input); any other child keeps the label wrapped around it. */
 export function Field({ label, hint, error, children, className }: { label: ReactNode; hint?: ReactNode; error?: ReactNode; children: ReactNode; className?: string }) {
-  return <label className={cx(s.field, className)}><span className={s.fieldLabel}>{label}</span>{children}{hint && <span className={s.fieldHint}>{hint}</span>}{error && <span className={s.fieldError} role="alert">{error}</span>}</label>;
+  const auto = useId(), hintId = `${auto}-hint`, errorId = `${auto}-error`;
+  const notes = <>{hint && <span id={hintId} className={s.fieldHint}>{hint}</span>}{error && <span id={errorId} className={s.fieldError} role="alert">{error}</span>}</>;
+  if (isValidElement(children) && (typeof children.type === "string" || (children.type as { fieldControl?: boolean }).fieldControl)) {
+    const own = children.props as { id?: string; "aria-describedby"?: string };
+    const id = own.id ?? auto, describedBy = [own["aria-describedby"], hint && hintId, error && errorId].filter(Boolean).join(" ") || undefined;
+    return <div className={cx(s.field, className)}><label className={s.fieldLabel} htmlFor={id}>{label}</label>
+      {cloneElement(children as ReactElement<Record<string, unknown>>, { id, "aria-describedby": describedBy, ...(error ? { "aria-invalid": true } : {}) })}{notes}</div>;
+  }
+  return <div className={cx(s.field, className)}><label className={s.fieldWrap}><span className={s.fieldLabel}>{label}</span>{children}</label>{notes}</div>;
 }
+
+/** A passphrase input with a Show/Hide toggle beside it (UI audit I07). The toggle keeps one name and reports its state
+ *  with aria-pressed; focus stays where it is. Paste and password managers work as on a plain input. */
+export function PassphraseInput({ showLabel, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & { showLabel: string }) {
+  const [shown, setShown] = useState(false);
+  return <span className={s.secret}><input {...rest} type={shown ? "text" : "password"} autoCapitalize="off" autoCorrect="off" spellCheck={false}/>
+    <button type="button" className={s.secretToggle} aria-label={showLabel} title={showLabel} aria-pressed={shown} aria-controls={rest.id} disabled={rest.disabled} onClick={() => setShown(v => !v)}><Icon name={shown ? "eyeOff" : "eye"} size={18}/></button></span>;
+}
+PassphraseInput.fieldControl = true;
 
 export function DataTable({ caption, children, label }: { caption?: ReactNode; label?: string; children: ReactNode }) {
   return <div className={s.tableWrap} role={label ? "region" : undefined} aria-label={label} tabIndex={label ? 0 : undefined}><table className={s.table} aria-label={label}>{caption && <caption>{caption}</caption>}{children}</table></div>;

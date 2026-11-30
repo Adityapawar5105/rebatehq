@@ -8,8 +8,9 @@ import type { Scope, StorageStatus, Tier, VaultStatus } from "@/lib/vault/protoc
 import { fmt, msg, say, t, useLocale, setWorkspaceCurrency, type MessageKey } from "@/lib/i18n";
 import { Preferences } from "@/components/Preferences";
 import { Icon, type IconName } from "@/components/ui/Icon";
-import { Button, ButtonLink, Card, Field, Grid, Notice, PageHeader, StatTile } from "@/components/ui/ui";
+import { Button, ButtonLink, Card, Field, PassphraseInput, Grid, Notice, PageHeader, StatTile } from "@/components/ui/ui";
 import { SideNav, type SideNavItem } from "./SideNav";
+import { useDrawer } from "./drawer";
 import { SECTION_HASH, SUBPAGE_EVENT, pageOfHash, sectionOfHash, sectionPages } from "./subtabs";
 import type { AccountLink } from "@/lib/account-nav";
 import { GridTotalsProvider } from "@/components/ui/DataGrid";
@@ -84,14 +85,14 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
   const [homeInfo, setHomeInfo] = useState<{ name: string | null; role: string; owner: string | null } | null>(null);
   const onHome = useCallback((h: HomeData) => setHomeInfo({ name: h.displayName, role: h.access.roleLabel, owner: h.pricingOwner }), []);
   // Layout preferences only (never business data): a collapsed sidebar is remembered in this browser.
-  const [collapsed, setCollapsed] = useState(false), [drawer, setDrawer] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const nav = useDrawer(), drawer = nav.open; // UI audit I01: a modal drawer on phones
   // Audit B-8 and X-4: the idle-lock warning, and a worker that stopped.
   const [locking, setLocking] = useState(false), [dead, setDead] = useState(false);
   // Audit B-5: tell the workspace Owner when a device is waiting for approval (an in-app badge; decision D10).
   const [waiting, setWaiting] = useState(0);
   useEffect(() => { try { setCollapsed(localStorage.getItem(NAV_KEY) === "collapsed"); } catch {} }, []);
   const toggleNav = () => setCollapsed(c => { try { localStorage.setItem(NAV_KEY, c ? "open" : "collapsed"); } catch {} return !c; });
-  useEffect(() => { if (!drawer) return; const close = (e: KeyboardEvent) => { if (e.key === "Escape") setDrawer(false); }; window.addEventListener("keydown", close); return () => window.removeEventListener("keydown", close); }, [drawer]);
   useEffect(() => {
     let active = true;
     const c = new VaultClient(scope, event => {
@@ -149,7 +150,7 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
   const pages = pagesOf(shown), page = pageOfHash(hash, pages.filter(p => p.hash)) ?? "", pageInfo = pages.length > 1 ? pages.find(p => p.hash === page) : undefined;
   const sideItems: SideNavItem[] = navItems.map(item => ({ href: `#${SECTION_HASH[item]}`, label: t(SECTION_LABEL[item]), icon: SECTION_ICON[item], current: shown === item,
     children: pagesOf(item).map(p => ({ href: p.href, label: p.label, testId: p.testId, note: p.note, current: shown === item && !!p.hash && p.hash === page })) }));
-  const navigate = (href: string) => { const s = href.startsWith("#") ? sectionOfHash(href) : null; if (s) setSection(s); setDrawer(false); };
+  const navigate = (href: string) => { const s = href.startsWith("#") ? sectionOfHash(href) : null; if (s) setSection(s); if (drawer) nav.close(); };
   useEffect(() => {
     if (!unlocked || lab) { setWaiting(0); return; }
     let on = true;
@@ -166,9 +167,10 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
     <span>{status.licence.writable?(t("shell.licensed", { tier: tierName(status.licence.tier) })+(status.licence.offline?t("shell.offlineGrace"):'')):t("shell.readOnly", { reason: say(status.licence.reason) })}{t("common.listSeparator")}<a href="/account/licence">{t("shell.licenceLink")}</a></span>
   </p>;
   return <GridTotalsProvider value={gridTotals}><div className={`${styles.shell} ${sh.frame}`} data-nav={collapsed ? "collapsed" : "open"} data-drawer={drawer ? "open" : "closed"} data-locked={locked ? "yes" : undefined}>
-    <a className={sh.skip} href="#local-content">{t("shell.skip")}</a>
+    <a className={sh.skip} href="#local-content" {...nav.backgroundProps}>{t("shell.skip")}</a>
     {/* Until the vault is unlocked only the unlock card shows: no navigation, search or business screens (16 Nov 2026). */}
-    {!locked && <aside className={sh.sidebar} id="app-sidebar" aria-label={t("shell.sidebar")}>
+    {!locked && <aside className={sh.sidebar} id="app-sidebar" aria-label={t("shell.sidebar")} {...nav.drawerProps}>
+      {drawer && nav.phone && <button type="button" ref={nav.closeRef} className={sh.drawerClose} aria-label={t("shell.closeMenu")} onClick={nav.close}><Icon name="close"/></button>}
       <a href="/home" className={sh.brand}><span className={sh.mark} aria-hidden="true">{t("shell.brandMark")}</span><span className={sh.label}>{t("app.name")}</span></a>
       <SideNav label={t("shell.mainNav")} items={sideItems} collapsed={collapsed} onNavigate={navigate}/>
       <div className={sh.sideFoot}>
@@ -176,10 +178,10 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
         <button type="button" className={sh.collapse} aria-pressed={collapsed} onClick={toggleNav}><Icon name="sidebar"/><span className={sh.label}>{t(collapsed ? "shell.expandNav" : "shell.collapseNav")}</span></button>
       </div>
     </aside>}
-    {!locked && drawer && <button type="button" className={sh.scrim} aria-label={t("shell.closeMenu")} onClick={() => setDrawer(false)}/>}
-    <div className={sh.main}>
+    {!locked && drawer && <div className={sh.scrim} aria-hidden="true" onClick={nav.close}/>}
+    <div className={sh.main} {...nav.backgroundProps}>
       {!locked && <header className={sh.topbar}>
-        <button type="button" className={sh.menuButton} aria-label={t("shell.menu")} aria-expanded={drawer} aria-controls="app-sidebar" onClick={() => setDrawer(true)}><Icon name="menu"/></button>
+        <button type="button" ref={nav.menuRef} className={sh.menuButton} aria-label={t("shell.menu")} aria-expanded={drawer} aria-controls="app-sidebar" onClick={nav.openDrawer}><Icon name="menu"/></button>
         <button type="button" className={sh.search} aria-label={t("shell.paletteButton")} aria-keyshortcuts="Control+K Meta+K" onClick={() => window.dispatchEvent(new CustomEvent(OPEN_PALETTE_EVENT))}><Icon name="search" size={16}/><span className={sh.searchText}>{t("shell.searchLabel")}</span><kbd className={sh.kbd}>{t("shell.paletteShortcut")}</kbd></button>
         {/* V2 (23 Nov 2026): the vault summary is a chip in the top bar; the other counts open from it. The licence line stays
             visible, so a read-only licence is never hidden behind a click. */}
@@ -197,6 +199,8 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
         </div>}
         <div className={sh.tools}>
           <Preferences pseudo={lab} className={sh.prefs}/>
+          {/* UI audit I08 (30 Nov 2026): Lock vault has one fixed place, beside Sign out; the page heading keeps the page's own action. */}
+          {unlocked && <Button size="sm" variant="ghost" icon="lock" disabled={busy} onClick={lock}>{t("shell.lock")}</Button>}
           {signOut}
         </div>
       </header>}
@@ -212,10 +216,10 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
             ...(caps.includes("quote") && visible.includes("Quotes") && status?.licence?.tier !== "starter" ? [{ href: "#quotes-new", label: t("home.create.quote"), icon: "quote" as const }] : []),
             ...(caps.includes("data") && visible.includes("Data Hub") ? [{ href: "#data-hub", label: t("home.create.import"), icon: "upload" as const }] : []),
             ...(caps.includes("pricing") && visible.includes("Pricing") ? [{ href: "#pricing-rules", label: t("home.create.rule"), icon: "tag" as const }] : []),
-          ]}/><Button icon="lock" disabled={busy} onClick={lock}>{t("shell.lock")}</Button></div>}/>}
+          ]}/></div>}/>}
         {/* V1 (23 Nov 2026): "Section › Page" over the page's own name, in place of the row of tabs. */}
         {unlocked && shown !== "Home" && <PageHeader eyebrow={pageInfo ? <span className={sh.crumb} data-testid="breadcrumb">{t(SECTION_LABEL[shown])}<Icon name="chevronRight" size={12}/>{pageInfo.label}</span> : undefined}
-          title={pageInfo ? pageInfo.label : t(SECTION_LABEL[shown])} description={t(SECTION_DESC[shown])} actions={<Button icon="lock" disabled={busy} onClick={lock}>{t("shell.lock")}</Button>}/>}
+          title={pageInfo ? pageInfo.label : t(SECTION_LABEL[shown])} description={t(SECTION_DESC[shown])}/>}
         <p role="status" aria-live="polite" className={sh.message}>{say(message)}</p>
         {/* V7 (23 Nov 2026): notices stack as one group under the header, each keeping its own action. */}
         <div className={sh.notices}>
@@ -235,11 +239,11 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
             <h2 id="auth-heading">{t(status.exists ? "shell.unlockHeading" : "shell.createHeading")}</h2>
             <p className={sh.authNote}>{t("shell.passphraseNote")}</p>
             <form onSubmit={event => { event.preventDefault(); if (!status.exists && repeat !== passphrase) return; const secret = passphrase; setPassphrase(""); setRepeat(""); void operation(async () => { const result = status.exists ? await client.current!.call("unlock", { passphrase: secret }) : await client.current!.call("create", { passphrase: secret, tier, ownerName }); setStatus(result); setMessage(msg("shell.vaultReady")); window.dispatchEvent(new CustomEvent("vault-ready")); }); }}>
-              <Field label={t("shell.passphrase")} hint={status.exists ? undefined : t("shell.passphraseHint")}><input type="password" minLength={12} maxLength={256} required autoComplete={status.exists ? "current-password" : "new-password"} value={passphrase} onChange={event => setPassphrase(event.target.value)} disabled={busy}/></Field>
+              <Field label={t("shell.passphrase")} hint={status.exists ? undefined : t("shell.passphraseHint")}><PassphraseInput showLabel={t("common.showPassphrase")} minLength={12} maxLength={256} required autoComplete={status.exists ? "current-password" : "new-password"} value={passphrase} onChange={event => setPassphrase(event.target.value)} disabled={busy}/></Field>
               {/* Review R1: no passphrase recovery exists, so a typo at creation would lock the owner out; ask for it twice. */}
-              {!status.exists && <Field label={t("shell.passphraseRepeat")} hint={repeat && repeat !== passphrase ? <span role="alert">{t("shell.passphraseMismatch")}</span> : undefined}><input type="password" minLength={12} maxLength={256} required autoComplete="new-password" value={repeat} onChange={event => setRepeat(event.target.value)} disabled={busy}/></Field>}
+              {!status.exists && <Field label={t("shell.passphraseRepeat")} hint={repeat && repeat !== passphrase ? <span role="alert">{t("shell.passphraseMismatch")}</span> : undefined}><PassphraseInput showLabel={t("common.showPassphrase")} minLength={12} maxLength={256} required autoComplete="new-password" value={repeat} onChange={event => setRepeat(event.target.value)} disabled={busy}/></Field>}
               {!status.exists && invited && <Notice data-testid="invited-note">{t("shell.invitedNote")}</Notice>}
-              {!status.exists && <Field label={t("shell.ownerName")} hint={<span id="owner-help">{t(invited ? "shell.ownerHelpInvited" : "shell.ownerHelp")}</span>}><input required maxLength={160} value={ownerName} onChange={event => setOwnerName(event.target.value)} disabled={busy} aria-describedby="owner-help"/></Field>}
+              {!status.exists && <Field label={t("shell.ownerName")} hint={t(invited ? "shell.ownerHelpInvited" : "shell.ownerHelp")}><input required maxLength={160} value={ownerName} onChange={event => setOwnerName(event.target.value)} disabled={busy}/></Field>}
               {!status.exists && <Field label={t("shell.capacity")} hint={t("shell.capacityHint")}><select value={tier} onChange={event => setTier(event.target.value as Tier)} disabled={busy}><option value="starter">{t("shell.tier.starter")}</option><option value="professional" disabled={status.licence?.tier==='starter'}>{t("shell.tier.professional")}</option><option value="scale" disabled={status.licence?.tier!=='scale'}>{t("shell.tier.scale")}</option></select></Field>}
               <Button type="submit" variant="primary" size="lg" block icon={status.exists ? "key" : "shield"} disabled={busy || (!status.exists && (!ownerName.trim() || repeat !== passphrase))}>{busy ? t("shell.openingButton") : t(status.exists ? "shell.unlockButton" : "shell.createButton")}</Button>
             </form>
