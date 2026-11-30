@@ -196,3 +196,11 @@ Slowest leak-scan statements at 2M lines: before, `lf_shift0` 3,961, `lf_service
   `integrity` (a failed first-change copy leaves the readable snapshot valid; the failure is now injected into the
   pending INSERT) and `studio`.
 - No Supabase migration, no vault schema change (still v25 / 69 tables), no change to `migrations.lock`.
+
+## CI
+
+- [RebateHQ CI #331](https://github.com/Adityapawar5105/rebatehq/actions/runs/46472777801) on `fe651f9` (PR #70): unit
+  tests, audit and build; database tests and the Chromium privacy and relay gates; the Firefox lab gate; `verify`. All
+  passed.
+- PR #70 merged. `main` at `3a8193d` passed [RebateHQ CI #332](https://github.com/Adityapawar5105/rebatehq/actions/runs/46475698346)
+  and the [deploy smoke test #11](https://github.com/Adityapawar5105/rebatehq/actions/runs/46475697963).
