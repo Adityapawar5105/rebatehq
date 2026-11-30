@@ -56,7 +56,7 @@
 /* Main column and top bar */
 .main{display:flex;flex-direction:column;min-width:0}
 .topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:var(--space-3);min-height:var(--header-h);padding:var(--space-2) var(--space-6);background:var(--surface);border-bottom:1px solid var(--border);flex-wrap:wrap}
-.menuButton,.mobileBrand{display:none}
+.menuButton,.mobileBrand,.drawerClose{display:none}
 .search{display:inline-flex;align-items:center;gap:var(--space-2);min-height:34px;width:min(260px,100%);padding:0 var(--space-3);border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface-2);color:var(--text-muted);font:inherit;font-size:var(--fs-sm);cursor:pointer;text-align:left}
 .search:hover{border-color:var(--border-strong);color:var(--text)}
 .search:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
@@ -126,6 +126,9 @@
   .frame[data-nav=collapsed] .workspace{display:flex}
   .collapse{display:none}
   .scrim{position:fixed;inset:0;z-index:25;background:var(--backdrop);border:0;padding:0}
+  /* The open drawer's own Close button (UI audit I01). */
+  .drawerClose{display:inline-grid;place-items:center;align-self:flex-end;width:40px;height:40px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface);color:var(--text);cursor:pointer;flex:none}
+  .drawerClose:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
   .menuButton{display:inline-grid;place-items:center;width:40px;height:40px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface);color:var(--text);cursor:pointer}
   .mobileBrand{display:flex}
   .topbar{padding:var(--space-2) var(--space-4)}

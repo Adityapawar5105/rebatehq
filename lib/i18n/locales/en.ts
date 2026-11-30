@@ -116,6 +116,7 @@ const shell = {
   "shell.passphraseNote": "Your passphrase stays on this device. There is no server-side passphrase recovery. Keep a safe copy of your passphrase.",
   "shell.vaultReady": "Vault ready. Changes are saved as encrypted snapshots on this device.",
   "shell.passphrase": "Vault passphrase",
+  "common.showPassphrase": "Show passphrase", // Show/Hide toggle on passphrase fields (UI audit I07)
   "shell.passphraseHint": "At least 12 characters. It cannot be recovered, so keep it somewhere safe.",
   "shell.passphraseRepeat": "Type the passphrase again",
   "shell.passphraseMismatch": "The two passphrases do not match.",
@@ -2190,7 +2191,7 @@ const patches = {
   "shell.closeMenu": "Close menu",
   "shell.collapseNav": "Collapse sidebar",
   "shell.expandNav": "Expand sidebar",
-  "shell.searchLabel": "Search or run a command",
+  "shell.searchLabel": "Search", // short and never clipped (UI audit I08); the button's full name says the rest
   "shell.paletteShortcut": "Ctrl K",
   "shell.summaryLabel": "Vault summary",
   "shell.desc.home": "Your role, the numbers that matter today and where margin needs attention.",

@@ -5,7 +5,7 @@ import { useState } from "react";
 import type { VaultClient } from "@/lib/vault/client";
 import type { VaultStatus } from "@/lib/vault/protocol";
 import { msg, t } from "@/lib/i18n";
-import { Button, Card, Field, Notice } from "@/components/ui/ui";
+import { Button, Card, Field, PassphraseInput, Notice } from "@/components/ui/ui";
 import styles from "./vault.module.css";
 
 type Op = (work: () => Promise<void>) => Promise<void>;
@@ -35,9 +35,9 @@ export function PassphraseCard({ client, busy, operation, onStatus, setMessage }
   };
   return <Card headingId="passphrase-heading" title={t("passphrase.heading")} description={t("passphrase.body")} data-testid="passphrase-card">
     <form onSubmit={e => { e.preventDefault(); submit(); }}>
-      <Field label={t("passphrase.current")}><input type="password" autoComplete="current-password" minLength={12} maxLength={256} required value={current} onChange={e => setCurrent(e.target.value)} data-testid="passphrase-current"/></Field>
-      <Field label={t("passphrase.next")}><input type="password" autoComplete="new-password" minLength={12} maxLength={256} required value={next} onChange={e => setNext(e.target.value)} data-testid="passphrase-next"/></Field>
-      <Field label={t("passphrase.again")}><input type="password" autoComplete="new-password" minLength={12} maxLength={256} required value={again} onChange={e => setAgain(e.target.value)} data-testid="passphrase-again"/></Field>
+      <Field label={t("passphrase.current")}><PassphraseInput showLabel={t("common.showPassphrase")} autoComplete="current-password" minLength={12} maxLength={256} required value={current} onChange={e => setCurrent(e.target.value)} data-testid="passphrase-current"/></Field>
+      <Field label={t("passphrase.next")}><PassphraseInput showLabel={t("common.showPassphrase")} autoComplete="new-password" minLength={12} maxLength={256} required value={next} onChange={e => setNext(e.target.value)} data-testid="passphrase-next"/></Field>
+      <Field label={t("passphrase.again")}><PassphraseInput showLabel={t("common.showPassphrase")} autoComplete="new-password" minLength={12} maxLength={256} required value={again} onChange={e => setAgain(e.target.value)} data-testid="passphrase-again"/></Field>
       {error && <Notice tone="bad" role="alert">{error}</Notice>}
       <Button type="submit" variant="primary" icon="key" disabled={busy || !current || !next || !again} data-testid="passphrase-submit">{t("passphrase.button")}</Button>
     </form>
