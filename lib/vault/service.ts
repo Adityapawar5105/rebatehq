@@ -1286,7 +1286,7 @@ export class VaultService {
     const meta = (await engine.conn.query("SELECT count(*)::VARCHAR AS n, strftime(min(sale_date), '%Y-%m-%d') AS a, strftime(max(sale_date), '%Y-%m-%d') AS b FROM sales_lines")).toArray()[0];
     const sources = (await listSources(engine)).filter(s => s.role === "sales_history").map(s => s.name);
     const generatedAt = new Date().toISOString();
-    const bytes = leakReport({ currency: await workspaceCurrency(engine), locale: isLocale(locale) ? locale : "en", generatedAt, sample: view.sample, lines: String(meta.n), from: meta.a === null ? null : String(meta.a), to: meta.b === null ? null : String(meta.b), sources, waterfall: await waterfall(engine), leaks: result, roi: view.roi, evidence, scope: { chosen: chosen.length, of: all.findings.length, affectedLines: totals.affectedLines } });
+    const bytes = leakReport({ brand: await documents.documentBrand(engine), currency: await workspaceCurrency(engine), locale: isLocale(locale) ? locale : "en", generatedAt, sample: view.sample, lines: String(meta.n), from: meta.a === null ? null : String(meta.a), to: meta.b === null ? null : String(meta.b), sources, waterfall: await waterfall(engine), leaks: result, roi: view.roi, evidence, scope: { chosen: chosen.length, of: all.findings.length, affectedLines: totals.affectedLines } });
     const w = await this.writable();
     await w.conn.query("BEGIN");
     try { await appendAudit(w, "report.leak_pdf", { findings: String(result.findings.length), of: String(all.findings.length), bytes: String(bytes.byteLength), sample: String(view.sample) }); await w.conn.query("COMMIT"); }

@@ -430,3 +430,9 @@ See `docs/evidence/SECOND_AUDIT_PASS.md`. The independent security review (R02, 
 - Branch-level Show the math ran out of the 512 MB limit at 1M and 2M lines: its source-row page carried five per-row subqueries. `math()` in `lib/margin/views.ts` now picks the page from the grid's own columns and reads currency, quantity and the imported rebate for the 25 page rows only (`pageDetails`).
 - `tests/margin-math-memory.test.ts` runs 200k lines under 128 MB (the old query fails it). The browser margin benchmark asserts that the branch rows agree with the branch margin and accepts 1M lines.
 - Local Chrome benchmark: 2M lines pass (Show the math median 866 ms), 1M lines pass (460 ms). No schema, migration or blueprint change. See docs/evidence/QA_MATH_MEMORY_VERIFICATION.md.
+
+**PDF document format, part 1 (30 Nov 2026; built by Claude Code on the owner's choices).**
+- Every PDF is to use the shared format in `lib/pdf/document.ts`: title block, running header, "Page X of Y" footer, contents with page links and viewer bookmarks, keep-together blocks, and tables whose heading row repeats.
+- Logos: internal reports show the workspace's company name and logo (the quote branding) in the header and the RebateHQ mark in the footer; documents for customers or vendors carry only the company's own name and logo.
+- The Leak Report is the first on it: specific next steps (who acts, where in RebateHQ, a link to the evidence page), two-column method notes, and one page when there are no findings (the 29 Nov QA finding).
+- Part 2 (quote, rebate agreement, negotiation sheet) and part 3 (Review Pack, weekly digest, audit cover) follow. No schema or migration change. See docs/evidence/PDF_FORMAT_PART1_VERIFICATION.md.

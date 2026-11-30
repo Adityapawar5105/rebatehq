@@ -31,12 +31,58 @@ export class Pdf {
     return this;
   }
   readonly width = 612; readonly height = 792;
-  page() { this.pages.push([]); return this; }
+  page() { this.pages.push([]); this.annots.push([]); return this; }
   private cursor: number | null = null;
   private get ops() { if (!this.pages.length) this.page(); return this.pages[this.cursor ?? this.pages.length - 1]; }
   get pageCount() { return this.pages.length; }
+  /** The page now being drawn on (0-based): the last page, or the one `eachPage`/`onPage` is visiting. */
+  get pageIndex() { if (!this.pages.length) this.page(); return this.cursor ?? this.pages.length - 1; }
   /** Draws on every page after the layout is done (page numbers, footers), then returns to the last page. */
   eachPage(draw: (index: number, count: number) => void) { const n = this.pages.length; try { for (let i = 0; i < n; i++) { this.cursor = i; draw(i, n); } } finally { this.cursor = null; } return this; }
+  /** Draws on one earlier page (a contents list, a page reference), then returns to the last page. */
+  onPage(index: number, draw: () => void) { if (index < 0 || index >= this.pages.length) throw new Error("No such page"); try { this.cursor = index; draw(); } finally { this.cursor = null; } return this; }
+  // Bookmarks (the viewer's outline panel) and in-document links (30 Nov 2026 document format).
+  private outlines: { title: string; page: number; y: number }[] = [];
+  private annots: { x: number; y: number; w: number; h: number; page: number; destY: number }[][] = [];
+  /** Adds a bookmark to the document outline that opens `page` (0-based) at height `y`. */
+  outline(title: string, page: number, y: number) { this.outlines.push({ title, page, y }); return this; }
+  /** Makes the rectangle (lower-left x, y; w by h) on the current page a link to `page` at height `destY`. */
+  link(x: number, y: number, w: number, h: number, page: number, destY: number) { const at = this.pageIndex; this.annots[at].push({ x, y, w, h, page, destY }); return this; }
+  /**
+   * Fills a shape given as an SVG path (M, L, H, V, C, S, Z, absolute or relative) in a `size`-unit box,
+   * drawn with its top-left corner at (x, y) and scaled so the box is `w` points wide. Even-odd fill, so
+   * an inner sub-path cuts a hole (the counter of a letter).
+   */
+  path(d: string, box: number, x: number, y: number, w: number, color: Color) {
+    const k = w / box, X = (v: number) => (x + v * k).toFixed(2), Y = (v: number) => (y - v * k).toFixed(2);
+    const tokens = d.match(/[MmLlHhVvCcSsZz]|-?(?:\d+\.?\d*|\.\d+)(?:e-?\d+)?/g) ?? [];
+    const ops: string[] = []; let i = 0, cmd = "", cx = 0, cy = 0, sx = 0, sy = 0, px = 0, py = 0, last = "";
+    const num = () => Number(tokens[i++]);
+    while (i < tokens.length) {
+      if (/[A-Za-z]/.test(tokens[i])) cmd = tokens[i++];
+      const rel = cmd === cmd.toLowerCase(), c = cmd.toUpperCase(), ox = rel ? cx : 0, oy = rel ? cy : 0;
+      if (c === "Z") { ops.push("h"); cx = sx; cy = sy; last = "Z"; continue; }
+      if (c === "M") { cx = ox + num(); cy = oy + num(); sx = cx; sy = cy; ops.push(`${X(cx)} ${Y(cy)} m`); cmd = rel ? "l" : "L"; last = "M"; continue; }
+      if (c === "L") { cx = ox + num(); cy = oy + num(); ops.push(`${X(cx)} ${Y(cy)} l`); last = "L"; continue; }
+      if (c === "H") { cx = ox + num(); ops.push(`${X(cx)} ${Y(cy)} l`); last = "L"; continue; }
+      if (c === "V") { cy = (rel ? cy : 0) + num(); ops.push(`${X(cx)} ${Y(cy)} l`); last = "L"; continue; }
+      if (c === "C" || c === "S") {
+        let x1: number, y1: number;
+        if (c === "C") { x1 = ox + num(); y1 = oy + num(); } else { x1 = last === "C" ? 2 * cx - px : cx; y1 = last === "C" ? 2 * cy - py : cy; }
+        const x2 = ox + num(), y2 = oy + num(), ex = ox + num(), ey = oy + num();
+        ops.push(`${X(x1)} ${Y(y1)} ${X(x2)} ${Y(y2)} ${X(ex)} ${Y(ey)} c`); px = x2; py = y2; cx = ex; cy = ey; last = "C"; continue;
+      }
+      throw new Error("Unsupported path command " + cmd);
+    }
+    this.ops.push(`${color.map(v => v.toFixed(3)).join(" ")} rg ${ops.join(" ")} f*`);
+    return this;
+  }
+  /** A filled rectangle with rounded corners of radius r. */
+  roundRect(x: number, y: number, w: number, h: number, r: number, color: Color) {
+    const q = Math.min(r, w / 2, h / 2), k = q * 0.5523, f = (v: number) => v.toFixed(2);
+    this.ops.push(`${color.map(v => v.toFixed(3)).join(" ")} rg ${f(x + q)} ${f(y)} m ${f(x + w - q)} ${f(y)} l ${f(x + w - q + k)} ${f(y)} ${f(x + w)} ${f(y + q - k)} ${f(x + w)} ${f(y + q)} c ${f(x + w)} ${f(y + h - q)} l ${f(x + w)} ${f(y + h - q + k)} ${f(x + w - q + k)} ${f(y + h)} ${f(x + w - q)} ${f(y + h)} c ${f(x + q)} ${f(y + h)} l ${f(x + q - k)} ${f(y + h)} ${f(x)} ${f(y + h - q + k)} ${f(x)} ${f(y + h - q)} c ${f(x)} ${f(y + q)} l ${f(x)} ${f(y + q - k)} ${f(x + q - k)} ${f(y)} ${f(x + q)} ${f(y)} c h f`);
+    return this;
+  }
   /** Word-wraps text into lines no wider than `max` points; a single over-long word is truncated. */
   static wrap(s: string, size: number, max: number): string[] {
     const out: string[] = []; let line = "";
@@ -83,26 +129,36 @@ export class Pdf {
   }
   rect(x: number, y: number, w: number, h: number, color: Color) { this.ops.push(`${color.map(c => c.toFixed(3)).join(" ")} rg ${x.toFixed(2)} ${y.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re f`); return this; }
   line(x1: number, y1: number, x2: number, y2: number, color: Color = [0.8, 0.8, 0.82], width = 0.5) { this.ops.push(`${color.map(c => c.toFixed(3)).join(" ")} RG ${width} w ${x1.toFixed(2)} ${y1.toFixed(2)} m ${x2.toFixed(2)} ${y2.toFixed(2)} l S`); return this; }
-  bytes(title: string): Uint8Array {
+  /** The finished file. `meta` adds the document's author and subject to its properties. */
+  bytes(title: string, meta: { author?: string; subject?: string } = {}): Uint8Array {
     if (!this.pages.length) this.page();
     const objects: string[] = [], n = this.pages.length;
-    // 1 catalog, 2 pages, 3 F1, 4 F2, 5 info, then (page, content) pairs
-    objects[1] = "<< /Type /Catalog /Pages 2 0 R >>";
-    objects[2] = `<< /Type /Pages /Count ${n} /Kids [${this.pages.map((_, i) => `${6 + i * 2} 0 R`).join(" ")}] >>`;
+    // 1 catalog, 2 pages, 3 F1, 4 F2, 5 info, then (page, content) pairs, images, the outline, then link annotations
+    const first = 6 + n * 2, hex = (d: Uint8Array) => { let s = ""; for (let i = 0; i < d.length; i++) { s += d[i].toString(16).padStart(2, "0"); if (i % 64 === 63) s += "\n"; } return s + ">"; };
+    const outlineRoot = first + this.images.length, marks = this.outlines.filter(o => o.page >= 0 && o.page < n);
+    let next = outlineRoot + (marks.length ? 1 + marks.length : 0);
+    const pageRef = (i: number) => `${6 + i * 2} 0 R`, dest = (page: number, y: number) => `[${pageRef(page)} /XYZ 0 ${Math.min(this.height, Math.round(y + 14))} null]`;
+    objects[1] = `<< /Type /Catalog /Pages 2 0 R${marks.length ? ` /Outlines ${outlineRoot} 0 R /PageMode /UseOutlines` : ""} >>`;
+    objects[2] = `<< /Type /Pages /Count ${n} /Kids [${this.pages.map((_, i) => pageRef(i)).join(" ")}] >>`;
     objects[3] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
     objects[4] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>";
-    objects[5] = `<< /Title (${Pdf.esc(title)}) /Producer (RebateHQ local report) >>`;
-    const first = 6 + n * 2, hex = (d: Uint8Array) => { let s = ""; for (let i = 0; i < d.length; i++) { s += d[i].toString(16).padStart(2, "0"); if (i % 64 === 63) s += "\n"; } return s + ">"; };
+    objects[5] = `<< /Title (${Pdf.esc(title)})${meta.author ? ` /Author (${Pdf.esc(meta.author)})` : ""}${meta.subject ? ` /Subject (${Pdf.esc(meta.subject)})` : ""} /Creator (RebateHQ) /Producer (RebateHQ local report) >>`;
     const xobjects = this.images.length ? ` /XObject << ${this.images.map((_, k) => `/Im${k} ${first + k} 0 R`).join(" ")} >>` : "";
     this.pages.forEach((ops, i) => {
-      const content = ops.join("\n");
-      objects[6 + i * 2] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${this.width} ${this.height}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>${xobjects} >> /Contents ${7 + i * 2} 0 R >>`;
+      const content = ops.join("\n"), links = (this.annots[i] ?? []).filter(a => a.page >= 0 && a.page < n);
+      const refs = links.map(a => { const id = next++; objects[id] = `<< /Type /Annot /Subtype /Link /Rect [${[a.x, a.y, a.x + a.w, a.y + a.h].map(v => v.toFixed(2)).join(" ")}] /Border [0 0 0] /Dest ${dest(a.page, a.destY)} >>`; return `${id} 0 R`; });
+      objects[6 + i * 2] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${this.width} ${this.height}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>${xobjects} >>${refs.length ? ` /Annots [${refs.join(" ")}]` : ""} /Contents ${7 + i * 2} 0 R >>`;
       objects[7 + i * 2] = `<< /Length ${content.length} >>\nstream\n${content}\nendstream`;
     });
     this.images.forEach(({ data, info }, k) => {
       const body = hex(data);
       objects[first + k] = `<< /Type /XObject /Subtype /Image /Width ${info.width} /Height ${info.height} /ColorSpace /${info.colors === 1 ? "DeviceGray" : "DeviceRGB"} /BitsPerComponent 8 /Filter [/ASCIIHexDecode /DCTDecode] /Length ${body.length} >>\nstream\n${body}\nendstream`;
     });
+    if (marks.length) {
+      const item = (k: number) => outlineRoot + 1 + k;
+      objects[outlineRoot] = `<< /Type /Outlines /First ${item(0)} 0 R /Last ${item(marks.length - 1)} 0 R /Count ${marks.length} >>`;
+      marks.forEach((m, k) => { objects[item(k)] = `<< /Title (${Pdf.esc(m.title)}) /Parent ${outlineRoot} 0 R${k ? ` /Prev ${item(k - 1)} 0 R` : ""}${k < marks.length - 1 ? ` /Next ${item(k + 1)} 0 R` : ""} /Dest ${dest(m.page, m.y)} >>`; });
+    }
     let out = "%PDF-1.4\n"; const offsets: number[] = [];
     for (let i = 1; i < objects.length; i++) { offsets[i] = out.length; out += `${i} 0 obj\n${objects[i]}\nendobj\n`; }
     const xref = out.length;

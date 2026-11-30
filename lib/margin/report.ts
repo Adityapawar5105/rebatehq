@@ -2,27 +2,39 @@
 // the waterfall and the ROI ledger. It is handed to the page as a Blob; nothing is uploaded.
 // Chunk 7U: every sentence comes from a message key and every number, amount and date is
 // formatted with Intl in the user's language (the finder's own text is a message reference).
-// Layout (14 Nov 2026): an owner's first page (headline numbers, what needs attention first with
-// a recommended action, where the margin leaks by type), then the waterfall, every finding in
-// scope, the evidence lines and the method. A selection on screen limits the report to those findings.
+// Layout (30 Nov 2026, the shared document format in lib/pdf/document.ts): a title block and a contents list,
+// the executive summary, recommended actions that name the customer, category or item, who acts and where in
+// RebateHQ, then where the margin leaks by type, the waterfall, every finding in scope, the evidence lines and
+// the method. Each action points to the page of its evidence. A selection on screen limits the report to those findings.
 import { Pdf, type Color } from "./pdf";
 import type { Finding, LeakResult, LeakRow, LeakType } from "./leaks";
 import { RULES } from "./leaks";
 import type { Waterfall } from "./views";
 import type { RoiSummary } from "./roi";
+import { Doc, BODY, BRAND, INK, LOSS, MUTED, PANEL, RULE, WHITE, type Brand, type Cell } from "../pdf/document";
 import { currency, dateTime, date, integer, percent, say, translate, type Locale, type MessageKey, type Params } from "../i18n/core";
 export type ReportScope = { chosen: number; of: number; affectedLines: string };
-export type ReportInput = { currency?: string; locale?: Locale; generatedAt: string; sample: boolean; lines: string; from: string | null; to: string | null; sources: string[]; waterfall: Waterfall; leaks: LeakResult; roi: RoiSummary; evidence: Record<string, LeakRow[]>; scope?: ReportScope };
-const INK: Color = [0.1, 0.1, 0.12], MUTED: Color = [0.4, 0.41, 0.45], ACCENT: Color = [0.07, 0.27, 0.5], NAVY: Color = [0.05, 0.16, 0.32], WHITE: Color = [1, 1, 1], SOFT: Color = [0.82, 0.88, 0.95];
-const LOSS: Color = [0.7, 0.16, 0.12], BAR: Color = [0.78, 0.85, 0.93], LOSS_BAR: Color = [0.93, 0.76, 0.73], PANEL: Color = [0.955, 0.962, 0.972], RULE: Color = [0.86, 0.87, 0.9];
-const PRIORITY = { high: { key: "report.priority.high", color: [0.7, 0.16, 0.12] }, medium: { key: "report.priority.medium", color: [0.78, 0.47, 0.05] }, low: { key: "report.priority.low", color: [0.38, 0.42, 0.48] } } as const satisfies Record<string, { key: MessageKey; color: Color }>;
+export type ReportInput = { currency?: string; locale?: Locale; generatedAt: string; sample: boolean; lines: string; from: string | null; to: string | null; sources: string[]; waterfall: Waterfall; leaks: LeakResult; roi: RoiSummary; evidence: Record<string, LeakRow[]>; scope?: ReportScope;
+  /** The workspace's document branding (company name and logo), shown in the header. */ brand?: Brand | null };
+const BAR: Color = [0.75, 0.86, 0.87], LOSS_BAR: Color = [0.93, 0.76, 0.73];
+const PRIORITY = { high: { key: "report.priority.high", color: [0.69, 0.16, 0.12] }, medium: { key: "report.priority.medium", color: [0.76, 0.45, 0.05] }, low: { key: "report.priority.low", color: [0.38, 0.42, 0.48] } } as const satisfies Record<string, { key: MessageKey; color: Color }>;
 type Priority = keyof typeof PRIORITY;
-/** What an owner should do about each kind of finding (message keys, so every language has its own sentence). */
-const ACTION: Record<LeakType, MessageKey> = {
-  below_cost: "report.action.belowCost", negative_margin: "report.action.negativeMargin", unrecovered_freight: "report.action.freight", discount_outlier: "report.action.discountOutlier",
-  below_lower_tier: "report.action.lowerTier", below_floor: "report.action.belowFloor", small_order_loss: "report.action.smallOrder", free_delivery_loss: "report.action.freeDelivery",
+type Place = [MessageKey, MessageKey];
+const PRICING_RULES: Place = ["shell.section.pricing", "ops.rules"], VENDOR_REVIEW: Place = ["vendor.section", "vendor.review"];
+const COST_TO_SERVE: Place = ["shell.section.margin", "pc2.service"], WATERFALL: Place = ["shell.section.margin", "margin.waterfall"];
+/** The next step for each kind of finding: the sentence, who acts and where in RebateHQ. Specific to the finding's scope. */
+const NEXT: Record<LeakType, { key: MessageKey; who: MessageKey; where: Place }> = {
+  below_floor: { key: "report.next.belowFloor", who: "role.pricing_owner", where: PRICING_RULES },
+  below_lower_tier: { key: "report.next.lowerTier", who: "role.pricing_owner", where: PRICING_RULES },
+  discount_outlier: { key: "report.next.outlier", who: "role.sales_manager", where: PRICING_RULES },
+  below_cost: { key: "report.next.belowCost", who: "role.pricing_owner", where: PRICING_RULES },
+  negative_margin: { key: "report.next.negativeMargin", who: "role.pricing_owner", where: WATERFALL },
+  unrecovered_freight: { key: "report.next.freight", who: "role.sales_manager", where: COST_TO_SERVE },
+  small_order_loss: { key: "report.next.smallOrder", who: "role.sales_manager", where: COST_TO_SERVE },
+  free_delivery_loss: { key: "report.next.freeDelivery", who: "role.sales_manager", where: COST_TO_SERVE },
 };
-const actionKey = (f: Finding): MessageKey => f.id === "negative_margin|cost_rise" ? "report.action.costRise" : ACTION[f.type];
+const nextOf = (f: Finding) => f.id === "negative_margin|cost_rise" ? { ...NEXT.negative_margin, key: "report.next.costRise" as MessageKey, where: VENDOR_REVIEW }
+  : f.type === "discount_outlier" && f.scope.pattern ? { ...NEXT.discount_outlier, key: "report.next.outlierLines" as MessageKey } : NEXT[f.type];
 /** Share a/b as a percent with one decimal, exactly (half up); null when b is not positive. */
 function share(a: bigint, b: bigint): string | null {
   if (b <= BigInt(0)) return null;
@@ -32,178 +44,168 @@ function share(a: bigint, b: bigint): string | null {
 const priorityOf = (cents: bigint, total: bigint): Priority => total <= BigInt(0) ? "low" : cents * BigInt(4) >= total ? "high" : cents * BigInt(10) >= total ? "medium" : "low";
 
 export function leakReport(r: ReportInput): Uint8Array {
+  // A report with no findings is one page: if it does not fit, it is laid out once more a little tighter.
+  const first = build(r, false);
+  return !r.leaks.findings.length && first.pages > 1 ? build(r, true).bytes : first.bytes;
+}
+function build(r: ReportInput, compact: boolean): { bytes: Uint8Array; pages: number } {
   const locale: Locale = r.locale ?? "en";
   const tr = (key: MessageKey, params?: Params) => translate(locale, key, params), $ = (cents: string | bigint) => currency(locale, cents, r.currency ?? "USD"), n = (v: string | number) => integer(locale, v), text = (s: string) => say(locale, s);
   const pct = (v: string | null) => v === null ? tr("common.notApplicable") : percent(locale, v);
-  const pdf = new Pdf(), L = 48, R = pdf.width - 48, W = R - L, TOP = pdf.height - 64, BOTTOM = 64;
   const leaks = r.leaks, findings = [...leaks.findings].sort((a, b) => BigInt(b.cents) > BigInt(a.cents) ? 1 : BigInt(b.cents) < BigInt(a.cents) ? -1 : a.id < b.id ? -1 : 1);
   const sumOf = BigInt(leaks.totalCents), headline = BigInt(leaks.dedupedCents), w = r.waterfall, pocket = BigInt(w.netPocket);
-  let y = 0;
-  const newPage = () => { pdf.page(); y = TOP; pdf.text(L, pdf.height - 40, tr("report.marginLeakReport"), 8, true, MUTED); pdf.line(L, pdf.height - 46, R, pdf.height - 46, RULE); };
-  const need = (h: number) => { if (y - h < BOTTOM) newPage(); };
-  /** Wrapped paragraph; returns nothing, moves y. */
-  const para = (s: string, size = 9, color: Color = INK, bold = false, x = L, max = R - x) => { for (const line of Pdf.wrap(s, size, max)) { need(size + 4); pdf.text(x, y, line, size, bold, color); y -= size * 1.4; } };
-  const heading = (s: string, room = 48) => { need(room); y -= 6; pdf.rect(L, y - 3, 3, 15, ACCENT); pdf.text(L + 10, y, s, 13, true, INK); y -= 22; };
-  const pill = (x: number, yy: number, p: Priority) => { const label = tr(PRIORITY[p].key), wd = Pdf.widthOf(label, 7) + 10; pdf.rect(x, yy - 3, wd, 11, PRIORITY[p].color); pdf.text(x + 5, yy, label, 7, true, WHITE); return wd; };
-  /** Largest font size (down to 9) at which `s` fits in `max` points. */
-  const sizeFor = (s: string, size: number, max: number) => { let z = size; while (z > 9 && Pdf.widthOf(s, z) > max) z -= 0.5; return z; };
+  const doc = new Doc({ title: tr("report.marginLeakReport"), kind: "internal", brand: r.brand ?? null, date: date(locale, r.generatedAt.slice(0, 10)),
+    labels: { page: (p, of) => tr("report.page", { page: n(p), pages: n(of) }), footer: tr("report.footer"), contents: tr("report.contents") } });
+  const { pdf, L, R, W } = doc;
+  const pill = (x: number, y: number, p: Priority) => { const label = tr(PRIORITY[p].key), wd = Pdf.widthOf(label, 7) + 10; pdf.roundRect(x, y - 3, wd, 11, 2, PRIORITY[p].color); pdf.text(x + 5, y, label, 7, true, WHITE); return wd; };
 
-  // ---------------------------------------------------------------- Page 1: the owner's summary
-  pdf.page();
-  pdf.rect(0, pdf.height - 96, pdf.width, 96, NAVY);
-  pdf.text(L, pdf.height - 46, tr("report.marginLeakReport"), 24, true, WHITE);
-  pdf.text(L, pdf.height - 64, Pdf.fit(tr("report.generated", { when: dateTime(locale, r.generatedAt, true) }), 8.5, W), 8.5, false, SOFT);
-  pdf.text(L, pdf.height - 78, Pdf.fit(tr(r.from ? "report.linesRangeSources" : "report.linesSources", { count: Number(r.lines), from: date(locale, r.from), to: date(locale, r.to), sources: r.sources.join(", ") }), 8.5, W), 8.5, false, SOFT);
-  y = pdf.height - 120;
-  if (r.sample) { pdf.rect(L, y - 6, W, 18, [0.99, 0.93, 0.91]); pdf.text(L + 8, y, Pdf.fit(tr("report.sampleBanner"), 8.5, W - 16), 8.5, true, LOSS); y -= 26; }
+  // ---------------------------------------------------------------- Title block and contents
   const scope = r.scope;
-  para(scope && scope.chosen < scope.of ? tr("report.scopeSelected", { chosen: n(scope.chosen), total: n(scope.of) }) : tr("report.scopeAll", { count: findings.length }), 9, INK);
-  para(tr("fx.moneyNote", { code: r.currency ?? "USD" }), 8, MUTED);
-  y -= 6;
-  heading(tr("report.executiveSummary"));
-  // Four headline numbers.
-  const gap = 10, boxW = (W - gap * 3) / 4, boxH = 80, top = y + 8;
-  const kpis: { label: string; value: string; hint: string; tone: Color }[] = [
-    { label: tr("report.kpi.leak"), value: $(headline), hint: tr("report.kpi.leakHint", { count: findings.length }), tone: LOSS },
-    { label: tr("report.kpi.share"), value: pct(share(headline, pocket)), hint: tr("report.kpi.shareHint", { pocket: $(pocket) }), tone: LOSS },
-    { label: tr("report.kpi.margin"), value: percent(locale, w.rate), hint: tr("report.kpi.marginHint", { margin: $(w.margin) }), tone: INK },
-    { label: tr("report.kpi.lines"), value: n(scope?.affectedLines ?? "0"), hint: tr("report.kpi.linesHint", { count: Number(w.lines) }), tone: INK },
-  ];
-  kpis.forEach((k, i) => {
-    const x = L + i * (boxW + gap);
-    pdf.rect(x, top - boxH, boxW, boxH, PANEL); pdf.rect(x, top - 3, boxW, 3, k.tone === LOSS ? LOSS : ACCENT);
-    const label = Pdf.wrap(k.label, 7.5, boxW - 18).slice(0, 2), hint = Pdf.wrap(k.hint, 7, boxW - 18).slice(0, 2);
-    label.forEach((line, j) => pdf.text(x + 9, top - 16 - j * 9, line, 7.5, true, MUTED));
-    const z = sizeFor(k.value, 16, boxW - 18); pdf.text(x + 9, top - 46, k.value, z, true, k.tone);
-    hint.forEach((line, j) => pdf.text(x + 9, top - 60 - j * 8.5, line, 7, false, MUTED));
-  });
-  y = top - boxH - 18;
-  // What the numbers say, in sentences.
-  if (!findings.length) para(tr("report.summaryNone"), 10);
+  doc.start([
+    tr("report.generated", { when: dateTime(locale, r.generatedAt, true) }),
+    tr(r.from ? "report.linesRangeSources" : "report.linesSources", { count: Number(r.lines), from: date(locale, r.from), to: date(locale, r.to), sources: r.sources.join(", ") }),
+    scope && scope.chosen < scope.of ? tr("report.scopeSelected", { chosen: n(scope.chosen), total: n(scope.of) }) : tr("report.scopeAll", { count: findings.length }),
+    tr("fx.moneyNote", { code: r.currency ?? "USD" }),
+  ]);
+  if (r.sample) doc.callout(tr("report.sampleBanner"), { tone: "loss", bold: true, size: 8.5 });
+  if (findings.length) doc.contents(7);
+
+  // ---------------------------------------------------------------- 1. Executive summary
+  doc.heading(tr("report.executiveSummary"), 100);
+  doc.figures([
+    { label: tr("report.kpi.leak"), value: $(headline), note: tr("report.kpi.leakHint", { count: findings.length }), tone: "loss" },
+    { label: tr("report.kpi.share"), value: pct(share(headline, pocket)), note: tr("report.kpi.shareHint", { pocket: $(pocket) }), tone: "loss" },
+    { label: tr("report.kpi.margin"), value: percent(locale, w.rate), note: tr("report.kpi.marginHint", { margin: $(w.margin) }) },
+    { label: tr("report.kpi.lines"), value: n(scope?.affectedLines ?? "0"), note: tr("report.kpi.linesHint", { count: Number(w.lines) }) },
+  ]);
+  if (!findings.length) doc.callout(tr("report.summaryNone"), { tone: "brand", size: 10 });
   else {
     const first = findings[0], topN = findings.slice(0, Math.min(3, findings.length)), topSum = topN.reduce((a, f) => a + BigInt(f.cents), BigInt(0));
-    para(tr("report.summary", { amount: $(headline), share: pct(share(headline, pocket)) }), 10);
-    if (findings.length > 1) para(tr("report.summaryTop", { title: text(first.title), amount: $(first.cents), share: pct(share(BigInt(first.cents), sumOf)) }), 10);
-    if (findings.length > 1) para(tr("report.summaryTopN", { count: topN.length, share: pct(share(topSum, sumOf)) }), 10);
-    if (leaks.overlapLines !== "0") { y -= 2; para(tr("report.overlapNote", { count: Number(leaks.overlapLines), overlapCents: $(leaks.overlapCents), totalCents: $(leaks.totalCents) }), 8, MUTED); }
+    doc.para(tr("report.summary", { amount: $(headline), share: pct(share(headline, pocket)) }), { size: 10, color: INK });
+    if (findings.length > 1) doc.para(tr("report.summaryTop", { title: text(first.title), amount: $(first.cents), share: pct(share(BigInt(first.cents), sumOf)) }), { size: 10, color: INK });
+    if (findings.length > 1) doc.para(tr("report.summaryTopN", { count: topN.length, share: pct(share(topSum, sumOf)) }), { size: 10, color: INK });
+    if (leaks.overlapLines !== "0") doc.para(tr("report.overlapNote", { count: Number(leaks.overlapLines), overlapCents: $(leaks.overlapCents), totalCents: $(leaks.totalCents) }), { size: 8, color: MUTED });
   }
-  // What needs attention first: the largest findings, each with a recommended action.
+
+  // ---------------------------------------------------------------- 2. Recommended actions (specific to each finding)
+  const refs: { id: string; page: number; x: number; y: number }[] = [];
   if (findings.length) {
-    y -= 4; heading(tr("report.attention")); para(tr("report.attentionHelp"), 8, MUTED); y -= 4;
+    doc.space(4).heading(tr("report.recommendedActions"), 110);
+    doc.para(tr("report.actionsHelp"), { size: 8, color: MUTED, after: 8 });
     findings.slice(0, 5).forEach((f, i) => {
-      const p = priorityOf(BigInt(f.cents), sumOf), amount = $(f.cents), titleMax = R - L - 30 - Pdf.widthOf(amount, 10) - 70;
-      const titleLines = Pdf.wrap(text(f.title), 10, titleMax), action = Pdf.wrap(tr(actionKey(f)), 8, W - 30);
-      need(30 + titleLines.length * 13 + action.length * 11);
-      pdf.text(L, y, n(i + 1), 10, true, ACCENT);
-      const pw = pill(L + 18, y, p);
-      titleLines.forEach((line, k) => pdf.text(L + 24 + pw, y - k * 13, line, 10, true, INK));
-      pdf.text(R, y, amount, 10, true, LOSS, "right");
-      y -= titleLines.length * 13;
-      pdf.text(L + 18, y, Pdf.fit(tr("report.attentionMeta", { label: text(f.label), count: Number(f.lines), share: pct(share(BigInt(f.cents), sumOf)) }), 8, W - 18), 8, false, MUTED); y -= 12;
-      pdf.text(L + 18, y, tr("report.recommended"), 8, true, ACCENT); y -= 11;
-      for (const line of action) { pdf.text(L + 18, y, line, 8, false, INK); y -= 11; }
-      y -= 5; pdf.line(L, y + 4, R, y + 4, RULE); y -= 8;
+      const p = priorityOf(BigInt(f.cents), sumOf), amount = $(f.cents), next = nextOf(f), top = r.evidence[f.id]?.[0];
+      const sc = f.scope, step = tr(next.key, { count: Number(f.lines), customer: sc.customer ?? "", category: sc.category ?? "", tier: sc.tier ?? "", billedAs: sc.billedAs ?? "", share: RULES.freightShareBp / 100 })
+        + (top ? " " + tr("report.next.largest", { product: top.product, customer: top.customer, amount: $(top.leak), row: n(top.sourceRow), file: top.sourceFile }) : "");
+      const titleW = W - 40 - Pdf.widthOf(amount, 10.5) - 64, titleLines = Pdf.wrap(text(f.title), 10.5, titleW), stepLines = Doc.lines(step, 9, W - 22);
+      const who = tr("report.next.whoWhere", { who: tr(next.who), where: `${tr(next.where[0])} › ${tr(next.where[1])}` }), whoLines = Pdf.wrap(who, 8, W - 130);
+      const h = 12 + titleLines.length * 13.5 + 12 + 12 + stepLines.length * 12.6 + whoLines.length * 10.5 + 4 + 10;
+      doc.block(h, () => {
+        let y = doc.y;
+        pdf.roundRect(L, y - 4.5, 15, 15, 7.5, BRAND); pdf.text(L + 7.5 - Pdf.widthOf(n(i + 1), 8) / 2, y, n(i + 1), 8, true, WHITE);
+        const pw = pill(L + 22, y, p);
+        titleLines.forEach((line, k) => pdf.text(L + 28 + pw, y - k * 13.5, line, 10.5, true, INK));
+        pdf.text(R, y, amount, 10.5, true, LOSS, "right");
+        y -= titleLines.length * 13.5;
+        pdf.text(L + 22, y, Pdf.fit(tr("report.attentionMeta", { label: text(f.label), count: Number(f.lines), share: pct(share(BigInt(f.cents), sumOf)) }), 8, W - 22), 8, false, MUTED); y -= 14;
+        pdf.text(L + 22, y, tr("report.nextStep"), 8, true, BRAND); y -= 12;
+        for (const line of stepLines) { pdf.text(L + 22, y, line, 9, false, BODY); y -= 12.6; }
+        refs.push({ id: f.id, page: pdf.pageIndex, x: R, y });
+        for (const line of whoLines) { pdf.text(L + 22, y, line, 8, false, MUTED); y -= 10.5; }
+        y -= 1.5; pdf.line(L, y + 2, R, y + 2, RULE, 0.5);
+        doc.y = y - 10;
+      });
     });
-    if (findings.length > 5) para(tr("report.moreFindings", { count: findings.length - 5 }), 8, MUTED);
-    // Where the margin leaks, by type.
+    if (findings.length > 5) doc.para(tr("report.moreFindings", { count: findings.length - 5 }), { size: 8, color: MUTED });
+
+    // -------------------------------------------------------------- 3. Where the margin leaks, by type
     const byType = new Map<string, bigint>();
     for (const f of findings) byType.set(text(f.label), (byType.get(text(f.label)) ?? BigInt(0)) + BigInt(f.cents));
     const types = [...byType.entries()].sort((a, b) => b[1] > a[1] ? 1 : b[1] < a[1] ? -1 : 0), biggest = types[0]?.[1] ?? BigInt(1);
-    y -= 4; heading(tr("report.byType"), 110); para(tr("report.byTypeHelp"), 8, MUTED); y -= 2;
+    doc.space(4).heading(tr("report.byType"), 40 + Math.min(4, types.length) * 18);
+    doc.para(tr("report.byTypeHelp"), { size: 8, color: MUTED, after: 6 });
     for (const [label, cents] of types) {
-      need(20);
-      pdf.text(L, y, Pdf.fit(label, 9, 170), 9, false, INK);
+      doc.need(18);
+      pdf.text(L, doc.y, Pdf.fit(label, 9, 170), 9, false, INK);
       const len = biggest > BigInt(0) ? Number(cents * BigInt(1000) / biggest) / 1000 * 210 : 0; // drawing size only; amounts stay exact
-      pdf.rect(L + 180, y - 2, 210, 10, PANEL); pdf.rect(L + 180, y - 2, Math.max(1, len), 10, LOSS_BAR);
-      pdf.text(R - 52, y, $(cents), 9, true, INK, "right"); pdf.text(R, y, pct(share(cents, sumOf)), 9, false, MUTED, "right");
-      y -= 17;
+      pdf.rect(L + 180, doc.y - 2, 210, 10, PANEL); pdf.rect(L + 180, doc.y - 2, Math.max(1, len), 10, LOSS_BAR);
+      pdf.text(R - 52, doc.y, $(cents), 9, true, INK, "right"); pdf.text(R, doc.y, pct(share(cents, sumOf)), 9, false, MUTED, "right");
+      doc.y -= 17;
     }
   }
 
-  // ---------------------------------------------------------------- Waterfall
-  y -= 8; heading(tr("report.marginWaterfallListPrice"), 120); para(tr("report.waterfallHelp"), 8, MUTED); y -= 4;
+  // ---------------------------------------------------------------- 4. Waterfall
+  doc.space(findings.length ? 6 : 0).heading(tr("report.marginWaterfallListPrice"), 40 + w.steps.length * (compact ? 14 : 15.5));
+  doc.para(tr("report.waterfallHelp"), { size: 8, color: MUTED, after: 6 });
   const scale = Math.max(1, Math.abs(Number(w.sales.list)));
   w.steps.forEach((s, i) => {
-    need(18);
+    doc.need(16);
     const v = Number(s.cents), len = Math.min(1, Math.abs(v) / scale) * 160, strong = s.kind === "subtotal" || s.kind === "end" || s.kind === "start";
-    if (i % 2 === 0) pdf.rect(L, y - 5, W, 17, PANEL);
-    pdf.text(L + 6, y, Pdf.fit(text(s.label), 9, 220), 9, strong, s.kind === "excluded" ? MUTED : INK);
-    pdf.rect(L + 236, y - 2, Math.max(0.5, len), 9, s.kind === "minus" || v < 0 ? LOSS_BAR : BAR); // bar length is a drawing size only; the amount stays exact
-    pdf.text(R - 6, y, $(s.cents), 9, strong, v < 0 ? LOSS : INK, "right");
-    y -= 17;
+    if (i % 2 === 0) pdf.rect(L, doc.y - 4.5, W, compact ? 14 : 15.5, PANEL);
+    pdf.text(L + 6, doc.y, Pdf.fit(text(s.label), 9, 220), 9, strong, s.kind === "excluded" ? MUTED : INK);
+    pdf.rect(L + 236, doc.y - 2, Math.max(0.5, len), 9, s.kind === "minus" || v < 0 ? LOSS_BAR : BAR); // bar length is a drawing size only; the amount stays exact
+    pdf.text(R - 6, doc.y, $(s.cents), 9, strong, v < 0 ? LOSS : INK, "right");
+    doc.y -= compact ? 14 : 15.5;
   });
-  y -= 4;
-  para(tr("report.pocketMarginRateOf", { rate: percent(locale, w.rate), count: Number(w.uncostedLines) }), 8, MUTED);
-  para(tr("report.returnsAndCreditsCredit", { count: Number(w.credits.lines), pocket: $(w.credits.pocket) }), 8, MUTED);
-  y -= 8;
+  doc.space(6);
 
-  // ---------------------------------------------------------------- Every finding in scope
-  heading(tr("report.allFindings"), 110);
-  const col = { n: L + 4, pr: L + 20, type: L + 72, find: L + 182, lines: R - 128, leak: R - 46, share: R - 4 }, findMax = col.lines - 44 - col.find;
-  const head = () => { pdf.rect(L, y - 5, W, 16, NAVY); const hy = y; pdf.text(col.n, hy, "#", 7.5, true, WHITE); pdf.text(col.pr, hy, tr("report.priority"), 7.5, true, WHITE); pdf.text(col.type, hy, tr("report.type"), 7.5, true, WHITE); pdf.text(col.find, hy, tr("report.finding"), 7.5, true, WHITE);
-    pdf.text(col.lines, hy, tr("report.lines"), 7.5, true, WHITE, "right"); pdf.text(col.leak, hy, tr("report.leak2"), 7.5, true, WHITE, "right"); pdf.text(col.share, hy, tr("report.share"), 7.5, true, WHITE, "right"); y -= 18; };
-  if (!findings.length) para(tr("report.noLeaksFoundBy"), 9, MUTED);
-  else {
-    need(40); head();
-    findings.forEach((f, i) => {
-      const titleLines = Pdf.wrap(text(f.title), 8, findMax).slice(0, 3), typeLines = Pdf.wrap(text(f.label), 8, col.find - col.type - 8).slice(0, 2), rows = Math.max(titleLines.length, typeLines.length), h = rows * 10 + 7;
-      if (y - h < BOTTOM) { newPage(); head(); }
-      if (i % 2 === 1) pdf.rect(L, y - h + 7, W, h, PANEL);
-      pdf.text(col.n, y, n(i + 1), 8); pill(col.pr, y, priorityOf(BigInt(f.cents), sumOf));
-      typeLines.forEach((t, k) => pdf.text(col.type, y - k * 10, t, 8, false, INK));
-      titleLines.forEach((t, k) => pdf.text(col.find, y - k * 10, t, 8, false, INK));
-      pdf.text(col.lines, y, n(f.lines), 8, false, INK, "right"); pdf.text(col.leak, y, $(f.cents), 8, true, LOSS, "right"); pdf.text(col.share, y, pct(share(BigInt(f.cents), sumOf)), 8, false, MUTED, "right");
-      y -= h;
-    });
-    y -= 4; pdf.line(L, y + 6, R, y + 6, RULE);
-    pdf.text(col.find, y - 4, tr("report.sumOfFindings"), 8, true, INK); pdf.text(col.leak, y - 4, $(sumOf), 8, true, INK, "right"); y -= 14;
-    if (leaks.overlapLines !== "0") { pdf.text(col.find, y - 4, tr("report.lessOverlap"), 8, false, MUTED); pdf.text(col.leak, y - 4, $(-BigInt(leaks.overlapCents)), 8, false, MUTED, "right"); y -= 14; }
-    pdf.text(col.find, y - 4, tr("report.kpi.leak"), 8, true, LOSS); pdf.text(col.leak, y - 4, $(headline), 8, true, LOSS, "right"); y -= 20;
-  }
-
-  // ---------------------------------------------------------------- Evidence for the largest findings
+  // ---------------------------------------------------------------- 5. Every finding in scope
+  const evidencePage: Record<string, { page: number; y: number }> = {};
   if (findings.length) {
-    heading(tr("report.evidence"), 170); para(tr("report.evidenceHelp"), 8, MUTED); y -= 4;
+    doc.space(6).heading(tr("report.allFindings"), 60);
+    const totals: Cell[][] = [["", "", "", tr("report.sumOfFindings"), "", $(sumOf), ""]];
+    if (leaks.overlapLines !== "0") totals.push(["", "", "", tr("report.lessOverlap"), "", $(-BigInt(leaks.overlapCents)), ""]);
+    totals.push(["", "", "", { text: tr("report.kpi.leak"), color: LOSS }, "", { text: $(headline), color: LOSS }, ""]);
+    doc.table([{ label: "#", width: 22 }, { label: tr("report.priority"), width: 56 }, { label: tr("report.type"), width: 104 }, { label: tr("report.finding"), width: 180 },
+      { label: tr("report.lines"), width: 42, align: "right" }, { label: tr("report.leak2"), width: 62, align: "right" }, { label: tr("report.share"), width: 38, align: "right" }],
+      findings.map((f, i) => { const p = priorityOf(BigInt(f.cents), sumOf); return [n(i + 1), { text: tr(PRIORITY[p].key), bold: true, color: PRIORITY[p].color }, text(f.label), text(f.title), n(f.lines), { text: $(f.cents), bold: true, color: LOSS }, pct(share(BigInt(f.cents), sumOf))]; }),
+      { totals });
+
+    // -------------------------------------------------------------- 6. Evidence for the largest findings
+    doc.space(4).heading(tr("report.evidence"), 150);
+    doc.para(tr("report.evidenceHelp"), { size: 8, color: MUTED, after: 8 });
+    const evCols = [{ label: tr("report.sourceFileRow"), width: 136 }, { label: tr("report.invoice"), width: 66 }, { label: tr("report.product"), width: 112 }, { label: tr("report.customer"), width: 106 },
+      { label: tr("report.list"), width: 42, align: "right" as const }, { label: tr("report.leak"), width: 42, align: "right" as const }];
     for (const f of findings.slice(0, 6)) {
-      const rows = (r.evidence[f.id] ?? []).slice(0, 5), formula = Pdf.wrap(text(f.formula), 8, W - 16), detail = Pdf.wrap(text(f.detail), 8, W - 16);
-      need(46 + (formula.length + detail.length) * 10 + rows.length * 11);
-      pdf.rect(L, y - 6, W, 18, PANEL); pdf.rect(L, y - 6, 3, 18, ACCENT);
-      pdf.text(L + 10, y, Pdf.fit(tr("report.findingHeading", { label: text(f.label), title: text(f.title) }), 9.5, W - 120), 9.5, true, INK); pdf.text(R - 8, y, $(f.cents), 9.5, true, LOSS, "right"); y -= 22;
-      pdf.text(L + 8, y, tr("report.formulaLabel"), 8, true, ACCENT); y -= 10;
-      for (const line of formula) { pdf.text(L + 8, y, line, 8, false, INK); y -= 10; }
-      for (const line of detail) { pdf.text(L + 8, y, line, 8, false, MUTED); y -= 10; }
-      y -= 3;
-      const ex = { src: L + 8, inv: L + 200, prod: L + 270, cust: L + 344, list: L + 450, leak: R - 8 };
-      pdf.text(ex.src, y, tr("report.sourceFileRow"), 7, true, MUTED); pdf.text(ex.inv, y, tr("report.invoice"), 7, true, MUTED); pdf.text(ex.prod, y, tr("report.product"), 7, true, MUTED); pdf.text(ex.cust, y, tr("report.customer"), 7, true, MUTED);
-      pdf.text(ex.list, y, tr("report.list"), 7, true, MUTED, "right"); pdf.text(ex.leak, y, tr("report.leak"), 7, true, MUTED, "right"); y -= 4; pdf.line(L + 8, y, R - 8, y, RULE); y -= 9;
-      for (const e of rows) {
-        pdf.text(ex.src, y, Pdf.fit(tr("report.row", { sourceFile: e.sourceFile, sourceRow: Number(e.sourceRow) }), 7, 186), 7); pdf.text(ex.inv, y, Pdf.fit(e.invoice, 7, 66), 7); pdf.text(ex.prod, y, Pdf.fit(e.product, 7, 70), 7); pdf.text(ex.cust, y, Pdf.fit(e.customer, 7, 60), 7);
-        pdf.text(ex.list, y, $(e.list), 7, false, INK, "right"); pdf.text(ex.leak, y, $(e.leak), 7, true, LOSS, "right"); y -= 11;
-      }
-      if (Number(f.lines) > rows.length) { pdf.text(ex.src, y, tr("report.moreLines", { count: Number(f.lines) - rows.length }), 7, false, MUTED); y -= 10; }
-      y -= 12;
+      const rows = (r.evidence[f.id] ?? []).slice(0, 5), formula = Doc.lines(text(f.formula), 8, W - 16), detail = Doc.lines(text(f.detail), 8, W - 16), more = Number(f.lines) > rows.length;
+      const cells = rows.map(e => [tr("report.row", { sourceFile: e.sourceFile, sourceRow: Number(e.sourceRow) }), e.invoice, e.product, e.customer, $(e.list), { text: $(e.leak), bold: true, color: LOSS }] as Cell[]);
+      const tableOpts = { size: 7.5, maxLines: 1, compact: true, light: true }, h = 22 + 10 + (formula.length + detail.length) * 10 + 4 + (cells.length ? Doc.tableHeight(evCols, cells, tableOpts) : 0) + (more ? 10 : 0) + 12;
+      doc.block(h, () => {
+        let y = doc.y; evidencePage[f.id] = { page: pdf.pageIndex, y };
+        pdf.rect(L, y - 6, W, 19, PANEL); pdf.rect(L, y - 6, 3, 19, BRAND);
+        pdf.text(L + 10, y, Pdf.fit(tr("report.findingHeading", { label: text(f.label), title: text(f.title) }), 9.5, W - 120), 9.5, true, INK); pdf.text(R - 8, y, $(f.cents), 9.5, true, LOSS, "right"); y -= 22;
+        pdf.text(L + 8, y, tr("report.formulaLabel"), 8, true, BRAND); y -= 10;
+        for (const line of formula) { pdf.text(L + 8, y, line, 8, false, INK); y -= 10; }
+        for (const line of detail) { pdf.text(L + 8, y, line, 8, false, MUTED); y -= 10; }
+        doc.y = y - 4;
+        if (cells.length) doc.table(evCols, cells, tableOpts);
+        if (more) { pdf.text(L + 5, doc.y, tr("report.moreLines", { count: Number(f.lines) - rows.length }), 7, false, MUTED); doc.y -= 10; }
+        doc.y -= 12;
+      });
     }
-    if (findings.length > 6) { para(tr("report.evidenceMore", { count: findings.length - 6 }), 8, MUTED); y -= 6; }
+    if (findings.length > 6) doc.para(tr("report.evidenceMore", { count: findings.length - 6 }), { size: 8, color: MUTED, after: 6 });
   }
 
-  // ---------------------------------------------------------------- Method
-  heading(tr("report.howTheseNumbersAre"));
-  for (const t of [
+  // ---------------------------------------------------------------- 7. Method, kept whole with its heading
+  const notes = [
     tr("report.moneyIsExactInteger"),
+    tr("report.pocketMarginRateOf", { rate: percent(locale, w.rate), count: Number(w.uncostedLines) }),
+    tr("report.returnsAndCreditsCredit", { count: Number(w.credits.lines), pocket: $(w.credits.pocket) }),
     tr("report.aTierSPeer", { minimum: $(String(RULES.modeMinListCents)) }),
     tr("report.overDiscountedAtLeast", { value: RULES.excessBp / 100, value2: RULES.patternShare * 100 }),
     tr("report.unrecoveredFreightFreightAbove", { value: RULES.freightShareBp / 100, count: Number(leaks.checked.uncostedLines) }),
     tr("report.returnsAndCreditsLines", { count: Number(leaks.checked.creditLines) }),
-    tr("report.priorityRule"),
-    r.sample ? tr("report.sampleFindingsAreNot") : tr("report.roiTrackerFoundAcross", { identifiedCents: $(r.roi.identifiedCents), count: Number(r.roi.findings) }),
-  ]) { para(t, 8, MUTED); y -= 3; }
-  y -= 4; para(tr("report.theseAreFindingsTo"), 8.5, INK, true);
+    // Priorities, the ROI tracker and "findings to review" only apply when there are findings.
+    ...(findings.length ? [tr("report.priorityRule"), r.sample ? tr("report.sampleFindingsAreNot") : tr("report.roiTrackerFoundAcross", { identifiedCents: $(r.roi.identifiedCents), count: Number(r.roi.findings) })] : []),
+  ], closing = findings.length ? tr("report.theseAreFindingsTo") : undefined;
+  doc.space(2).heading(tr("report.howTheseNumbersAre"), Doc.columnsHeight(notes, compact ? 7.4 : 7.8, W, closing));
+  doc.columns(notes, { size: compact ? 7.4 : 7.8, after: closing });
 
-  // Footer with page numbers on every page.
-  pdf.eachPage((i, count) => {
-    pdf.line(L, 44, R, 44, RULE);
-    pdf.text(L, 30, Pdf.fit(tr("report.rebatehqMarginLeakReport2"), 7, W - 80), 7, false, MUTED);
-    pdf.text(R, 30, tr("report.page", { page: n(i + 1), pages: n(count) }), 7, false, MUTED, "right");
-  });
-  return pdf.bytes(tr("report.rebatehqMarginLeakReport"));
+  // Page references from each action to its evidence, now that the evidence pages are known.
+  for (const ref of refs) {
+    const at = evidencePage[ref.id]; if (!at) continue;
+    const label = tr("report.next.evidence", { page: n(at.page + 1) });
+    pdf.onPage(ref.page, () => { pdf.text(ref.x, ref.y, label, 8, true, BRAND, "right"); pdf.link(ref.x - Pdf.widthOf(label, 8), ref.y - 3, Pdf.widthOf(label, 8), 11, at.page, at.y); });
+  }
+  const pages = pdf.pageCount;
+  return { bytes: doc.finish({ subject: tr("report.subject") }), pages };
 }
