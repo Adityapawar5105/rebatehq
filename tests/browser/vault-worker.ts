@@ -608,7 +608,7 @@ FROM range(${at},${Math.min(rows, at + 100_000)})t(i)`);
   } finally { await service.lock().catch(() => undefined); await reset(scope); }
 }
 async function marginBenchmark(rows: number) {
-  assert(rows === 2_000_000 || rows === 200_000, "benchmark scope");
+  assert(rows === 2_000_000 || rows === 1_000_000 || rows === 200_000, "benchmark scope");
   const stages: Record<string, number> = {}; let stage = "seed"; const mark = (k: string, t: number) => { stages[k] = Math.round(performance.now() - t); stage = "after " + k; };
   const scope = { userId: "bench-" + crypto.randomUUID(), tenantId: "bench-" + crypto.randomUUID() };
   const service = new VaultService(() => undefined); await service.init(scope); await service.create(secret, "scale");
@@ -640,6 +640,9 @@ FROM range(${at},${Math.min(rows, at + 100_000)})t(i) ORDER BY 4,5,2`);
     const product = await timed(7, () => service.marginDrill("product")), customer = await timed(7, () => service.marginDrill("customer")), branch = await timed(7, () => service.marginDrill("branch"));
     const category = await timed(7, () => service.marginDrill("category", { by: [{ dim: "branch", value: "South" }] })), whaleT = await timed(3, () => service.marginWhale());
     const mathT = await timed(3, () => service.marginMath("margin", { by: [{ dim: "branch", value: "West" }] }));
+    // QA 29 Nov 2026: this ran out of memory at 1M and 2M lines. The source rows must also add up to the exact total.
+    const westMargin = (await service.marginWaterfall({ by: [{ dim: "branch", value: "West" }] })).margin;
+    assert(mathT.last.rowsAgree && mathT.last.check.agrees && mathT.last.rows.length === 25 && mathT.last.value === westMargin, `Benchmark branch Show the math disagrees with its totals: ${mathT.last.value} vs ${westMargin}`);
     stage = "leak finder"; const real = service.engine!, trace: string[] = [];
     const traced = { ...real, conn: { query: async (sql: string) => { const t = performance.now(); try { return await real.conn.query(sql); } finally { const m = (await real.conn.query("SELECT tag, (memory_usage_bytes // 1048576)::VARCHAR AS mb FROM duckdb_memory() WHERE memory_usage_bytes > 8388608")).toArray().map(r => `${r.tag}=${r.mb}`).join(","); trace.push(`${Math.round(performance.now() - t)}ms ${sql.replace(/\s+/g, " ").slice(0, 60)} [${m}]`); } } } } as unknown as typeof real;
     const t1 = performance.now(); const leaks = await findLeaks(traced).catch(e => { throw new Error(`${(e as Error).message.split("\n")[0]} TRACE ${trace.slice(-6).join(" | ")}`); });
