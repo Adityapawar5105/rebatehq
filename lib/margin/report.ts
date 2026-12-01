@@ -73,8 +73,9 @@ function build(r: ReportInput, compact: boolean): { bytes: Uint8Array; pages: nu
   // ---------------------------------------------------------------- 1. Executive summary
   doc.heading(tr("report.executiveSummary"), 100);
   doc.figures([
-    { label: tr("report.kpi.leak"), value: $(headline), note: tr("report.kpi.leakHint", { count: findings.length }), tone: "loss" },
-    { label: tr("report.kpi.share"), value: pct(share(headline, pocket)), note: tr("report.kpi.shareHint", { pocket: $(pocket) }), tone: "loss" },
+    // Red only when there is a leak: a clean report shows its zero in ink (30 Nov QA retest).
+    { label: tr("report.kpi.leak"), value: $(headline), note: tr("report.kpi.leakHint", { count: findings.length }), tone: headline > BigInt(0) ? "loss" : "ink" },
+    { label: tr("report.kpi.share"), value: pct(share(headline, pocket)), note: tr("report.kpi.shareHint", { pocket: $(pocket) }), tone: headline > BigInt(0) ? "loss" : "ink" },
     { label: tr("report.kpi.margin"), value: percent(locale, w.rate), note: tr("report.kpi.marginHint", { margin: $(w.margin) }) },
     { label: tr("report.kpi.lines"), value: n(scope?.affectedLines ?? "0"), note: tr("report.kpi.linesHint", { count: Number(w.lines) }) },
   ]);

@@ -48,6 +48,8 @@ export function reportPdf(p:Pack,locale:Locale,brand:Brand|null=null){
  doc.para(tr('cadence.actionsHelp'),{size:8,color:[0.42,0.45,0.49],after:6});
  if(!ranked.length)doc.para(tr('cadence.act.none'),{size:9.5});
  ranked.forEach((a,i)=>{const body=`${n(i+1)}. ${a.text}`,h=Doc.paraHeight(body,9.5,doc.W)+12;doc.block(h,()=>{doc.para(body,{size:9.5,after:1});doc.para(tr('cadence.where',{where:where(a.where)}),{size:7.5,color:[0.42,0.45,0.49],x:doc.L+12,after:5});});});
+ // Leak findings that share invoice lines are counted once in the total; say so beside the actions (30 Nov QA, S09).
+ if(ranked.filter(a=>a.where===LEAKS).length>1&&big(p.leaks.overlapLines)>BigInt(0))doc.callout(tr('cadence.actOverlap',{count:Number(p.leaks.overlapLines),deduped:money(p.leaks.dedupedCents),gross:money(p.leaks.totalCents)}),{tone:'plain',size:8.5});
 
  // ---------------------------------------------------------------- 3. Margin leaks
  doc.space(4).heading(tr('cadence.leaks'),60);

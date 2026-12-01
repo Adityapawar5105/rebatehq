@@ -83,17 +83,28 @@ export class Pdf {
     this.ops.push(`${color.map(v => v.toFixed(3)).join(" ")} rg ${f(x + q)} ${f(y)} m ${f(x + w - q)} ${f(y)} l ${f(x + w - q + k)} ${f(y)} ${f(x + w)} ${f(y + q - k)} ${f(x + w)} ${f(y + q)} c ${f(x + w)} ${f(y + h - q)} l ${f(x + w)} ${f(y + h - q + k)} ${f(x + w - q + k)} ${f(y + h)} ${f(x + w - q)} ${f(y + h)} c ${f(x + q)} ${f(y + h)} l ${f(x + q - k)} ${f(y + h)} ${f(x)} ${f(y + h - q + k)} ${f(x)} ${f(y + h - q)} c ${f(x)} ${f(y + q)} l ${f(x)} ${f(y + q - k)} ${f(x + q - k)} ${f(y)} ${f(x + q)} ${f(y)} c h f`);
     return this;
   }
-  /** Word-wraps text into lines no wider than `max` points; a single over-long word is truncated. */
+  /** Word-wraps text into lines no wider than `max` points. A single word wider than `max` (a long SKU, an invoice
+   *  number) is broken across lines at the width, never cut, so the whole identifier stays in the document as
+   *  searchable, copyable text (UI audit I10, 30 Nov 2026). */
   static wrap(s: string, size: number, max: number): string[] {
     const out: string[] = []; let line = "";
     for (const word of s.split(/\s+/).filter(Boolean)) {
       const next = line ? line + " " + word : word;
       if (Pdf.widthOf(next, size) <= max) { line = next; continue; }
       if (line) out.push(line);
-      line = Pdf.widthOf(word, size) <= max ? word : Pdf.fit(word, size, max);
+      if (Pdf.widthOf(word, size) <= max) { line = word; continue; }
+      const pieces = Pdf.breakWord(word, size, max);
+      out.push(...pieces.slice(0, -1)); line = pieces[pieces.length - 1];
     }
     if (line) out.push(line);
     return out.length ? out : [""];
+  }
+  /** Splits one word into pieces that each fit `max` points (at least one character per piece). */
+  static breakWord(word: string, size: number, max: number): string[] {
+    const pieces: string[] = []; let piece = "";
+    for (const ch of word) { if (piece && Pdf.widthOf(piece + ch, size) > max) { pieces.push(piece); piece = ch; } else piece += ch; }
+    if (piece) pieces.push(piece);
+    return pieces;
   }
   static ascii(s: string) { return s.replace(/[‒-―]/g, "-").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/×/g, "x").replace(/[^\x20-\x7e]/g, "?"); }
   /**

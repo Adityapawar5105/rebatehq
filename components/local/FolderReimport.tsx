@@ -61,7 +61,8 @@ export function FolderReimport({ client, busy, operation, setMessage, onAdded }:
   const allow = () => { const directory = folder?.directory as Handle | null; if (!directory) return; void (directory.requestPermission?.({ mode: "read" }) ?? Promise.resolve("granted" as PermissionState)).then(() => client.call("folderPickup", {}).then(setPickup)).catch(() => setMessage(msg("folder.denied"))); };
   const last = pickup?.result, when = last ? fmt.dateTime(last.at) : "";
   const lastLine = !last ? t("pickup.never") : last.error ? t("pickup.lastError", { date: when }) : last.imported ? t("pickup.lastImported", { count: last.added, date: when }) : last.review ? t("pickup.lastReview", { count: last.added, date: when }) : t("pickup.lastNone", { date: when });
-  return <>
+  return <section className={styles.subpanel} aria-labelledby="folder-panel-heading">
+  <h3 id="folder-panel-heading" className={styles.subheading}>{t("folder.panelTitle")}</h3>
   <div className={styles.row} data-testid="folder-reimport" style={{ flexWrap: "wrap" }}>
     <p className={styles.small}>{folder?.name ? t("folder.remembered", { name: folder.name }) : t("folder.none")} {t("folder.help")}</p>
     <button type="button" disabled={busy || !folder} onClick={choose} data-testid="folder-choose">{t(folder?.name ? "folder.change" : "folder.choose")}</button>
@@ -76,5 +77,5 @@ export function FolderReimport({ client, busy, operation, setMessage, onAdded }:
     {pickup.every > 0 && (pickup.permission === "granted" ? <span className={styles.small} data-testid="pickup-allowed">{t("pickup.allowed")}</span> : <><span className={styles.small}>{t("pickup.needsAllow")}</span><button type="button" disabled={busy} onClick={allow} data-testid="pickup-allow">{t("pickup.allow")}</button></>)}
     <p className={styles.small} data-testid="pickup-last">{lastLine} {t("pickup.help")}</p>
   </fieldset>}
-  </>;
+  </section>;
 }

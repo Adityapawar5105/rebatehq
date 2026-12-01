@@ -1008,7 +1008,8 @@ try {
   await page.getByRole("button", { name: "Set customer_id for all rows" }).click(); await page.getByRole("status").filter({ hasText: /Re-check the group/ }).waitFor();
   await page.getByRole("button", { name: "Re-check and load customer_id rows" }).click();
   await page.locator('[data-testid="line-count"][data-value="100040"]').waitFor({ timeout: 60000 });
-  await page.getByRole("heading", { name: /^Data health: \d+%$/ }).waitFor();
+  // UI audit I03 (30 Nov 2026): the score is "Import data quality", and pricing problems have their own group.
+  await page.getByRole("heading", { name: /^Import data quality: \d+%$/ }).waitFor(); await page.getByTestId("pricing-flags").waitFor();
   results.checks.mappingAndFixLater = { confirmedMapping: true, loaded: 20, fixedThenLoaded: 2 };
   // 4D: the cancellation row loads from Fix Later as a credit line, then the Margin UI is driven end to end.
   await page.getByRole("button", { name: "Load negative-quantity rows of retail-like.csv as returns and credits" }).click();
