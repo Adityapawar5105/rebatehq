@@ -73,10 +73,24 @@ jobs:
         # CI #196 and PR #21's first run (21-22 Nov 2026): the runner's Docker failed to set up container networking
         # ("driver failed programming external connectivity"), and a plain retry hit the same broken daemon. Each
         # retry now stops cleanly, prunes leftover networks and restarts Docker before starting again (two retries).
+        # CI #334 (1 Dec 2026): another process on the runner held the database port 54322 ("address already in use"),
+        # which no Docker restart frees. Before each attempt a taken local Supabase port is reported and freed.
         shell: bash
         run: |
           start() { pnpm exec supabase start -x studio,edge-runtime,imgproxy,logflare,vector; }
+          free_ports() {
+            for port in 54320 54321 54322 54323 54324 54327; do
+              held=$(sudo ss -Hltnp "sport = :$port" || true)
+              [ -z "$held" ] && continue
+              echo "::warning::Port $port is already in use on this runner; freeing it: $held"
+              docker ps -q --filter "publish=$port" | xargs -r docker rm -f || true
+              pids=$(sudo ss -Hltnp "sport = :$port" | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u || true)
+              [ -n "$pids" ] && sudo kill $pids || true
+              sleep 1
+            done
+          }
           for attempt in 1 2 3; do
+            free_ports
             if start; then exit 0; fi
             [ "$attempt" = 3 ] && break
             echo "::warning::Supabase did not start (attempt $attempt); restarting Docker and retrying."
@@ -261,10 +275,24 @@ jobs:
         # CI #196 and PR #21's first run (21-22 Nov 2026): the runner's Docker failed to set up container networking
         # ("driver failed programming external connectivity"), and a plain retry hit the same broken daemon. Each
         # retry now stops cleanly, prunes leftover networks and restarts Docker before starting again (two retries).
+        # CI #334 (1 Dec 2026): another process on the runner held the database port 54322 ("address already in use"),
+        # which no Docker restart frees. Before each attempt a taken local Supabase port is reported and freed.
         shell: bash
         run: |
           start() { pnpm exec supabase start -x studio,edge-runtime,imgproxy,logflare,vector; }
+          free_ports() {
+            for port in 54320 54321 54322 54323 54324 54327; do
+              held=$(sudo ss -Hltnp "sport = :$port" || true)
+              [ -z "$held" ] && continue
+              echo "::warning::Port $port is already in use on this runner; freeing it: $held"
+              docker ps -q --filter "publish=$port" | xargs -r docker rm -f || true
+              pids=$(sudo ss -Hltnp "sport = :$port" | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u || true)
+              [ -n "$pids" ] && sudo kill $pids || true
+              sleep 1
+            done
+          }
           for attempt in 1 2 3; do
+            free_ports
             if start; then exit 0; fi
             [ "$attempt" = 3 ] && break
             echo "::warning::Supabase did not start (attempt $attempt); restarting Docker and retrying."
