@@ -82,7 +82,8 @@ export function quotePdf(v: QuoteView, b: Branding | null, locale: Locale, code:
   const qty = (q: string) => decimal(locale, q.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, ""));
   doc.table([{ label: "#", width: 26 }, { label: tr("qdoc.colItem"), width: 238 }, { label: tr("qdoc.colQty"), width: 70, align: "right" }, { label: tr("qdoc.colUnit"), width: 84, align: "right" }, { label: tr("qdoc.colTotal"), width: 86, align: "right" }],
     v.lines.map((l, i) => [integer(locale, i + 1), l.productId + (l.description ? " · " + l.description : ""), qty(l.quantity), money(l.unitCents), money(l.totalCents)]),
-    { size: 9, totals: [["", { text: tr("qdoc.total"), color: BRAND }, "", "", { text: money(v.totalCents), color: BRAND }]] });
+    // The item cell may wrap to 8 lines: a long SKU is broken across lines, never cut (UI audit I10).
+    { size: 9, maxLines: 8, totals: [["", { text: tr("qdoc.total"), color: BRAND }, "", "", { text: money(v.totalCents), color: BRAND }]] });
   doc.para(tr("qdoc.currency", { code }), { size: 8, color: MUTED, after: 10 });
   if (b?.terms) { doc.subheading(tr("qdoc.terms"), 30); doc.para(b.terms, { size: 9, after: 12 }); }
   // Acceptance: kept whole on one page.

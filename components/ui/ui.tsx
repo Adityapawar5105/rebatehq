@@ -95,6 +95,13 @@ export function PassphraseInput({ showLabel, ...rest }: Omit<InputHTMLAttributes
 }
 PassphraseInput.fieldControl = true;
 
+/** A file picker that looks like a button (UI audit I09, 30 Nov 2026). The native input stays in the page, visually
+ *  hidden but focusable, so keyboard activation and the platform picker work as usual; the label names it. */
+export function FilePick({ label, icon = "upload", primary = false, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & { label: ReactNode; icon?: IconName; primary?: boolean }) {
+  return <label className={cx(s.btn, primary && s.primary, s.filePick)} data-disabled={rest.disabled ? "yes" : undefined}>
+    <Icon name={icon} size={16}/><span>{label}</span><input type="file" className={s.fileInput} {...rest}/></label>;
+}
+
 export function DataTable({ caption, children, label }: { caption?: ReactNode; label?: string; children: ReactNode }) {
   return <div className={s.tableWrap} role={label ? "region" : undefined} aria-label={label} tabIndex={label ? 0 : undefined}><table className={s.table} aria-label={label}>{caption && <caption>{caption}</caption>}{children}</table></div>;
 }

@@ -137,6 +137,17 @@ test("document format: a long quote repeats its table heading on every page and 
   assert.ok(raw.includes("(To accept this quote, sign below and return it by Dec 31, 2026.) Tj"));
 });
 
+test("UI audit I10: two long SKUs with a shared prefix print whole on the customer quote, never cut", () => {
+  const sku = (n: number) => `HYDRAULIC-FITTING-ASSEMBLY-STAINLESS-316-${n}-INCH-NPT-MALE`;
+  const lines = [1, 2].map(i => ({ lineNo: i, productId: sku(i), description: "Fitting", quantity: "1.0000", unitCents: "50000", bookCents: null, source: "list", startCents: null, targetCents: null, floorCents: null, guard: "none", totalCents: "50000" } as never));
+  const v = { id: "q", number: "Q-2026-0043", customerId: "C9", customerName: "Harbor Mechanical", tier: "T1", status: "submitted", lines, totalCents: "100000", validUntil: null, revisionOf: null } as never;
+  const raw = new TextDecoder().decode(quotePdf(v, null, "en", "USD", "2026-11-30").bytes);
+  const shown = [...raw.matchAll(/\(([^()]*)\) Tj/g)].map(m => m[1]).join("");
+  for (const i of [1, 2]) assert.ok(shown.includes(sku(i)), `SKU ${i} is printed in full, in order`);
+  assert.ok(!raw.includes("...") && !raw.includes("\\205"), "no identifier is cut with an ellipsis");
+  assert.ok(Pdf.wrap(sku(1), 9, 120).every(line => Pdf.widthOf(line, 9) <= 120) && Pdf.wrap(sku(1), 9, 120).join("") === sku(1), "an over-long word is broken across lines, not cut");
+});
+
 test("11.4: a customer price list at quantity 1 (prices only, formula-safe) and the mailing list of a planned increase", async () => {
   const c = await vault();
   try {

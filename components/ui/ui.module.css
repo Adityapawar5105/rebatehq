@@ -68,6 +68,11 @@
 .fieldHint{font-size:var(--fs-xs);color:var(--text-muted);font-weight:400}
 .fieldError{font-size:var(--fs-xs);color:var(--bad-text);font-weight:600}
 .fieldWrap{display:flex;flex-direction:column;gap:var(--space-1);min-width:0}
+/* File picker styled as a button; the native input stays focusable (UI audit I09). */
+.filePick{position:relative;cursor:pointer}
+.filePick:focus-within{outline:3px solid var(--focus);outline-offset:2px}
+.filePick[data-disabled=yes]{opacity:.55;cursor:not-allowed}
+.fileInput{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:inherit;font-size:0}
 /* Passphrase with a Show/Hide toggle inside the field's right edge (UI audit I07). */
 .secret{position:relative;display:block}
 .field .secret input,.secret input{padding-right:48px}

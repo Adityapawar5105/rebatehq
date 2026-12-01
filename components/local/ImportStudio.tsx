@@ -15,7 +15,7 @@ import { fmt, msg, say, t, type MessageKey } from "@/lib/i18n";
 import { Icon } from "@/components/ui/Icon";
 import styles from "./vault.module.css";
 import { DataGrid } from "@/components/ui/DataGrid";
-import { Badge, ButtonLink, Card, Field, Notice, Button as UiButton } from "@/components/ui/ui";
+import { Badge, ButtonLink, Card, Field, FilePick, Notice, Button as UiButton } from "@/components/ui/ui";
 import { VaultClientError, type VaultClient } from "@/lib/vault/client";
 import type { Cap } from "@/lib/roles/access";
 import { useSharedLock } from "./sharedLock";
@@ -113,11 +113,10 @@ export function ImportStudio({ part = "import", client, status, caps = [], busy,
         <span className={styles.dropIcon}><Icon name="upload" size={22}/></span>
         <p><strong>{t("studio.dropFilesOrA")}</strong></p>
         <div className={styles.row} style={{ justifyContent: "center" }}>
-          <label>{t("studio.chooseFiles")}<input data-testid="studio-files" type="file" multiple accept={ACCEPT} disabled={busy} onChange={event => { const list = [...(event.target.files ?? [])]; event.target.value = ""; void add(list); }}/></label>
-          <label>{t("studio.chooseAFolder")}<input data-testid="studio-folder" type="file" {...directory} disabled={busy} onChange={event => { const list = [...(event.target.files ?? [])]; event.target.value = ""; void add(list); }}/></label>
+          <FilePick primary label={t("studio.chooseFiles")} data-testid="studio-files" multiple accept={ACCEPT} disabled={busy} onChange={event => { const list = [...(event.target.files ?? [])]; event.target.value = ""; void add(list); }}/>
+          <FilePick icon="database" label={t("studio.chooseAFolder")} data-testid="studio-folder" {...directory} disabled={busy} onChange={event => { const list = [...(event.target.files ?? [])]; event.target.value = ""; void add(list); }}/>
         </div>
-        <p className={styles.muted}>{t("studio.csvTsvTxtXlsx")}</p>
-        <p className={styles.muted}>{t("layout.formats")}</p>
+        <details className={styles.small}><summary>{t("studio.formatsSummary")}</summary><p className={styles.muted}>{t("studio.csvTsvTxtXlsx")}</p><p className={styles.muted}>{t("layout.formats")}</p></details>
       </div>
       {scanned && <Notice tone="bad" role="alert" data-testid="scanned-pdf" title={t("studio.scanned.title", { name: scanned.name })}
         actions={<UiButton size="sm" onClick={() => setScanned(null)}>{t("studio.scanned.remove")}</UiButton>}>
@@ -371,9 +370,12 @@ function HealthCard({ client, version }: Shared) {
     <p className={styles.small}>{say(health.formula)}</p>
     <div className={styles.tableWrap}><table className={styles.table}>
       <thead><tr><th scope="col">{t("studio.check")}</th><th scope="col">{t("studio.score")}</th><th scope="col">{t("studio.whatWeFound")}</th><th scope="col">{t("studio.nextStep")}</th></tr></thead>
-      <tbody>{health.components.map(c => <tr key={c.key}><td>{say(c.label)}</td><td>{c.score === null ? t("common.notApplicable") : fmt.percent(c.score)}</td><td className={styles.wrap}>{say(c.detail)}</td><td className={styles.wrap}>{say(c.step)}</td></tr>)}</tbody>
+      <tbody>{health.components.map(c => <tr key={c.key}><td>{say(c.label)}</td><td>{c.score === null ? t("common.notApplicable") : fmt.percent(c.score)}</td><td className={styles.wrap}>{say(c.detail)}</td><td className={styles.wrap}>{c.score === 100 ? <span className={styles.muted}>{t("studio.healthNoAction")}</span> : say(c.step)}</td></tr>)}</tbody>
     </table></div>
-    <p className={styles.small}>{t("studio.healthFooter", { below: fmt.int(health.linesBelowCost), waiting: fmt.int(health.openFixLater) })}</p>
+    {/* Pricing problems are not import problems (UI audit I03): they get their own group and a way to act. */}
+    <h3 className={styles.subheading}>{t("studio.pricingFlags")}</h3>
+    {health.linesBelowCost === "0" ? <p className={styles.small} data-testid="pricing-flags">{t("studio.belowCostNone")}</p>
+      : <Notice tone="warn" data-testid="pricing-flags" actions={<ButtonLink size="sm" href="#margin" icon="chart">{t("studio.reviewInMargin")}</ButtonLink>}>{t("studio.belowCostFlag", { count: Number(health.linesBelowCost) })}</Notice>}
   </Card>;
 }
 /** Playground: fictional sample data with planted leaks, only in a vault without real files. */
