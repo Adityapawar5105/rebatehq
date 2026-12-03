@@ -798,14 +798,42 @@ async function suppliersUi(){
  // Deliberately expire transient activation: asynchronous export work must not auto-download.
  await page.evaluate(()=>{const original=Worker.prototype.postMessage;Worker.prototype.postMessage=function(message,...args){if(message.action==='supplierClaimExport')setTimeout(()=>original.call(this,message,...args),6500);else original.call(this,message,...args);};});
  await checkDownload('Prepare claim CSV','csv');await claim.getByText('Recorded claimed amount: CA$590.00',{exact:false}).waitFor();await checkDownload('Prepare claim XLSX','xlsx');
- for(const name of ['Mark submitted','Mark approved','Mark paid']){await claim.getByRole('button',{name,exact:true}).click();await page.getByTestId('supplier-claims-grid').getByRole('cell',{name:name==='Mark submitted'?'Submitted by operator':name==='Mark approved'?'Approved by supplier':'Paid (operator confirmed)',exact:true}).waitFor();}
+ for(const [name,status] of [['Mark submitted','Submitted by operator'],['Mark approved','Approved by supplier']]){
+   await claim.getByRole('button',{name,exact:true}).click();
+   await page.getByTestId('supplier-claims-grid').getByRole('cell',{name:status,exact:true}).waitFor();
+ }
+ const recon=page.getByTestId('credit-reconciliation');
+ await recon.getByText('Review a credit statement',{exact:true}).click();
+ const partialCredit=marker+'-PART', finalCredit=marker+'-FINAL';
+ const statement=Buffer.from('supplier,credit_reference,credit_date,amount,currency,claim_reference\n'+[
+   [supplier,partialCredit,'2026-04-15','200.00','CAD',ref],
+   [supplier,finalCredit,'2026-04-28','390.00','CAD',ref],
+   [supplier,'DUP','2026-04-28','4.00','CAD',ref],
+   [supplier,'DUP','2026-04-28','4.00','CAD',ref],
+   [supplier,'UNKNOWN','2026-04-28','1.00','CAD','NO-CLAIM'],
+ ].map(r=>r.join(',')).join('\n'));
+ await recon.locator('input[type=file]').setInputFiles({name:'pilot-credit-statement.csv',mimeType:'text/csv',buffer:statement});
+ await recon.getByRole('button',{name:'Preview matches',exact:true}).click();
+ const creditRow=credit=>recon.getByTestId('credit-review-row').filter({has:page.getByRole('cell',{name:credit,exact:true})});
+ await creditRow(partialCredit).locator('td').filter({hasText:'Partial credit'}).waitFor();
+ assert.equal(await recon.locator('tr[data-status=duplicate]').count(),2);
+ assert.equal(await recon.locator('tr[data-status=unmatched]').count(),1);
+ await claim.getByTestId('claim-balance').waitFor();
+ assert.equal(await claim.getByTestId('claim-balance').getAttribute('data-outstanding'),'59000','Preview changed the balance');
+ for(const [credit,remaining] of [[partialCredit,'39000'],[finalCredit,'0']]){
+   await creditRow(credit).getByRole('button',{name:'Review match',exact:true}).click();
+   await recon.getByRole('button',{name:'Record this credit',exact:true}).click();
+   await creditRow(credit).locator('td').filter({hasText:'already in payment history'}).waitFor();
+   await page.waitForFunction(expected=>document.querySelector('[data-testid="claim-balance"]')?.getAttribute('data-outstanding')===expected,remaining);
+ }
+ await page.getByTestId('supplier-claims-grid').getByRole('cell',{name:'Paid (operator confirmed)',exact:true}).waitFor();
  assert.equal(await claim.getByRole('link',{name:/Download prepared/}).count(),0,'A status change retained a stale prepared link');
  await page.getByTestId('supplier-tab-purchases').click();const receipts=page.getByTestId('supplier-purchases-grid');await receipts.getByRole('cell',{name:'CA$30,000.00',exact:true}).waitFor();await receipts.getByTestId('grid-select-all').check();const total=receipts.getByTestId('grid-total-amount_cents');await total.waitFor();assert.equal(await total.getAttribute('data-sum'),'2950000');assert.ok((await total.innerText()).includes('CA$29,500.00'),'Supplier total lost currency');
  await page.getByTestId('supplier-tab-progress').click();await page.getByTestId('supplier-progress-grid').getByRole('cell',{name:'CA$590.00',exact:true}).first().waitFor();
  for(const theme of ['light','dark','contrast']){await page.evaluate(v=>document.documentElement.dataset.theme=v,theme);await page.setViewportSize({width:375,height:812});for(const tab of ['claims','purchases','progress']){await page.evaluate(h=>{location.hash=h;},'rebates-'+(tab==='progress'?'supplier':tab));await page.getByTestId('supplier-section').waitFor();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Supplier page overflows phone');}await page.screenshot({path:'test-results/suppliers-'+channel+'-'+theme+'.png',fullPage:true});}await page.setViewportSize({width:1280,height:800});
  await openSub('settings-team');await page.getByLabel('Preview as').selectOption('sales_rep');await page.getByTestId('preview-banner').waitFor();await page.locator('nav a[href="#rebates"]').click();assert.equal(await page.getByTestId('supplier-tab-claims').count(),0,'Rep sees supplier navigation');await page.getByRole('button',{name:'Return to my own view'}).click();
  await page.evaluate(()=>localStorage.setItem('rebatehq.locale','pseudo'));await page.reload();await page.locator('form input[type="password"]').fill(secret);await page.locator('form:has(input[type="password"]) button[type="submit"]').click();await page.getByTestId('line-count').waitFor();for(const hash of ['claims','purchases','supplier']){await page.evaluate(v=>location.hash='#rebates-'+v,hash);await page.getByTestId('supplier-section').waitFor();assert.ok((await page.getByTestId('supplier-section').innerText()).includes('⟦'),'Supplier pseudo missing');}
- results.checks.suppliersUi={currency:'CAD',earned590:true,spend29500:true,localCsvXlsx:true,statusFlow:true,workerGridTotals:true,repHidden:true,encryptedReload:true,pseudo:true,themes:true,phone375:true,privacyMarkers:true};
+ results.checks.suppliersUi={currency:'CAD',earned590:true,spend29500:true,localCsvXlsx:true,statusFlow:true,statementReconciliation:true,workerGridTotals:true,repHidden:true,encryptedReload:true,pseudo:true,themes:true,phone375:true,privacyMarkers:true};
  }catch(error){console.error('Supplier UI diagnostics:',JSON.stringify(await diagnose()));throw error;}finally{await context.close();context=savedContext;page=savedPage;dataPlaneActive=active;}
 }
 

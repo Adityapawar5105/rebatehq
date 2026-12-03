@@ -33,7 +33,7 @@ export const NOT_GOVERNED: Readonly<Partial<Record<Action, string>>> = {
   benchMapSave: "benchmark mapping", benchShared: "benchmark records", benchFiguresSave: "benchmark records", benchWithdrawn: "benchmark records",
   deadSettingsSave: "dead-stock settings", deadDraft: "a draft that needs approval", studioFolder: "the remembered folder",
   supplierClaimSave: "supplier claims", supplierClaimStatus: "supplier claims", supplierClaimExport: "supplier claims",
-  supplierPaymentRecord: "claim payments", supplierPaymentVoid: "claim payments", rebateFinanceExport: "a generated file",
+  supplierPaymentRecord: "claim payments", supplierPaymentVoid: "claim payments", supplierStatementConfirm: "claim payments", rebateFinanceExport: "a generated file",
   noteSet: "own notes, kept local", rebateSave: "rebate programmes", rebateDelete: "rebate programmes", rebateRecalculate: "rebate accruals",
   currencySet: "currency settings", competitorAdd: "competitor log", priceGridDraft: "a draft that needs approval",
   priceLandedCheck: "export receipts", serviceFlag: "cost-to-serve flags", pricePlan: "a draft that needs approval",
