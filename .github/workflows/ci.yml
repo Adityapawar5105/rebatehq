@@ -162,6 +162,7 @@ jobs:
           node --input-type=module <<'JS'
           let ready=false;for(let i=0;i<60;i++){try{if((await fetch('http://localhost:3000/login')).ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,1000))}if(!ready)throw Error('App did not start for the privacy gate');
           JS
+          TEST_PUBLIC_ROOT=1 TEST_LOGIN_LINK=1 node scripts/test-public-walkthrough.mjs --browser=chromium
           pnpm test:vault:privacy --browser=chromium
           node scripts/test-relay-browser.mjs --auth --browser=chromium
           # The same build is restarted for two more passes (RELAY_ENABLED and the limiter and email settings are read at

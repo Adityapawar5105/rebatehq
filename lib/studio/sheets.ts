@@ -21,7 +21,7 @@ async function head(bytes: Uint8Array, method: number) {
   return text;
 }
 /** Validate a ZIP-based workbook before SheetJS sees it. Returns user-facing notices. */
-export async function checkZip(bytes: Uint8Array, kind: Kind) {
+export async function checkZip(bytes: Uint8Array, kind: Kind, maxTotal?: number) {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), notices = new Set<string>();
   if (bytes.length < 22 || v.getUint32(0, true) !== 0x04034b50) throw new StudioError(msg("sheet.thisIsNotA", { kind }));
   let end = -1;
@@ -29,7 +29,7 @@ export async function checkZip(bytes: Uint8Array, kind: Kind) {
   if (end < 0 || v.getUint16(end + 4, true) || v.getUint16(end + 6, true)) throw new StudioError(msg("sheet.unsupportedWorkbookZipDirectory"));
   const count = v.getUint16(end + 10, true), start = v.getUint32(end + 16, true);
   if (count < 1 || count > 2048 || start + v.getUint32(end + 12, true) !== end) throw new StudioError(msg("sheet.invalidOrOversizedWorkbook"));
-  let at = start, total = 0;
+  let at = start, total = 0, inflated = 0;
   const names = new Set<string>();
   for (let i = 0; i < count; i++) {
     if (at + 46 > end || v.getUint32(at, true) !== 0x02014b50) throw new StudioError(msg("sheet.invalidWorkbookZipEntry2"));
@@ -41,11 +41,29 @@ export async function checkZip(bytes: Uint8Array, kind: Kind) {
     const name = new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(at + 46, at + 46 + n)); at += 46 + n + extra + comment;
     if (names.has(name) || name.startsWith("/") || name.includes("\\") || name.split("/").some(x => x === "..")) throw new StudioError(msg("sheet.theWorkbookContainsUnsafe"));
     names.add(name);
-    if (size > 256 * 1024 * 1024 || (total += size) > 512 * 1024 * 1024 || (size > 1_000_000 && size / Math.max(1, packed) > 200)) throw new StudioError(msg("sheet.theWorkbookExpandsBeyond"));
+    if (size > 256 * 1024 * 1024 || (total += size) > (maxTotal ?? 512 * 1024 * 1024) || (size > 1_000_000 && size / Math.max(1, packed) > 200)) throw new StudioError(msg("sheet.theWorkbookExpandsBeyond"));
     // Phase 16 audit: the limits above use the central directory's sizes. A local header that carries its own sizes
     // (no data descriptor) must agree, or a crafted file could declare small sizes here and expand further when read.
     if (local + 30 > end || v.getUint32(local, true) !== 0x04034b50) throw new StudioError(msg("sheet.invalidWorkbookZipEntry"));
     if (!(flags & 8) && (v.getUint32(local + 18, true) !== packed || v.getUint32(local + 22, true) !== size)) throw new StudioError(msg("sheet.invalidWorkbookZipEntry"));
+    if (maxTotal !== undefined) {
+      const dataAt = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true);
+      if (dataAt + packed > start) throw new StudioError(msg("sheet.invalidWorkbookZipEntry"));
+      let actual = packed;
+      if (method === 8) {
+        actual = 0;
+        const reader = new Blob([bytes.slice(dataAt, dataAt + packed)]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+        try {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            actual += value.length;
+            if (actual > size || inflated + actual > maxTotal) throw new StudioError(msg("sheet.theWorkbookExpandsBeyond"));
+          }
+        } finally { await reader.cancel().catch(() => undefined); }
+      }
+      if (actual !== size || (inflated += actual) > maxTotal) throw new StudioError(msg("sheet.invalidWorkbookZipEntry"));
+    }
     if (/vbaProject|\/macros?\//i.test(name)) notices.add(msg("sheet.macrosArePresentThey2"));
     if (/externalLinks?\//i.test(name)) notices.add(msg("sheet.linksToOtherWorkbooks"));
     if (/embeddings\/|activeX\//i.test(name)) notices.add(msg("sheet.embeddedObjectsAndControls"));

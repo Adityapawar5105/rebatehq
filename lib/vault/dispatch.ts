@@ -69,6 +69,8 @@ export async function dispatch(service: VaultService, request: Request, hooks: H
     case "studioFolder":return service.studioFolder(request.data.files);
     case "folderPickup":return service.folderPickup();
     case "supplierClaimBalance":return service.supplierClaimBalance(request.data.id);
+    case "supplierStatementReview":return service.supplierStatementReview(request.data.file);
+    case "supplierStatementConfirm":return service.supplierStatementConfirm(request.data.file,request.data.row,request.data.token);
     case "supplierPaymentRecord":return service.supplierPaymentRecord(request.data.input);
     case "supplierPaymentVoid":return service.supplierPaymentVoid(request.data.id);
     case "rebateFinanceExport":return service.rebateFinanceExport(request.data.format);

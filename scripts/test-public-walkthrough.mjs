@@ -1,0 +1,46 @@
+import assert from "node:assert/strict";
+import { chromium } from "@playwright/test";
+import ExcelJS from "exceljs";
+const base = process.env.VAULT_TEST_URL || "http://127.0.0.1:3217";
+const browser = await chromium.launch(process.argv.includes("--browser=chromium") ? {} : { channel: "chrome" });
+try {
+  for (const width of [390, 1440]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, locale: "en-US", acceptDownloads: true });
+    const path = process.env.TEST_PUBLIC_ROOT === "1" && width === 390 ? "/" : "/walkthrough";
+    const res = await page.goto(base + path);
+    assert.equal(res.status(), 200);
+    assert.match(await page.locator("h1").innerText(), /supplier credits/);
+    await page.getByRole("link", { name: "See the sample review" }).click();
+    await page.getByText("Check the credit statement", { exact: false }).click();
+    await page.getByText("Compare the totals", { exact: false }).click();
+    assert.equal(await page.getByText("$32,500.00 × 4% = $1,300.00 expected. Subtract $950.00 received and $350.00 remains to review.").isVisible(), true);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    assert.match(await page.getByRole("link", { name: "Workspace sign-in" }).getAttribute("href"), /^\/login$/);
+    const pending = page.waitForEvent("download");
+    await page.getByRole("link", { name: "Download sample review (.xlsx)" }).click();
+    const download = await pending;
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.readFile(await download.path());
+    assert.deepEqual(book.worksheets.map(sheet => sheet.name), ["Review", "Terms", "Purchases", "Credits"]);
+    assert.deepEqual([3,4,5,6].map(n => book.getWorksheet("Review").getCell("C" + n).value), [32500,1300,950,350]);
+    await page.close();
+  }
+  const http = await browser.newContext();
+  const callback = await http.request.get(base + "/?code=synthetic-test-code&unrelated=discard", { maxRedirects: 0 });
+  // Next can render a navigation redirect as a meta refresh if streaming has begun.
+  const redirectHeader = callback.headers().location;
+  if (redirectHeader) assert.match(redirectHeader, /\/auth\/callback\?code=synthetic-test-code$/);
+  else assert.match(await callback.text(), /http-equiv="refresh" content="\d+;url=\/auth\/callback\?code=synthetic-test-code"/);
+  await http.close();
+  if (process.env.TEST_LOGIN_LINK === "1") {
+    const page = await browser.newPage({ locale: "en-US" });
+    await page.goto(base + "/login");
+    await page.getByRole("link", { name: "See how RebateHQ works before signing in" }).click();
+    await page.getByRole("heading", { name: "Find out which supplier credits are still owed." }).waitFor();
+    await page.close();
+  }
+  const fr = await browser.newPage({ locale: "fr-CA" });
+  await fr.goto(base + "/walkthrough");
+  assert.match(await fr.locator("h1").innerText(), /avoirs fournisseurs/);
+  console.log("Anonymous desktop and mobile walkthrough, evidence, workbook and French passed");
+} finally { await browser.close(); }

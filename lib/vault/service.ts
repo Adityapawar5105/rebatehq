@@ -4,6 +4,7 @@ import * as compliance from '../reports/scorecard';
 import {reportPdf} from '../reports/pdf';
 import * as suppliers from '../rebate/supplier';
 import * as finance from "../rebate/finance";
+import * as reconciliation from "../rebate/reconciliation";
 import * as layouts from "../pricing/layouts";
 import * as simRuns from "../vendor/sim-runs";
 import {claimExport} from '../rebate/claim-export';
@@ -980,6 +981,17 @@ export class VaultService {
   // Roadmap 15.3: payments received against supplier claims, and the accrual export for finance.
   async supplierClaimBalance(id:string){this.rebateTier();return finance.balance(this.requireEngine(),id,businessToday());}
   async supplierPaymentRecord(input:finance.PaymentInput){this.rebateTier();const p=await finance.paymentSql(this.requireEngine(),input,this.identity.userId,new Date().toISOString(),businessToday());await this.write('supplier.payment_recorded',{id:p.id,claim:String(input.claim),method:String(input.method),full:String(p.full),actor:this.identity.userId},e=>e.conn.query(p.sql).then(()=>undefined));return this.supplierClaimBalance(String(input.claim));}
+  async supplierStatementReview(file:File){
+    this.rebateTier();
+    return reconciliation.statementReview(this.requireEngine(),file,businessToday());
+  }
+  async supplierStatementConfirm(file:File,row:number,token:string){
+    this.rebateTier();
+    const actor=this.identity.userId;
+    const p=await reconciliation.statementPayment(this.requireEngine(),file,row,token,actor,new Date().toISOString(),businessToday());
+    await this.write('supplier.statement_credit_recorded',{id:p.id,claim:p.claim,row:String(p.sourceRow),statementHash:p.statementHash,full:String(p.full),actor},e=>e.conn.query(p.sql).then(()=>undefined));
+    return this.supplierClaimBalance(p.claim);
+  }
   async supplierPaymentVoid(id:string){this.rebateTier();const p=await finance.voidSql(this.requireEngine(),id,this.identity.userId,new Date().toISOString(),businessToday());await this.write('supplier.payment_voided',{id,claim:p.claim,actor:this.identity.userId},e=>e.conn.query(p.sql).then(()=>undefined));return this.supplierClaimBalance(p.claim);}
   async rebateFinanceExport(format:'csv'|'xlsx'){this.rebateTier();if(!['csv','xlsx'].includes(format))throw new VaultError('SUPPLIER',msg('payment.invalid'));const today=businessToday(),data=await finance.financeRows(this.requireEngine(),today,new Date().toISOString()),file=finance.financeFile(data,format,today);await this.write('rebate.finance_exported',{format,rows:file.rows,actor:this.identity.userId},async()=>undefined);return file;}
   async rebateProgress(offset=0,grid?:unknown){this.rebateTier();return rebates.progress(this.requireEngine(),offset,grid);}
