@@ -146,9 +146,9 @@ export function JumpNav({ label, items, jumpLabel }: { label: string; items: { i
   return <nav className={s.jump} aria-label={label}>{items.map(i => <button key={i.id} type="button" className={s.jumpItem} aria-label={jumpLabel(i.label)} onClick={() => go(i.id)}>{i.icon && <Icon name={i.icon} size={15}/>}{i.label}</button>)}</nav>;
 }
 
-export type Step = { id: string; title: ReactNode; meta?: ReactNode; done: boolean; actions?: ReactNode; "data-testid"?: string };
+export type Step = { id: string; title: ReactNode; meta?: ReactNode; done: boolean; current?: boolean; actions?: ReactNode; "data-testid"?: string };
 export function StepList({ steps }: { steps: Step[] }) {
-  return <ol className={s.steps}>{steps.map(st => <li key={st.id} className={s.step} data-done={st.done ? "yes" : "no"} data-testid={st["data-testid"]}>
+  return <ol className={s.steps}>{steps.map(st => <li key={st.id} className={s.step} data-done={st.done ? "yes" : "no"} data-current={st.current ? "yes" : undefined} aria-current={st.current ? "step" : undefined} data-testid={st["data-testid"]}>
     <span className={s.stepMark}><Icon name={st.done ? "check" : "circle"} size={15}/></span>
     <div><div className={s.stepTitle}>{st.title}</div>{st.meta && <div className={s.stepMeta}>{st.meta}</div>}</div>
     {st.actions && <div className={s.stepActions}>{st.actions}</div>}

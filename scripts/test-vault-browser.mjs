@@ -1159,8 +1159,11 @@ try {
   for(const [label,value]of Object.entries({'Rule name':marker+' rule','Rule category':'Privacy category','Cost source (supplier)':'Privacy Mills','Cost rise threshold (%)':'5','Price increase (%)':'4.5'}))await page.getByLabel(label,{exact:true}).fill(value);
   await page.getByRole('button',{name:'Save rule version',exact:true}).click();await page.getByRole('status').filter({hasText:'Rule version saved.'}).waitFor();
   await page.getByRole('button',{name:'Simulate price change',exact:true}).click();await page.getByRole('heading',{name:'Change preview',exact:true}).waitFor();
+  // UI audit S03 (30 Nov 2026): the pricing flow says which stage is current and that a simulation changes no price.
+  await page.locator('[data-testid="pricing-stage-approve"][aria-current="step"]').waitFor();assert.match(await page.getByTestId('pricing-stage-approve-status').innerText(),/^Draft of [\d,]+ changes?, .+, waiting for the Pricing Owner\.$/);
   await page.getByRole('cell',{name:'⚠ Yellow · owner review',exact:true}).waitFor();await page.getByRole('cell',{name:'$104.50',exact:true}).first().waitFor();
   await page.getByRole('button',{name:'Approve as Pricing Owner',exact:true}).click();await page.getByRole('heading',{name:'Export Studio',exact:true}).waitFor();
+  await page.locator('[data-testid="pricing-stage-export"][aria-current="step"]').waitFor();assert.equal(await page.getByTestId('pricing-stage-export-status').innerText(),'Ready to export.');
   const outputs=[];const capture=d=>outputs.push(d);page.on('download',capture);await page.getByRole('button',{name:'Export prices and change log',exact:true}).click();
   await page.getByRole('status').filter({hasText:/unverified until tested on a real import/}).waitFor();assert.equal(outputs.length,2,'Missing ERP export or change log');
   for(const d of outputs){const bytes=await readFile(await d.path());assert.ok(bytes.includes(Buffer.from('104.50')),'Export omitted approved cents');}
@@ -1211,13 +1214,19 @@ try {
   await until(async()=>ordered((await gridColumn(drillGrid,3)).map(intOf),'desc'),'Drill-down did not sort descending');
   await drillGrid.getByTestId('grid-filter-key').click();const panel=page.getByRole('dialog',{name:/^Filter /});await panel.getByRole('list').waitFor();
   await panel.getByRole('button',{name:'Select none',exact:true}).click();await panel.getByRole('list').getByRole('checkbox').nth(1).check();await panel.getByTestId('grid-filter-apply').click();
-  await drillGrid.getByTestId('grid-count').filter({hasText:/^1 of [\d,]+ rows$/}).waitFor();await until(async()=>(await drillGrid.locator('tbody tr').count())===1,'Filter did not narrow the drill-down to one group');
+  await drillGrid.getByTestId('grid-count').filter({hasText:/^1 of [\d,]+ rows$/}).waitFor();
+  // UI audit S05 (30 Nov 2026): the active filter shows as a chip before the rows, and the rows' labels name them.
+  await drillGrid.getByTestId('grid-chip-key').waitFor();assert.ok(/^Remove filter /.test(await drillGrid.getByTestId('grid-chip-key').getAttribute('aria-label')),'The filter chip does not say it removes the filter');await until(async()=>(await drillGrid.locator('tbody tr').count())===1,'Filter did not narrow the drill-down to one group');
   const oneLines=intOf((await gridColumn(drillGrid,3))[0]);await drillGrid.getByTestId('grid-select-all').check();
   const linesTotal=drillGrid.getByTestId('grid-total-lines');await linesTotal.waitFor();assert.equal(await linesTotal.getAttribute('data-sum'),oneLines,'Totals of all matching rows differ from the row');assert.equal(await linesTotal.getAttribute('data-count'),'1');
   await drillGrid.getByRole('button',{name:'Clear filters',exact:true}).click();await drillGrid.getByTestId('grid-count').waitFor({state:'detached'});
   await until(async()=>(await drillGrid.locator('tbody tr').count())>=3,'Drill-down did not reload every group after clearing the filter');const picks=drillGrid.getByTestId('grid-select');await picks.nth(0).click();await drillGrid.getByTestId('grid-status').filter({hasText:'1 row selected'}).waitFor();await picks.nth(2).click({modifiers:['Shift']});
   const pocketCells=(await gridColumn(drillGrid,7)).slice(0,3).map(centsOf),pocketTotal=drillGrid.getByTestId('grid-total-pocket');
   await until(async()=>(await pocketTotal.getAttribute('data-count'))==='3','Shift-click did not select a range of three rows');
+  // UI audit S05: the row checkboxes are one Tab stop; the arrow keys move between them. Density is one switch for every grid.
+  assert.equal(await drillGrid.locator('input[data-testid="grid-select"][tabindex="0"]').count(),1,'More than one row checkbox is in the Tab order');
+  await picks.nth(0).focus();await page.keyboard.press('ArrowDown');assert.equal(await picks.nth(1).evaluate(el=>el===document.activeElement),true,'ArrowDown did not move to the next row checkbox');
+  await drillGrid.getByTestId('grid-density').click();assert.equal(await drillGrid.getAttribute('data-density'),'compact');await drillGrid.getByTestId('grid-density').click();assert.equal(await drillGrid.getAttribute('data-density'),'comfortable');
   assert.equal(await pocketTotal.getAttribute('data-sum'),String(pocketCells.reduce((a,b)=>a+BigInt(b),0n)),'Selection total differs from the selected cells');
   await openSub('data-hub-cleanup');const basisGrid=page.getByTestId('cost-basis-grid');await basisGrid.waitFor({timeout:60000});
   await basisGrid.getByTestId('grid-sort-lines').click();await basisGrid.getByTestId('grid-sort-lines').click();await until(async()=>ordered((await gridColumn(basisGrid,3)).map(intOf),'desc'),'Browser grid did not sort numerically');

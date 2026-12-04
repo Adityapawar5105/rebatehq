@@ -126,6 +126,7 @@
 .step:first-child{border-top:0}
 .stepMark{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--surface-2);color:var(--text-muted);border:1px solid var(--border)}
 .step[data-done=yes] .stepMark{background:var(--ok-bg);color:var(--ok-text);border-color:var(--ok-border)}
+.step[data-current=yes] .stepMark{background:var(--accent-surface);color:var(--link);border-color:var(--accent)}.step[data-current=yes] .stepTitle{color:var(--heading)}
 .stepTitle{font-weight:600;color:var(--text)}
 .stepMeta{font-size:var(--fs-xs);color:var(--text-muted);margin-top:2px}
 .stepActions{display:flex;gap:var(--space-2);align-items:center;flex-wrap:wrap;justify-content:flex-end}
@@ -219,6 +220,14 @@
 .tableWrap[data-scrolled=yes] .stickyEdge{box-shadow:8px 0 8px -8px var(--shadow-color)}
 @media(max-width:600px){.table .stickyCol{position:static}.tableWrap[data-scrolled=yes] .stickyEdge{box-shadow:none}}
 .gridEmpty{text-align:center;color:var(--text-muted)}
+/* UI audit S05 (30 Nov 2026): filter chips, the density switch and compact rows. */
+.gridBar:focus{outline:none}.gridBar:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.filterChip{max-width:min(360px,100%)}.filterChip>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.densityBtn{margin-left:auto;background:var(--surface);color:var(--text-muted)}.densityBtn[aria-pressed=true]{background:var(--accent-surface);color:var(--link)}
+.gridBar .chip:focus-visible{outline:3px solid var(--focus);outline-offset:1px}
+.gridBox[data-density=compact] .table th,.gridBox[data-density=compact] .table td{padding-top:var(--space-1);padding-bottom:var(--space-1)}
+.gridBox[data-density=compact] .table .selCol{padding-left:var(--space-3);padding-right:var(--space-3)}
+.gridBox[data-density=compact] .table{--sel-w:calc(var(--space-3) * 2 + 20px)}
 .gridStatus{display:flex;flex-wrap:wrap;gap:var(--space-2) var(--space-4);font-size:var(--fs-xs);color:var(--text);min-height:1em}
 .gridStatus:empty{display:none}
 .gridTotal{font-variant-numeric:tabular-nums}
