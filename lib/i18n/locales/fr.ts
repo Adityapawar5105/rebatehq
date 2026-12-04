@@ -1261,6 +1261,10 @@ export const fr: Catalog = {
   "quotes.submit": "Envoyer le devis",
   "quotes.submitted": "Devis envoyé.",
   "quotes.exceptionRequested": "Exception demandée. Un approbateur décidera.",
+  // UI audit batch 5 (30 Nov 2026): Price Check into a quote.
+  "quotes.startFromCheck": "Commencer un devis avec cet article",
+  "quotes.startNeedsCustomer": "Choisissez un client ci-dessus pour commencer un devis avec cet article.",
+  "quotes.startedFromCheck": "Brouillon de devis commencé avec {sku}. Ajoutez des lignes ou soumettez-le.",
   // UI audit batch 4 (30 Nov 2026): status and feedback.
   "margin.mathLoading": "Chargement des lignes sources…",
   "quotes.exceptionLocal": "Exception enregistrée sur cet appareil seulement. Le partage est désactivé : aucun approbateur ne l’a reçue. Retirez-la pour modifier les prix, ou demandez au propriétaire d’activer le partage.",

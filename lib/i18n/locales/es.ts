@@ -1261,6 +1261,10 @@ export const es: Catalog = {
   "quotes.submit": "Enviar cotización",
   "quotes.submitted": "Cotización enviada.",
   "quotes.exceptionRequested": "Excepción solicitada. Un aprobador decidirá.",
+  // UI audit batch 5 (30 Nov 2026): Price Check into a quote.
+  "quotes.startFromCheck": "Iniciar cotización con este artículo",
+  "quotes.startNeedsCustomer": "Elija un cliente arriba para iniciar una cotización con este artículo.",
+  "quotes.startedFromCheck": "Borrador de cotización iniciado con {sku}. Agregue más líneas o envíelo.",
   // UI audit batch 4 (30 Nov 2026): status and feedback.
   "margin.mathLoading": "Cargando las filas de origen…",
   "quotes.exceptionLocal": "Excepción registrada solo en este dispositivo. El uso compartido está desactivado, así que ningún aprobador la ha recibido. Retírela para cambiar los precios o pida a su propietario que active el uso compartido.",

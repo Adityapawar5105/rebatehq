@@ -1262,9 +1262,10 @@ try {
   await page.getByRole('meter',{name:'Price position for '+priceSku}).first().waitFor();await page.getByTestId('credit-signal').getByText('Credit: unknown').waitFor();
   // Phase 8 (21 Nov 2026): the plain answer leads Price Check, and the quote tabs move with the arrow keys.
   await page.getByTestId('price-check-result').getByTestId('quote-answer').filter({hasText:'Below target: allowed, will be flagged'}).waitFor();
-  await page.getByTestId('quotes-tab-new').click();await page.getByTestId('quotes-tab-new').and(page.locator('[aria-current="page"]')).waitFor();
-  await page.getByTestId('quote-customer').fill('E-CUSTOMER');await page.getByTestId('quote-customer').press('Enter');
-  await page.getByTestId('quote').waitFor();await page.getByTestId('add-sku').fill(priceSku);await page.getByTestId('add-sku').press('Enter');
+  // UI audit S04 (30 Nov 2026): the check starts the quote with the same customer, item and quantity, and the
+  // sidebar follows to the Quote page.
+  await page.getByTestId('check-start-quote').click();await page.getByTestId('quotes-tab-new').and(page.locator('[aria-current="page"]')).waitFor();
+  await page.getByTestId('quote').waitFor();
   await page.getByTestId('price-1').waitFor();await page.getByTestId('price-1').fill('90.00');await page.getByRole('button',{name:'Update prices',exact:true}).click();
   await page.locator('[data-testid="quote"] tr[data-zone="red"]').waitFor();await page.getByText('A line is below its floor price.',{exact:false}).waitFor();
   await page.getByTestId('quote').getByTestId('quote-answer').filter({hasText:'Below floor: needs approval'}).waitFor();

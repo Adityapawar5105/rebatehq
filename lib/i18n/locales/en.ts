@@ -2298,6 +2298,10 @@ const patches = {
   "quotes.submit": "Submit quote",
   "quotes.submitted": "Quote submitted.",
   "quotes.exceptionRequested": "Exception requested. An approver will decide.",
+  // UI audit batch 5 (30 Nov 2026): Price Check into a quote.
+  "quotes.startFromCheck": "Start quote with this item",
+  "quotes.startNeedsCustomer": "Pick a customer above to start a quote with this item.",
+  "quotes.startedFromCheck": "Draft quote started with {sku}. Add more lines or submit it.",
   // UI audit batch 4 (30 Nov 2026): status and feedback.
   "margin.mathLoading": "Loading the source rows…",
   "quotes.exceptionLocal": "Exception recorded on this device only. Sharing is off, so no approver has received it. Withdraw it to change the prices, or ask your Owner to turn on sharing.",

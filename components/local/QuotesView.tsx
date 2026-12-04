@@ -196,6 +196,14 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
         <p>{t("quotes.bookPrice", { price: money(point.bookCents), source: t(SOURCE[point.source]) })}</p>
         {point.customerId && <div className={styles.row}><span>{t("quotes.customerTier", { name: point.customerName || point.customerId, tier: point.tier || t("quotes.none") })}</span><Credit credit={point.credit}/></div>}
         <Thermometer value={point.bookCents} floor={point.floorCents} target={point.targetCents} start={point.startCents} label={t("quotes.meterLabel", { sku: point.productId })}/>
+        {/* UI audit S04 (30 Nov 2026): carry the check into a draft instead of typing the customer and item again. */}
+        <div className={styles.row}>{point.customerId
+          ? <Button variant="primary" icon="quote" disabled={busy} data-testid="check-start-quote" onClick={() => void operation(async () => {
+              const draft = await client.call("quoteCreate", { customerId: point.customerId! });
+              show(await client.call("quoteLines", { id: draft.id, lines: [{ productId: point.productId, quantity: check.quantity.trim() || "1", unitCents: null }] }));
+              setCustomer(point.customerId!); setNote(msg("quotes.startedFromCheck", { sku: point.productId })); setTab("new");
+            })}>{t("quotes.startFromCheck")}</Button>
+          : <p className={styles.muted} data-testid="check-start-hint">{t("quotes.startNeedsCustomer")}</p>}</div>
       </div>}
     </Card>}
 
