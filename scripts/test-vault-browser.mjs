@@ -235,7 +235,7 @@ async function simUi(){
   {name:'synthetic-items.csv',mimeType:'text/csv',buffer:Buffer.from('product_id,description,category,uom,current_cost,list_price\n'+sku+',Synthetic valve,Valves,EA,60.00,100.00\n')},
   {name:'synthetic-sales.csv',mimeType:'text/csv',buffer:Buffer.from('line_id,product_id,customer_id,sale_date,quantity,list_amount,discount_amount,freight_amount,rebate_amount,cost_amount\n1,'+sku+','+customer+',2026-03-01,4,400.00,0,0,0,240.00\n2,'+sku+','+customer+',2026-04-10,1,100.00,10.00,0,0,60.00\n')}]);
  await page.getByRole('button',{name:'Confirm and import locally',exact:true}).click();await page.getByRole('heading',{name:'Batch report'}).waitFor({state:'detached'});
- await page.locator('nav a[href="#vendors"]').click();await page.getByTestId('vendor-tab-sim').click();await page.getByTestId('sim-run').waitFor({timeout:60000});
+ await openSub('vendors-review');await page.getByTestId('vendor-sim-link').getByRole('link').click();await page.getByTestId('ops-tab-sim').and(page.locator('[aria-current="page"]')).waitFor();await page.getByTestId('sim-run').waitFor({timeout:60000}); // UI audit S08: Vendor review links to the simulator on Pricing
  await page.getByTestId('sim-from').fill('2026-03');await page.getByTestId('sim-to').fill('2026-04');await page.getByTestId('sim-pct').fill('10');await page.getByTestId('sim-run').click();
  // +10% price: line 1 list 400.00→440.00 (margin 160.00→200.00); line 2 list 100.00→110.00, discount 10.00→11.00 (margin 30.00→39.00). Change +49.00 CAD.
  const change=page.getByTestId('sim-margin-change');await change.waitFor({timeout:60000});
@@ -244,7 +244,7 @@ async function simUi(){
  await page.getByTestId('sim-dim').selectOption('month');const grid=page.getByTestId('sim-grid');await grid.locator('tbody tr').filter({hasText:'2026-04'}).waitFor();assert.equal(await grid.locator('tbody tr').count(),2);
  await grid.getByTestId('grid-select-all').check();const total=grid.getByTestId('grid-total-margin_change');await total.waitFor();assert.equal(await total.getAttribute('data-sum'),'4900');assert.ok((await total.innerText()).includes('CA$49.00'),'Breakdown total lost its currency');
  // The run survives a tab switch while the data is unchanged.
- await page.getByTestId('vendor-tab-ppv').click();await page.getByTestId('vendor-tab-sim').click();await change.waitFor();assert.equal(await change.getAttribute('data-value'),'4900');assert.equal(await page.getByTestId('sim-pct').inputValue(),'10','The restored run lost its changes');
+ await openSub('vendors-ppv');await page.evaluate(()=>{location.hash='#vendors-sim';});await page.waitForFunction(()=>location.hash==='#pricing-simulator');await change.waitFor(); // the old address follows the moveassert.equal(await change.getAttribute('data-value'),'4900');assert.equal(await page.getByTestId('sim-pct').inputValue(),'10','The restored run lost its changes');
  // Roadmap 15.7: save this run, run +5%, save it, and compare both side by side (+5%: margin 190.00 + 24.50 = 214.50).
  await page.getByTestId('sim-save-name').fill('Plus 10');await page.getByTestId('sim-save-button').click();await page.getByTestId('sim-saved-run').first().waitFor();
  await grid.locator('tbody tr').first().waitFor();
@@ -254,7 +254,7 @@ async function simUi(){
  const compared=page.getByTestId('sim-compare-margin');await compared.waitFor();const comparedText=await compared.innerText();
  assert.ok(comparedText.includes('CA$239.00')&&comparedText.includes('CA$214.50'),'Saved runs do not compare: '+comparedText);assert.equal(await page.getByTestId('sim-saved-stale').count(),0,'A run on unchanged data is marked stale');
  await page.setViewportSize({width:375,height:812});await page.waitForTimeout(400);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Simulator overflows a phone');await page.screenshot({path:'test-results/simulator-'+channel+'.png',fullPage:true});await page.setViewportSize({width:1280,height:800});
- await openSub('settings-team');await page.getByLabel('Preview as').selectOption('accountant');await page.getByTestId('preview-banner').waitFor();await page.locator('nav a[href="#vendors"]').click();await page.getByTestId('vendor-tab-review').waitFor();assert.equal(await page.getByTestId('vendor-tab-sim').count(),0,'An Accountant sees the simulator');
+ await openSub('settings-team');await page.getByLabel('Preview as').selectOption('accountant');await page.getByTestId('preview-banner').waitFor();await page.locator('nav a[href="#vendors"]').click();await page.getByTestId('vendor-tab-review').waitFor();assert.equal(await page.getByTestId('vendor-sim-link').count(),0,'An Accountant is offered the simulator');await page.evaluate(()=>{location.hash='#pricing-simulator';});await page.waitForTimeout(600);assert.equal(await page.getByTestId('sim-run').count(),0,'An Accountant opens the simulator');
  await page.locator('nav a[href="#settings"]').click();await page.getByRole('button',{name:'Return to my own view'}).click();
  results.checks.simUi={currency:'CAD',marginChange:true,scenarioMargin:true,breakdownTotals:true,keptAcrossTabs:true,savedRunsCompared:true,phone375:true,nonPricingHidden:true,privacyMarkers:true};
  }catch(error){console.error('Simulator UI diagnostics:',JSON.stringify(await diagnose()));throw error;}finally{await context.close();context=savedContext;page=savedPage;dataPlaneActive=active;}
@@ -626,7 +626,7 @@ async function winLossUi(){
  await page.getByTestId('winloss-grid').locator('tbody tr[data-key="competitor"]').waitFor();
  await page.setViewportSize({width:375,height:812});await page.waitForTimeout(300);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Win/loss overflows a phone');await page.screenshot({path:'test-results/winloss-'+channel+'.png',fullPage:true});await page.setViewportSize({width:1280,height:800});
  // The audit pack: a ZIP whose verification.json says the chain is valid, with a PDF cover page.
- await page.locator('nav a[href="#reports"]').click();const packEvent=page.waitForEvent('download');await page.getByTestId('audit-pack').click();const pack=await packEvent;
+ await openSub('reports-audit');const packEvent=page.waitForEvent('download');await page.getByTestId('audit-pack').click();const pack=await packEvent;
  assert.ok(pack.suggestedFilename().endsWith('.zip'));const zip=await JSZip.loadAsync(await readFile(await pack.path()));const verification=JSON.parse(await zip.file('verification.json').async('string'));
  assert.ok(verification.chain_valid===true&&Number(verification.entries)>0&&verification.files.length===8,'The audit pack does not verify');assert.ok((await zip.file('cover.pdf').async('string')).startsWith('%PDF-1.4'));
  assert.ok(!(await Promise.all(Object.values(zip.files).map(x=>x.async('string')))).join('').includes('Lost on price '+marker),'The audit pack carries a win/loss note');
@@ -717,7 +717,7 @@ async function benchUi(){
   {name:'bench-items.csv',mimeType:'text/csv',buffer:Buffer.from('product_id,description,category,uom,current_cost,list_price\n'+w+',Synthetic wire,'+wire+',EA,60.00,100.00\n'+p+',Synthetic pipe,'+pipe+',EA,30.00,50.00\n')},
   {name:'bench-customers.csv',mimeType:'text/csv',buffer:Buffer.from('customer_id,name,tier\n'+Array.from({length:24},(_,i)=>marker+'-BC'+(i+1)+',Synthetic '+(i+1)+',T1').join('\n')+'\n')},
   {name:'bench-sales.csv',mimeType:'text/csv',buffer:Buffer.from(lines.join('\n')+'\n')}],'245');
- await page.locator('nav a[href="#reports"]').click();await page.getByTestId('benchmarks').waitFor({timeout:60000});
+ await openSub('reports-benchmarks');await page.getByTestId('benchmarks').waitFor({timeout:60000});
  await page.getByTestId('bench-family-'+wire).selectOption('electrical');await page.getByTestId('bench-family-'+pipe).selectOption('plumbing');await page.getByTestId('bench-map-save').click();
  await page.getByTestId('bench-families').locator('tbody tr[data-included="yes"]').waitFor({timeout:60000});
  const expected={v:1,quarter,sizeBand:'S1',rows:[{family:'electrical',metric:'pocket_margin',band:29},{family:'electrical',metric:'discount_rate',band:10},{family:'electrical',metric:'rebate_rate',band:2},{family:'electrical',metric:'freight_rate',band:3}]};
@@ -769,7 +769,7 @@ async function reportsUi(){
  await page.getByTestId('scorecard-consent').check();await page.getByTestId('scorecard-view').locator('option[value=mine]').waitFor({state:'attached'});await page.getByTestId('scorecard-view').selectOption('mine');await page.getByTestId('scorecard-points').filter({hasText:/^2$/}).waitFor();await page.getByTestId('scorecard-consent').uncheck();await until(async()=>await page.getByTestId('scorecard-view').inputValue()==='team','Opt-out did not return to team aggregate');
  await page.getByTestId('preview-banner').getByRole('button',{name:'Return to my own view'}).click();await page.getByTestId('preview-banner').waitFor({state:'detached'});await page.locator('nav a[href="#reports"]').click();
  for(const theme of ['light','dark','contrast']){await page.evaluate(v=>document.documentElement.dataset.theme=v,theme);await page.setViewportSize({width:375,height:812});for(const hash of ['review','roi','scorecard']){await page.evaluate(v=>location.hash='#reports-'+v,hash);await page.getByTestId(hash==='review'?'cadence-pack':hash==='roi'?'roi-v2':'scorecard').waitFor();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Reports overflow phone');}await page.screenshot({path:'test-results/reports-'+channel+'-'+theme+'.png',fullPage:true});}
- await page.setViewportSize({width:1280,height:800});await page.evaluate(()=>localStorage.setItem('rebatehq.locale','pseudo'));await page.reload();await page.locator('form input[type="password"]').fill(secret);await page.locator('form:has(input[type="password"]) button[type="submit"]').click();await page.getByTestId('line-count').waitFor();for(const hash of ['review','roi','scorecard']){await page.evaluate(v=>location.hash='#reports-'+v,hash);await page.getByText(/⟦/).first().waitFor();}await page.getByTestId('language').first().selectOption('en');await page.evaluate(()=>location.hash='#reports-review');await page.getByTestId('cadence-last-checked').filter({hasText:'Last checked:'}).waitFor();assert.equal(await page.getByTestId('cadence-prepare').count(),0,'Reload retained a stale report');
+ await page.setViewportSize({width:1280,height:800});await page.evaluate(()=>localStorage.setItem('rebatehq.locale','pseudo'));await page.reload();await page.locator('form input[type="password"]').fill(secret);await page.locator('form:has(input[type="password"]) button[type="submit"]').click();await page.getByTestId('line-count').waitFor();for(const hash of ['review','roi','scorecard']){await page.evaluate(v=>location.hash='#reports-'+v,hash);await page.getByText(/⟦/).first().waitFor();}await page.evaluate(()=>{location.hash='#settings-general';});await page.getByTestId('language').first().selectOption('en');await page.evaluate(()=>location.hash='#reports-review');await page.getByTestId('cadence-last-checked').filter({hasText:'Last checked:'}).waitFor();assert.equal(await page.getByTestId('cadence-prepare').count(),0,'Reload retained a stale report');
  results.checks.reportsUi={currency:'CAD',monthly:true,weeklyHealth:true,pdfLanguages:['en','es','fr'],retainedDownload:true,scorecardPoints:true,workerGridTotals:true,teamDefault:true,selfOptIn:true,repPrivateTabsHidden:true,phoneThemes:true,pseudoLocale:true,lastCheckedSurvivesReload:true,privacyMarkers:true};
  }catch(error){console.error('Reports UI diagnostics:',JSON.stringify(await diagnose()));throw error;}finally{await context.close();context=savedContext;page=savedPage;dataPlaneActive=active;}
 }
@@ -1345,10 +1345,10 @@ try {
   // the navigation drawer and closes it again.
   const overflowed=[];
   for(const theme of ['light','dark']){
-    await page.getByTestId('theme').first().selectOption(theme);
+    await page.evaluate(()=>{location.hash='#settings-general';});await page.getByTestId('theme').first().selectOption(theme);
     for(const size of [{width:1366,height:768},{width:375,height:812}]){
       await page.setViewportSize(size);
-      for(const hash of ['#home','#data-hub','#margin','#margin-health','#margin-bridge','#pricing','#pricing-planner','#pricing-versions','#pricing-exceptions','#pricing-expiry','#quotes','#rebates','#vendors','#vendors-ppv','#vendors-sim','#reports','#settings','#data-hub-fix','#data-hub-cleanup','#data-hub-records','#settings-security','#settings-team']){
+      for(const hash of ['#home','#data-hub','#margin','#margin-health','#margin-bridge','#pricing','#pricing-planner','#pricing-versions','#pricing-exceptions','#pricing-expiry','#quotes','#rebates','#vendors','#vendors-ppv','#vendors-dead','#pricing-simulator','#reports','#reports-leak','#reports-audit','#reports-benchmarks','#settings','#data-hub-fix','#data-hub-cleanup','#data-hub-records','#settings-security','#settings-team']){
         await page.evaluate(h=>{location.hash=h;},hash);await page.waitForTimeout(300);await page.waitForFunction(()=>!document.querySelector('main [aria-busy="true"]'),null,{timeout:60000});if(hash==='#pricing-versions'&&theme==='dark'&&size.width===375)await opsShot('versions-dark-mobile');
         if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1))overflowed.push(`${hash} ${theme} ${size.width}px`);
       }
@@ -1366,7 +1366,7 @@ try {
   await page.getByRole('button',{name:'Open menu',exact:true}).click();await page.locator('nav a[href="#pricing"]').click();
   await page.getByTestId('breadcrumb').filter({hasText:'Pricing'}).waitFor();assert.equal(await page.getByRole('button',{name:'Close menu',exact:true}).count(),0,'The phone menu did not close after navigating');
   assert.equal(await page.title(),'Rules and previews · RebateHQ','The browser tab does not name the page (UI audit S11)');
-  await page.setViewportSize({width:1365,height:900});await page.getByTestId('theme').first().selectOption('system');
+  await page.setViewportSize({width:1365,height:900});await page.evaluate(()=>{location.hash='#settings-general';});await page.getByTestId('theme').first().selectOption('system');
   assert.deepEqual(overflowed,[],'Sections overflow horizontally');
   results.checks.uiLayout={noOverflow:['1366px','375px'],themes:['light','dark'],phoneDrawer:true,drawerIsModal:true};
 
@@ -1404,22 +1404,22 @@ try {
   }
   assert.deepEqual(pseudoFindings,{},'Untranslated text in the pseudo-locale:\n'+JSON.stringify(pseudoFindings,null,1));
   // Switch to French with the language picker: navigation, headings and the generated PDF follow.
-  await page.getByTestId('language').first().selectOption('fr');
+  await page.evaluate(()=>{location.hash='#settings-general';});await page.getByTestId('language').first().selectOption('fr');
   await page.locator('nav a[href="#home"]').filter({hasText:'Accueil'}).waitFor();
   assert.equal(await page.evaluate(()=>document.documentElement.lang),'fr');
-  await page.locator('nav a[href="#reports"]').click();await page.getByRole('heading',{name:'Rapport des fuites de marge'}).waitFor();
+  await openSub('reports-leak');await page.getByRole('heading',{name:'Rapport des fuites de marge'}).waitFor();
   const [frPdf]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Télécharger le rapport des fuites (PDF)'}).click()]);
   const frBytes=(await readFile(await frPdf.path())).toString('latin1');
   assert.ok(frBytes.includes('Rapport des fuites de marge')&&!frBytes.includes('Margin Leak Report'),'The Leak Report PDF did not follow the chosen language');
   assert.ok(/\\351/.test(frBytes),'French accents were not encoded in the PDF');
   await page.locator('nav a[href="#data-hub"]').click();await page.getByRole('heading',{name:"Studio d'importation"}).waitFor();
   // Spanish and Canadian French both switch the same screen.
-  await page.getByTestId('language').first().selectOption('es');await page.getByRole('heading',{name:'Estudio de importación'}).waitFor();
-  await page.getByTestId('language').first().selectOption('fr-CA');await page.getByRole('heading',{name:"Studio d'importation"}).waitFor();
-  await page.getByTestId('language').first().selectOption('en');await page.getByRole('heading',{name:'Import Studio'}).waitFor();
+  await page.evaluate(()=>{location.hash='#settings-general';});await page.getByTestId('language').first().selectOption('es');await page.locator('nav a[href="#data-hub"]').click();await page.getByRole('heading',{name:'Estudio de importación'}).waitFor();
+  await page.evaluate(()=>{location.hash='#settings-general';});await page.getByTestId('language').first().selectOption('fr-CA');await page.locator('nav a[href="#data-hub"]').click();await page.getByRole('heading',{name:"Studio d'importation"}).waitFor();
+  await page.evaluate(()=>{location.hash='#settings-general';});await page.getByTestId('language').first().selectOption('en');await page.locator('nav a[href="#data-hub"]').click();await page.getByRole('heading',{name:'Import Studio'}).waitFor();
   // Themes: the picker sets data-theme and the tokens change the rendered colours.
   const bg=()=>page.evaluate(()=>getComputedStyle(document.querySelector('header')).backgroundColor);
-  const light=await bg();await page.getByTestId('theme').first().selectOption('dark');
+  await page.evaluate(()=>{location.hash='#settings-general';});const light=await bg();await page.getByTestId('theme').first().selectOption('dark');
   assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'dark');assert.notEqual(await bg(),light,'The dark theme did not change the background');
   await page.getByTestId('theme').first().selectOption('contrast');assert.equal(await bg(),'rgb(255, 255, 255)','The high-contrast theme background is not white');
   await page.getByTestId('theme').first().selectOption('system');assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme??null),null);

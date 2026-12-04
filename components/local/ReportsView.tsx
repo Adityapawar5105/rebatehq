@@ -14,11 +14,10 @@ import {businessToday,yearStart} from '@/lib/vault/today';
 type Props={client:VaultClient;caps:Cap[];tier?:Tier;busy:boolean;version:string;operation:(f:()=>Promise<void>)=>Promise<void>;refresh:()=>Promise<void>};
 /** "#reports-roi-<kind>" (the command palette) opens that ROI tab. */
 const roiKindFromHash=():RoiKind=>{const k=typeof location==='undefined'?'':location.hash.replace('#reports-roi-','');return k==='runs'||k==='recoveries'?k:'findings';};
-export function ReportsView(p:Props){
- const [tab,setTab]=useState('review');const cost=p.caps.includes('cost'),quote=p.caps.includes('quote');
- useEffect(()=>{const change=()=>{const id=location.hash.replace('#reports-','').split('-')[0];setTab(['review','roi','scorecard'].includes(id)?id:'review');};change();window.addEventListener('hashchange',change);return()=>window.removeEventListener('hashchange',change);},[]);
- const tabs=[...(cost?[{id:'review',label:t('cadence.reviewTab'),href:'#reports-review'},{id:'roi',label:t('cadence.roiTab'),href:'#reports-roi'}]:[]),...(quote?[{id:'scorecard',label:t('cadence.scoreTab'),href:'#reports-scorecard'}]:[])];if(!tabs.length)return null;const active=tabs.some(i=>i.id===tab)?tab:tabs[0].id;
- return <>{active==='review'?<PackView {...p}/>:active==='roi'?<RoiView {...p}/>:<ScoreView {...p}/>}</>;
+/** UI audit S01 (4 Dec 2026): VaultApp picks the Reports page from the sidebar; this renders the three report pages. */
+export function ReportsView({page,...p}:Props&{page:string}){
+ const cost=p.caps.includes('cost'),quote=p.caps.includes('quote');
+ return <>{page==='reports-review'&&cost?<PackView {...p}/>:page==='reports-roi'&&cost?<RoiView {...p}/>:page==='reports-scorecard'&&quote?<ScoreView {...p}/>:null}</>;
 }
 function PackView({client,tier,busy,version,operation,refresh}:Props){
  const [state,setState]=useState<Results['reportState']>(),[kind,setKind]=useState<PackKind>('monthly'),[month,setMonth]=useState(''),[failed,setFailed]=useState(false),[file,setFile]=useState<{id:string;url:string;name:string;done?:boolean}>();

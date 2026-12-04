@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { AppContext } from "@/lib/context";
 import { TenantSwitcher } from "@/components/TenantSwitcher";
-import { Preferences } from "@/components/Preferences";
+
 import { AccountShell, type AccountNavItem } from "@/components/AccountShell";
 import { Badge } from "@/components/ui/ui";
 import { serverT } from "@/lib/i18n/server";
@@ -19,7 +19,7 @@ export async function AppFrame({ context, children }: { context: AppContext; chi
   ] }];
   return <AccountShell workspace={context.tenantName} email={context.email} nav={nav}
     text={{ brand: t("app.name"), brandMark: t("shell.brandMark"), sidebar: t("shell.sidebar"), mainNav: t("shell.mainNav"), menu: t("shell.menu"), closeMenu: t("shell.closeMenu"), signOut: t("shell.signOut") }}
-    tools={<><Badge tone="info">{role}</Badge><Preferences className="prefs"/></>}
+    tools={<Badge tone="info">{role}</Badge>}
     footer={<>
       <TenantSwitcher tenants={context.memberships} selected={context.tenantId} />
       {context.impersonated && <form action="/api/dev/impersonate/stop" method="post"><button type="submit">{t("frame.stopImpersonating")}</button></form>}

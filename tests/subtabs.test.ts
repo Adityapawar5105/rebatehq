@@ -3,7 +3,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { SUBTABS, matches, pageOfAnchor, pageOfHash, sectionOfHash, sectionPages, visibleSubTabs } from "../components/local/subtabs";
+import { MOVED, SUBTABS, matches, pageOfAnchor, pageOfHash, primarySection, sectionOfHash, sectionPages, visibleSubTabs } from "../components/local/subtabs";
+import { capsFor } from "../lib/roles/access";
 import { en } from "../lib/i18n/locales/en";
 
 const VIEW: Record<string, string> = {
@@ -12,6 +13,7 @@ const VIEW: Record<string, string> = {
   // Data Hub and Settings pages are chosen in the shell itself.
   "Data Hub": "components/local/VaultApp.tsx", Settings: "components/local/VaultApp.tsx",
 };
+const shell = readFileSync("components/local/VaultApp.tsx", "utf8");
 const allUi = readdirSync("components/local").filter(f => f.endsWith(".tsx")).map(f => readFileSync("components/local/" + f, "utf8")).join("\n");
 
 test("every tab hash opens a tab its view knows", () => {
@@ -19,7 +21,7 @@ test("every tab hash opens a tab its view knows", () => {
     const src = readFileSync(VIEW[s.section], "utf8"), tab = s.hash!.split("-").pop()!; // "reports-roi-runs" is the ROI view's "runs"
     assert.ok(s.label in en, `${s.hash}: unknown label ${s.label}`);
     // The label is the sidebar link's text (23 Nov 2026); the view no longer draws its own tab row.
-    const known = src.includes(`'${tab}'`) || src.includes(`"${tab}"`) || src.includes(`#${s.hash}`) || src.includes(`"${s.hash}"`) || ["waterfall", "customer", "review", "rules"].includes(tab);
+    const known = src.includes(`'${tab}'`) || src.includes(`"${tab}"`) || src.includes(`#${s.hash}`) || src.includes(`"${s.hash}"`) || ["waterfall", "customer", "review", "rules"].includes(tab) || shell.includes(`"${s.hash}"`);
     assert.ok(known, `${s.hash}: ${VIEW[s.section]} does not handle "${tab}"`);
   }
 });
@@ -68,8 +70,8 @@ test("every hash in the app and the browser gate resolves to its section and sub
     ["#pricing", "Pricing", "pricing-rules"], ["#pricing-rules", "Pricing", "pricing-rules"], ["#pricing-versions", "Pricing", "pricing-versions"], ["#pricing-planner", "Pricing", "pricing-planner"], ["#pricing-exceptions", "Pricing", "pricing-exceptions"], ["#pricing-expiry", "Pricing", "pricing-expiry"],
     ["#quotes", "Quotes", "quotes-check"], ["#quotes-new", "Quotes", "quotes-new"], ["#quotes-open-Q%2D1", "Quotes", "quotes-new"], ["#quotes-check-product-SKU-1", "Quotes", "quotes-check"], ["#quotes-history", "Quotes", "quotes-history"],
     ["#rebates", "Rebates & Contracts", "rebates-customer"], ["#rebates-purchases", "Rebates & Contracts", "rebates-purchases"], ["#rebates-claims", "Rebates & Contracts", "rebates-claims"],
-    ["#vendors", "Vendors", "vendors-review"], ["#vendors-ppv", "Vendors", "vendors-ppv"], ["#vendors-sim", "Vendors", "vendors-sim"], ["#vendors-index", "Vendors", "vendors-index"], ["#vendors-dead", "Vendors", "vendors-dead"],
-    ["#reports", "Reports", "reports-review"], ["#reports-review", "Reports", "reports-review"], ["#reports-roi", "Reports", "reports-roi"], ["#reports-roi-runs", "Reports", "reports-roi"], ["#reports-scorecard", "Reports", "reports-scorecard"],
+    ["#vendors", "Vendors", "vendors-review"], ["#vendors-ppv", "Vendors", "vendors-ppv"], ["#vendors-index", "Vendors", "vendors-index"], ["#vendors-dead", "Vendors", "vendors-dead"], ["#pricing-simulator", "Pricing", "pricing-simulator"],
+    ["#reports", "Reports", "reports-review"], ["#reports-review", "Reports", "reports-review"], ["#reports-leak", "Reports", "reports-leak"], ["#reports-roi", "Reports", "reports-roi"], ["#reports-roi-runs", "Reports", "reports-roi"], ["#reports-scorecard", "Reports", "reports-scorecard"], ["#reports-audit", "Reports", "reports-audit"], ["#reports-benchmarks", "Reports", "reports-benchmarks"],
     ["#settings", "Settings", "settings-general"], ["#settings-security", "Settings", "settings-security"], ["#settings-team", "Settings", "settings-team"],
     ["#nowhere", null, null], ["", null, null],
   ];
@@ -81,7 +83,9 @@ test("every hash in the app and the browser gate resolves to its section and sub
 
 test("the sidebar lists only pages, follows role and tier, and a one-page section has no sub-list", () => {
   const owner = sectionPages("Reports", { caps: ["cost", "quote", "audit"] as never, tier: "scale" });
-  assert.deepEqual(owner.map(p => p.hash), ["reports-review", "reports-roi", "reports-scorecard"], "ROI sub-views and the Reports cards stay out of the sidebar");
+  // UI audit S01 (4 Dec 2026): one page per report task; the ROI sub-views stay out of the sidebar.
+  assert.deepEqual(owner.map(p => p.hash), ["reports-review", "reports-leak", "reports-roi", "reports-scorecard", "reports-audit", "reports-benchmarks"]);
+  assert.deepEqual(sectionPages("Reports", { caps: ["cost", "quote", "audit"] as never, tier: "starter" }).map(p => p.hash), ["reports-review", "reports-leak", "reports-roi", "reports-scorecard", "reports-audit"], "Starter has no benchmarks");
   const rep = (s: string) => sectionPages(s as never, { caps: ["view", "guards", "collaborate", "rebates", "quote"] as never, tier: "scale" }).map(p => p.hash);
   assert.deepEqual(rep("Quotes"), ["quotes-check", "quotes-new", "quotes-history", "quotes-winloss"]);
   assert.deepEqual(rep("Pricing"), ["pricing-rules"]);
@@ -100,6 +104,25 @@ test("every heading sits on a page that exists, so an old link to it switches pa
     assert.equal(sectionOfHash(page!), s.section, `${s.anchor} is on another section's page`);
   }
   // The old tab rows' test ids now live on the sidebar links, which the browser gate clicks.
-  for (const id of ["ops-tab-health", "ops-tab-margin-bridge", "ops-tab-grid", "ops-tab-expiry", "vendor-tab-ppv", "vendor-tab-sim", "supplier-tab-claims", "supplier-tab-purchases", "supplier-tab-progress"])
+  for (const id of ["ops-tab-health", "ops-tab-margin-bridge", "ops-tab-grid", "ops-tab-expiry", "vendor-tab-ppv", "ops-tab-sim", "reports-tab-leak", "reports-tab-audit", "supplier-tab-claims", "supplier-tab-purchases", "supplier-tab-progress"])
     assert.ok(SUBTABS.some(s => s.testId === id), `no sidebar link has test id ${id}`);
+});
+
+test("UI audit S08: the simulator is a Pricing page, old links follow it, and Vendors groups supplier cost apart from inventory (4 Dec 2026)", () => {
+  const owner = { caps: ["cost", "pricing", "data", "quote"] as never, tier: "scale" as const };
+  assert.ok(sectionPages("Pricing", owner).some(p => p.hash === "pricing-simulator"));
+  assert.ok(!sectionPages("Vendors", owner).some(p => p.hash.includes("sim")));
+  assert.deepEqual(sectionPages("Pricing", { caps: ["cost"] as never, tier: "scale" }).map(p => p.hash), ["pricing-rules"], "the simulator needs the pricing capability");
+  for (const [from, to] of Object.entries(MOVED)) { assert.notEqual(sectionOfHash(from), sectionOfHash(to)); assert.ok(SUBTABS.some(s => s.hash === to), `${from} moves to a page that does not exist`); }
+  const vendors = sectionPages("Vendors", owner);
+  assert.deepEqual(vendors.map(p => p.group ?? null), ["nav.group.supplierCost", null, null, "nav.group.inventory"]);
+  for (const p of vendors) if (p.group) assert.ok(p.group in en);
+});
+
+test("UI audit L01: a role's main section comes straight after Home (4 Dec 2026)", () => {
+  assert.equal(primarySection(capsFor("sales_rep", false)), "Quotes");
+  assert.equal(primarySection(capsFor("sales_manager", false)), "Quotes");
+  assert.equal(primarySection(capsFor("accountant", false)), "Rebates & Contracts");
+  for (const role of ["owner", "pricing_owner", "pricing_manager", "admin"] as const) assert.equal(primarySection(capsFor(role, false)), null, role);
+  assert.equal(primarySection(capsFor("sales_rep", true)), null, "a rep named Pricing Owner works like a Pricing Owner");
 });
