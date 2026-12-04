@@ -30,9 +30,11 @@ export const frCA: Partial<Catalog> = {
   "page.invite.signInUsingThe": "Connectez-vous avec l'adresse courriel invitée par le propriétaire de l'espace de travail. Le lien est à usage unique et expire après sept jours.",
   "page.users.email": "Courriel",
   "invite.emailAddress": "Adresse courriel",
-  "login.checkYourEmailFor": "Consultez vos courriels : un lien de connexion sécurisé vous a été envoyé. Si vous avez été invité, le lien finalisera votre arrivée dans cet espace de travail.",
   "login.workEmail": "Courriel professionnel",
-  "login.emailVerificationIsRequired": "La vérification du courriel est obligatoire. Nouvelle entreprise? Connectez-vous, puis créez votre espace de travail. Vous rejoignez un collègue? Utilisez l'adresse courriel qu'il a invitée.",
+  // Sign-in sent state and help (UI audit I04, 30 Nov 2026).
+  "login.resent": "Un nouveau lien est en route. Utilisez le courriel le plus récent.",
+  "login.noEmail": "Pas de courriel après quelques minutes? Vérifiez vos indésirables ou écrivez à",
+  "login.help": "Un problème pour vous connecter? Écrivez à",
   "api.login.enterAValidEmail": "Saisissez une adresse courriel valide.",
   "api.invite.enterAValidEmail": "Saisissez une adresse courriel et un rôle valides.",
   "api.invite.inviteEmailDeliveryIs": "L'envoi des invitations par courriel n'est pas encore configuré.",

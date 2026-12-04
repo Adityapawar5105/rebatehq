@@ -80,7 +80,7 @@ try {
   await inviteePage.goto(inviteUrl);
   await inviteePage.getByLabel('Work email').fill(invitee);
   await inviteePage.getByRole('button', { name: 'Email me a sign-in link', exact: true }).click();
-  await inviteePage.getByText('Check your email for a secure sign-in link', { exact: false }).waitFor();
+  await inviteePage.getByRole('heading', { name: 'Check your inbox', exact: true }).waitFor(); // UI audit I04: the sent state
   const link = await emailLink(new URL(process.env.VAULT_MAIL_URL), invitee, new URL(process.env.NEXT_PUBLIC_SUPABASE_URL));
   await inviteePage.goto(link); await inviteePage.waitForURL(u => u.pathname === '/home', { timeout: 60000 });
   const joined = await db.query("SELECT m.role,m.status,(SELECT count(*)::int FROM public.licence_seat s WHERE s.tenant_id=m.tenant_id AND s.user_id=m.user_id) AS seats,(SELECT accepted_at IS NOT NULL FROM public.invite i WHERE i.tenant_id=m.tenant_id AND i.email=m.email) AS accepted FROM public.membership m WHERE m.tenant_id=$1::uuid AND m.email=$2", [owner.tenantId, invitee]);

@@ -57,3 +57,8 @@ table{font-size:var(--fs-sm)}th{font-size:var(--fs-xs);text-transform:none;lette
 /* Checkboxes and radios everywhere (16 Nov 2026, blueprint section 22, item 33): one clear square/round size in the theme accent, never stretched by text-input rules. */
 input[type=checkbox],input[type=radio]{box-sizing:border-box;width:20px;min-width:20px;height:20px;min-height:20px;margin:0;padding:0;accent-color:var(--accent);cursor:pointer;vertical-align:middle;flex:none}
 input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+
+/* Sign-in: the sent state and its actions in one column (UI audit I04); 16 px inputs on phones so the page does not zoom. */
+.login-sent{display:grid;gap:var(--space-3)}.login-sent h2{margin:0;font-size:var(--fs-xl);color:var(--heading)}.login-sent h2:focus{outline:none}.login-sent h2:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.login-actions{display:flex;flex-wrap:wrap;gap:var(--space-2)}button.ghost{background:none;border-color:transparent;color:var(--link)}
+@media(max-width:600px){.input{font-size:16px}}
