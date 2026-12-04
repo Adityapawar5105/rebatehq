@@ -797,7 +797,8 @@ async function suppliersUi(){
  const csv=Buffer.from('line_id,receipt_ref,supplier,product_id,receipt_date,quantity,purchase_amount,entry_kind,uom\n1,PO1,'+supplier+','+sku+',2026-03-31,1,30000.00,receipt,EA\n2,PO2,'+supplier+','+sku+',2026-03-31,1,400.00,return,EA\n3,PO3,'+supplier+','+sku+',2026-03-31,0,100.00,credit_memo,EA\n');
  await page.locator('nav a[href="#data-hub"]').click();await review([{name:'synthetic-po-receipts.csv',mimeType:'text/csv',buffer:csv}]);await page.getByRole('button',{name:'Confirm and import locally',exact:true}).click();await page.getByRole('heading',{name:'Batch report'}).waitFor({state:'detached'});
  await page.locator('nav a[href="#rebates"]').click();await page.getByTestId('supplier-tab-claims').click();const form=page.getByTestId('supplier-form');await form.waitFor();await page.getByTestId('supplier-reference').fill(ref);await page.getByTestId('supplier-supplier').fill(supplier);await page.getByTestId('supplier-program').fill('Synthetic quarterly');await page.getByTestId('supplier-from').fill('2026-01-01');await page.getByTestId('supplier-to').fill('2026-03-31');await page.getByTestId('supplier-due').fill('2026-04-30');await page.getByTestId('supplier-confirm').check();await form.getByRole('button',{name:'Save claim draft',exact:true}).click();const claim=page.getByTestId('supplier-review');await page.getByTestId('supplier-earned').filter({hasText:'CA$590.00'}).waitFor();assert.ok((await claim.innerText()).includes('CA$29,500.00'),'Supplier UI lost CAD spend');
- const checkDownload=async(name,format)=>{await claim.getByRole('button',{name,exact:true}).click();const link=claim.getByRole('link',{name:'Download prepared '+format.toUpperCase(),exact:true});await link.waitFor();await page.waitForTimeout(1500);const wait=page.waitForEvent('download');await link.click();const d=await wait,bytes=await readFile(await d.path());assert.ok(d.suggestedFilename().endsWith('.'+format)&&bytes.length>100,'Empty claim download');if(format==='csv'){const text=bytes.toString('utf8');assert.ok(text.includes('CAD')&&text.includes('590.00')&&text.includes('29500.00'),'Claim CSV lost CAD amounts');assert.ok(!text.includes('notes'),'Claim CSV includes notes');}};
+ const checkDownload=async(name,format)=>{await claim.getByRole('button',{name,exact:true}).click();const link=claim.getByRole('link',{name:'Download prepared '+format.toUpperCase(),exact:true});await link.waitFor();await claim.getByTestId('claim-file-state').waitFor();const wait=page.waitForEvent('download');await link.click();const d=await wait,bytes=await readFile(await d.path());await claim.getByTestId('claim-file-state').filter({hasText:'Downloaded'}).waitFor(); // UI audit S02: first click works, then says it was downloaded
+assert.ok(d.suggestedFilename().endsWith('.'+format)&&bytes.length>100,'Empty claim download');if(format==='csv'){const text=bytes.toString('utf8');assert.ok(text.includes('CAD')&&text.includes('590.00')&&text.includes('29500.00'),'Claim CSV lost CAD amounts');assert.ok(!text.includes('notes'),'Claim CSV includes notes');}};
  // Deliberately expire transient activation: asynchronous export work must not auto-download.
  await page.evaluate(()=>{const original=Worker.prototype.postMessage;Worker.prototype.postMessage=function(message,...args){if(message.action==='supplierClaimExport')setTimeout(()=>original.call(this,message,...args),6500);else original.call(this,message,...args);};});
  await checkDownload('Prepare claim CSV','csv');await claim.getByText('Recorded claimed amount: CA$590.00',{exact:false}).waitFor();await checkDownload('Prepare claim XLSX','xlsx');
@@ -1158,8 +1159,11 @@ try {
   for(const [label,value]of Object.entries({'Rule name':marker+' rule','Rule category':'Privacy category','Cost source (supplier)':'Privacy Mills','Cost rise threshold (%)':'5','Price increase (%)':'4.5'}))await page.getByLabel(label,{exact:true}).fill(value);
   await page.getByRole('button',{name:'Save rule version',exact:true}).click();await page.getByRole('status').filter({hasText:'Rule version saved.'}).waitFor();
   await page.getByRole('button',{name:'Simulate price change',exact:true}).click();await page.getByRole('heading',{name:'Change preview',exact:true}).waitFor();
+  // UI audit S03 (30 Nov 2026): the pricing flow says which stage is current and that a simulation changes no price.
+  await page.locator('[data-testid="pricing-stage-approve"][aria-current="step"]').waitFor();assert.match(await page.getByTestId('pricing-stage-approve-status').innerText(),/^Draft of [\d,]+ changes?, .+, waiting for the Pricing Owner\.$/);
   await page.getByRole('cell',{name:'⚠ Yellow · owner review',exact:true}).waitFor();await page.getByRole('cell',{name:'$104.50',exact:true}).first().waitFor();
   await page.getByRole('button',{name:'Approve as Pricing Owner',exact:true}).click();await page.getByRole('heading',{name:'Export Studio',exact:true}).waitFor();
+  await page.locator('[data-testid="pricing-stage-export"][aria-current="step"]').waitFor();assert.equal(await page.getByTestId('pricing-stage-export-status').innerText(),'Ready to export.');
   const outputs=[];const capture=d=>outputs.push(d);page.on('download',capture);await page.getByRole('button',{name:'Export prices and change log',exact:true}).click();
   await page.getByRole('status').filter({hasText:/unverified until tested on a real import/}).waitFor();assert.equal(outputs.length,2,'Missing ERP export or change log');
   for(const d of outputs){const bytes=await readFile(await d.path());assert.ok(bytes.includes(Buffer.from('104.50')),'Export omitted approved cents');}
@@ -1210,13 +1214,19 @@ try {
   await until(async()=>ordered((await gridColumn(drillGrid,3)).map(intOf),'desc'),'Drill-down did not sort descending');
   await drillGrid.getByTestId('grid-filter-key').click();const panel=page.getByRole('dialog',{name:/^Filter /});await panel.getByRole('list').waitFor();
   await panel.getByRole('button',{name:'Select none',exact:true}).click();await panel.getByRole('list').getByRole('checkbox').nth(1).check();await panel.getByTestId('grid-filter-apply').click();
-  await drillGrid.getByTestId('grid-count').filter({hasText:/^1 of [\d,]+ rows$/}).waitFor();await until(async()=>(await drillGrid.locator('tbody tr').count())===1,'Filter did not narrow the drill-down to one group');
+  await drillGrid.getByTestId('grid-count').filter({hasText:/^1 of [\d,]+ rows$/}).waitFor();
+  // UI audit S05 (30 Nov 2026): the active filter shows as a chip before the rows, and the rows' labels name them.
+  await drillGrid.getByTestId('grid-chip-key').waitFor();assert.ok(/^Remove filter /.test(await drillGrid.getByTestId('grid-chip-key').getAttribute('aria-label')),'The filter chip does not say it removes the filter');await until(async()=>(await drillGrid.locator('tbody tr').count())===1,'Filter did not narrow the drill-down to one group');
   const oneLines=intOf((await gridColumn(drillGrid,3))[0]);await drillGrid.getByTestId('grid-select-all').check();
   const linesTotal=drillGrid.getByTestId('grid-total-lines');await linesTotal.waitFor();assert.equal(await linesTotal.getAttribute('data-sum'),oneLines,'Totals of all matching rows differ from the row');assert.equal(await linesTotal.getAttribute('data-count'),'1');
   await drillGrid.getByRole('button',{name:'Clear filters',exact:true}).click();await drillGrid.getByTestId('grid-count').waitFor({state:'detached'});
   await until(async()=>(await drillGrid.locator('tbody tr').count())>=3,'Drill-down did not reload every group after clearing the filter');const picks=drillGrid.getByTestId('grid-select');await picks.nth(0).click();await drillGrid.getByTestId('grid-status').filter({hasText:'1 row selected'}).waitFor();await picks.nth(2).click({modifiers:['Shift']});
   const pocketCells=(await gridColumn(drillGrid,7)).slice(0,3).map(centsOf),pocketTotal=drillGrid.getByTestId('grid-total-pocket');
   await until(async()=>(await pocketTotal.getAttribute('data-count'))==='3','Shift-click did not select a range of three rows');
+  // UI audit S05: the row checkboxes are one Tab stop; the arrow keys move between them. Density is one switch for every grid.
+  assert.equal(await drillGrid.locator('input[data-testid="grid-select"][tabindex="0"]').count(),1,'More than one row checkbox is in the Tab order');
+  await picks.nth(0).focus();await page.keyboard.press('ArrowDown');assert.equal(await picks.nth(1).evaluate(el=>el===document.activeElement),true,'ArrowDown did not move to the next row checkbox');
+  await drillGrid.getByTestId('grid-density').click();assert.equal(await drillGrid.getAttribute('data-density'),'compact');await drillGrid.getByTestId('grid-density').click();assert.equal(await drillGrid.getAttribute('data-density'),'comfortable');
   assert.equal(await pocketTotal.getAttribute('data-sum'),String(pocketCells.reduce((a,b)=>a+BigInt(b),0n)),'Selection total differs from the selected cells');
   await openSub('data-hub-cleanup');const basisGrid=page.getByTestId('cost-basis-grid');await basisGrid.waitFor({timeout:60000});
   await basisGrid.getByTestId('grid-sort-lines').click();await basisGrid.getByTestId('grid-sort-lines').click();await until(async()=>ordered((await gridColumn(basisGrid,3)).map(intOf),'desc'),'Browser grid did not sort numerically');
@@ -1261,9 +1271,10 @@ try {
   await page.getByRole('meter',{name:'Price position for '+priceSku}).first().waitFor();await page.getByTestId('credit-signal').getByText('Credit: unknown').waitFor();
   // Phase 8 (21 Nov 2026): the plain answer leads Price Check, and the quote tabs move with the arrow keys.
   await page.getByTestId('price-check-result').getByTestId('quote-answer').filter({hasText:'Below target: allowed, will be flagged'}).waitFor();
-  await page.getByTestId('quotes-tab-new').click();await page.getByTestId('quotes-tab-new').and(page.locator('[aria-current="page"]')).waitFor();
-  await page.getByTestId('quote-customer').fill('E-CUSTOMER');await page.getByTestId('quote-customer').press('Enter');
-  await page.getByTestId('quote').waitFor();await page.getByTestId('add-sku').fill(priceSku);await page.getByTestId('add-sku').press('Enter');
+  // UI audit S04 (30 Nov 2026): the check starts the quote with the same customer, item and quantity, and the
+  // sidebar follows to the Quote page.
+  await page.getByTestId('check-start-quote').click();await page.getByTestId('quotes-tab-new').and(page.locator('[aria-current="page"]')).waitFor();
+  await page.getByTestId('quote').waitFor();
   await page.getByTestId('price-1').waitFor();await page.getByTestId('price-1').fill('90.00');await page.getByRole('button',{name:'Update prices',exact:true}).click();
   await page.locator('[data-testid="quote"] tr[data-zone="red"]').waitFor();await page.getByText('A line is below its floor price.',{exact:false}).waitFor();
   await page.getByTestId('quote').getByTestId('quote-answer').filter({hasText:'Below floor: needs approval'}).waitFor();
@@ -1354,6 +1365,7 @@ try {
   await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Open menu',null,{timeout:5000});
   await page.getByRole('button',{name:'Open menu',exact:true}).click();await page.locator('nav a[href="#pricing"]').click();
   await page.getByTestId('breadcrumb').filter({hasText:'Pricing'}).waitFor();assert.equal(await page.getByRole('button',{name:'Close menu',exact:true}).count(),0,'The phone menu did not close after navigating');
+  assert.equal(await page.title(),'Rules and previews · RebateHQ','The browser tab does not name the page (UI audit S11)');
   await page.setViewportSize({width:1365,height:900});await page.getByTestId('theme').first().selectOption('system');
   assert.deepEqual(overflowed,[],'Sections overflow horizontally');
   results.checks.uiLayout={noOverflow:['1366px','375px'],themes:['light','dark'],phoneDrawer:true,drawerIsModal:true};

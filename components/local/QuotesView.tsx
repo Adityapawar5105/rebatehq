@@ -168,7 +168,7 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
     if (dirty) { v = await save(lines); if (!v) return; }
     // A typed price can take a line below its floor: then the reason box appears and nothing is sent yet.
     if (v!.needsApproval && !reason.trim()) { setNote(msg("quotes.reasonNowNeeded")); return; }
-    show(await client.call("quoteSubmit", { id: v!.id, reason: reason.trim() || null })); setNote(msg(v!.needsApproval ? "quotes.exceptionRequested" : "quotes.submitted"));
+    show(await client.call("quoteSubmit", { id: v!.id, reason: reason.trim() || null })); setNote(msg(v!.needsApproval ? (canShare ? "quotes.exceptionRequested" : "quotes.exceptionLocal") : "quotes.submitted"));
   };
   const open = (id: string) => void operation(async () => { show(await client.call("quoteGet", { id })); setTab("new"); });
 
@@ -196,6 +196,14 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
         <p>{t("quotes.bookPrice", { price: money(point.bookCents), source: t(SOURCE[point.source]) })}</p>
         {point.customerId && <div className={styles.row}><span>{t("quotes.customerTier", { name: point.customerName || point.customerId, tier: point.tier || t("quotes.none") })}</span><Credit credit={point.credit}/></div>}
         <Thermometer value={point.bookCents} floor={point.floorCents} target={point.targetCents} start={point.startCents} label={t("quotes.meterLabel", { sku: point.productId })}/>
+        {/* UI audit S04 (30 Nov 2026): carry the check into a draft instead of typing the customer and item again. */}
+        <div className={styles.row}>{point.customerId
+          ? <Button variant="primary" icon="quote" disabled={busy} data-testid="check-start-quote" onClick={() => void operation(async () => {
+              const draft = await client.call("quoteCreate", { customerId: point.customerId! });
+              show(await client.call("quoteLines", { id: draft.id, lines: [{ productId: point.productId, quantity: check.quantity.trim() || "1", unitCents: null }] }));
+              setCustomer(point.customerId!); setNote(msg("quotes.startedFromCheck", { sku: point.productId })); setTab("new");
+            })}>{t("quotes.startFromCheck")}</Button>
+          : <p className={styles.muted} data-testid="check-start-hint">{t("quotes.startNeedsCustomer")}</p>}</div>
       </div>}
     </Card>}
 
@@ -206,7 +214,7 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
       </form></Card>}
 
     {tab === "new" && quote && <Card headingId="quote-heading" data-testid="quote" data-status={quote.status}
-      title={<><span translate="no">{quote.number}</span> <Badge tone={STATUS_TONE[quote.status]} data-testid="quote-status">{t(STATUS[quote.status])}</Badge> <Zone guard={quote.worst}/></>}
+      title={<><span translate="no">{quote.number}</span> <Badge tone={STATUS_TONE[quote.status]} data-testid="quote-status">{t(quote.status === "pending" && !canShare ? "quotes.status.pendingLocal" : STATUS[quote.status])}</Badge> <Zone guard={quote.worst}/></>}
       actions={<>
         {/* S5b: quote numbers are per vault, so the thread is keyed by the quote's id; the label carries the number only (a quote
             thread is sealed under book prices, and a customer's name belongs to the customers pack). */}
@@ -281,6 +289,7 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
           <Field label={t("quotes.quantity")}><input value={add.quantity} inputMode="decimal" onChange={e => setAdd({ ...add, quantity: e.target.value })} maxLength={20}/></Field>
           <Button type="submit" disabled={busy || !add.productId.trim()}>{t("quotes.addLine")}</Button>
         </form>
+        {quote.needsApproval && !canShare && <Notice tone="warn" data-testid="quote-sharing-warning">{t("quotes.sharingOffBefore")}</Notice>}
         {quote.needsApproval && <Field label={t("quotes.reason")}><textarea className={styles.textarea} value={reason} maxLength={500} onChange={e => setReason(e.target.value)} data-testid="exception-reason"/></Field>}
         <Button variant="primary" disabled={busy || !lines.length || (!dirty && quote.needsApproval && !reason.trim())} data-testid="quote-submit" onClick={() => void operation(submit)}>{t(quote.needsApproval ? "quotes.requestException" : "quotes.submit")}</Button>
       </>}

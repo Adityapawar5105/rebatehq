@@ -6,7 +6,7 @@
 // always computed by DuckDB in the worker. Unlike the other components in components/ui, this one owns a
 // few generic labels (sort, filter, select), all message keys.
 import type React from "react";
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { applyQuery, distinctOf, isNumeric, totalsOf, type DistinctValue, type GridMeta, type GridQuery, type GridType, type Totals } from "@/lib/grid/core";
 import { fmt, getLocale, t, useLocale } from "@/lib/i18n";
 import { createPortal } from "react-dom";
@@ -58,6 +58,16 @@ export function showValue(type: GridType, v: string | null): string {
 /** A cell's default text: like the filter list, but a missing value reads "unknown" and empty text stays empty. */
 const cellText = (type: GridType, v: string | null) => v === null ? t("common.unknown") : type === "text" ? v : showValue(type, v);
 const cx = (...n: (string | false | undefined)[]) => n.filter(Boolean).join(" ");
+// UI audit S05 / proposal V5 (30 Nov 2026): compact or comfortable rows, one choice for every grid in this browser.
+type Density = "comfortable" | "compact";
+const DENSITY_KEY = "rebatehq.gridDensity", densityListeners = new Set<() => void>();
+let densityNow: Density | null = null;
+const readDensity = (): Density => { try { return localStorage.getItem(DENSITY_KEY) === "compact" ? "compact" : "comfortable"; } catch { return "comfortable"; } };
+const densitySub = (f: () => void) => { densityListeners.add(f); return () => { densityListeners.delete(f); }; };
+function setDensity(d: Density) { densityNow = d; try { localStorage.setItem(DENSITY_KEY, d); } catch { /* storage blocked: the choice lasts for this page */ } densityListeners.forEach(f => f()); }
+const useDensity = () => useSyncExternalStore(densitySub, () => (densityNow ??= readDensity()), () => "comfortable" as Density);
+/** A filter's values as chip text: the first two, then "+N more". */
+const chipValues = (values: (string | null)[], show: (v: string | null) => string) => values.length <= 2 ? values.map(show).join(", ") : t("grid.chipMore", { values: values.slice(0, 2).map(show).join(", "), count: values.length - 2 });
 const sameQuery = (a: GridQuery, b: GridQuery) => JSON.stringify(a) === JSON.stringify(b);
 
 type Props<R> = {
@@ -150,18 +160,39 @@ export function DataGrid<R>({ label, columns, rows, rowKey, remote, footer, sele
 
   const [openCol, setOpenCol] = useState<string | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
+  const density = useDensity();
+  // UI audit S05: a selection label names the row by its identifier (the first text column), not its position,
+  // which changes with every sort.
+  const idCol = keyed.find(c => c.type === "text") ?? keyed[0];
+  const rowName = (r: R, i: number) => { const v = idCol?.value(r); return v ? t("grid.selectRowNamed", { name: idCol!.type === "text" ? v : showValue(idCol!.type, v) }) : t("grid.selectRow", { row: i + 1 }); };
+  // UI audit S05: the row checkboxes are one stop in the Tab order; the arrow keys, Home and End move between them.
+  const [focusRow, setFocusRow] = useState(0), tabRow = Math.min(focusRow, Math.max(0, visible.length - 1));
+  const moveRow = (e: React.KeyboardEvent<HTMLInputElement>, i: number) => {
+    const last = visible.length - 1, to = e.key === "ArrowDown" ? Math.min(i + 1, last) : e.key === "ArrowUp" ? Math.max(i - 1, 0) : e.key === "Home" ? 0 : e.key === "End" ? last : -1;
+    if (to < 0) return; e.preventDefault();
+    const boxes = e.currentTarget.closest("tbody")?.querySelectorAll<HTMLInputElement>('input[data-testid="grid-select"]'); boxes?.[to]?.focus(); setFocusRow(to);
+  };
+  const bar = useRef<HTMLDivElement>(null), keysHint = useId();
+  // Removing a filter chip moves focus to the next chip, or to the bar, so the keyboard does not fall back to the page.
+  const dropFilter = (col: string) => { setQuery({ ...query, filters: (query.filters ?? []).filter(f => f.col !== col) }); requestAnimationFrame(() => { (bar.current?.querySelector<HTMLElement>("[data-chip]") ?? bar.current)?.focus(); }); };
   const cols = (selectable ? 1 : 0) + columns.length;
   const statusId = useId();
   // Sticky first column: it sits right of the selection column, whose width is fixed in CSS (--sel-w), so no measuring.
   const stick = stickyFirst ? s.stickyCol : undefined;
-  return <div className={s.gridBox} data-testid={testId}>
+  return <div className={s.gridBox} data-testid={testId} data-density={density}>
     {/* Always rendered at a fixed height, so the first tick never pushes the table down (UI handoff 1.1). */}
-    <div className={s.gridBar}>
+    <div className={s.gridBar} ref={bar} tabIndex={-1}>
       {/* The row count is always shown; the "N of M" form (grid-count) only while a filter is on (20 Nov 2026). */}
       {!filtered && <span data-testid="grid-rows">{t("grid.rowsTotal", { count: Number(total) })}</span>}
       {filtered && <span data-testid="grid-count">{t("grid.rowsShown", { shown: fmt.int(matched), total: fmt.int(total) })}</span>}
+      {/* UI audit S05: each active filter is a chip that says what it keeps and removes itself, reachable before the rows. */}
+      {(query.filters ?? []).map(f => { const c = columns.find(x => x.id === f.col); if (!c) return null; const name = c.name, show = (v: string | null) => v !== null && c.label ? c.label(v) : showValue(c.type ?? "text", v);
+        return <button key={f.col} type="button" data-chip="" className={cx(s.chip, s.filterChip)} onClick={() => dropFilter(f.col)} aria-label={t("grid.removeFilter", { name, values: chipValues(f.values, show) })} data-testid={`grid-chip-${f.col}`}>
+          <span>{t("grid.chip", { name, values: chipValues(f.values, show) })}</span><Icon name="close" size={12}/></button>; })}
       {filtered && <button type="button" className={s.chip} onClick={() => setQuery({ ...query, filters: [] })}>{t("grid.clearFilters")}</button>}
       {count > 0 && <button type="button" className={s.chip} onClick={() => { setAll(false); setPicked(new Set()); }}>{t("grid.clearSelection")}</button>}
+      <button type="button" className={cx(s.chip, s.densityBtn)} aria-pressed={density === "compact"} onClick={() => setDensity(density === "compact" ? "comfortable" : "compact")} data-testid="grid-density">{t("grid.compactRows")}</button>
+      {selectable && visible.length > 1 && <span id={keysHint} className={s.srOnly}>{t("grid.rowKeys")}</span>}
     </div>
     {/* 8.18: every grid scrolls inside a bounded box, so its sticky header stays visible (short grids never reach the limit). */}
     <div className={cx(s.tableWrap, s.tall, className)} data-tall={tall ? "yes" : undefined} role="region" aria-label={label} tabIndex={0}
@@ -175,7 +206,7 @@ export function DataGrid<R>({ label, columns, rows, rowKey, remote, footer, sele
         </tr></thead>
         <tbody>
           {visible.map((r, i) => { const key = visibleKeys[i], on = all || picked.has(key); return <tr key={key} data-selected={on ? "yes" : undefined} {...(rowProps?.(r) ?? {})}>
-            {selectable && <td className={cx(s.selCol, stick)}><input type="checkbox" aria-label={t("grid.selectRow", { row: i + 1 })} checked={on} onChange={() => undefined} onClick={e => toggle(i, e.shiftKey)} data-testid="grid-select"/></td>}
+            {selectable && <td className={cx(s.selCol, stick)}><input type="checkbox" aria-label={rowName(r, i)} aria-describedby={i === tabRow && visible.length > 1 ? keysHint : undefined} tabIndex={i === tabRow ? 0 : -1} checked={on} onChange={() => undefined} onClick={e => toggle(i, e.shiftKey)} onKeyDown={e => moveRow(e, i)} onFocus={() => setFocusRow(i)} data-testid="grid-select"/></td>}
             {columns.map((c, ci) => <td key={c.id} className={cx(c.num && s.num, c.className, ci === 0 && stick, ci === 0 && stickyFirst && s.stickyEdge)}>{c.cell ? c.cell(r) : c.value ? cellText(c.type ?? "text", c.value(r)) : null}</td>)}
           </tr>; })}
           {/* An empty table and a table filtered to nothing say different things; the filtered one offers to clear. */}

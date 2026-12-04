@@ -47,9 +47,10 @@ function workLists(home: HomeData, quotes: QuoteSummary[], runs: Run[], userId: 
 
 /** The tabbed work list at the top of Home, newest first and grouped by day. */
 function WorkTabs({ drafts, action }: { drafts: WorkItem[]; action: WorkItem[] }) {
-  const [tab, setTab] = useState<"drafts" | "action">(drafts.length || !action.length ? "drafts" : "action");
+  const [tab, setTab] = useState<"drafts" | "action">(action.length || !drafts.length ? "action" : "drafts");
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
-  const tabs = [{ id: "drafts" as const, label: t("home.tab.drafts"), items: drafts }, { id: "action" as const, label: t("home.tab.action"), items: action }];
+  // UI audit S07 (30 Nov 2026): work that needs you comes before your own drafts.
+  const tabs = [{ id: "action" as const, label: t("home.tab.action"), items: action }, { id: "drafts" as const, label: t("home.tab.drafts"), items: drafts }];
   const keys = (e: KeyboardEvent<HTMLButtonElement>, i: number) => { const next = nextTabIndex(e.key, i, tabs.length); if (next === null) return; e.preventDefault(); setTab(tabs[next].id); refs.current[next]?.focus(); };
   // Undated rows (Fix Later, reconciliation, uncosted) are standing work, not old work: they sit under "Open items".
   const items = tabs.find(x => x.id === tab)!.items, today = items.filter(i => isToday(i.at)), earlier = items.filter(i => i.at && !isToday(i.at)), open = items.filter(i => !i.at);
