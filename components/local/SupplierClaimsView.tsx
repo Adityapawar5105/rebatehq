@@ -21,7 +21,8 @@ type Props={client:VaultClient;tab:'claims'|'purchases'|'supplier';manage:boolea
 export function SupplierClaimsView({client,tab,manage,data,busy,version,operation,refresh,discuss=null}:Props){
  const [claims,setClaims]=useState<Results['supplierClaims']>(),[purchases,setPurchases]=useState<Results['supplierPurchases']>(),[progress,setProgress]=useState<Results['supplierProgress']>(),[preview,setPreview]=useState<Results['supplierClaimPreview']>(),[form,setForm]=useState<ClaimInput>(fresh),[loading,setLoading]=useState(true),[failed,setFailed]=useState(false),[prepared,setPrepared]=useState<{id:string;name:string;url:string;format:'csv'|'xlsx';done?:boolean}>(),[query,setQuery]=useState<GridQuery>({});
  const request=useRef(0),reviewRequest=useRef(0);
- useEffect(()=>()=>{if(prepared)URL.revokeObjectURL(prepared.url);},[prepared]);
+ // Revoke on a new URL only: marking the file downloaded replaces the object, and revoking then cancels the download.
+ const preparedUrl=prepared?.url;useEffect(()=>()=>{if(preparedUrl)URL.revokeObjectURL(preparedUrl);},[preparedUrl]);
  useEffect(()=>()=>{request.current++;reviewRequest.current++;},[]);
  async function load(offset=0,q:GridQuery=query){const n=++request.current;setLoading(true);setFailed(false);try{if(tab==='claims'){const v=await client.call('supplierClaims',{offset,grid:q});if(n===request.current)setClaims(v);}else if(tab==='purchases'){const v=await client.call('supplierPurchases',{offset,grid:q});if(n===request.current)setPurchases(v);}else{const v=await client.call('supplierProgress',{offset,grid:q});if(n===request.current)setProgress(v);}}catch{if(n===request.current)setFailed(true);}finally{if(n===request.current)setLoading(false);}}
  useEffect(()=>{void load(0,{});setQuery({});return()=>{request.current++;};},[client,tab,version]); // one worker page per active tab/version

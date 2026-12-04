@@ -22,7 +22,8 @@ export function ReportsView(p:Props){
 }
 function PackView({client,tier,busy,version,operation,refresh}:Props){
  const [state,setState]=useState<Results['reportState']>(),[kind,setKind]=useState<PackKind>('monthly'),[month,setMonth]=useState(''),[failed,setFailed]=useState(false),[file,setFile]=useState<{id:string;url:string;name:string;done?:boolean}>();
- useEffect(()=>()=>{if(file)URL.revokeObjectURL(file.url);},[file]);
+ // Revoke on a new URL only: marking the file downloaded replaces the object, and revoking then cancels the download.
+ const fileUrl=file?.url;useEffect(()=>()=>{if(fileUrl)URL.revokeObjectURL(fileUrl);},[fileUrl]);
  useEffect(()=>{let active=true;if(tier==='starter')return;void client.call('reportState',{}).then(v=>{if(active){setState(v);setMonth(m=>m||v.months[0]||new Date().toISOString().slice(0,7));setFailed(false);}}).catch(()=>{if(active)setFailed(true);});return()=>{active=false;};},[client,tier,version]);
  if(tier==='starter')return <Card title={t('cadence.reviewTab')}><Notice>{t('rebate.proRequired')}</Notice></Card>;
  const ready=state?.ready?.kind===kind&&(kind==='weekly'||state.ready.window.month===month)?state.ready:null,stamp=state?.checks.find(c=>c.kind===kind);
