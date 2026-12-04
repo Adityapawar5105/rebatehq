@@ -30,7 +30,7 @@ test("the report ranks findings with a priority and a specific next step", () =>
   const pdf = text(leakReport(base(three(), { chosen: 3, of: 3, affectedLines: "53" }))), out = flat(pdf);
   assert.ok(pdf.startsWith("%PDF-1.4") && pdf.trimEnd().endsWith("%%EOF"));
   for (const s of ["Executive summary", "Recommended actions", "Where the margin is leaking", "All findings in this report", "Scope: all 3 findings", "High", "Medium", "Low", "Next step",
-    "Review 10 invoice lines sold below cost", "Consider billing freight back on small orders", "Consider passing recent supplier cost increases", "Vendors \\233 Vendor price review", "Margin \\233 Cost to serve",
+    "Review 10 invoice lines sold below cost", "Consider billing freight back on small orders", "Consider passing recent supplier cost increases", "Vendors & inventory \\233 Vendor price review", "Margin \\233 Cost to serve",
     "$60.00", "75.0%", "Page 1 of"]) assert.ok(out.includes(s), s);
 });
 test("a next step names the customer and category, who acts, where, and the largest line", () => {

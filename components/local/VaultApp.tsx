@@ -175,9 +175,9 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
   const locked = !unlocked;
   const signOut = !lab && <form className={sh.signout} method="post" action="/api/auth/logout" onSubmit={e => { const form = e.currentTarget; e.preventDefault(); void clearOfflineCopy().finally(() => form.submit()); }}><Button type="submit" variant="ghost" size="sm" icon="logout">{t("shell.signOut")}</Button></form>;
   const lock = () => void operation(async () => { setStatus(await client.current!.call("lock", {})); setPassphrase(""); setMessage(msg("shell.locked")); });
+  // Settings links only for roles that can open Settings; every role gets the theme and language pickers in the menu.
   const accountMenuLinks: AccountMenuLink[] = [
-    { href: "#settings-general", label: t("shell.account.prefs"), icon: "palette" },
-    { href: "#settings-team", label: t("roles.teamAndRoles"), icon: "users" },
+    ...(!unlocked || visible.includes("Settings") ? [{ href: "#settings-general", label: t("shell.section.settings"), icon: "settings" as const }, { href: "#settings-team", label: t("roles.teamAndRoles"), icon: "users" as const }] : []),
     ...(!lab ? account.map(a => ({ href: a.href, label: t(a.label), icon: (a.href.endsWith("licence") ? "key" : a.href.endsWith("audit") ? "shield" : a.href.endsWith("users") ? "users" : "settings") as IconName, note: t("shell.accountLeaves") })) : []),
   ];
   const licenceLine = status?.licence && <p role="status" data-testid="licence-status" className={sh.licence} data-tone={status.licence.writable ? "ok" : "bad"}>
@@ -219,7 +219,7 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
           {/* UI audit I08 and S06: Lock vault keeps one fixed place in the top bar; theme and language are in Settings, and the
               workspace menu holds the account pages and Sign out. */}
           {unlocked && <button type="button" className={sh.iconButton} disabled={busy} onClick={lock} aria-label={t("shell.lock")} title={t("shell.lock")}><Icon name="lock" size={17}/></button>}
-          <AccountMenu label={t("shell.account.menu")} workspace={workspace} email={email} links={accountMenuLinks} footer={signOut || undefined}/>
+          <AccountMenu label={t("shell.account.menu")} workspace={workspace} email={email} links={accountMenuLinks} prefs={<><p className={sh.accountPrefsTitle}>{t("shell.account.prefs")}</p><Preferences pseudo={lab}/></>} footer={signOut || undefined}/>
         </div>
       </header>}
       {lab && <p className={sh.labNotice} role="note"><Icon name="flask" size={15}/><span>{t("shell.labNotice")}</span></p>}

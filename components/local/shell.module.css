@@ -85,6 +85,12 @@
 .accountPanel a:hover{background:var(--surface-2)}
 .accountPanel a svg{color:var(--text-muted);flex:none}
 .accountPanel a span:first-of-type{flex:1}
+.accountPrefs{padding:var(--space-2) var(--space-3) var(--space-3);border-bottom:1px solid var(--border-subtle);margin-bottom:var(--space-1)}
+.accountPrefsTitle{margin:0 0 var(--space-2);font-size:var(--fs-xs);font-weight:500;color:var(--text-muted)}
+.accountPrefs [role=group]{display:grid;gap:var(--space-2)}
+.accountPrefs label{display:grid;grid-template-columns:88px minmax(0,1fr);align-items:center;gap:var(--space-2);font-size:var(--fs-sm);color:var(--text)}
+.accountPrefs select{min-height:32px;padding:0 var(--space-2);border:1px solid var(--control-border);border-radius:var(--radius-md);background:var(--surface);color:var(--text);font:inherit;font-size:var(--fs-sm);min-width:0}
+.accountPrefs select:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .accountFoot{margin-top:var(--space-1);padding-top:var(--space-1);border-top:1px solid var(--border-subtle)}
 .accountFoot .signout button{width:100%;justify-content:flex-start}
 .prefs{display:flex;gap:var(--space-2);align-items:center;flex-wrap:wrap}

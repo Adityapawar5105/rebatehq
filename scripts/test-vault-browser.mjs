@@ -113,6 +113,14 @@ async function diagnose(label = 'vault') {
   return diagnostics;
 }
 /** Opens a sidebar sub-page (23 Nov 2026, blueprint section 22, item 36): the section first when it is closed. */
+// UI audit S06 (4 Dec 2026): theme and language are in Settings › General and in the workspace menu; off Settings, the
+// gate uses the menu, so each step stays on its own page.
+async function setPref(id, value) {
+  const menu = page.getByTestId('account-menu');
+  if (!await page.getByTestId(id).count()) await menu.click();
+  await page.getByTestId(id).first().selectOption(value);
+  if (await menu.getAttribute('aria-expanded') === 'true') { await page.keyboard.press('Escape'); await page.getByTestId(id).waitFor({ state: 'detached' }).catch(() => undefined); }
+}
 async function openSub(hash) {
   const link = page.locator(`nav a[href="#${hash}"]`);
   if (!await link.count()) {
@@ -758,18 +766,20 @@ async function reportsUi(){
  await page.locator('nav a[href="#reports"]').click();await page.getByTestId('cadence-month').fill('2026-11');await page.getByTestId('cadence-check').click();await page.getByTestId('cadence-prepare').waitFor({timeout:60000});
  const pack=page.getByTestId('cadence-pack');assert.ok((await pack.innerText()).includes('CA$20.00'),'Review leak lost CAD or deduplicated value');assert.ok((await pack.innerText()).includes('CA$40.00'),'Review bridge lost CAD');await page.getByTestId('cadence-last-checked').filter({hasText:'Last checked:'}).waitFor();
  const pdfText=async()=>{await page.getByTestId('cadence-prepare').click();await page.getByTestId('cadence-download').waitFor();const event=page.waitForEvent('download');await page.getByTestId('cadence-download').click();const bytes=await readFile(await(await event).path());assert.ok(bytes.subarray(0,8).toString().startsWith('%PDF-1.4'));return bytes.toString('latin1').replace(/\\([0-7]{3})/g,(_,oct)=>String.fromCharCode(parseInt(oct,8)));};
- for(const [locale,title]of [['en','Monthly Pricing Review Pack'],['es','Paquete mensual de revisión de precios'],['fr','Dossier mensuel de revue des prix']]){await page.getByTestId('language').first().selectOption(locale);const text=await pdfText();assert.ok(text.includes(title),'PDF language differs from the user language');assert.ok(text.includes('CAD'),'PDF omitted the workspace currency');}
- await page.getByTestId('language').first().selectOption('en');await page.getByTestId('cadence-kind').selectOption('weekly');await page.getByTestId('cadence-check').click();await page.getByTestId('cadence-prepare').waitFor();assert.ok((await pack.innerText()).includes('Customers flagged'));const weekly=await pdfText();assert.ok(weekly.includes('Weekly digest')&&weekly.includes('app is open'),'Weekly digest omitted its honest execution limit');
+ for(const [locale,title]of [['en','Monthly Pricing Review Pack'],['es','Paquete mensual de revisión de precios'],['fr','Dossier mensuel de revue des prix']]){await setPref('language',locale);const text=await pdfText();assert.ok(text.includes(title),'PDF language differs from the user language');assert.ok(text.includes('CAD'),'PDF omitted the workspace currency');}
+ await setPref('language','en');await page.getByTestId('cadence-kind').selectOption('weekly');await page.getByTestId('cadence-check').click();await page.getByTestId('cadence-prepare').waitFor();assert.ok((await pack.innerText()).includes('Customers flagged'));const weekly=await pdfText();assert.ok(weekly.includes('Weekly digest')&&weekly.includes('app is open'),'Weekly digest omitted its honest execution limit');
  await page.locator('nav a[href="#pricing"]').click();for(const [label,value]of Object.entries({'Customer tier':'T','Product category':'Valves','Start price (cents)':'12000','Target price (cents)':'10000','Floor price (cents)':'8000'}))await page.getByLabel(label,{exact:true}).fill(value);await page.getByRole('button',{name:'Save guardrails',exact:true}).click();await page.getByRole('status').filter({hasText:'Guardrails saved.'}).waitFor();
  await page.locator('nav a[href="#quotes"]').click();await page.getByTestId('quotes-tab-new').click();await page.getByTestId('quote-customer').fill(customer);await page.getByTestId('quote-customer').press('Enter');await page.getByTestId('add-sku').fill(sku);await page.getByTestId('add-sku').press('Enter');await page.getByTestId('quote-total').filter({hasText:'CA$120.00'}).waitFor();await page.getByRole('button',{name:'Submit quote',exact:true}).click();
  // Wait for the submit to land before checking the scorecard (CI on PR #19, Firefox: the check read 0 quotes).
  await page.locator('[data-testid="quote"][data-status="submitted"]').waitFor({timeout:60000});
  await page.locator('nav a[href="#reports"]').click();await page.getByRole('link',{name:'Team compliance',exact:true}).click();await page.getByTestId('scorecard-from').fill('2026-11-01');await page.getByTestId('scorecard-to').fill('2026-12-31');await page.getByTestId('scorecard').getByRole('button',{name:'Check now',exact:true}).click();await page.getByTestId('scorecard-points').filter({hasText:/^2$/}).waitFor();const grid=page.getByTestId('scorecard-grid');await grid.getByTestId('grid-select-all').check();const total=grid.getByTestId('grid-total-protectedPoints');await total.waitFor();assert.equal(await total.getAttribute('data-sum'),'2');
- await openSub('settings-team');await page.getByLabel('Preview as').selectOption('sales_rep');await page.getByTestId('preview-banner').waitFor();await page.locator('nav a[href="#reports"]').click();await page.getByTestId('scorecard').waitFor();assert.equal(await page.getByRole('link',{name:'Review packs',exact:true}).count(),0);assert.equal(await page.getByRole('link',{name:'Recovery tracker',exact:true}).count(),0);assert.equal(await page.getByTestId('scorecard-view').inputValue(),'team');
+ await openSub('settings-team');await page.getByLabel('Preview as').selectOption('sales_rep');await page.getByTestId('preview-banner').waitFor();await page.locator('nav a[href="#reports"]').click();await page.getByTestId('scorecard').waitFor();assert.equal(await page.getByRole('link',{name:'Review packs',exact:true}).count(),0);
+  // UI audit S06: a Sales Rep has no Settings section, so the workspace menu carries theme and language and no Settings links.
+  await page.getByTestId('account-menu').click();assert.equal(await page.getByTestId('theme').count(),1,'A Sales Rep cannot change the theme');assert.equal(await page.locator('a[href^="#settings"]').count(),0,'A Sales Rep is offered Settings links');await page.keyboard.press('Escape');assert.equal(await page.getByTestId('theme').count(),0,'Escape did not close the workspace menu');assert.equal(await page.getByRole('link',{name:'Recovery tracker',exact:true}).count(),0);assert.equal(await page.getByTestId('scorecard-view').inputValue(),'team');
  await page.getByTestId('scorecard-consent').check();await page.getByTestId('scorecard-view').locator('option[value=mine]').waitFor({state:'attached'});await page.getByTestId('scorecard-view').selectOption('mine');await page.getByTestId('scorecard-points').filter({hasText:/^2$/}).waitFor();await page.getByTestId('scorecard-consent').uncheck();await until(async()=>await page.getByTestId('scorecard-view').inputValue()==='team','Opt-out did not return to team aggregate');
  await page.getByTestId('preview-banner').getByRole('button',{name:'Return to my own view'}).click();await page.getByTestId('preview-banner').waitFor({state:'detached'});await page.locator('nav a[href="#reports"]').click();
  for(const theme of ['light','dark','contrast']){await page.evaluate(v=>document.documentElement.dataset.theme=v,theme);await page.setViewportSize({width:375,height:812});for(const hash of ['review','roi','scorecard']){await page.evaluate(v=>location.hash='#reports-'+v,hash);await page.getByTestId(hash==='review'?'cadence-pack':hash==='roi'?'roi-v2':'scorecard').waitFor();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Reports overflow phone');}await page.screenshot({path:'test-results/reports-'+channel+'-'+theme+'.png',fullPage:true});}
- await page.setViewportSize({width:1280,height:800});await page.evaluate(()=>localStorage.setItem('rebatehq.locale','pseudo'));await page.reload();await page.locator('form input[type="password"]').fill(secret);await page.locator('form:has(input[type="password"]) button[type="submit"]').click();await page.getByTestId('line-count').waitFor();for(const hash of ['review','roi','scorecard']){await page.evaluate(v=>location.hash='#reports-'+v,hash);await page.getByText(/⟦/).first().waitFor();}await page.evaluate(()=>{location.hash='#settings-general';});await page.getByTestId('language').first().selectOption('en');await page.evaluate(()=>location.hash='#reports-review');await page.getByTestId('cadence-last-checked').filter({hasText:'Last checked:'}).waitFor();assert.equal(await page.getByTestId('cadence-prepare').count(),0,'Reload retained a stale report');
+ await page.setViewportSize({width:1280,height:800});await page.evaluate(()=>localStorage.setItem('rebatehq.locale','pseudo'));await page.reload();await page.locator('form input[type="password"]').fill(secret);await page.locator('form:has(input[type="password"]) button[type="submit"]').click();await page.getByTestId('line-count').waitFor();for(const hash of ['review','roi','scorecard']){await page.evaluate(v=>location.hash='#reports-'+v,hash);await page.getByText(/⟦/).first().waitFor();}await setPref('language','en');await page.evaluate(()=>location.hash='#reports-review');await page.getByTestId('cadence-last-checked').filter({hasText:'Last checked:'}).waitFor();assert.equal(await page.getByTestId('cadence-prepare').count(),0,'Reload retained a stale report');
  results.checks.reportsUi={currency:'CAD',monthly:true,weeklyHealth:true,pdfLanguages:['en','es','fr'],retainedDownload:true,scorecardPoints:true,workerGridTotals:true,teamDefault:true,selfOptIn:true,repPrivateTabsHidden:true,phoneThemes:true,pseudoLocale:true,lastCheckedSurvivesReload:true,privacyMarkers:true};
  }catch(error){console.error('Reports UI diagnostics:',JSON.stringify(await diagnose()));throw error;}finally{await context.close();context=savedContext;page=savedPage;dataPlaneActive=active;}
 }
@@ -971,7 +981,7 @@ try {
   await importFiles([csvPath], 100000);
   results.measurements.import100kMs = Math.round(performance.now() - start);
   const tasks = await page.evaluate(() => window.__vaultLongTasks); results.measurements.maxImportLongTaskMs = Math.max(0, ...tasks); assert.ok(results.measurements.maxImportLongTaskMs <= 200, "Import blocked main thread for over 200 ms");
-  await page.getByRole("link", { name: "Reports", exact: true }).click(); await page.getByRole("button", { name: "Verify audit chain" }).click(); await page.getByRole("status").filter({ hasText: /Audit chain verified/ }).waitFor();
+  await openSub("reports-audit"); await page.getByRole("button", { name: "Verify audit chain" }).click(); await page.getByRole("status").filter({ hasText: /Audit chain verified/ }).waitFor();
   await page.getByRole("link", { name: "Margin", exact: true }).click(); await page.locator("#waterfall-heading").waitFor(); await page.getByTestId("wf-margin").waitFor();
   await page.getByRole("link", { name: "Data Hub", exact: true }).click();
   const capPath = path.resolve("test-results", "synthetic-over-cap.csv"); await writeFile(capPath, csv(100001, 200001));
@@ -1345,7 +1355,7 @@ try {
   // the navigation drawer and closes it again.
   const overflowed=[];
   for(const theme of ['light','dark']){
-    await page.evaluate(()=>{location.hash='#settings-general';});await page.getByTestId('theme').first().selectOption(theme);
+    await setPref('theme',theme);
     for(const size of [{width:1366,height:768},{width:375,height:812}]){
       await page.setViewportSize(size);
       for(const hash of ['#home','#data-hub','#margin','#margin-health','#margin-bridge','#pricing','#pricing-planner','#pricing-versions','#pricing-exceptions','#pricing-expiry','#quotes','#rebates','#vendors','#vendors-ppv','#vendors-dead','#pricing-simulator','#reports','#reports-leak','#reports-audit','#reports-benchmarks','#settings','#data-hub-fix','#data-hub-cleanup','#data-hub-records','#settings-security','#settings-team']){
@@ -1366,7 +1376,7 @@ try {
   await page.getByRole('button',{name:'Open menu',exact:true}).click();await page.locator('nav a[href="#pricing"]').click();
   await page.getByTestId('breadcrumb').filter({hasText:'Pricing'}).waitFor();assert.equal(await page.getByRole('button',{name:'Close menu',exact:true}).count(),0,'The phone menu did not close after navigating');
   assert.equal(await page.title(),'Rules and previews · RebateHQ','The browser tab does not name the page (UI audit S11)');
-  await page.setViewportSize({width:1365,height:900});await page.evaluate(()=>{location.hash='#settings-general';});await page.getByTestId('theme').first().selectOption('system');
+  await page.setViewportSize({width:1365,height:900});await setPref('theme','system');
   assert.deepEqual(overflowed,[],'Sections overflow horizontally');
   results.checks.uiLayout={noOverflow:['1366px','375px'],themes:['light','dark'],phoneDrawer:true,drawerIsModal:true};
 
@@ -1404,7 +1414,7 @@ try {
   }
   assert.deepEqual(pseudoFindings,{},'Untranslated text in the pseudo-locale:\n'+JSON.stringify(pseudoFindings,null,1));
   // Switch to French with the language picker: navigation, headings and the generated PDF follow.
-  await page.evaluate(()=>{location.hash='#settings-general';});await page.getByTestId('language').first().selectOption('fr');
+  await setPref('language','fr');
   await page.locator('nav a[href="#home"]').filter({hasText:'Accueil'}).waitFor();
   assert.equal(await page.evaluate(()=>document.documentElement.lang),'fr');
   await openSub('reports-leak');await page.getByRole('heading',{name:'Rapport des fuites de marge'}).waitFor();
@@ -1414,15 +1424,15 @@ try {
   assert.ok(/\\351/.test(frBytes),'French accents were not encoded in the PDF');
   await page.locator('nav a[href="#data-hub"]').click();await page.getByRole('heading',{name:"Studio d'importation"}).waitFor();
   // Spanish and Canadian French both switch the same screen.
-  await page.evaluate(()=>{location.hash='#settings-general';});await page.getByTestId('language').first().selectOption('es');await page.locator('nav a[href="#data-hub"]').click();await page.getByRole('heading',{name:'Estudio de importación'}).waitFor();
-  await page.evaluate(()=>{location.hash='#settings-general';});await page.getByTestId('language').first().selectOption('fr-CA');await page.locator('nav a[href="#data-hub"]').click();await page.getByRole('heading',{name:"Studio d'importation"}).waitFor();
-  await page.evaluate(()=>{location.hash='#settings-general';});await page.getByTestId('language').first().selectOption('en');await page.locator('nav a[href="#data-hub"]').click();await page.getByRole('heading',{name:'Import Studio'}).waitFor();
+  await setPref('language','es');await page.getByRole('heading',{name:'Estudio de importación'}).waitFor();
+  await setPref('language','fr-CA');await page.getByRole('heading',{name:"Studio d'importation"}).waitFor();
+  await setPref('language','en');await page.getByRole('heading',{name:'Import Studio'}).waitFor();
   // Themes: the picker sets data-theme and the tokens change the rendered colours.
   const bg=()=>page.evaluate(()=>getComputedStyle(document.querySelector('header')).backgroundColor);
-  await page.evaluate(()=>{location.hash='#settings-general';});const light=await bg();await page.getByTestId('theme').first().selectOption('dark');
+  const light=await bg();await setPref('theme','dark');
   assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'dark');assert.notEqual(await bg(),light,'The dark theme did not change the background');
-  await page.getByTestId('theme').first().selectOption('contrast');assert.equal(await bg(),'rgb(255, 255, 255)','The high-contrast theme background is not white');
-  await page.getByTestId('theme').first().selectOption('system');assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme??null),null);
+  await setPref('theme','contrast');assert.equal(await bg(),'rgb(255, 255, 255)','The high-contrast theme background is not white');
+  await setPref('theme','system');assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme??null),null);
   // Command palette: Ctrl+K opens it, typing filters screens and finds a SKU from the vault.
   await page.keyboard.press('Control+k');await page.getByTestId('command-palette').waitFor();
   // With nothing typed it lists only recent picks (up to 5) and 4 suggested actions (blueprint section 22, item 32).

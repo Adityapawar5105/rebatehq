@@ -459,3 +459,16 @@ See `docs/evidence/SECOND_AUDIT_PASS.md`. The independent security review (R02, 
 - **Category within branch:** grouped once for page and counts (`gridPageGrouped`, drill-downs only). 2M 574 ms → about 310 ms; 1M under 300 ms.
 - Tests: `leak-passes`, `studio-amounts`, `grid-grouped`, pinned to `7a733c4` output; the Chrome gate passed (73 groups). No schema or migration change. See docs/evidence/QA_SCALE_SPEED_VERIFICATION.md.
 - **It passed** [CI #331](https://github.com/Adityapawar5105/rebatehq/actions/runs/46472777801) on `fe651f9` and merged as PR #70; `main` at `3a8193d` passed [CI #332](https://github.com/Adityapawar5105/rebatehq/actions/runs/46475698346) and the [deploy smoke test #11](https://github.com/Adityapawar5105/rebatehq/actions/runs/46475697963).
+
+**UI audit S01, S06, S08, L01–L03 and the visual pass (4 Dec 2026; built by Claude Code; blueprint section 22, item 41).**
+- **Reports:** one sidebar page each for Review packs, Leak Report, Recovery tracker, Team compliance, Audit and Benchmarks.
+- **Top bar:** theme and language are out of it. They live in Settings › General and in the new workspace menu (`components/local/AccountMenu.tsx`), which every role gets.
+- **Simulator:** it is `#pricing-simulator`, and `MOVED` in `subtabs.ts` redirects `#vendors-sim`.
+- **Vendors:** labelled "Vendors & inventory", with sidebar groups.
+- **Sidebar order:** `primarySection` puts a role's main section after Home.
+- **Onboarding:** three steps on the create-vault screen, and a recovery check on Home.
+- **Look:** Inter through next/font.
+- **Docs:** `docs/UI_COMPONENT_RECIPES.md` and `docs/UI_TASK_TESTS.md`.
+- No schema or migration change. See docs/evidence/UI_AUDIT_STRUCTURE_VERIFICATION.md.
+
+**Team sharing switched on in production (4 Dec 2026, the owner's instruction for a test with a colleague).** `RELAY_ENABLED=true` on the Vercel project `rebatehq-production` (Production and Preview), redeployed. `/api/relay` now answers 401 to a signed-out request instead of 404. Set it back to `false` and redeploy to turn sharing off.
