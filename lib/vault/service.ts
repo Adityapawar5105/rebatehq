@@ -1611,7 +1611,9 @@ export class VaultService {
     return this.backupStatus();
   }
   async backupDue(){if(!this.engine||this.dirty)return;const c=await backupConfig(this.storage.scope);if(c.directory&&(!c.last||Date.now()-Date.parse(c.last)>=c.hours*3600000))await this.backupNow();}
-  async backupExport(){if(this.licence.writable)await this.pricingWrite('backup.file_export',async()=>{});const h=await this.storage.readHead();return {name:'rebatehq-vault.enc',blob:await this.storage.file(h!.current)};}
+  async backupExport(){if(this.licence.writable)await this.pricingWrite('backup.file_export',async()=>{});const h=await this.storage.readHead();const blob=await this.storage.file(h!.current);
+    // UI audit L03 (4 Dec 2026): a downloaded encrypted backup counts as a backup for the reminder and Home's recovery check.
+    const c=await backupConfig(this.storage.scope);await storeBackupConfig(this.storage.scope,{...c,last:new Date().toISOString()});return {name:'rebatehq-vault.enc',blob};}
   async backupRestore(file:Blob,passphrase:string){
     if(this.engine||await this.storage.exists())throw new VaultError('BACKUP',msg("vault.restoreIntoAnEmpty"));
     if(file.size>600*1024*1024)throw new VaultError('BACKUP',msg("vault.thisBackupExceedsThe"));

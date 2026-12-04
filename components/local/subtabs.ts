@@ -8,8 +8,9 @@ import type { Tier } from "@/lib/vault/protocol";
 import type { Section } from "./VaultApp";
 
 export type SubTabContext = { caps: readonly Cap[]; tier: Tier | undefined };
-/** `nav: false` keeps an entry out of the sidebar (palette only); `testId` is the sidebar link's test id. */
-export type SubTab = { id: string; section: Section; label: MessageKey; show?: (c: SubTabContext) => boolean; testId?: string; nav?: false }
+/** `nav: false` keeps an entry out of the sidebar (palette only); `testId` is the sidebar link's test id; `group` starts a
+ *  labelled group of sub-pages in the sidebar (UI audit S08: Vendors keeps supplier cost and inventory apart). */
+export type SubTab = { id: string; section: Section; label: MessageKey; show?: (c: SubTabContext) => boolean; testId?: string; nav?: false; group?: MessageKey }
   & ({ hash: string; anchor?: never; page?: never } | { anchor: string; page: string; hash?: never });
 
 const has = (cap: Cap) => (c: SubTabContext) => c.caps.includes(cap);
@@ -50,6 +51,8 @@ export const SUBTABS: readonly SubTab[] = [
   { id: "versions", section: "Pricing", label: "ops.versions", hash: "pricing-versions", show: all(has("pricing"), paid), testId: "ops-tab-versions" },
   { id: "exceptions", section: "Pricing", label: "ops.exceptions", hash: "pricing-exceptions", show: all(has("pricing"), paid), testId: "ops-tab-exceptions" },
   { id: "expiry", section: "Pricing", label: "ops.expiry", hash: "pricing-expiry", show: all(has("pricing"), paid), testId: "ops-tab-expiry" },
+  // UI audit S08 (4 Dec 2026): scenario planning is a Pricing page; Vendor review links to it. Its old hash redirects (MOVED).
+  { id: "sim", section: "Pricing", label: "sim.tab", hash: "pricing-simulator", show: all(notStarter, has("pricing")), testId: "ops-tab-sim" },
   // Quotes (Professional and Scale)
   { id: "check", section: "Quotes", label: "quotes.tab.check", hash: "quotes-check", show: notStarter, testId: "quotes-tab-check" },
   { id: "new", section: "Quotes", label: "quotes.tab.new", hash: "quotes-new", show: notStarter, testId: "quotes-tab-new" },
@@ -62,22 +65,21 @@ export const SUBTABS: readonly SubTab[] = [
   { id: "purchases", section: "Rebates & Contracts", label: "supplier.purchases", hash: "rebates-purchases", show: all(has("cost"), notStarter), testId: "supplier-tab-purchases" },
   { id: "supplier", section: "Rebates & Contracts", label: "supplier.progress", hash: "rebates-supplier", show: all(has("cost"), notStarter), testId: "supplier-tab-progress" },
   // Vendors (Professional and Scale)
-  { id: "vendor-review", section: "Vendors", label: "vendor.review", hash: "vendors-review", show: notStarter, testId: "vendor-tab-review" },
+  { id: "vendor-review", section: "Vendors", label: "vendor.review", hash: "vendors-review", show: notStarter, testId: "vendor-tab-review", group: "nav.group.supplierCost" },
   { id: "ppv", section: "Vendors", label: "vendor.ppv", hash: "vendors-ppv", show: notStarter, testId: "vendor-tab-ppv" },
-  { id: "sim", section: "Vendors", label: "sim.tab", hash: "vendors-sim", show: all(notStarter, has("pricing")), testId: "vendor-tab-sim" },
   { id: "index", section: "Vendors", label: "index.tab", hash: "vendors-index", show: notStarter, testId: "vendor-tab-index" },
-  { id: "dead", section: "Vendors", label: "dead.tab", hash: "vendors-dead", show: notStarter, testId: "vendor-tab-dead" },
-  // Reports
+  { id: "dead", section: "Vendors", label: "dead.tab", hash: "vendors-dead", show: notStarter, testId: "vendor-tab-dead", group: "nav.group.inventory" },
+  // Reports. UI audit S01 (4 Dec 2026): the Leak Report, the audit and the benchmarks each have a named page, not a
+  // card under the tabs. Benchmarks comes last: it is an opt-in, not a report.
   { id: "review-pack", section: "Reports", label: "cadence.reviewTab", hash: "reports-review", show: has("cost"), testId: "reports-tab-review" },
+  { id: "leak", section: "Reports", label: "nav.reports.leak", hash: "reports-leak", show: has("cost"), testId: "reports-tab-leak" },
   { id: "roi", section: "Reports", label: "cadence.roiTab", hash: "reports-roi", show: has("cost"), testId: "reports-tab-roi" },
   { id: "roi-findings", section: "Reports", label: "cadence.findings", hash: "reports-roi-findings", show: has("cost"), nav: false },
   { id: "roi-runs", section: "Reports", label: "cadence.runs", hash: "reports-roi-runs", show: has("cost"), nav: false },
   { id: "roi-recoveries", section: "Reports", label: "cadence.recoveries", hash: "reports-roi-recoveries", show: has("cost"), nav: false },
   { id: "scorecard", section: "Reports", label: "cadence.scoreTab", hash: "reports-scorecard", show: has("quote"), testId: "reports-tab-scorecard" },
-  // The three Reports cards stay below the tabs (R1 was left as a "maybe" on 23 Nov 2026).
-  { id: "leak", section: "Reports", label: "shell.report.heading", anchor: "report-card-heading", page: "reports", show: has("cost") },
-  { id: "bench", section: "Reports", label: "bench.heading", anchor: "bench-heading", page: "reports", show: all(has("cost"), notStarter) },
-  { id: "audit", section: "Reports", label: "shell.audit.heading", anchor: "audit-heading", page: "reports", show: has("audit") },
+  { id: "audit", section: "Reports", label: "nav.reports.audit", hash: "reports-audit", show: has("audit"), testId: "reports-tab-audit" },
+  { id: "bench", section: "Reports", label: "nav.reports.bench", hash: "reports-benchmarks", show: all(has("cost"), notStarter), testId: "reports-tab-bench" },
   // Settings: three pages (23 Nov 2026, D2); the account pages follow them in the sidebar (A1)
   { id: "settings-general", section: "Settings", label: "nav.settings.general", hash: "settings-general" },
   { id: "settings-security", section: "Settings", label: "nav.settings.security", hash: "settings-security" },
@@ -108,6 +110,19 @@ export function sectionPages(section: Section, ctx: SubTabContext): NavPage[] {
 }
 
 const SECTIONS = Object.keys(SECTION_HASH) as Section[];
+/**
+ * UI audit L01 (4 Dec 2026): the section a role mostly works in comes straight after Home in the sidebar, so a Sales Rep
+ * or Sales Manager starts from Quotes and an Accountant from Rebates & Contracts. Owners and pricing roles keep the
+ * standard order. Every section stays reachable; only the order changes.
+ */
+export function primarySection(caps: readonly Cap[]): Section | null {
+  if (caps.includes("quote") && !caps.includes("pricing")) return "Quotes";
+  if (caps.includes("rebateManage") && !caps.includes("pricing") && !caps.includes("quote")) return "Rebates & Contracts";
+  return null;
+}
+
+/** Pages that moved to another section (UI audit S08, 4 Dec 2026): an old link or bookmark opens the new place. */
+export const MOVED: Readonly<Record<string, string>> = { "vendors-sim": "pricing-simulator" };
 /** The section a hash belongs to ("quotes-open-12" is Quotes, "data-hub" is Data Hub), or null for an unknown hash. */
 export function sectionOfHash(raw: string): Section | null {
   const value = raw.replace(/^#/, "");

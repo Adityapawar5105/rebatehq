@@ -7,11 +7,13 @@ import { VaultClient } from "@/lib/vault/client";
 import type { Scope, StorageStatus, Tier, VaultStatus } from "@/lib/vault/protocol";
 import { fmt, msg, say, t, useLocale, setWorkspaceCurrency, type MessageKey } from "@/lib/i18n";
 import { Preferences } from "@/components/Preferences";
+import { AccountMenu, type AccountMenuLink } from "./AccountMenu";
+import { OnboardingSteps, RecoveryCheck } from "./Onboarding";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { Button, ButtonLink, Card, Field, PassphraseInput, Grid, Notice, PageHeader, StatTile } from "@/components/ui/ui";
 import { SideNav, type SideNavItem } from "./SideNav";
 import { useDrawer } from "./drawer";
-import { SECTION_HASH, SUBPAGE_EVENT, pageOfHash, sectionOfHash, sectionPages } from "./subtabs";
+import { MOVED, SECTION_HASH, SUBPAGE_EVENT, pageOfHash, primarySection, sectionOfHash, sectionPages } from "./subtabs";
 import type { AccountLink } from "@/lib/account-nav";
 import { GridTotalsProvider } from "@/components/ui/DataGrid";
 import type { GridType } from "@/lib/grid/core";
@@ -27,7 +29,7 @@ import hs from "./home.module.css";
 import { CleanupView } from "./CleanupView";
 import { CostBasisView } from "./CostBasisView";
 import { RecordsView } from "./RecordsView";
-import { VendorsView } from "./VendorsView";
+import { Simulator, VendorsView } from "./VendorsView";
 import { RolesView } from "./RolesView";
 import { ShareHandoff } from "./ShareHandoff";
 import { ShareGrid } from "./ShareGrid";
@@ -58,7 +60,13 @@ export const sections = ["Home", "Data Hub", "Margin", "Pricing", "Quotes", "Reb
 export type Section = typeof sections[number];
 export const SECTION_LABEL: Record<Section, MessageKey> = { Home: "shell.section.home", "Data Hub": "shell.section.dataHub", Margin: "shell.section.margin", Pricing: "shell.section.pricing", Quotes: "shell.section.quotes", "Rebates & Contracts": "rebate.section", Vendors: "vendor.section", Reports: "shell.section.reports", Settings: "shell.section.settings" };
 const SECTION_DESC: Record<Section, MessageKey> = { Home: "shell.desc.home", "Data Hub": "shell.desc.dataHub", Margin: "shell.desc.margin", Pricing: "shell.desc.pricing", Quotes: "shell.desc.quotes", "Rebates & Contracts": "rebate.description", Vendors: "vendor.description", Reports: "shell.desc.reports", Settings: "shell.desc.settings" };
-const SECTION_ICON: Record<Section, IconName> = { Home: "home", "Data Hub": "database", Margin: "chart", Pricing: "tag", Quotes: "quote", "Rebates & Contracts": "coins", Vendors: "users", Reports: "report", Settings: "settings" };
+/** Pages whose own description says more than the section's (UI audit S01, S06 and S08, 4 Dec 2026). */
+const PAGE_DESC: Record<string, MessageKey> = {
+  "settings-general": "pagedesc.settingsGeneral", "settings-security": "pagedesc.settingsSecurity", "settings-team": "pagedesc.settingsTeam",
+  "reports-review": "pagedesc.reportsReview", "reports-leak": "pagedesc.reportsLeak", "reports-roi": "pagedesc.reportsRoi", "reports-scorecard": "pagedesc.reportsScorecard",
+  "reports-audit": "pagedesc.reportsAudit", "reports-benchmarks": "pagedesc.reportsBench", "pricing-simulator": "pagedesc.pricingSimulator",
+};
+const SECTION_ICON: Record<Section, IconName> = { Home: "home", "Data Hub": "database", Margin: "chart", Pricing: "tag", Quotes: "quote", "Rebates & Contracts": "coins", Vendors: "inbox", Reports: "report", Settings: "settings" };
 export const sectionHash = (s: Section) => s === "Rebates & Contracts" ? "rebates" : s.toLowerCase().replace(" ", "-");
 const NAV_KEY = "rebatehq.nav";
 export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = false, account = [], team = null, workspaceRole = null }: { scope: Scope; email: string; workspace: string; lab?: boolean; relayEnabled?: boolean; account?: AccountLink[]; /** Members and invitations for Team and roles (null in the lab). */ team?: TeamDirectory | null; /** The server membership role, to recognise an invited colleague (review R2). */ workspaceRole?: string | null }) {
@@ -123,7 +131,7 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
     const leaving = () => { void c.call("lock", {}).catch(() => undefined); };
     // Reading counts as activity too: the mouse wheel and scrolling (audit B-8).
     window.addEventListener("pointerdown", touch); window.addEventListener("keydown", touch); window.addEventListener("wheel", touch, { passive: true }); window.addEventListener("scroll", touch, { passive: true, capture: true }); window.addEventListener("pagehide", leaving);
-    const hash = () => { const raw = location.hash.slice(1); setHash(raw); const match = sectionOfHash(raw); if (match) setSection(match); setError(""); };
+    const hash = () => { const moved = MOVED[location.hash.slice(1)]; if (moved) { history.replaceState(null, "", "#" + moved); } const raw = location.hash.slice(1); setHash(raw); const match = sectionOfHash(raw); if (match) setSection(match); setError(""); };
     // A view that changes its own sub-page (an opened quote) rewrites the hash without a hashchange event.
     const subpage = () => setHash(location.hash.slice(1));
     hash(); window.addEventListener("hashchange", hash); window.addEventListener(SUBPAGE_EVENT, subpage);
@@ -139,18 +147,19 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
   // Team sharing S5b: who may discuss shared data (Discuss buttons): sharing on (or the lab), the collaborate capability,
   // Professional or Scale. Before this device joins, the dialog says how to join.
   const discussAs = (relayEnabled || lab) && caps.includes("collaborate") && status?.licence?.tier !== "starter" && !!status?.licence?.tier ? scope.userId : null;
-  const navItems = sections.filter(item => !unlocked || visible.includes(item));
+  const primary = unlocked ? primarySection(caps) : null;
+  const navItems = sections.filter(item => !unlocked || visible.includes(item)).sort((a, b) => (a === "Home" ? -2 : a === primary ? -1 : 0) - (b === "Home" ? -2 : b === primary ? -1 : 0));
   // Sub-pages per section (23 Nov 2026): the same role and tier rules as each view; Settings also lists the account pages.
   const navCtx = { caps, tier: status?.licence?.tier };
   const pagesOf = (s: Section) => [
-    ...sectionPages(s, navCtx).map(p => ({ href: "#" + p.hash, hash: p.hash, label: t(p.label), testId: p.testId, note: undefined as string | undefined })),
-    ...(s === "Settings" && !lab ? account.map(a => ({ href: a.href, hash: "", label: t(a.label), testId: undefined, note: t("shell.accountLeaves") })) : []),
+    ...sectionPages(s, navCtx).map(p => ({ href: "#" + p.hash, hash: p.hash, label: t(p.label), testId: p.testId, note: undefined as string | undefined, group: p.group ? t(p.group) : undefined })),
+    ...(s === "Settings" && !lab ? account.map((a, i) => ({ href: a.href, hash: "", label: t(a.label), testId: undefined, note: t("shell.accountLeaves"), group: i === 0 ? t("nav.group.account") : undefined })) : []),
   ];
   // S3c: whether a write is read-only on this receiving seat (the same rule the worker enforces).
   const sharedLock = (action: import("@/lib/vault/protocol").Action) => lockedPacks(action, access?.shared ?? null).length > 0;
   const pages = pagesOf(shown), page = pageOfHash(hash, pages.filter(p => p.hash)) ?? "", pageInfo = pages.length > 1 ? pages.find(p => p.hash === page) : undefined;
   const sideItems: SideNavItem[] = navItems.map(item => ({ href: `#${SECTION_HASH[item]}`, label: t(SECTION_LABEL[item]), icon: SECTION_ICON[item], current: shown === item,
-    children: pagesOf(item).map(p => ({ href: p.href, label: p.label, testId: p.testId, note: p.note, current: shown === item && !!p.hash && p.hash === page })) }));
+    children: pagesOf(item).map(p => ({ href: p.href, label: p.label, testId: p.testId, note: p.note, group: p.group, current: shown === item && !!p.hash && p.hash === page })) }));
   // UI audit S11 (30 Nov 2026): the browser tab and history name the page, not just the product.
   const pageTitle = !unlocked ? "" : pageInfo ? pageInfo.label : t(SECTION_LABEL[shown]);
   useEffect(() => { document.title = pageTitle ? `${pageTitle} · ${t("app.name")}` : t("app.name"); }, [pageTitle]);
@@ -166,6 +175,11 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
   const locked = !unlocked;
   const signOut = !lab && <form className={sh.signout} method="post" action="/api/auth/logout" onSubmit={e => { const form = e.currentTarget; e.preventDefault(); void clearOfflineCopy().finally(() => form.submit()); }}><Button type="submit" variant="ghost" size="sm" icon="logout">{t("shell.signOut")}</Button></form>;
   const lock = () => void operation(async () => { setStatus(await client.current!.call("lock", {})); setPassphrase(""); setMessage(msg("shell.locked")); });
+  // Settings links only for roles that can open Settings; every role gets the theme and language pickers in the menu.
+  const accountMenuLinks: AccountMenuLink[] = [
+    ...(!unlocked || visible.includes("Settings") ? [{ href: "#settings-general", label: t("shell.section.settings"), icon: "settings" as const }, { href: "#settings-team", label: t("roles.teamAndRoles"), icon: "users" as const }] : []),
+    ...(!lab ? account.map(a => ({ href: a.href, label: t(a.label), icon: (a.href.endsWith("licence") ? "key" : a.href.endsWith("audit") ? "shield" : a.href.endsWith("users") ? "users" : "settings") as IconName, note: t("shell.accountLeaves") })) : []),
+  ];
   const licenceLine = status?.licence && <p role="status" data-testid="licence-status" className={sh.licence} data-tone={status.licence.writable ? "ok" : "bad"}>
     <Icon name={status.licence.writable ? "shield" : "alert"} size={15}/>
     <span>{status.licence.writable?(t("shell.licensed", { tier: tierName(status.licence.tier) })+(status.licence.offline?t("shell.offlineGrace"):'')):t("shell.readOnly", { reason: say(status.licence.reason) })}{t("common.listSeparator")}<a href="/account/licence">{t("shell.licenceLink")}</a></span>
@@ -202,10 +216,10 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
           {waiting > 0 && <a href="/account/licence" data-testid="devices-waiting"><Badge tone="warn" icon="key">{t("shell.devicesWaiting", { count: waiting })}</Badge></a>}
         </div>}
         <div className={sh.tools}>
-          <Preferences pseudo={lab} className={sh.prefs}/>
-          {/* UI audit I08 (30 Nov 2026): Lock vault has one fixed place, beside Sign out; the page heading keeps the page's own action. */}
-          {unlocked && <Button size="sm" variant="ghost" icon="lock" disabled={busy} onClick={lock}>{t("shell.lock")}</Button>}
-          {signOut}
+          {/* UI audit I08 and S06: Lock vault keeps one fixed place in the top bar; theme and language are in Settings, and the
+              workspace menu holds the account pages and Sign out. */}
+          {unlocked && <button type="button" className={sh.iconButton} disabled={busy} onClick={lock} aria-label={t("shell.lock")} title={t("shell.lock")}><Icon name="lock" size={17}/></button>}
+          <AccountMenu label={t("shell.account.menu")} workspace={workspace} email={email} links={accountMenuLinks} prefs={<><p className={sh.accountPrefsTitle}>{t("shell.account.prefs")}</p><Preferences pseudo={lab}/></>} footer={signOut || undefined}/>
         </div>
       </header>}
       {lab && <p className={sh.labNotice} role="note"><Icon name="flask" size={15}/><span>{t("shell.labNotice")}</span></p>}
@@ -223,7 +237,7 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
           ]}/></div>}/>}
         {/* V1 (23 Nov 2026): "Section › Page" over the page's own name, in place of the row of tabs. */}
         {unlocked && shown !== "Home" && <PageHeader eyebrow={pageInfo ? <span className={sh.crumb} data-testid="breadcrumb">{t(SECTION_LABEL[shown])}<Icon name="chevronRight" size={12}/>{pageInfo.label}</span> : undefined}
-          title={pageInfo ? pageInfo.label : t(SECTION_LABEL[shown])} description={t(SECTION_DESC[shown])}/>}
+          title={pageInfo ? pageInfo.label : t(SECTION_LABEL[shown])} description={t(PAGE_DESC[page] ?? SECTION_DESC[shown])}/>}
         <p role="status" aria-live="polite" className={sh.message}>{say(message)}</p>
         {/* V7 (23 Nov 2026): notices stack as one group under the header, each keeping its own action. */}
         <div className={sh.notices}>
@@ -241,7 +255,7 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
             <p className={sh.authBrand}><span className={sh.mark} aria-hidden="true">{t("shell.brandMark")}</span><span>{t("app.name")}</span></p>
             <span className={sh.authIcon}><Icon name="lock" size={24}/></span>
             <h2 id="auth-heading">{t(status.exists ? "shell.unlockHeading" : "shell.createHeading")}</h2>
-            <p className={sh.authNote}>{t("shell.passphraseNote")}</p>
+            {status.exists ? <p className={sh.authNote}>{t("shell.passphraseNote")}</p> : <OnboardingSteps/>}
             <form onSubmit={event => { event.preventDefault(); if (!status.exists && repeat !== passphrase) return; const secret = passphrase; setPassphrase(""); setRepeat(""); void operation(async () => { const result = status.exists ? await client.current!.call("unlock", { passphrase: secret }) : await client.current!.call("create", { passphrase: secret, tier, ownerName }); setStatus(result); setMessage(msg("shell.vaultReady")); window.dispatchEvent(new CustomEvent("vault-ready")); }); }}>
               <Field label={t("shell.passphrase")} hint={status.exists ? undefined : t("shell.passphraseHint")}><PassphraseInput showLabel={t("common.showPassphrase")} minLength={12} maxLength={256} required autoComplete={status.exists ? "current-password" : "new-password"} value={passphrase} onChange={event => setPassphrase(event.target.value)} disabled={busy}/></Field>
               {/* Review R1: no passphrase recovery exists, so a typo at creation would lock the owner out; ask for it twice. */}
@@ -267,6 +281,7 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
               {status.sample === "only" && visible.includes("Data Hub") && <ButtonLink size="sm" variant="primary" icon="upload" href="#data-hub">{t("shell.sample.import")}</ButtonLink>}
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => void operation(async () => { const out = await client.current!.call("playgroundRemove", {}); setStatus(out.status); setMessage(msg("studio.removedPlaygroundFilesAnd", { count: Number(out.removed) })); })}>{t("shell.sample.remove")}</Button>
             </> : undefined}>{t(status.sample === "only" ? "shell.sample.only" : "shell.sample.mixed")}</Notice>}
+            {shown === "Home" && client.current && caps.includes("backup") && status.lines !== "0" && status.sample !== "only" && <RecoveryCheck client={client.current} version={status.generation}/>}
           </div>
           {shown === "Home" && client.current && <HomeView sample={status.sample} client={client.current} userId={scope.userId} version={`${status.lines}|${status.generation}|${access?.role}`} busy={busy} operation={operation} refresh={async () => setStatus(await client.current!.call("status", {}))} onHome={onHome}
             afterWork={caps.includes('collaborate') && status.licence?.tier !== 'starter' ? <RelayOnboarding client={client.current} userId={scope.userId} tenantId={scope.tenantId} relayEnabled={relayEnabled}/> : null}/>}
@@ -289,14 +304,15 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
             </details>
           </>}
           {shown === "Margin" && client.current && <MarginView client={client.current} status={status} busy={busy} operation={operation} setMessage={setMessage} onStatus={setStatus} discuss={discussAs}/>}
-          {shown === "Pricing" && client.current && <PricingView tier={status.licence?.tier??'starter'} client={client.current} userId={scope.userId} caps={caps} busy={busy} operation={operation} refresh={async()=>setStatus(await client.current!.call("status",{}))}/>}
+          {shown === "Pricing" && client.current && page === "pricing-simulator" && (status.licence?.tier === "scale" ? <Simulator client={client.current} version={`${status.lines}|${status.generation}`} operation={operation}/> : <Card title={t("sim.heading")}><Notice data-testid="sim-scale-required">{t("sim.needScale")}</Notice></Card>)}
+          {shown === "Pricing" && client.current && page !== "pricing-simulator" && <PricingView tier={status.licence?.tier??'starter'} client={client.current} userId={scope.userId} caps={caps} busy={busy} operation={operation} refresh={async()=>setStatus(await client.current!.call("status",{}))}/>}
           {shown === "Quotes" && client.current && <QuotesView client={client.current} userId={scope.userId} caps={caps} tier={status.licence?.tier} busy={busy} operation={operation} relayEnabled={relayEnabled}/>}
           {shown === "Vendors" && client.current && <VendorsView client={client.current} tier={status.licence?.tier} version={`${status.lines}|${status.generation}`} canImport={caps.includes("data")} canSimulate={caps.includes("pricing")} canPrice={caps.includes("pricing")} busy={busy} operation={operation}/>}
           {shown === "Rebates & Contracts" && client.current && <RebatesView client={client.current} discuss={discussAs} caps={caps} tier={status.licence?.tier} busy={busy} version={status.generation} operation={operation} refresh={async()=>setStatus(await client.current!.call("status",{}))}/>}
-          {shown === "Reports" && client.current && <ReportsView client={client.current} caps={caps} tier={status.licence?.tier} busy={busy} version={`${status.lines}|${status.generation}`} operation={operation} refresh={async()=>setStatus(await client.current!.call("status",{}))}/>}
-            {shown === "Reports" && caps.includes("cost") && client.current && <Card headingId="report-card-heading" title={t("shell.report.heading")} description={t("shell.report.body")}><LeakReportButton client={client.current} busy={busy || status.lines === "0"} operation={operation} setMessage={setMessage} onStatus={setStatus}/><ButtonLink variant="ghost" icon="search" href="#margin" data-testid="leak-choose-findings" onClick={() => setTimeout(() => scrollToHeading("leaks-heading"), 50)}>{t("shell.report.choose")}</ButtonLink></Card>}
-          {shown === "Reports" && caps.includes("cost") && status.licence?.tier !== "starter" && client.current && <BenchmarksView client={client.current} version={`${status.lines}|${status.generation}`} busy={busy} operation={operation} pendingKey={`rebatehq.bench.withdrawPending:${scope.tenantId}:${scope.userId}`}/>}
-          {shown === "Reports" && caps.includes("audit") && <Card headingId="audit-heading" title={t("shell.audit.heading")} description={t("shell.audit.body", { entries: Number(status.auditEntries), version: status.schemaVersion })}><Button variant="primary" icon="shield" disabled={busy} onClick={() => void operation(async () => { const result = await client.current!.call("verify", {}); if (!result.valid) throw new Error(msg("shell.audit.failed")); setMessage(msg("shell.audit.verified", { entries: Number(result.entries) })); })}>{t("shell.audit.button")}</Button> <AuditPackButton client={client.current!} busy={busy} operation={operation} setMessage={setMessage}/><p className={styles.muted}>{t("shell.audit.note")}</p><p className={styles.muted}>{t("auditpack.help")}</p></Card>}
+          {shown === "Reports" && client.current && <ReportsView page={page} client={client.current} caps={caps} tier={status.licence?.tier} busy={busy} version={`${status.lines}|${status.generation}`} operation={operation} refresh={async()=>setStatus(await client.current!.call("status",{}))}/>}
+          {shown === "Reports" && page === "reports-leak" && caps.includes("cost") && client.current && <Card headingId="report-card-heading" title={t("shell.report.heading")} description={t("shell.report.body")}><LeakReportButton client={client.current} busy={busy || status.lines === "0"} operation={operation} setMessage={setMessage} onStatus={setStatus}/><ButtonLink variant="ghost" icon="search" href="#margin" data-testid="leak-choose-findings" onClick={() => setTimeout(() => scrollToHeading("leaks-heading"), 50)}>{t("shell.report.choose")}</ButtonLink></Card>}
+          {shown === "Reports" && page === "reports-benchmarks" && caps.includes("cost") && status.licence?.tier !== "starter" && client.current && <BenchmarksView client={client.current} version={`${status.lines}|${status.generation}`} busy={busy} operation={operation} pendingKey={`rebatehq.bench.withdrawPending:${scope.tenantId}:${scope.userId}`}/>}
+          {shown === "Reports" && page === "reports-audit" && caps.includes("audit") && <Card headingId="audit-heading" title={t("shell.audit.heading")} description={t("shell.audit.body", { entries: Number(status.auditEntries), version: status.schemaVersion })}><Button variant="primary" icon="shield" disabled={busy} onClick={() => void operation(async () => { const result = await client.current!.call("verify", {}); if (!result.valid) throw new Error(msg("shell.audit.failed")); setMessage(msg("shell.audit.verified", { entries: Number(result.entries) })); })}>{t("shell.audit.button")}</Button> <AuditPackButton client={client.current!} busy={busy} operation={operation} setMessage={setMessage}/><p className={styles.muted}>{t("shell.audit.note")}</p><p className={styles.muted}>{t("auditpack.help")}</p></Card>}
           {/* D2 (23 Nov 2026): Settings is three sub-pages (general, security and storage, team); account pages follow in the sidebar. */}
           {shown === "Settings" && page === "settings-general" && <Card headingId="prefs-heading" title={t("shell.prefs.heading")} description={t("shell.prefs.body")}><Preferences pseudo={lab} className={styles.row}/><p>{t("fx.moneyNote", {code:status.currency})}</p></Card>}
           {shown === "Settings" && page === "settings-general" && client.current && <CurrencySettings client={client.current} status={status} busy={busy} operation={operation} onStatus={setStatus}/>}

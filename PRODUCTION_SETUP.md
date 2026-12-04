@@ -56,6 +56,13 @@ Done by Claude Code at the owner's "Yes, switch now". Secrets went from the oper
 
   Workspaces created in production stay there.
 
+## Team sharing switched on (4 December 2026)
+
+- **What changed:** `RELAY_ENABLED` is now `true` on `rebatehq-production` (Production and Preview), at the owner's instruction, for a sharing test with a colleague. The other switches stay `false`.
+- **How it was done:** `vercel env update`, then a production redeploy.
+- **Check:** `/api/relay` answers 401 to a signed-out request; with the switch off it answers 404.
+- **To turn sharing off:** set the variable back to `false` and redeploy.
+
 ## Not done yet
 
 - **Backups and pausing:** the Free plan has no managed backups or point-in-time recovery and pauses a project after a week without activity. Move to Pro before the first pilot customer.

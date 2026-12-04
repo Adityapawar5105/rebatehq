@@ -25,6 +25,7 @@ const PATHS = {
   close: "M6 6l12 12M18 6 6 18",
   chevronRight: "m9 6 6 6-6 6",
   chevronLeft: "m15 6-6 6 6 6",
+  chevronDown: "m6 9 6 6 6-6",
   menu: "M4 6h16M4 12h16M4 18h16",
   users: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-6 10v-1a6 6 0 0 1 12 0v1m2-10a3 3 0 1 0 0-6m4 16v-1a5 5 0 0 0-3-4.6",
   key: "M15 9a6 6 0 1 0-6 6c.8 0 1.6-.2 2.3-.5L13 16h2v2h2v2h4v-3.5l-6.5-6.5c.3-.7.5-1.5.5-2.3ZM8 10h.01",

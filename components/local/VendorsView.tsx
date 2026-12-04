@@ -166,7 +166,8 @@ const pct = (v: string | null) => v === null ? t("common.notApplicable") : fmt.p
 const shift = (month: string, by: number) => { const [y, m] = month.split("-").map(Number), i = y * 12 + m - 1 + by; return `${Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, "0")}`; };
 
 /** Historical scenario simulator (7E-2, Scale only): replays past months with price and cost changes in the worker. */
-function Simulator({ client, version, operation }: { client: VaultClient; version: string; operation: (work: () => Promise<void>) => Promise<void> }) {
+/** The historical scenario simulator (7E-2). A Pricing page since UI audit S08 (4 Dec 2026); VaultApp renders it. */
+export function Simulator({ client, version, operation }: { client: VaultClient; version: string; operation: (work: () => Promise<void>) => Promise<void> }) {
   const [options, setOptions] = useState<Results["simOptions"] | null>(null), [error, setError] = useState(""), [from, setFrom] = useState(""), [to, setTo] = useState("");
   const [changes, setChanges] = useState<Change[]>([{ kind: "price", scope: "all", value: "", pct: "2" }]), [run, setRun] = useState<Results["simRun"] | null>(null), [dim, setDim] = useState<Dim>("category"), [running, setRunning] = useState(false);
   useEffect(() => {
@@ -255,14 +256,15 @@ function Simulator({ client, version, operation }: { client: VaultClient; versio
 }
 
 export function VendorsView({ client, tier, version, canImport, canSimulate, canPrice = false, busy = false, operation }: { client: VaultClient; tier?: Tier; version: string; canImport: boolean; canSimulate: boolean; canPrice?: boolean; busy?: boolean; operation: (work: () => Promise<void>) => Promise<void> }) {
-  const [tab, setTab] = useState<"review" | "ppv" | "sim" | "index" | "dead">("review");
-  useEffect(() => { const read = () => setTab(location.hash === "#vendors-ppv" ? "ppv" : location.hash === "#vendors-sim" ? "sim" : location.hash === "#vendors-index" ? "index" : location.hash === "#vendors-dead" ? "dead" : "review"); read(); window.addEventListener("hashchange", read); return () => window.removeEventListener("hashchange", read); }, []);
+  const [tab, setTab] = useState<"review" | "ppv" | "index" | "dead">("review");
+  useEffect(() => { const read = () => setTab(location.hash === "#vendors-ppv" ? "ppv" : location.hash === "#vendors-index" ? "index" : location.hash === "#vendors-dead" ? "dead" : "review"); read(); window.addEventListener("hashchange", read); return () => window.removeEventListener("hashchange", read); }, []);
   if (tier === "starter") return <Card title={t("vendor.review")}><Notice>{t("vendor.proRequired")}</Notice></Card>;
   return <>
     
     {tab === "review" && <NegotiationSheet client={client} busy={busy} operation={operation}/>}
+    {/* UI audit S08: scenario planning moved to Pricing; supplier cost links there. */}
+    {canSimulate && (tab === "review" || tab === "ppv") && <p className={styles.small} data-testid="vendor-sim-link"><a href="#pricing-simulator">{t("vendor.modelChange")}</a></p>}
     {tab === "dead" ? <DeadStockView client={client} version={version} canPrice={canPrice} canImport={canImport} busy={busy} operation={operation}/> : tab === "index" ? <CostIndexView client={client} version={version} canPrice={canPrice} canImport={canImport} busy={busy} operation={operation}/>
-      : tab === "sim" && canSimulate ? tier === "scale" ? <Simulator client={client} version={version} operation={operation}/> : <Card title={t("sim.heading")}><Notice data-testid="sim-scale-required">{t("sim.needScale")}</Notice></Card>
       : tab === "ppv" ? <PriceVariance client={client} version={version}/> : <PriceReview client={client} version={version} canImport={canImport}/>}
   </>;
 }
