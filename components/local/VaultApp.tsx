@@ -151,6 +151,9 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
   const pages = pagesOf(shown), page = pageOfHash(hash, pages.filter(p => p.hash)) ?? "", pageInfo = pages.length > 1 ? pages.find(p => p.hash === page) : undefined;
   const sideItems: SideNavItem[] = navItems.map(item => ({ href: `#${SECTION_HASH[item]}`, label: t(SECTION_LABEL[item]), icon: SECTION_ICON[item], current: shown === item,
     children: pagesOf(item).map(p => ({ href: p.href, label: p.label, testId: p.testId, note: p.note, current: shown === item && !!p.hash && p.hash === page })) }));
+  // UI audit S11 (30 Nov 2026): the browser tab and history name the page, not just the product.
+  const pageTitle = !unlocked ? "" : pageInfo ? pageInfo.label : t(SECTION_LABEL[shown]);
+  useEffect(() => { document.title = pageTitle ? `${pageTitle} · ${t("app.name")}` : t("app.name"); }, [pageTitle]);
   const navigate = (href: string) => { const s = href.startsWith("#") ? sectionOfHash(href) : null; if (s) setSection(s); if (drawer) nav.close(); };
   useEffect(() => {
     if (!unlocked || lab) { setWaiting(0); return; }

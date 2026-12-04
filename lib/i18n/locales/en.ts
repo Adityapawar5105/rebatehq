@@ -2298,6 +2298,13 @@ const patches = {
   "quotes.submit": "Submit quote",
   "quotes.submitted": "Quote submitted.",
   "quotes.exceptionRequested": "Exception requested. An approver will decide.",
+  // UI audit batch 4 (30 Nov 2026): status and feedback.
+  "margin.mathLoading": "Loading the source rows…",
+  "quotes.exceptionLocal": "Exception recorded on this device only. Sharing is off, so no approver has received it. Withdraw it to change the prices, or ask your Owner to turn on sharing.",
+  "quotes.sharingOffBefore": "Sharing is off for this workspace, so no one else can approve this exception. Submitting records it on this device only.",
+  "quotes.status.pendingLocal": "Pending on this device",
+  "common.fileReady": "{name} is ready.",
+  "common.fileDownloaded": "Downloaded {name}. If the file did not appear, download it again.",
   "quotes.decided": "{status} on {date}.",
   "quotes.share": "Send to the encrypted team inbox",
   "quotes.shared": "Shared. Choose approvers in the team inbox on Home.",

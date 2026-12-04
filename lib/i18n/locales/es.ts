@@ -1261,6 +1261,13 @@ export const es: Catalog = {
   "quotes.submit": "Enviar cotización",
   "quotes.submitted": "Cotización enviada.",
   "quotes.exceptionRequested": "Excepción solicitada. Un aprobador decidirá.",
+  // UI audit batch 4 (30 Nov 2026): status and feedback.
+  "margin.mathLoading": "Cargando las filas de origen…",
+  "quotes.exceptionLocal": "Excepción registrada solo en este dispositivo. El uso compartido está desactivado, así que ningún aprobador la ha recibido. Retírela para cambiar los precios o pida a su propietario que active el uso compartido.",
+  "quotes.sharingOffBefore": "El uso compartido está desactivado en este espacio de trabajo, así que nadie más puede aprobar esta excepción. Al enviarla, solo queda registrada en este dispositivo.",
+  "quotes.status.pendingLocal": "Pendiente en este dispositivo",
+  "common.fileReady": "{name} está listo.",
+  "common.fileDownloaded": "Se descargó {name}. Si el archivo no apareció, descárguelo de nuevo.",
   "quotes.decided": "{status} el {date}.",
   "quotes.share": "Enviar a la bandeja cifrada del equipo",
   "quotes.shared": "Compartida. Elija aprobadores en la bandeja del equipo en Inicio.",

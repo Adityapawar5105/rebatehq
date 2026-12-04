@@ -1261,6 +1261,13 @@ export const fr: Catalog = {
   "quotes.submit": "Envoyer le devis",
   "quotes.submitted": "Devis envoyé.",
   "quotes.exceptionRequested": "Exception demandée. Un approbateur décidera.",
+  // UI audit batch 4 (30 Nov 2026): status and feedback.
+  "margin.mathLoading": "Chargement des lignes sources…",
+  "quotes.exceptionLocal": "Exception enregistrée sur cet appareil seulement. Le partage est désactivé : aucun approbateur ne l’a reçue. Retirez-la pour modifier les prix, ou demandez au propriétaire d’activer le partage.",
+  "quotes.sharingOffBefore": "Le partage est désactivé pour cet espace de travail : personne d’autre ne peut approuver cette exception. L’envoyer l’enregistre sur cet appareil seulement.",
+  "quotes.status.pendingLocal": "En attente sur cet appareil",
+  "common.fileReady": "{name} est prêt.",
+  "common.fileDownloaded": "{name} a été téléchargé. Si le fichier n’apparaît pas, téléchargez-le de nouveau.",
   "quotes.decided": "{status} le {date}.",
   "quotes.share": "Envoyer à la boîte chiffrée de l'équipe",
   "quotes.shared": "Partagé. Choisissez les approbateurs dans la boîte de l'équipe sur l'Accueil.",

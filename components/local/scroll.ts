@@ -1,7 +1,9 @@
 // Scroll to an on-page section heading once it exists. After a hash change the section may still be mounting,
 // so this retries for up to three seconds. Used by the command palette and the Home work list (20 Nov 2026).
+// Since 30 Nov 2026 (UI audit S11) it also moves keyboard focus to the heading, so a screen reader and the next Tab
+// start from the section that was opened.
 export function scrollToHeading(anchor: string, tries = 30) {
   const el = document.getElementById(anchor);
-  if (el) el.scrollIntoView({ block: "start" });
+  if (el) { el.scrollIntoView({ block: "start" }); if (el.tabIndex < 0 && !el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1"); el.focus({ preventScroll: true }); }
   else if (tries) setTimeout(() => scrollToHeading(anchor, tries - 1), 100);
 }

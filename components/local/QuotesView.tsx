@@ -168,7 +168,7 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
     if (dirty) { v = await save(lines); if (!v) return; }
     // A typed price can take a line below its floor: then the reason box appears and nothing is sent yet.
     if (v!.needsApproval && !reason.trim()) { setNote(msg("quotes.reasonNowNeeded")); return; }
-    show(await client.call("quoteSubmit", { id: v!.id, reason: reason.trim() || null })); setNote(msg(v!.needsApproval ? "quotes.exceptionRequested" : "quotes.submitted"));
+    show(await client.call("quoteSubmit", { id: v!.id, reason: reason.trim() || null })); setNote(msg(v!.needsApproval ? (canShare ? "quotes.exceptionRequested" : "quotes.exceptionLocal") : "quotes.submitted"));
   };
   const open = (id: string) => void operation(async () => { show(await client.call("quoteGet", { id })); setTab("new"); });
 
@@ -206,7 +206,7 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
       </form></Card>}
 
     {tab === "new" && quote && <Card headingId="quote-heading" data-testid="quote" data-status={quote.status}
-      title={<><span translate="no">{quote.number}</span> <Badge tone={STATUS_TONE[quote.status]} data-testid="quote-status">{t(STATUS[quote.status])}</Badge> <Zone guard={quote.worst}/></>}
+      title={<><span translate="no">{quote.number}</span> <Badge tone={STATUS_TONE[quote.status]} data-testid="quote-status">{t(quote.status === "pending" && !canShare ? "quotes.status.pendingLocal" : STATUS[quote.status])}</Badge> <Zone guard={quote.worst}/></>}
       actions={<>
         {/* S5b: quote numbers are per vault, so the thread is keyed by the quote's id; the label carries the number only (a quote
             thread is sealed under book prices, and a customer's name belongs to the customers pack). */}
@@ -281,6 +281,7 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
           <Field label={t("quotes.quantity")}><input value={add.quantity} inputMode="decimal" onChange={e => setAdd({ ...add, quantity: e.target.value })} maxLength={20}/></Field>
           <Button type="submit" disabled={busy || !add.productId.trim()}>{t("quotes.addLine")}</Button>
         </form>
+        {quote.needsApproval && !canShare && <Notice tone="warn" data-testid="quote-sharing-warning">{t("quotes.sharingOffBefore")}</Notice>}
         {quote.needsApproval && <Field label={t("quotes.reason")}><textarea className={styles.textarea} value={reason} maxLength={500} onChange={e => setReason(e.target.value)} data-testid="exception-reason"/></Field>}
         <Button variant="primary" disabled={busy || !lines.length || (!dirty && quote.needsApproval && !reason.trim())} data-testid="quote-submit" onClick={() => void operation(submit)}>{t(quote.needsApproval ? "quotes.requestException" : "quotes.submit")}</Button>
       </>}

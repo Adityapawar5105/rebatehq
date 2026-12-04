@@ -10,7 +10,7 @@ import {CustomerHealthView} from "./HomeMonitor";
 // Chunk 7U: text from message keys, amounts and counts through Intl, glossary popovers beside
 // the numbers, chart colours from theme tokens. Chunk 7V: shared components; the waterfall table
 // doubles as the chart (floating bars), so the chart and its accessible table are one element.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { VaultClient } from "@/lib/vault/client";
 import type { VaultStatus, LeaksView } from "@/lib/vault/protocol";
 import type { Dim, Drill, Filters, MathPanel, Metric, Waterfall, Whale } from "@/lib/margin/views";
@@ -216,9 +216,16 @@ function MathView({ client, target, onClose }: { client: VaultClient; target: No
     const work = "leak" in target ? client.call("leakRows", { id: target.leak.id, offset, grid: gq }).then(r => { if (on) setRows(r); }) : client.call("marginMath", { metric: target.metric, filters: target.filters, offset, grid: gq }).then(p => { if (on) setPanel(p); });
     work.catch(e => { if (on) setError(e instanceof Error && e.message ? e.message : msg("margin.couldNotLoadThe")); }); return () => { on = false; }; }, [client, target, offset, leak, gq]);
   const title = leak ? say(leak.title) : (target as { title: string }).title, meta = leak ? rows?.grid : panel?.grid, count = Number(meta?.matched ?? (leak ? rows?.count ?? 0 : panel?.rowCount ?? 0));
-  return <section className={`${ui.card} ${ui.focusCard}`} role="dialog" aria-modal="false" aria-labelledby="math-heading">
-    <div className={ui.cardHead}><div><h2 id="math-heading">{t("margin.showTheMath", { title })}</h2></div><div className={ui.cardActions}><Button size="sm" icon="close" onClick={onClose}>{t("common.close")}</Button></div></div>
+  // UI audit S12 (30 Nov 2026): focus moves to the panel's heading when it opens and back to what opened it when it
+  // closes; Escape closes it; while the evidence loads, the panel says so.
+  const heading = useRef<HTMLHeadingElement>(null), back = useRef<HTMLElement | null>(null);
+  useEffect(() => { back.current = document.activeElement as HTMLElement | null; heading.current?.focus(); return () => { back.current?.focus?.(); }; }, []);
+  useEffect(() => { heading.current?.focus(); }, [target]);
+  const loading = !error && !(leak ? rows : panel);
+  return <section className={`${ui.card} ${ui.focusCard}`} role="dialog" aria-modal="false" aria-labelledby="math-heading" onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
+    <div className={ui.cardHead}><div><h2 id="math-heading" ref={heading} tabIndex={-1}>{t("margin.showTheMath", { title })}</h2></div><div className={ui.cardActions}><Button size="sm" icon="close" onClick={onClose}>{t("common.close")}</Button></div></div>
     {error && <Notice tone="bad" role="alert">{say(error)}</Notice>}
+    {loading && <p className={styles.muted} role="status" data-testid="math-loading">{t("margin.mathLoading")}</p>}
     {leak && <><p><strong>{say(leak.label)}{t("common.definitionSeparator")}</strong>{t("margin.leakOn", { cents: $(leak.cents), count: Number(leak.lines) })}</p><p className={styles.small}><strong>{t("margin.formula")}</strong> {say(leak.formula)}</p><p className={styles.small}>{say(leak.detail)}</p>
       {rows && <p className={styles.small}>{t("margin.evidenceSum", { sum: $(rows.sum), count: Number(rows.count) })}{rows.engineAgrees ? <>{" "}{t("margin.eachLeakShownBelow")}</> : null}</p>}{rows && !rows.engineAgrees && <Notice tone="warn">{t("margin.theMarginEngineDisagrees")}</Notice>}</>}
     {panel && <><p className={ui.mathValue}><strong data-testid="math-value">{panel.metric === "rate" ? bpPercent(panel.value) : panel.metric === "lines" ? t("margin.lineCount", { count: Number(panel.value) }) : $(panel.value)}</strong></p>

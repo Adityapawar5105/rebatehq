@@ -1,7 +1,7 @@
 "use client";
 // Shared UI components (chunk 7V). Every visible string is passed in by the caller (already translated with
 // t() or say()); these components hold no text of their own. Styling comes from ui.module.css and theme tokens.
-import { cloneElement, isValidElement, useEffect, useId, useRef, useState, type ReactElement, type ButtonHTMLAttributes, type HTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
+import { cloneElement, isValidElement, useEffect, useId, useRef, useState, type AnchorHTMLAttributes, type ReactElement, type ButtonHTMLAttributes, type HTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { Icon, type IconName } from "./Icon";
 import { nextTabIndex } from "./tabKeys";
 import s from "./ui.module.css";
@@ -16,7 +16,7 @@ export function Button({ variant = "secondary", size = "md", icon, loading = fal
   </button>;
 }
 /** A link styled as a button (navigation, not an action). */
-export function ButtonLink({ href, variant = "secondary", size = "md", icon, children, className, ...rest }: { href: string; variant?: ButtonProps["variant"]; size?: ButtonProps["size"]; icon?: IconName; children: ReactNode; className?: string } & HTMLAttributes<HTMLAnchorElement>) {
+export function ButtonLink({ href, variant = "secondary", size = "md", icon, children, className, ...rest }: { href: string; variant?: ButtonProps["variant"]; size?: ButtonProps["size"]; icon?: IconName; children: ReactNode; className?: string } & AnchorHTMLAttributes<HTMLAnchorElement>) {
   return <a href={href} className={cx(s.btn, s[variant], size !== "md" && s[size], className)} {...rest}>{icon && <Icon name={icon} size={size === "sm" ? 15 : 17}/>}{children}</a>;
 }
 
