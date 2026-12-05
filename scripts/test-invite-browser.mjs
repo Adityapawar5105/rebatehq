@@ -102,9 +102,10 @@ try {
   const seatOption = ownerPage.getByTestId('seat-member').locator('option', { hasText: invitee });
   assert.equal(await seatOption.count(), 1, 'The seat picker does not list the colleague by email');
   assert.equal(await seatOption.getAttribute('data-seat'), 'yes', 'The seat picker does not show the colleague\'s seat');
-  // Read the option's own disabled property (CI #352: isDisabled() said false here); on failure, show the option's HTML.
-  const seatState = await seatOption.evaluate(o => ({ disabled: o.disabled, html: o.outerHTML }));
-  assert.equal(seatState.disabled, true, 'A member who holds a seat can be given another: ' + seatState.html);
+  // CI #352: a one-off isDisabled() read said false here. Wait for the state instead of reading it once (the page is
+  // still settling after the Approve click), and show the option's HTML if it never comes.
+  const seatDisabled = await ownerPage.waitForFunction(email => [...document.querySelectorAll('[data-testid="seat-member"] option')].find(o => o.textContent.includes(email))?.disabled === true, invitee, { timeout: 10000 }).then(() => true, () => false);
+  assert.ok(seatDisabled, 'A member who holds a seat can be given another: ' + await seatOption.evaluate(o => o.outerHTML));
   assert.match(await seatOption.textContent() ?? '', /Rep · Has a seat/, 'The seat picker does not show the role and seat state');
   checks.seatPicker = { byEmail: true, roleAndSeat: true };
 
