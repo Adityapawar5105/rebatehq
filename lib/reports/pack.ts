@@ -9,6 +9,8 @@ import {exceptions,expiry} from '../pricing/ops';
 import {reconciliation,progressRows as rebateRows} from '../rebate/store';
 import {progressRows as supplierRows} from '../rebate/supplier';
 import {hasRebates,hasSupplier} from '../rebate/input';
+// Claims owed and paid by evidence (pre-pilot audit B1/B2): the same formula as the claims grid and the finance export.
+import {OPEN_SQL,SETTLED_SQL} from '../rebate/settlement';
 import {NEAR,type Outlook} from '../rebate/nearmiss';
 import {workspaceCurrency} from '../vault/currency';
 import {summary as roi} from './roi';
@@ -18,6 +20,9 @@ import {businessToday} from '../vault/today';
 export type PackKind='monthly'|'weekly';
 export type NearRow={kind:'customer'|'supplier';reference:string;party:string;remaining:string;extra:string;daysLeft:string;outlook:Outlook};
 /** Item 39: programmes on pace for, or within reach of, their next tier, largest extra rebate first. */
+/** Supplier claims for the pack: unpaid = prepared claims plus what submitted, approved and paid claims still owe;
+ * paid = cash received. Same balance formula as the claims grid and the finance export. */
+export async function claimTotals(e:Engine):Promise<{cases:string;unpaid:string;paid:string}>{const r=(await rows(e,`SELECT count(*) FILTER(WHERE c.status<>'cancelled')::VARCHAR cases,(coalesce(sum(CAST(c.amount_claimed AS HUGEINT)) FILTER(WHERE c.status='prepared'),0)+coalesce(sum(CAST(${OPEN_SQL} AS HUGEINT)),0))::VARCHAR unpaid,coalesce(sum(CAST(s.received AS HUGEINT)),0)::VARCHAR paid FROM supplier_claims c LEFT JOIN (${SETTLED_SQL}) s ON s.claim_id=c.id`))[0];return {cases:String(r.cases),unpaid:String(r.unpaid),paid:String(r.paid)};}
 export async function nearTiers(e:Engine,today=businessToday()){
  const out:NearRow[]=[];
  if(await hasRebates(e))for(const r of await rebateRows(e,today))if(NEAR.includes(r.outlook)&&r.extra!==null&&r.remaining!==null&&r.daysLeft!==null)out.push({kind:'customer',reference:r.reference,party:r.customer,remaining:r.remaining,extra:r.extra,daysLeft:r.daysLeft,outlook:r.outlook});
@@ -42,7 +47,7 @@ export async function check(e:Engine,kind:PackKind,month:string|undefined,signal
  step('cadence.bridge');const change=kind==='monthly'?await bridge(e,{month:window.month}):null;
  step('cadence.exceptions');const exception=await exceptions(e,{from:window.from,to:window.to});
  step('cadence.contracts');const contracts=await expiry(e,90,today);
- step('cadence.rebates');const rebates=await reconciliation(e),claims=(await rows(e,`SELECT count(*) FILTER(WHERE status<>'cancelled')::VARCHAR cases,coalesce(sum(CAST(amount_claimed AS HUGEINT)) FILTER(WHERE status IN ('prepared','submitted','approved')),0)::VARCHAR unpaid,coalesce(sum(CAST(amount_claimed AS HUGEINT)) FILTER(WHERE status='paid'),0)::VARCHAR paid FROM supplier_claims`))[0],near=await nearTiers(e,today);
+ step('cadence.rebates');const rebates=await reconciliation(e),claims=await claimTotals(e),near=await nearTiers(e,today);
  step('cadence.health');const health=kind==='weekly'?await customerHealth(e,'500',today):null;
  step('cadence.roi');const recovery=await roi(e),currency=await workspaceCurrency(e),meta=(await rows(e,`SELECT count(*)::VARCHAR lines FROM sales_lines WHERE sale_date>=DATE ${Q(window.from)} AND sale_date<DATE ${Q(window.to)}`))[0];
  if(signal.aborted)throw cancelled();const checkedAt=new Date().toISOString(),revision=(await rows(e,'SELECT pricing_revision::VARCHAR n FROM vault_meta WHERE id=1'))[0].n;
