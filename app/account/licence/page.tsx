@@ -1,6 +1,15 @@
-import { requireAppPageContext } from '@/lib/context';
+import { databaseContext, requireAppPageContext } from '@/lib/context';
+import { withDatabase } from '@/lib/db';
 import { AppFrame } from '@/components/AppFrame';
-import { LicencePanel } from '@/components/LicencePanel';
+import { LicencePanel, type SeatMember } from '@/components/LicencePanel';
 import { serverT } from "@/lib/i18n/server";
 export const dynamic="force-dynamic";
-export default async function LicencePage(){const t=await serverT();const context=await requireAppPageContext();return <AppFrame context={context}><h1>{t("page.licence.workspaceLicence")}</h1><LicencePanel owner={context.role==='owner'}/></AppFrame>;}
+export default async function LicencePage(){
+  const t=await serverT();const context=await requireAppPageContext();const owner=context.role==='owner';
+  // Pre-pilot audit (5 Dec 2026): the Owner picks a member for a seat by email, with their role and whether they hold a
+  // seat already, instead of typing a user ID. Control-plane identity data only, read here so the page adds no request.
+  const members:SeatMember[]=owner?await withDatabase(databaseContext(context),async db=>(await db.query(
+    "SELECT m.user_id,m.email,m.role,m.status,EXISTS(SELECT 1 FROM licence_seat s WHERE s.tenant_id=m.tenant_id AND s.user_id=m.user_id) AS seat FROM membership m WHERE m.tenant_id=$1 ORDER BY lower(m.email) LIMIT 500",
+    [context.tenantId])).rows.map(r=>({userId:String(r.user_id),email:String(r.email??''),role:String(r.role),status:String(r.status??''),seat:r.seat===true}))):[];
+  return <AppFrame context={context}><h1>{t("page.licence.workspaceLicence")}</h1><LicencePanel owner={owner} members={members}/></AppFrame>;
+}

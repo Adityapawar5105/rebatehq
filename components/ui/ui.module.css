@@ -260,3 +260,5 @@
 @keyframes toastIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.toast{animation:none}}
 @media (forced-colors:active){.toast{border:1px solid CanvasText}}
+/* A form's actions stay in view while its fields scroll (pre-pilot audit, 5 Dec 2026): Save is reachable at 320 px. */
+.stickyActions{position:sticky;bottom:0;z-index:4;display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-3);margin-top:var(--space-4);padding:var(--space-3) 0 max(var(--space-3),env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--border)}
