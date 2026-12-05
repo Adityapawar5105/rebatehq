@@ -61,7 +61,7 @@ owner's decision D11).
 
 This section supersedes the dated orders in the chunk history below, such as "Do not start 7D", "Next chunk: …" and "Only 9A remains". Those orders are history.
 - **Merged on `main`:** every chunk through 8R; roadmap phases 1 to 16 apart from the owner's items; team sharing S1 to S5b; near-miss tiers (blueprint item 39). The sidebar redesign (PR #24) merged on 23 Nov 2026.
-- **Numbers:** local vault v25 / 69 tables. Supabase has 20 locked migrations, 0 pending, and 15 control-plane tables. pgTAP plans 164 fresh and 167 restore checks. Staging `rebatehq-staging` has all 20 (the R3 tenant purge migration applied on 28 Nov 2026 with `supabase db push`), with `RELAY_ENABLED` false.
+- **Numbers:** local vault v26 / 69 tables (v26 on 5 Dec 2026: claim settlement by evidence). Supabase has 20 locked migrations, 0 pending, and 15 control-plane tables. pgTAP plans 164 fresh and 167 restore checks. Staging `rebatehq-staging` has all 20 (the R3 tenant purge migration applied on 28 Nov 2026 with `supabase db push`), with `RELAY_ENABLED` false.
 - **Excluded by the owner:** payments (Phase 12) and the mobile app (9A / 15.5).
 - **The open work list:** the 26 Nov full project review, kept in the owner's private notes and not in this public repo. R1 fixes are in progress.
 - Work follows the owner's explicit instruction for each step.
@@ -472,3 +472,5 @@ See `docs/evidence/SECOND_AUDIT_PASS.md`. The independent security review (R02, 
 - No schema or migration change. See docs/evidence/UI_AUDIT_STRUCTURE_VERIFICATION.md.
 
 **Team sharing switched on in production (4 Dec 2026, the owner's instruction for a test with a colleague).** `RELAY_ENABLED=true` on the Vercel project `rebatehq-production` (Production and Preview), redeployed. `/api/relay` now answers 401 to a signed-out request instead of 404. Set it back to `false` and redeploy to turn sharing off.
+
+**Supplier claims settle by evidence (5 Dec 2026; built by Claude Code after the pre-pilot QA audit; blueprint section 22, item 42).** Audit blockers B1 (one remittance recorded twice closed a claim) and B2 ("Mark paid" cleared an unpaid balance) are fixed. One balance formula (`lib/rebate/settlement.ts`) feeds the review, the claims grid, statement matching and the finance CSV/XLSX (new `written_off` column). Mark paid is gone: payments, or an explicit "Settle the rest" write-off with a reason code, close a claim. The same reference twice on one claim is refused; on another claim of the same supplier it is a confirmed split. Retries reuse a request id. Voids show what they reverse and need a reason. Claims already closed are never rewritten: Settlement exceptions lists them and an audited Reopen corrects them. New commands `supplierPaymentCheck`, `supplierClaimAdjust`, `supplierClaimReopen`, `supplierSettlementExceptions`. Local vault **v26** adds columns to `claim_payments` only; no Supabase migration. See docs/evidence/SETTLEMENT_VERIFICATION.md.

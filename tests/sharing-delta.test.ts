@@ -225,7 +225,7 @@ INSERT INTO price_matrix(id,product_id,category,customer_id,tier,qty_break,price
 });
 
 test("S4b v25: the upgrade from v24 adds the two delta tables and nothing else", async () => {
-  assert.equal(SCHEMA_VERSION, 25);
+  assert.equal(SCHEMA_VERSION, 26);
   assert.deepEqual(tablesFor(25).filter(t => !tablesFor(24).includes(t)), ["shared_pack_rows", "shared_published"]);
   const c = await duckdbConnection(), name = "up_" + Date.now().toString(36);
   try {

@@ -11,6 +11,7 @@ import { digest } from "../vault/crypto";
 import { VaultError } from "../vault/protocol";
 import { msg, type MessageKey } from "../i18n/core";
 import { paymentSql } from "./finance";
+import { OPEN_SQL, SETTLED_SQL } from "./settlement";
 
 export const HEADERS = ["supplier", "credit_reference", "credit_date", "amount", "currency", "claim_reference"] as const;
 const MAX_ROWS = 200;
@@ -83,11 +84,11 @@ export async function readStatement(file: File): Promise<Source[]> {
 
 async function openClaims(e: Engine, supplier: string): Promise<Candidate[]> {
   // Compare a full supplier name; intentionally no fuzzy name matching.
+  // The one balance formula (./settlement): payments and explicit adjustments both reduce what is open.
   const out = await rows(e, "SELECT c.id,c.reference,c.period_start::VARCHAR AS lo,c.period_end::VARCHAR AS hi,c.due_date::VARCHAR AS due," +
-    "(c.amount_claimed - coalesce(sum(p.amount_cents),0))::VARCHAR AS open " +
-    "FROM supplier_claims c LEFT JOIN claim_payments p ON p.claim_id=c.id AND p.voided_at IS NULL " +
-    "WHERE lower(trim(c.supplier))=" + Q(supplier) + " AND c.status IN ('submitted','approved') AND c.amount_claimed IS NOT NULL " +
-    "GROUP BY c.id,c.reference,c.period_start,c.period_end,c.due_date,c.amount_claimed HAVING c.amount_claimed>coalesce(sum(p.amount_cents),0) LIMIT " + (MAX_CLAIMS + 1));
+    OPEN_SQL + "::VARCHAR AS open FROM supplier_claims c LEFT JOIN (" + SETTLED_SQL + ") s ON s.claim_id=c.id " +
+    "WHERE lower(trim(c.supplier))=" + Q(supplier) + " AND c.status IN ('submitted','approved') AND c.amount_claimed IS NOT NULL AND " + OPEN_SQL + ">0 " +
+    "ORDER BY c.due_date,c.reference LIMIT " + (MAX_CLAIMS + 1));
   if (out.length > MAX_CLAIMS) return fail("creditReview.tooManyClaims");
   return out.map(c => ({ id: String(c.id), reference: String(c.reference), first: String(c.lo), last: String(c.hi), due: String(c.due), open: String(c.open) }));
 }
@@ -96,8 +97,8 @@ export async function statementReview(e: Engine, file: File, today: string) {
   const source = await readStatement(file), currency = await workspaceCurrency(e), supplier = norm(source.find(r => r.supplier)?.supplier ?? "");
   const candidates = await openClaims(e, supplier);
   const allRefs = new Set(source.map(r => norm(r.credit)).filter(Boolean));
-  const prior = new Set((await rows(e, "SELECT DISTINCT lower(trim(p.reference)) AS ref FROM claim_payments p JOIN supplier_claims c ON c.id=p.claim_id " +
-    "WHERE lower(trim(c.supplier))=" + Q(supplier) + (allRefs.size ? " AND lower(trim(p.reference)) IN (" + [...allRefs].map(Q).join(",") + ")" : " AND false"))).map(r => String(r.ref)));
+  const prior = new Set((await rows(e, "SELECT DISTINCT lower(trim(p.reference)) AS ref FROM claim_payments p JOIN supplier_claims c ON c.id=p.claim_id WHERE p.voided_at IS NULL AND p.kind='payment' AND " +
+    "lower(trim(c.supplier))=" + Q(supplier) + (allRefs.size ? " AND lower(trim(p.reference)) IN (" + [...allRefs].map(Q).join(",") + ")" : " AND false"))).map(r => String(r.ref)));
   const counts = new Map<string, number>();
   for (const r of source) { const key = norm(r.credit); counts.set(key, (counts.get(key) ?? 0) + 1); }
   const reviewed = await Promise.all(source.map(async (r): Promise<Match> => {
