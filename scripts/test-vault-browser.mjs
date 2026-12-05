@@ -840,14 +840,33 @@ assert.ok(d.suggestedFilename().endsWith('.'+format)&&bytes.length>100,'Empty cl
    await creditRow(credit).locator('td').filter({hasText:'already in payment history'}).waitFor();
    await page.waitForFunction(expected=>document.querySelector('[data-testid="claim-balance"]')?.getAttribute('data-outstanding')===expected,remaining);
  }
- await page.getByTestId('supplier-claims-grid').getByRole('cell',{name:'Paid (operator confirmed)',exact:true}).waitFor();
+ await page.getByTestId('supplier-claims-grid').getByRole('cell',{name:'Paid',exact:true}).waitFor();
+ // Pre-pilot audit B1/B2: no Mark paid; a void shows what it reverses and needs a reason; the same remittance twice is
+ // refused; the rest is closed only by an explicit write-off with a reason. claimed = paid + written off + open throughout.
+ assert.equal(await claim.getByRole('button',{name:'Mark paid',exact:true}).count(),0,'Mark paid is still offered');
+ const outstanding=expected=>page.waitForFunction(v=>document.querySelector('[data-testid="claim-balance"]')?.getAttribute('data-outstanding')===v,expected);
+ await claim.getByTestId('claim-payment-row').filter({hasText:finalCredit}).getByTestId('claim-payment-void').click();
+ const voidBox=claim.getByTestId('claim-void-confirm');await voidBox.getByText('The open balance becomes CA$390.00',{exact:false}).waitFor();
+ assert.ok(await voidBox.getByTestId('claim-void-do').isDisabled(),'A void went ahead without a reason');
+ await voidBox.getByTestId('claim-void-reason').selectOption('wrong_amount');await voidBox.getByTestId('claim-void-do').click();await outstanding('39000');
+ await page.getByTestId('supplier-claims-grid').getByRole('cell',{name:'Approved by supplier',exact:true}).waitFor();
+ await claim.getByTestId('claim-payment-voided').filter({hasText:'Wrong amount'}).waitFor();
+ const pay=async(amount,reference)=>{await claim.getByTestId('payment-amount').fill(amount);await claim.getByTestId('payment-reference').fill(reference);await claim.getByTestId('payment-record').click();};
+ await pay('100.00','REM-1048');await outstanding('29000');
+ await pay('100.00','rem-1048 ');await claim.getByTestId('claim-payment-error').filter({hasText:'already recorded on this claim'}).waitFor();
+ assert.equal(await claim.getByTestId('claim-balance').getAttribute('data-outstanding'),'29000','A repeated remittance changed the balance');
+ const adjust=claim.getByTestId('claim-adjust-form');assert.equal(await adjust.getByTestId('adjust-amount').inputValue(),'290.00','Settle the rest is not prefilled with the open balance');
+ await adjust.getByTestId('adjust-reason').selectOption('short_payment_accepted');await adjust.getByTestId('adjust-record').click();await outstanding('0');
+ assert.deepEqual([await claim.getByTestId('claim-balance').getAttribute('data-paid'),await claim.getByTestId('claim-balance').getAttribute('data-adjusted')],['30000','29000'],'Paid and written off do not add up to the claim');
+ await page.getByTestId('supplier-claims-grid').getByRole('cell',{name:'Paid',exact:true}).waitFor();
+ assert.equal(await page.getByTestId('settlement-exceptions').count(),0,'A settled claim is listed as an exception');
  assert.equal(await claim.getByRole('link',{name:/Download prepared/}).count(),0,'A status change retained a stale prepared link');
  await page.getByTestId('supplier-tab-purchases').click();const receipts=page.getByTestId('supplier-purchases-grid');await receipts.getByRole('cell',{name:'CA$30,000.00',exact:true}).waitFor();await receipts.getByTestId('grid-select-all').check();const total=receipts.getByTestId('grid-total-amount_cents');await total.waitFor();assert.equal(await total.getAttribute('data-sum'),'2950000');assert.ok((await total.innerText()).includes('CA$29,500.00'),'Supplier total lost currency');
  await page.getByTestId('supplier-tab-progress').click();await page.getByTestId('supplier-progress-grid').getByRole('cell',{name:'CA$590.00',exact:true}).first().waitFor();
  for(const theme of ['light','dark','contrast']){await page.evaluate(v=>document.documentElement.dataset.theme=v,theme);await page.setViewportSize({width:375,height:812});for(const tab of ['claims','purchases','progress']){await page.evaluate(h=>{location.hash=h;},'rebates-'+(tab==='progress'?'supplier':tab));await page.getByTestId('supplier-section').waitFor();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Supplier page overflows phone');}await page.screenshot({path:'test-results/suppliers-'+channel+'-'+theme+'.png',fullPage:true});}await page.setViewportSize({width:1280,height:800});
  await openSub('settings-team');await page.getByLabel('Preview as').selectOption('sales_rep');await page.getByTestId('preview-banner').waitFor();await page.locator('nav a[href="#rebates"]').click();assert.equal(await page.getByTestId('supplier-tab-claims').count(),0,'Rep sees supplier navigation');await page.getByRole('button',{name:'Return to my own view'}).click();
  await page.evaluate(()=>localStorage.setItem('rebatehq.locale','pseudo'));await page.reload();await page.locator('form input[type="password"]').fill(secret);await page.locator('form:has(input[type="password"]) button[type="submit"]').click();await page.getByTestId('line-count').waitFor();for(const hash of ['claims','purchases','supplier']){await page.evaluate(v=>location.hash='#rebates-'+v,hash);await page.getByTestId('supplier-section').waitFor();assert.ok((await page.getByTestId('supplier-section').innerText()).includes('⟦'),'Supplier pseudo missing');}
- results.checks.suppliersUi={currency:'CAD',earned590:true,spend29500:true,localCsvXlsx:true,statusFlow:true,statementReconciliation:true,workerGridTotals:true,repHidden:true,encryptedReload:true,pseudo:true,themes:true,phone375:true,privacyMarkers:true};
+ results.checks.suppliersUi={currency:'CAD',earned590:true,spend29500:true,localCsvXlsx:true,statusFlow:true,statementReconciliation:true,settlementByEvidence:true,workerGridTotals:true,repHidden:true,encryptedReload:true,pseudo:true,themes:true,phone375:true,privacyMarkers:true};
  }catch(error){console.error('Supplier UI diagnostics:',JSON.stringify(await diagnose()));throw error;}finally{await context.close();context=savedContext;page=savedPage;dataPlaneActive=active;}
 }
 

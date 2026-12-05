@@ -1,5 +1,5 @@
 import { msg } from "../i18n/core";
-export const SCHEMA_VERSION = 25;
+export const SCHEMA_VERSION = 26;
 const V1_TABLES = ["vault_meta", "products", "customers", "price_matrix", "price_guardrails", "source_files", "import_batches", "sales_lines", "vendor_costs", "cost_basis_settings", "rules", "rule_runs", "price_versions", "roi_ledger", "audit_log", "import_issues", "converter_recipes"] as const;
 const V4_TABLES = [...V1_TABLES, "rejected_rows"] as const;
 const V5_TABLES = [...V4_TABLES, "agg_cpm", "agg_cm", "agg_p", "recon_issues"] as const;
@@ -246,7 +246,19 @@ CREATE TABLE shared_changes(pack VARCHAR NOT NULL,seq INTEGER NOT NULL,key VARCH
 // re-publish failed still sends full copies next time).
 export const V25_SQL = `CREATE TABLE shared_pack_rows(pack VARCHAR NOT NULL,part INTEGER NOT NULL,row_key VARCHAR NOT NULL,row_json VARCHAR NOT NULL,PRIMARY KEY(pack,part,row_key));
 CREATE TABLE shared_published(pack VARCHAR PRIMARY KEY,epoch VARCHAR NOT NULL,version VARCHAR NOT NULL,hash VARCHAR NOT NULL,snapshot_version VARCHAR NOT NULL,snapshot_at VARCHAR NOT NULL,deltas_since INTEGER NOT NULL CHECK(deltas_since>=0));`;
-const STEPS = [V1_SQL, V2_SQL, V3_SQL, V4_SQL, V5_SQL, V6_SQL, V7_SQL, V8_SQL, V9_SQL, V10_SQL, V11_SQL, V12_SQL, V13_SQL,V14_SQL,V15_SQL,V16_SQL,V17_SQL,V18_SQL,V19_SQL,V20_SQL,V21_SQL,V22_SQL,V23_SQL,V24_SQL,V25_SQL];
+// Pre-pilot audit B1/B2 (5 Dec 2026): claim settlement by evidence. A claim_payments row is a payment or an explicit
+// adjustment (a reasoned write-off of the rest); a void keeps its reason code and an optional note. No new table. DuckDB
+// will not alter a table that has an index, so the claim index is dropped and rebuilt under a new name (see V24). Existing
+// rows are payments. Claims already marked paid are not changed: the exceptions view lists any without full evidence.
+export const V26_SQL = `DROP INDEX claim_payment_claim;
+ALTER TABLE claim_payments ADD COLUMN kind VARCHAR DEFAULT 'payment';
+UPDATE claim_payments SET kind='payment';
+ALTER TABLE claim_payments ADD COLUMN reason VARCHAR;
+ALTER TABLE claim_payments ADD COLUMN note VARCHAR;
+ALTER TABLE claim_payments ADD COLUMN void_reason VARCHAR;
+ALTER TABLE claim_payments ADD COLUMN void_note VARCHAR;
+CREATE INDEX claim_payment_claim_v26 ON claim_payments(claim_id);`;
+const STEPS = [V1_SQL, V2_SQL, V3_SQL, V4_SQL, V5_SQL, V6_SQL, V7_SQL, V8_SQL, V9_SQL, V10_SQL, V11_SQL, V12_SQL, V13_SQL,V14_SQL,V15_SQL,V16_SQL,V17_SQL,V18_SQL,V19_SQL,V20_SQL,V21_SQL,V22_SQL,V23_SQL,V24_SQL,V25_SQL,V26_SQL];
 function checkVersion(version: number) {
   if (!Number.isInteger(version) || version < 1 || version > SCHEMA_VERSION) throw new Error(msg("vault.schema.unsupportedVaultSchemaVersion"));
 }

@@ -72,7 +72,11 @@ export async function dispatch(service: VaultService, request: Request, hooks: H
     case "supplierStatementReview":return service.supplierStatementReview(request.data.file);
     case "supplierStatementConfirm":return service.supplierStatementConfirm(request.data.file,request.data.row,request.data.token);
     case "supplierPaymentRecord":return service.supplierPaymentRecord(request.data.input);
-    case "supplierPaymentVoid":return service.supplierPaymentVoid(request.data.id);
+    case "supplierPaymentVoid":return service.supplierPaymentVoid(request.data.id,request.data.input);
+    case "supplierPaymentCheck":return service.supplierPaymentCheck(request.data.input);
+    case "supplierClaimAdjust":return service.supplierClaimAdjust(request.data.input);
+    case "supplierClaimReopen":return service.supplierClaimReopen(request.data.id,request.data.reason);
+    case "supplierSettlementExceptions":return service.supplierSettlementExceptions();
     case "rebateFinanceExport":return service.rebateFinanceExport(request.data.format);
     case "folderPickupSet":return service.folderPickupSet(request.data.every, request.data.auto);
     case "simRun":return service.simRun(request.data.scenario,hooks.signal(),progress);
