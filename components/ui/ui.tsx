@@ -86,6 +86,14 @@ export function Field({ label, hint, error, children, className }: { label: Reac
   return <div className={cx(s.field, className)}><label className={s.fieldWrap}><span className={s.fieldLabel}>{label}</span>{children}</label>{notes}</div>;
 }
 
+/** A money amount typed in the workspace currency ("90.00" or "90,00"), never in cents (pre-pilot audit, 5 Dec 2026).
+ *  The caller converts with priceToCents (lib/money-text.ts); the field is marked invalid while the text is not an amount. */
+export function MoneyInput({ value, onValue, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "type"> & { value: string; onValue: (v: string) => void }) {
+  const bad = value.trim() !== "" && !/^(0|[1-9]\d{0,11})(?:[.,]\d{1,2})?$/.test(value.trim());
+  return <input inputMode="decimal" autoComplete="off" spellCheck={false} maxLength={16} value={value} onChange={e => onValue(e.target.value)} {...(bad ? { "aria-invalid": true } : {})} {...rest}/>;
+}
+MoneyInput.fieldControl = true;
+
 /** A passphrase input with a Show/Hide toggle beside it (UI audit I07). The toggle keeps one name and reports its state
  *  with aria-pressed; focus stays where it is. Paste and password managers work as on a plain input. */
 export function PassphraseInput({ showLabel, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & { showLabel: string }) {

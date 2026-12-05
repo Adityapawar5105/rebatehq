@@ -98,6 +98,13 @@ try {
   await ownerPage.locator('button:not([disabled])', { hasText: 'Approve device' }).first().click();
   await until(async () => (await db.query('SELECT status FROM public.licence_device WHERE id=$1::uuid', [device.id])).rows[0]?.status === 'active', 'Approving did not activate the device');
   checks.deviceApproved = { byOwner: true };
+  // Pre-pilot audit (5 Dec 2026): the seat picker lists members by email with their role and seat state, not a user ID.
+  const seatOption = ownerPage.getByTestId('seat-member').locator('option', { hasText: invitee });
+  assert.equal(await seatOption.count(), 1, 'The seat picker does not list the colleague by email');
+  assert.equal(await seatOption.getAttribute('data-seat'), 'yes', 'The seat picker does not show the colleague\'s seat');
+  assert.ok(await seatOption.isDisabled(), 'A member who holds a seat can be given another');
+  assert.match(await seatOption.innerText(), /Rep · Has a seat/, 'The seat picker does not show the role and seat state');
+  checks.seatPicker = { byEmail: true, roleAndSeat: true };
 
   // 6. The colleague's vault now opens with an active licence.
   await inviteePage.reload(); await createVault(inviteePage, 'Invite gate colleague');
@@ -105,7 +112,7 @@ try {
   checks.inviteeLicensed = { tone: 'ok' };
 
   const count = Object.keys(checks).length;
-  assert.equal(count, 6, 'The invite gate ran fewer checks than planned');
+  assert.equal(count, 7, 'The invite gate ran fewer checks than planned');
   await writeFile(`test-results/invite-gate-${channel}.json`, JSON.stringify({ date: new Date().toISOString(), browser: browser.version(), checks }, null, 2));
   console.log(`Invite gate: ${count} checks passed (${channel}, real authenticated local Supabase).`);
 } finally {

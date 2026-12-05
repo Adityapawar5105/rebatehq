@@ -85,3 +85,5 @@
 /* UI audit S03 (30 Nov 2026): a pricing stage title jumps to its card. */
 .stageLink{background:none;border:0;padding:0;min-height:0;font:inherit;font-weight:600;color:var(--link);text-decoration:underline;text-decoration-color:var(--border-strong);text-underline-offset:3px;cursor:pointer;text-align:left}
 .stageLink:focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:var(--radius-sm)}
+/* Pre-pilot audit (5 Dec 2026): Save guardrails with the floor it will set, formatted in the workspace currency. */
+.guardSave{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-3);margin-top:var(--space-3);font-size:var(--fs-sm);color:var(--text-muted);font-variant-numeric:tabular-nums}

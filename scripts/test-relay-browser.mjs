@@ -87,7 +87,7 @@ try{
   await shut(rep);const start=await versions(rep);assert.ok(start.book>0&&start.guards>0,'The rep has no book prices or guardrails before the live update');const before=start.guards;
   // S4b: a real change (one guardrail) and Publish now: only that pack is published, and the rep fetches only its chunk.
   await shut(owner);await owner.evaluate(()=>{location.hash='#pricing';});
-  for(const [label,value] of Object.entries({'Customer tier':'TS4B','Product category':'Valves','Start price (cents)':'12000','Target price (cents)':'10000','Floor price (cents)':'8000'}))await owner.getByLabel(label,{exact:true}).fill(value);
+  for(const [label,value] of Object.entries({'Customer tier':'TS4B','Product category':'Valves','Start price':'120.00','Target price':'100.00','Floor price':'80.00'}))await owner.getByLabel(label,{exact:true}).fill(value);
   await owner.getByRole('button',{name:'Save guardrails',exact:true}).click();await owner.getByRole('status').filter({hasText:'Guardrails saved.'}).waitFor();
   const seen=storageRequests.length;
   await owner.evaluate(()=>{location.hash='#settings-team';});await owner.getByTestId('share-publish').click();await owner.getByText('Published 1 kind of data to the team.',{exact:true}).waitFor({timeout:120000});
