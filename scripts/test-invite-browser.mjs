@@ -102,8 +102,10 @@ try {
   const seatOption = ownerPage.getByTestId('seat-member').locator('option', { hasText: invitee });
   assert.equal(await seatOption.count(), 1, 'The seat picker does not list the colleague by email');
   assert.equal(await seatOption.getAttribute('data-seat'), 'yes', 'The seat picker does not show the colleague\'s seat');
-  assert.ok(await seatOption.isDisabled(), 'A member who holds a seat can be given another');
-  assert.match(await seatOption.innerText(), /Rep · Has a seat/, 'The seat picker does not show the role and seat state');
+  // Read the option's own disabled property (CI #352: isDisabled() said false here); on failure, show the option's HTML.
+  const seatState = await seatOption.evaluate(o => ({ disabled: o.disabled, html: o.outerHTML }));
+  assert.equal(seatState.disabled, true, 'A member who holds a seat can be given another: ' + seatState.html);
+  assert.match(await seatOption.textContent() ?? '', /Rep · Has a seat/, 'The seat picker does not show the role and seat state');
   checks.seatPicker = { byEmail: true, roleAndSeat: true };
 
   // 6. The colleague's vault now opens with an active licence.
