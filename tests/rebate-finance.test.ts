@@ -168,3 +168,22 @@ test("v26 upgrade keeps every v25 payment as a payment and adds no table", async
     assert.equal(SCHEMA_VERSION, 26); assert.equal(TABLES.length, 69);
   } finally { c.close(); }
 });
+test("pre-pilot audit: write-offs are never a duplicate remittance, and the Review Pack uses the same balance", async () => {
+  const { c, e } = await fixture();
+  try {
+    const { claimTotals } = await import("../lib/reports/pack");
+    // Two partial write-offs with the same reason on one claim share a reason code, not a remittance.
+    c.query(claim("w", "approved", 100000));
+    let a = await finance.adjustmentSql(e, { claim: "w", amount: "100.00", reason: "supplier_deduction" }, "acct", "2026-11-22T10:00:00Z", TODAY); c.query(a.sql);
+    a = await finance.adjustmentSql(e, { claim: "w", amount: "50.00", reason: "supplier_deduction" }, "acct", "2026-11-22T10:01:00Z", TODAY); c.query(a.sql);
+    assert.deepEqual(await finance.exceptions(e), [], "two write-offs with one reason are not listed as a remittance recorded twice");
+    const b = await finance.balance(e, "w", TODAY); assert.deepEqual([b.paid, b.adjusted, b.outstanding], ["0", "15000", "85000"]);
+    // The pack: a prepared claim counts in full; a part-paid claim counts only what it still owes; a claim closed by
+    // the old Mark paid with nothing received still owes all of it; paid is cash received, not the amount claimed.
+    c.query(claim("p", "prepared", 20000));
+    c.query(claim("s", "submitted", 50000)); const p = await finance.paymentSql(e, pay("s", "200.00"), "acct", "2026-11-22T11:00:00Z", TODAY); c.query(p.sql);
+    c.query(claim("old", "paid", 1060));
+    c.query(claim("x", "cancelled", 99900));
+    assert.deepEqual(await claimTotals(e), { cases: "4", unpaid: String(20000 + 85000 + 30000 + 1060), paid: "20000" });
+  } finally { c.close(); }
+});
