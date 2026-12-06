@@ -16,6 +16,10 @@ try {
     assert.equal(await page.getByText("$32,500.00 × 4% = $1,300.00 expected. Subtract $950.00 received and $350.00 remains to review.").isVisible(), true);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     assert.match(await page.getByRole("link", { name: "Workspace sign-in" }).getAttribute("href"), /^\/login$/);
+    // Pre-pilot plan 3.1-3.2: the Playground continues this example, and the page says which plans have supplier claims.
+    assert.equal(await page.getByTestId("walk-tier").innerText(), "Supplier claims are in the Professional and Scale plans.");
+    assert.match(await page.getByTestId("walk-try").innerText(), /\$350\.00 still owed/);
+    assert.equal(await page.getByRole("link", { name: "Open the Playground" }).getAttribute("href"), "/home#rebates-claims");
     const pending = page.waitForEvent("download");
     await page.getByRole("link", { name: "Download sample review (.xlsx)" }).click();
     const download = await pending;

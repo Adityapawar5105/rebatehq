@@ -482,3 +482,8 @@ See `docs/evidence/SECOND_AUDIT_PASS.md`. The independent security review (R02, 
 - **Headings:** Price Check's card is "Look up a price".
 - **Full-capacity run:** `--full` measures 1M and 2M lines in a browser profile of its own, so the main vault's later checks finish.
 - No schema, migration or worker command change. See docs/evidence/PREPILOT_SCREENS_VERIFICATION.md.
+
+**Pre-pilot demo (6 Dec 2026; built by Claude Code, phase 3 of the pre-pilot fix plan).** Pre-pilot screens merged as PR #80 (`main` at `e2737dc` passed CI #356 and deploy smoke test #21).
+- **Playground supplier case:** on Professional and Scale the Playground also loads the public walkthrough's fictional supplier (Harborline): a purchases file and two submitted claims, HAR-2026-Q3 ($1,300 with credit memo CM-3098 of $950 recorded, $350 owed) and HAR-2026-Q2 ($1,100, nothing received, past due). `lib/studio/playground-supplier.ts` reads `lib/rebate/public-sample.mjs`; claim ids start with `playground-` (`saveSql` takes an id for a new claim) so Remove sample data deletes them. Starter is unchanged.
+- **Walkthrough:** a "Try this example in RebateHQ" section with "Supplier claims are in the Professional and Scale plans." and a link to `/home#rebates-claims`.
+- Not built: the "Ask about a pilot" page, which waits for the owner's written terms. No schema, migration or worker command change. See docs/evidence/PREPILOT_DEMO_VERIFICATION.md.

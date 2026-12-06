@@ -411,7 +411,22 @@ async function playground() {
   assert(refused, "The Playground must never mix with real files");
   assert((await service.verify()).valid, "Audit chain invalid after Playground");
   await service.lock(); await reset(scope);
-  return { loadMs, under10s: loadMs < 10000, leaks: out.manifest.leaks.map(l => `${l.id}:${l.lines}:${l.dollars}`), health: health.score };
+  // Pre-pilot plan 3.1: on Professional the Playground also carries the walkthrough's supplier, Harborline: a $1,300
+  // Q3 claim with the $950 credit memo recorded and $350 owed, and a $1,100 Q2 claim with nothing received.
+  const pro = { userId: "test-" + crypto.randomUUID(), tenantId: "test-" + crypto.randomUUID() };
+  const proService = new VaultService(() => undefined); await proService.init(pro); await proService.create(secret, "professional");
+  await proService.playgroundLoad(noop);
+  assert((await proService.sources()).length === 6, "The Professional Playground has no purchases file");
+  const claims = await rowsOf(proService, "SELECT c.reference, c.status, c.amount_claimed::VARCHAR claimed, coalesce((SELECT sum(amount_cents) FROM claim_payments p WHERE p.claim_id=c.id AND p.voided_at IS NULL),0)::VARCHAR paid FROM supplier_claims c ORDER BY c.reference");
+  assert(JSON.stringify(claims) === JSON.stringify([{ reference: "HAR-2026-Q2", status: "submitted", claimed: "110000", paid: "0" }, { reference: "HAR-2026-Q3", status: "submitted", claimed: "130000", paid: "95000" }]), `Playground supplier case wrong: ${JSON.stringify(claims)}`);
+  const q3 = await proService.supplierClaimBalance("playground-harborline-2026-q3");
+  assert(q3.outstanding === "35000", `The Playground Q3 claim does not leave $350 owed: ${q3.outstanding}`);
+  const proRemoved = await proService.playgroundRemove();
+  const left = (await rowsOf(proService, "SELECT (SELECT count(*) FROM supplier_claims)::VARCHAR c, (SELECT count(*) FROM claim_payments)::VARCHAR p, (SELECT count(*) FROM purchases)::VARCHAR u"))[0];
+  assert(proRemoved.removed === "6" && left.c === "0" && left.p === "0" && left.u === "0", `Remove sample data left supplier rows: ${JSON.stringify(left)}`);
+  assert((await proService.verify()).valid, "Audit chain invalid after the Playground supplier case");
+  await proService.lock(); await reset(pro);
+  return { loadMs, under10s: loadMs < 10000, leaks: out.manifest.leaks.map(l => `${l.id}:${l.lines}:${l.dollars}`), health: health.score, supplierCase: { q3Owed: q3.outstanding, claims: claims.length } };
 }
 const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return Math.round(s[Math.floor(s.length / 2)] * 10) / 10; };
 async function timed<T>(n: number, work: () => Promise<T>) { const ms: number[] = []; let last: T | undefined; for (let i = 0; i < n; i++) { const t = performance.now(); last = await work(); ms.push(performance.now() - t); } return { medianMs: median(ms), maxMs: Math.round(Math.max(...ms) * 10) / 10, last: last! }; }

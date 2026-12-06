@@ -54,6 +54,12 @@ export async function PublicWalkthrough() {
           <p>{t("walk.next")}</p>
         </details>
       </section>
+      <section className={styles.try} aria-labelledby="try-heading" data-testid="walk-try">
+        <h2 id="try-heading">{t("walk.tryTitle")}</h2>
+        <p>{t("walk.tryBody", { gap: usd(gap) })}</p>
+        <p className={styles.tier} data-testid="walk-tier">{t("walk.tier")}</p>
+        <div className={styles.actions}><a className={styles.primary} href="/home#rebates-claims">{t("walk.tryOpen")}</a></div>
+      </section>
       <footer className={styles.footer}><p>{t("walk.footer")}</p><a href="mailto:support@rebatehq.app">{t("walk.contact")}</a></footer>
     </main>
   </div>;
