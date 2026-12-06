@@ -28,11 +28,15 @@ UI audit L02 (30 Nov 2026), written on 4 Dec 2026. These are the patterns new sc
   Buttons are 40 px high, 44 px on touch screens. Icon-only buttons need an `aria-label` and a `title`.
 - **Verbs.** "Check now" runs an analysis. "Prepare" makes a file. "Download …" saves it. A prepared file shows a status line ("ready", then "downloaded") beside a link that works on the first click (UI audit S02).
 - **Action bar.** Put a card's actions in its `actions` slot or in one row at the end of the card. Do not scatter them between paragraphs.
+- **Card titles.** Do not repeat the page title as the first card's heading. Name the card's task instead, for example "Claims and balances" on Supplier claims, or "Look up a price" on Price Check.
 
 ## Forms and validation
 
 - **Fields** (`Field`). Every field has one visible label. Hints and errors are separate elements tied to the control with `aria-describedby`. An error sets `aria-invalid` and is announced once.
 - **Passphrases** (`PassphraseInput`). Pasting and password managers stay allowed, and there is a Show button. A new passphrase is asked for twice.
+- **Money** (`MoneyInput` with `priceToCents` from `lib/money-text.ts`). People type amounts in the workspace currency, such as 90.00 or 90,00, never cents. Convert to cents only when saving, and show the formatted amount beside the Save button when it matters (the guardrail floor).
+- **Long forms.** Open them from a button (for example **Add claim**) instead of leaving them open under the work people come for. Put the confirm box and Save in `uiStyles.stickyActions`, so Save stays in view at 320 px.
+- **Choosing a person.** Pick from a list of members by email, with their role and current state (for example "Has a seat"). Never ask for a user ID.
 - **Before an irreversible step**, say what it changes, for example "Simulating changes nothing. Approving changes the book prices in RebateHQ".
 
 ## Status and feedback

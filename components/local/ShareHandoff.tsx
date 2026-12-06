@@ -8,7 +8,7 @@ import { ROLE_LABEL, type RoleId } from "@/lib/roles/access";
 import { Button, Card, Checkbox, Field, Notice } from "@/components/ui/ui";
 import { fmt, msg, say, t } from "@/lib/i18n";
 import { download } from "./PricingView";
-import { PACK_IDS, PACK_LABEL, type PackId } from "@/lib/sharing/packs";
+import { PACK_IDS, PACK_LABEL, PACKS, type PackId } from "@/lib/sharing/packs";
 import { STALE_DAYS, daysSince } from "@/lib/sharing/stale";
 import { useSharedLock } from "./sharedLock";
 import styles from "./vault.module.css";
@@ -26,7 +26,10 @@ export function ShareHandoff({ client, busy, operation, refresh }: { client: Vau
   if (!state) return null;
   if (state.tier === "starter") return <Card headingId="share-heading" title={t("share.heading")} description={t("share.starter")}/>;
   const lockedRole = state.roles.find(r => r.role === role)?.locked ?? true;
-  const lockedPack = (p: string) => lockedRole && !!counts?.find(c => c.pack === p)?.locked;
+  // Whether a pack carries cost is fixed in the catalog, so the lock holds from the first render: it no longer waits for
+  // the row counts, which arrive in a second worker call (CI #353 ticked the box in that gap). The worker refuses a cost
+  // pack for a role without cost in any case (decision D18).
+  const lockedPack = (p: string) => lockedRole && !!PACKS[p as PackId]?.cost;
   const chosen = packs.filter(p => !lockedPack(p));
   const toggle = (p: string, on: boolean) => setPacks(on ? [...new Set([...packs, p])] : packs.filter(x => x !== p));
   const newest = state.books.reduce<string | null>((m, b) => !m || b.publishedAt > m ? b.publishedAt : m, null);
@@ -52,7 +55,7 @@ export function ShareHandoff({ client, busy, operation, refresh }: { client: Vau
       <p><Button size="sm" onClick={() => setPacks(FULL)}>{t("share.presetFull")}</Button> <Button size="sm" onClick={() => setPacks(SALES)}>{t("share.presetSales")}</Button></p>
       <fieldset><legend>{t("share.packs")}</legend>{FULL.map(p => {
         const c = counts?.find(x => x.pack === p), locked = lockedPack(p);
-        return <Checkbox key={p} label={t("share.packLine", { pack: packLabel(p), rows: fmt.int(c?.rows ?? 0) })} hint={locked ? t("share.lockedHint", { role: say(ROLE_LABEL[role]) }) : c?.locked ? t("share.costHint") : undefined} checked={!locked && packs.includes(p)} disabled={locked} onChange={e => toggle(p, e.target.checked)} data-testid={`share-pack-${p}`}/>;
+        return <Checkbox key={p} label={t("share.packLine", { pack: packLabel(p), rows: fmt.int(c?.rows ?? 0) })} hint={locked ? t("share.lockedHint", { role: say(ROLE_LABEL[role]) }) : PACKS[p as PackId]?.cost ? t("share.costHint") : undefined} checked={!locked && packs.includes(p)} disabled={locked} onChange={e => toggle(p, e.target.checked)} data-testid={`share-pack-${p}`}/>;
       })}</fieldset>
       <Button variant="primary" icon="download" disabled={busy || !chosen.length} data-testid="share-export" onClick={() => void operation(async () => {
         const r = await client.call("shareExport", { packs: chosen, role, name }); download(r.name, r.blob); setCode(r.code); setNote(msg("share.exported", { count: r.packs.length }));

@@ -14,7 +14,8 @@ import styles from "./vault.module.css";
 import { DataGrid } from "@/components/ui/DataGrid";
 import { OutcomePanel, WinLossReport } from "./WinLoss";
 import { Lookup } from "./Lookup";
-import { Badge, Button, Card, Field, Notice, type Tone } from "@/components/ui/ui";
+import { Badge, Button, Card, Field, MoneyInput, Notice, type Tone } from "@/components/ui/ui";
+import { centsToPrice, priceToCents } from "@/lib/money-text";
 import { markSubPage, pageOfHash } from "./subtabs";
 import { Icon } from "@/components/ui/Icon";
 
@@ -34,14 +35,9 @@ const TONE: Record<string, string> = { green: "ok", yellow: "warn", amber: "warn
 const saveFile = (name: string, blob: Blob) => { const url = URL.createObjectURL(blob), a = document.createElement("a"); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60_000); };
 const money = (v: string | null | undefined) => v === null || v === undefined ? t("quotes.none") : fmt.currency(v);
 
-/** A typed price ("12.34" or "12,34") to whole cents, or null when it is not a valid amount. */
-export function priceToCents(text: string): string | null {
-  const v = text.trim().replace(/,(\d{1,2})$/, ".$1");
-  const m = /^(0|[1-9]\d{0,11})(?:\.(\d{1,2}))?$/.exec(v);
-  return m ? (BigInt(m[1]) * BigInt(100) + BigInt((m[2] || "").padEnd(2, "0"))).toString() : null;
-}
+// Typed prices go through lib/money-text.ts, shared with the price guardrails (pre-pilot audit, 5 Dec 2026).
 const trimQty = (q: string) => q.includes(".") ? q.replace(/0+$/, "").replace(/\.$/, "") : q;
-const centsToText = (c: string) => { const n = BigInt(c); return `${n / BigInt(100)}.${(n % BigInt(100)).toString().padStart(2, "0")}`; };
+const centsToText = (c: string) => centsToPrice(c);
 
 /** Where a price sits against floor, target and start. Prices only: no cost is involved.
  *  8.7: the marker carries the price, each boundary is labelled where it sits, and one line says how far above or below the floor. */
@@ -250,7 +246,7 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
         { id: "sku", name: t("quotes.sku"), value: l => l.productId, cell: l => <span className={styles.wrap}><span translate="no">{l.productId}</span><br/><span className={styles.muted}>{l.description}</span>
           <details className={styles.lineDetail} data-testid={`line-position-${l.lineNo}`}><summary>{t("quotes.positionDetail")}</summary><Thermometer value={l.unitCents} floor={l.floorCents} target={l.targetCents} start={l.startCents} label={t("quotes.meterLabel", { sku: l.productId })}/></details></span> },
         { id: "quantity", name: t("quotes.quantity"), type: "decimal", value: l => trimQty(l.quantity), cell: l => { const i = quote.lines.indexOf(l); return editable ? <input aria-label={t("quotes.quantityFor", { sku: l.productId })} inputMode="decimal" value={lines[i]?.quantity ?? ""} onChange={e => setLines(lines.map((x, j) => j === i ? { ...x, quantity: e.target.value } : x))}/> : fmt.decimal(trimQty(l.quantity)); } },
-        { id: "unit", name: t("quotes.unitPrice"), type: "money", value: l => String(l.unitCents), cell: l => { const i = quote.lines.indexOf(l); return editable ? <input aria-label={t("quotes.priceFor", { sku: l.productId })} inputMode="decimal" value={lines[i]?.price ?? ""} onChange={e => setLines(lines.map((x, j) => j === i ? { ...x, price: e.target.value } : x))} data-testid={`price-${l.lineNo}`}/> : fmt.currency(l.unitCents); } },
+        { id: "unit", name: t("quotes.unitPrice"), type: "money", value: l => String(l.unitCents), cell: l => { const i = quote.lines.indexOf(l); return editable ? <MoneyInput aria-label={t("quotes.priceFor", { sku: l.productId })} value={lines[i]?.price ?? ""} onValue={v => setLines(lines.map((x, j) => j === i ? { ...x, price: v } : x))} data-testid={`price-${l.lineNo}`}/> : fmt.currency(l.unitCents); } },
         { id: "book", name: t("quotes.book"), type: "money", value: l => l.bookCents === null || l.bookCents === undefined ? null : String(l.bookCents), cell: l => <>{money(l.bookCents)}<br/><span className={styles.muted}>{t(SOURCE[l.source])}</span></> },
         { id: "zone", name: t("quotes.zone"), value: l => t(GUARD[l.guard]), cell: l => <Zone guard={l.guard}/> },
         { id: "suggested", name: t("guidance.column"), type: "money", value: l => guide?.lines.find(g => g.lineNo === l.lineNo)?.suggestedCents ?? null, cell: l => {
