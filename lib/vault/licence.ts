@@ -31,8 +31,6 @@ export class VaultLicence {
   constructor(private key: string) {}
   now() { return Date.now() + this.skew; }
   async set(envelope: LicenceEnvelope | null, scope: Scope, device: string, offline: boolean, problem: LicenceProblem | '' = '') {
-    // No answer and nothing saved: a licence already verified in this session stays, inside its own offline allowance.
-    if (!envelope && offline && this.claims) { this.offline = true; return; }
     if (!envelope) { this.claims = null; this.offline = offline; this.problem = problem || 'noReply'; return; }
     let c: LicenceClaims;
     try { c = await verifyLicence(envelope,this.key,{userId:scope.userId,workspaceId:scope.tenantId},device); }

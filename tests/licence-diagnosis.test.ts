@@ -56,13 +56,15 @@ test('each read-only cause has its own code and message', async () => {
   assert.deepEqual([ok.view().problem, ok.view().reason], ['', '']);
 });
 
-test('a good licence is kept: an older reply from another tab, or a missed reply, does not drop it', async () => {
+test('a good licence is kept against an older reply from another tab; nothing saved means nothing to keep', async () => {
   const l = new VaultLicence(key), t = now();
   await l.set(envelope(claims(t)), scope, 'd', false);
   await l.set(envelope(claims(t - 120)), scope, 'd', false);
   assert.equal(l.claims?.issued, t, 'the older licence is ignored'); assert.equal(l.writable, true);
+  // The saved copy is only removed by a refusal or a failed check (here or in another tab), so no reply and nothing saved clears it.
   await l.set(null, scope, 'd', true, 'noReply');
-  assert.equal(l.writable, true, 'no reply keeps the verified licence'); assert.equal(l.offline, true, 'inside its offline allowance');
+  assert.equal(l.writable, false); assert.equal(l.view().problem, 'noReply');
+  await l.set(envelope(claims(t + 60)), scope, 'd', false); assert.equal(l.writable, true);
   await l.set(null, scope, 'd', false, 'refused');
   assert.equal(l.writable, false, 'a refusal still clears it'); assert.equal(l.view().problem, 'refused');
 });

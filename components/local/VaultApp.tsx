@@ -208,7 +208,7 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
             visible, so a read-only licence is never hidden behind a click. */}
         {unlocked && status && <div className={sh.status}>
           <details className={sh.vaultInfo}>
-            <summary title={t("shell.summaryLabel")}><Icon name="database" size={15}/><span data-testid="line-count" data-value={status.lines}>{fmt.int(status.lines)}</span><span>{t("shell.stat.lines")}</span></summary>
+            <summary title={t("shell.summaryLabel")}><Icon name="database" size={15}/><span data-testid="line-count" data-value={status.lines} data-capacity={status.tier}>{fmt.int(status.lines)}</span><span>{t("shell.stat.lines")}</span></summary>
             <dl className={sh.summary} aria-label={t("shell.summaryLabel")}>
               <div><dt>{t("shell.stat.products")}</dt><dd>{fmt.int(status.products)}</dd></div>
               <div><dt>{t("shell.stat.customers")}</dt><dd>{fmt.int(status.customers)}</dd></div>

@@ -53,9 +53,9 @@ Each has its own message in English, Spanish and French. The top-bar line has `d
 
 **A good licence is kept.**
 - An older licence (from another tab) is ignored instead of clearing the newer one.
-- A missed reply keeps the licence this session already verified, inside its offline allowance.
 - A tab never overwrites a newer saved licence with an older one.
-- A refusal or a bad signature still clears it, as before.
+- A refusal or a bad signature still clears it, as before. A missed reply with nothing saved also clears it: the saved copy is only removed by a refusal or a failed check, here or in another tab, so keeping the session's copy would keep a tab writable after a known refusal.
+- **The vault's own capacity comes back with the licence.** `licenceSet` used to lower the working tier and never raise it, so a vault unlocked before its licence arrived stayed at Starter capacity until the next unlock. The worker now keeps the saved capacity (`vaultTier`) apart and caps it by each licence.
 
 **Quick retries.**
 - After a missed reply with nothing saved, the client tries again after 10, 30, 60 and 120 seconds (`LICENCE_RETRY_S`). Before, it waited for the next 5-minute check.
@@ -73,15 +73,22 @@ Each has its own message in English, Spanish and French. The top-bar line has `d
   - the same licence read from the saved copy is a `clock` problem;
   - a device 30 hours off is not corrected;
   - each cause gives its code and message;
-  - an older licence and a missed reply keep the good one, and a refusal still clears it;
+  - an older licence keeps the good one, and a missed reply with nothing saved or a refusal clears it;
   - a bad key is `signature`, not `unsupported`.
 - `tests/resilience.test.ts` (B-2) asserts the problem codes, including `noReply` with nothing saved.
 - `tests/auth-forward.test.ts`: the invitation is read from `next` only from a callback address, with a valid token.
 
 **Browser gate (`licenceOutageUi`)**
 - After the existing 503 check, the saved licence is removed and the licence route fails.
-- The line shows `data-problem="noReply"` with its message and Check again.
-- Once the route answers, the vault is writable again and Check again is gone.
+- The line shows `data-problem="noReply"` with its message and Check again. Pressing it sends a new licence request.
+- Once the route answers, the vault is writable again (from the button or the automatic retries), Check again is gone, and the vault's capacity (`data-capacity` on the line count) is what it was before the outage.
+
+**Local runs (6 Dec 2026)**
+- 550 unit tests (80 JS + 470 TS), the type check and `next build --webpack`.
+- The vault gate against a local production build with `VAULT_LAB_ENABLED`: Chrome passed with 73 check groups and Firefox with 72, both with the new `licenceOutageUi` step.
+- A one-off layout probe of the read-only line: at 320 px in English and in the pseudo-locale, and at 1365 px in the pseudo-locale, the line, its link and Check again stay inside the screen.
+  - The same probe found Home's start card on an empty vault 31 px wider than a 320 px screen in the pseudo-locale (a secondary button). That predates this change and is left for a UI pass.
+- The relay and invite gates need local Supabase and run only in CI.
 
 ## Not done here
 
