@@ -467,7 +467,11 @@ async function activationUi(){
  await page.getByTestId('sample-banner').waitFor();await page.getByTestId('cash-leak-sample').waitFor();
  await page.getByTestId('cash-leak-checked').filter({hasText:'Checked when you open the app'}).waitFor();await page.getByTestId('home-health-checked').filter({hasText:'Checked when you open the app'}).waitFor();
  assert.equal(await page.getByTestId('home-start').count(),0,'The start card stays after the Playground loads');
- await page.locator('nav a[href="#margin"]').click();await page.getByTestId('sample-banner').waitFor();
+ // CI #354: the leak scan's progress bar used to appear above the notices as Margin opened and move this button by 96 px,
+ // so a click could land where it had been. Record the button's position on every frame while Margin loads: it must not move.
+ await page.evaluate(()=>{window.__bannerFrames=[];const t0=performance.now();const tick=()=>{const b=[...document.querySelectorAll('[data-testid="sample-banner"] button')].find(x=>x.textContent.trim()==='Remove sample data');window.__bannerFrames.push([b?Math.round(b.getBoundingClientRect().top):null,!!document.getElementById('vault-progress'),document.querySelector('h1')?.textContent??'']);if(performance.now()-t0<4000)requestAnimationFrame(tick);};requestAnimationFrame(tick);});
+ await page.locator('nav a[href="#margin"]').click();await page.getByTestId('sample-banner').waitFor();await page.getByTestId('leak-total').waitFor({timeout:120000});await page.waitForTimeout(4200);
+ {const moved=await page.evaluate(()=>{const f=window.__bannerFrames,h=f[f.length-1][2],own=f.filter(x=>x[2]===h&&x[0]!==null);return {page:h,tops:[...new Set(own.map(x=>x[0]))],progressFrames:own.filter(x=>x[1]).length,frames:own.length};});results.measurements.activationBannerProgressFrames=moved.progressFrames;assert.equal(moved.tops.length,1,'Remove sample data moved while Margin loaded: '+JSON.stringify(moved));}
  await page.getByTestId('sample-banner').getByRole('button',{name:'Remove sample data',exact:true}).click();
  await page.locator('[data-testid="line-count"][data-value="0"]').waitFor({timeout:120000});await page.getByTestId('sample-banner').waitFor({state:'detached'});
  await page.locator('nav a[href="#data-hub"]').click();await page.getByTestId('studio-try-playground').waitFor();
@@ -486,7 +490,7 @@ async function activationUi(){
   assert.equal(await licence.getAttribute('data-tone'),'ok','A 503 from the licence route made the vault read-only');}
  finally{await page.unroute('**/api/licence?device=*',failing);}
  results.checks.licenceOutageUi={serverErrorKeepsLicence:true,offlineGraceShown:true};
- results.checks.activationUi={startCard:true,playgroundOneClickLeak:true,sampleBannerEverySection:true,sampleBadge:true,appOpenCaveat:true,removeSample:true,mappingSummary:true,afterImportNotice:true};
+ results.checks.activationUi={bannerStillWhileLoading:true,startCard:true,playgroundOneClickLeak:true,sampleBannerEverySection:true,sampleBadge:true,appOpenCaveat:true,removeSample:true,mappingSummary:true,afterImportNotice:true};
  }catch(error){console.error('Activation UI diagnostics:',JSON.stringify(await diagnose()));throw error;}finally{await context.close();context=savedContext;page=savedPage;dataPlaneActive=active;}
 }
 // Phase 8 (21 Nov 2026), in a fresh vault: a fully scanned PDF is reported beside the drop zone (no red banner at the

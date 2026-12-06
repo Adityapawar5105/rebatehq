@@ -29,6 +29,14 @@ No schema, migration, worker command or blueprint change.
 
 **Local runs (5 Dec 2026):** 543 unit tests (80 JS + 463 TS), `next build --webpack`, and the Chrome vault gate against a local production build with `VAULT_LAB_ENABLED` (status passed, 73 check groups including `suppliersUi` and `reportsUi`). The invite and relay gates need local Supabase and run in CI.
 
+## CI failures on this branch and their causes
+
+| Run | Where it stopped | Cause | Fix |
+|---|---|---|---|
+| CI #352 | Invite gate: the seated colleague's option read as selectable. | The new check read the option's state once with Playwright's `isDisabled()` while the page was still settling after the Approve click. | The check waits up to 10 s for the option to be disabled, and reports its HTML if it never is. It passed in CI #354. |
+| CI #353 | `shareUi`: "Cost can be ticked for a Sales Rep". | A real gap in the hand-off form: the cost lock read the row counts, a second worker call that lands after the form renders. Until then, Cost was enabled for a Sales Rep. The worker always refused cost for that role (D18), so no data was exposed. | The lock comes from the pack catalog (`PACKS[p].cost`), so it holds from the first render. |
+| CI #354 | Firefox `activationUi`: the line count never reached 0 after **Remove sample data**. | A layout shift. When Margin opens, the leak scan's progress bar was inserted above the notices and moved the button down 96 px, then back up when the scan ended (measured in Firefox and Chromium). A click in that window landed where the button had been, so nothing ran. Removal itself takes about 3 s in Firefox. | The progress bar floats at the bottom of the screen (`.progress` in `shell.module.css`) and no longer moves the page. `activationUi` now records the button's position on every frame while Margin loads and fails if it moves (`bannerStillWhileLoading`). |
+
 ## Not covered
 
 - The `--full` capacity run was not repeated here; it takes the 1M and 2M seeds. The change only moves the capacity runs into their own profile.
