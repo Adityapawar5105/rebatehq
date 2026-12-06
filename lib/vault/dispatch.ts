@@ -154,7 +154,7 @@ export async function dispatch(service: VaultService, request: Request, hooks: H
     case "backupExport": return service.backupExport();
     case "backupRestore": return service.backupRestore(request.data.file, request.data.passphrase);
     case "capacityUpgrade": return service.capacityUpgrade();
-    case "licenceSet": return service.licenceSet(request.data.envelope,request.data.device,request.data.offline);
+    case "licenceSet": return service.licenceSet(request.data.envelope,request.data.device,request.data.offline,request.data.problem??"");
     case "init": return service.init(request.data.scope);
     case "create": {
       // A vault always starts with a named Pricing Owner; the worker refuses to create one without.

@@ -37,7 +37,7 @@ export function vaultPhase(s: { state: "locked" | "unlocked"; exists: boolean; d
 }
 export type VaultStatus = {
   phase: VaultPhase;
-  licence?: {writable:boolean;tier:Tier;offline:boolean;until:string|null;reason:string};
+  licence?: {writable:boolean;tier:Tier;offline:boolean;until:string|null;reason:string;problem:import("../licence-policy").LicenceProblem|""};
   state: "locked" | "unlocked"; exists: boolean; dirty: boolean; recovered: boolean;
   /** writable: the first change will not need a copy; preparing: that copy is running in the background. */
   writable: boolean; preparing: boolean;
@@ -158,7 +158,7 @@ export type Commands = {
   init: { scope: Scope };
   /** ownerName is required: a vault always starts with a named Pricing Owner. */
   capacityUpgrade: Record<string, never>;
-  licenceSet: { envelope: import("../licence-policy").LicenceEnvelope | null; device:string; offline:boolean };
+  licenceSet: { envelope: import("../licence-policy").LicenceEnvelope | null; device:string; offline:boolean; problem?: import("../licence-policy").LicenceProblem | "" };
   create: { passphrase: string; tier: Tier; ownerName: string };
   unlock: { passphrase: string };
   lock: Record<string, never>;

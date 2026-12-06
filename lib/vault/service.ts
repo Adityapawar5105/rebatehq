@@ -547,7 +547,7 @@ export class VaultService {
   async capacityUpgrade(){
     this.licence.assert();const tier=this.licence.tier;
     await this.write('licence.capacity_applied',{tier},async e=>{await e.conn.query(capacitySql(tier));});
-    this.tier=tier;return this.status();
+    this.vaultTier=tier;this.tier=tier;return this.status();
   }
   readonly licence = new VaultLicence(process.env.NEXT_PUBLIC_LICENCE_VERIFY_KEY || "");
   // Starting again on this device deletes only local files: it never needs a licence (audit B-3).
@@ -572,7 +572,7 @@ export class VaultService {
     const rows = (await this.requireEngine().conn.query("SELECT pack,publisher_name FROM shared_books WHERE via='relay'")).toArray();
     return rows.length ? new Map(rows.map(r => [String(r.pack), String(r.publisher_name)])) : null;
   }
-  async licenceSet(envelope:import("../licence-policy").LicenceEnvelope|null,device:string,offline:boolean){try{await this.licence.set(envelope,this.identity,device,offline);}catch{/* Invalid assertions clear authority but never prevent read-only unlock/recovery. */}this.tier=this.licence.effective(this.tier);return this.status();}
+  async licenceSet(envelope:import("../licence-policy").LicenceEnvelope|null,device:string,offline:boolean,problem:import("../licence-policy").LicenceProblem|""=""){try{await this.licence.set(envelope,this.identity,device,offline,problem);}catch{/* Invalid assertions clear authority but never prevent read-only unlock/recovery. */}this.tier=this.licence.effective(this.vaultTier);return this.status();}
   private identity!: Scope;
   storage!: VaultStorage;
   private key: Key | null = null;
@@ -585,6 +585,8 @@ export class VaultService {
   /** Review flaw 16: an import committed but its totals rebuild failed twice; the next change rebuilds them. */
   private derivedStale = false;
   private tier: Tier = "starter";
+  /** The capacity saved in the open vault (vault_meta.tier); `tier` is this capped by the licence (pre-pilot plan 4). */
+  private vaultTier: Tier = "starter";
   private accessCache: Access | null = null;
   private viewAs: RoleId | null = null;
   private releaseLease: (() => void) | null = null;
@@ -640,7 +642,7 @@ export class VaultService {
     await this.lease();
     try {
       this.key = await deriveKey(passphrase); passphrase = "";
-      this.engine = await openMemory(); this.tier = tier;
+      this.engine = await openMemory(); this.vaultTier = tier; this.tier = tier;
       await this.engine.conn.query(`BEGIN; ${V1_SQL} INSERT INTO vault_meta VALUES(1,1,${sqlText(tier)},${sqlText(this.storage.scope)},${sqlText(GENESIS)},0)`);
       await appendAudit(this.engine, "vault.created", { schema_version: "1" });
       await this.engine.conn.query("COMMIT");
@@ -709,7 +711,7 @@ export class VaultService {
       this.storage.activeHead = { format: 1, current: chosen.name, previous: null, sequence: decoded.sequence, savedAt: chosen.savedAt || "" };
       const rows = (await this.engine.conn.query("SELECT scope,tier FROM vault_meta WHERE id=1")).toArray();
       if (rows.length !== 1 || rows[0].scope !== this.storage.scope || !["starter", "professional", "scale"].includes(String(rows[0].tier))) throw new Error("metadata");
-      this.tier = this.licence.effective(rows[0].tier as Tier);
+      this.vaultTier = rows[0].tier as Tier; this.tier = this.licence.effective(this.vaultTier);
       const audit = await verifyAudit(this.engine); if (!audit.valid) throw new VaultError("AUDIT", msg("vault.theVaultAuditChain")); lap("audit");
       this.recovered = chosen.recovered; this.lastSaved = chosen.savedAt;
       await this.migrate(); if (this.dirty) await this.save(); lap("migrate"); this.unlockTimings = times;
@@ -1631,7 +1633,7 @@ export class VaultService {
     await this.lease();let bytes:Uint8Array|undefined;
     try {const value=await decrypt(file,passphrase,this.storage.scope);passphrase='';bytes=value.bytes;this.snapshotSize=bytes.byteLength;this.engine=await openMemory(bytes);this.key=value.key;
       const meta=(await this.engine.conn.query('SELECT scope,tier FROM vault_meta WHERE id=1')).toArray()[0];if(meta.scope!==this.storage.scope||!['starter','professional','scale'].includes(meta.tier))throw new Error('metadata');
-      if(!(await verifyAudit(this.engine)).valid)throw new Error('audit');this.tier=this.licence.effective(meta.tier as Tier);await this.migrate();await makeWritable(this.engine);
+      if(!(await verifyAudit(this.engine)).valid)throw new Error('audit');this.vaultTier=meta.tier as Tier;this.tier=this.licence.effective(this.vaultTier);await this.migrate();await makeWritable(this.engine);
       await this.engine.conn.query('BEGIN');await appendAudit(this.engine,'backup.restored',{});await this.engine.conn.query('COMMIT');this.dirty=true;this.generation=value.sequence;await this.save();this.touch();return this.status();
     }catch(error){await this.dispose();throw error instanceof VaultError?error:new VaultError('BACKUP',msg("vault.wrongPassphraseWorkspaceOr"));}
   }

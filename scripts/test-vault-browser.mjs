@@ -489,7 +489,26 @@ async function activationUi(){
  try{await page.reload();await ready();await unlock();const licence=page.getByTestId('licence-status');await licence.filter({hasText:'offline grace'}).waitFor({timeout:30000});
   assert.equal(await licence.getAttribute('data-tone'),'ok','A 503 from the licence route made the vault read-only');}
  finally{await page.unroute('**/api/licence?device=*',failing);}
- results.checks.licenceOutageUi={serverErrorKeepsLicence:true,offlineGraceShown:true};
+ // Pre-pilot plan 4 (6 Dec 2026): with no reply and no saved licence (a new device on a slow first start), the line names
+ // the cause instead of "Reconnect to verify your licence", offers Check again, and the vault becomes writable once the
+ // server answers. Check again sends a fresh request; recovery comes from it or the automatic retries (10, 30, 60, 120 s),
+ // and the vault's own capacity comes back with the licence instead of staying at Starter.
+ const capacity=await page.getByTestId('line-count').getAttribute('data-capacity');
+ let calls=0;const counting=async route=>{calls++;await failing(route);};
+ await page.route('**/api/licence?device=*',counting);
+ try{await page.evaluate(()=>{for(const k of Object.keys(localStorage))if(k.startsWith('rebatehq-licence-v1:'))localStorage.removeItem(k);});
+  await page.reload();await ready();await unlock();const licence=page.getByTestId('licence-status');
+  await page.locator('[data-testid="licence-status"][data-problem="noReply"]').waitFor({timeout:30000});
+  assert.match(await licence.innerText(),/could not reach the licence server/,'The read-only line does not name the missed reply');
+  const before=calls;await page.getByTestId('licence-recheck').click();
+  await until(async()=>calls>before,'Check again did not ask the licence route again',5000);
+  await page.locator('[data-testid="licence-status"][data-problem="noReply"]').waitFor({timeout:10000});}
+ finally{await page.unroute('**/api/licence?device=*',counting);}
+ const recheck=page.getByTestId('licence-recheck');if(await recheck.count())await recheck.click().catch(()=>undefined); // the automatic retry may win
+ await page.locator('[data-testid="licence-status"][data-tone="ok"]').waitFor({timeout:150000});
+ assert.equal(await page.getByTestId('licence-recheck').count(),0,'Check again stays once the licence is back');
+ assert.equal(await page.getByTestId('line-count').getAttribute('data-capacity'),capacity,'The vault stayed at a lower capacity after its licence came back');
+ results.checks.licenceOutageUi={serverErrorKeepsLicence:true,offlineGraceShown:true,noReplyNamed:true,recheckAsksAgain:true,recovers:true,capacityRestored:capacity};
  results.checks.activationUi={bannerStillWhileLoading:true,startCard:true,playgroundOneClickLeak:true,sampleBannerEverySection:true,sampleBadge:true,appOpenCaveat:true,removeSample:true,mappingSummary:true,afterImportNotice:true};
  }catch(error){console.error('Activation UI diagnostics:',JSON.stringify(await diagnose()));throw error;}finally{await context.close();context=savedContext;page=savedPage;dataPlaneActive=active;}
 }

@@ -168,7 +168,8 @@ what remains unverified.
 **Browser gate and CI**
 - The gate needs a production build (`next start`); `next dev` fails its CSP check.
 - `build-spike.mjs` bakes `NEXT_PUBLIC_LICENCE_VERIFY_KEY` into the worker. If the worker was built with
-  different keys from the server's, the vault shows "Read-only · Reconnect to verify your licence". Rebuild it
+  different keys from the server's, the vault shows "Read-only · The licence reply could not be verified" (problem
+  `signature`, 6 Dec 2026; it used to say "Reconnect to verify your licence"). Rebuild it
   with the same environment.
 - In lab mode with nobody signed in, `/api/licence` issues a one-hour Scale licence bound to the synthetic lab
   scope (lib/licence-server.ts `labAssertion`). The browser tests replace that response with their own.

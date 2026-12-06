@@ -42,3 +42,15 @@ test("auth redirects stay on the address the browser opened (Netlify serves requ
     assert.match(src, /seeOther\(/, file);
   }
 });
+
+test("the token-hash template's next value gives the invitation, and nothing else", async () => {
+  const { inviteFromNext } = await import("../lib/auth-forward");
+  const token = "a".repeat(43);
+  assert.equal(inviteFromNext(`https://app.rebatehq.app/auth/callback?invite=${token}`), token);
+  assert.equal(inviteFromNext(encodeURIComponent(`https://app.rebatehq.app/auth/callback?invite=${token}`)), null, "a still-encoded value is not guessed at");
+  assert.equal(inviteFromNext("https://app.rebatehq.app/auth/callback"), null);
+  assert.equal(inviteFromNext(`https://evil.example/elsewhere?invite=${token}`), null, "only a callback address counts");
+  assert.equal(inviteFromNext(`https://app.rebatehq.app/auth/callback?invite=<script>`), null);
+  assert.equal(inviteFromNext(null), null);
+  assert.equal(forwardAuthParams({ token_hash: "h", type: "email", next: "https://app.rebatehq.app/auth/callback" }), "/auth/callback?token_hash=h&type=email&next=https%3A%2F%2Fapp.rebatehq.app%2Fauth%2Fcallback");
+});
