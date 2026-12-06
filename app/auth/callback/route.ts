@@ -5,6 +5,7 @@ import { withDatabase } from "@/lib/db";
 import { appendAudit } from "@/lib/audit";
 import { logSecurityEvent } from "@/lib/secure-logger";
 import { seeOther } from "@/lib/see-other";
+import { inviteFromNext } from "@/lib/auth-forward";
 export const runtime="nodejs";
 // Email link types Supabase may put in a token-hash link. Anything else is refused.
 const OTP_TYPES=new Set<EmailOtpType>(["email","magiclink","signup","invite"]);
@@ -12,7 +13,7 @@ type Reason="link"|"expired"|"browser"|"invite";
 const fail=(reason:Reason)=>seeOther("/login?error="+reason);
 /**
  * Finishes an email sign-in. Two link shapes are accepted:
- * - `token_hash` + `type` (the email template's own link). It works on any device or browser, so a plain GET never
+ * - `token_hash` + `type` (the email template's own link; its `next` carries the redirect address, read only for an invitation). It works on any device or browser, so a plain GET never
  *   signs anyone in: it shows /auth/confirm, and only that page's same-origin POST (proxy-checked Origin) verifies the
  *   token. Mail scanners that prefetch links cannot use up the link, and a crafted link cannot sign a visitor into
  *   someone else's account without a deliberate click.
@@ -24,7 +25,7 @@ const fail=(reason:Reason)=>seeOther("/login?error="+reason);
 export async function GET(request:Request){
  const url=new URL(request.url),code=url.searchParams.get("code"),tokenHash=url.searchParams.get("token_hash"),type=url.searchParams.get("type");
  if(url.searchParams.get("error_code")||url.searchParams.get("error"))return fail(url.searchParams.get("error_code")==="otp_expired"?"expired":"link");
- if(tokenHash&&type){const next=new URLSearchParams({token_hash:tokenHash,type});const invite=url.searchParams.get("invite");if(invite)next.set("invite",invite);return seeOther("/auth/confirm?"+next.toString());}
+ if(tokenHash&&type){const next=new URLSearchParams({token_hash:tokenHash,type});const invite=url.searchParams.get("invite")||inviteFromNext(url.searchParams.get("next"));if(invite)next.set("invite",invite);return seeOther("/auth/confirm?"+next.toString());}
  if(!code)return fail("link");
  const supabase=await createSupabaseServerClient();
  const {error}=await supabase.auth.exchangeCodeForSession(code);

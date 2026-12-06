@@ -180,9 +180,12 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
     ...(!unlocked || visible.includes("Settings") ? [{ href: "#settings-general", label: t("shell.section.settings"), icon: "settings" as const }, { href: "#settings-team", label: t("roles.teamAndRoles"), icon: "users" as const }] : []),
     ...(!lab ? account.map(a => ({ href: a.href, label: t(a.label), icon: (a.href.endsWith("licence") ? "key" : a.href.endsWith("audit") ? "shield" : a.href.endsWith("users") ? "users" : "settings") as IconName, note: t("shell.accountLeaves") })) : []),
   ];
-  const licenceLine = status?.licence && <p role="status" data-testid="licence-status" className={sh.licence} data-tone={status.licence.writable ? "ok" : "bad"}>
+  // Pre-pilot plan 4: a read-only line names its cause (data-problem, and the reason text) and offers "Check again".
+  const recheck = () => void operation(async () => { const next = await client.current!.recheckLicence(); setStatus(next); if (next.licence?.writable) setMessage(msg("shell.licenceRestored")); });
+  const licenceLine = status?.licence && <p role="status" data-testid="licence-status" className={sh.licence} data-tone={status.licence.writable ? "ok" : "bad"} data-problem={status.licence.problem || undefined}>
     <Icon name={status.licence.writable ? "shield" : "alert"} size={15}/>
     <span>{status.licence.writable?(t("shell.licensed", { tier: tierName(status.licence.tier) })+(status.licence.offline?t("shell.offlineGrace"):'')):t("shell.readOnly", { reason: say(status.licence.reason) })}{t("common.listSeparator")}<a href="/account/licence">{t("shell.licenceLink")}</a></span>
+    {!status.licence.writable && client.current && <Button size="sm" variant="ghost" data-testid="licence-recheck" disabled={busy} onClick={recheck}>{t("shell.licenceRecheck")}</Button>}
   </p>;
   return <GridTotalsProvider value={gridTotals}><div className={`${styles.shell} ${sh.frame}`} data-nav={collapsed ? "collapsed" : "open"} data-drawer={drawer ? "open" : "closed"} data-locked={locked ? "yes" : undefined}>
     <a className={sh.skip} href="#local-content" {...nav.backgroundProps}>{t("shell.skip")}</a>

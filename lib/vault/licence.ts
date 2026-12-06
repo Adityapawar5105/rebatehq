@@ -1,25 +1,61 @@
-import { licenceWritable, lowerTier, type LicenceClaims, type LicenceEnvelope } from '../licence-policy';
-import { verifyLicence } from '../licence-verify';
+import { MAX_CLOCK_SKEW_MS, licenceTimeProblem, licenceWritable, lowerTier, type LicenceClaims, type LicenceEnvelope, type LicenceProblem } from '../licence-policy';
+import { licenceCheckCode, verifyLicence } from '../licence-verify';
 import { VaultError, type Action, type Scope, type Tier } from './protocol';
 import { msg } from "../i18n/core";
 // Roadmap 9.3: read or write is marked beside each command's capability in lib/roles/access.ts (ACTIONS); this re-export keeps old imports working.
 export { READ_ONLY_ACTIONS } from "../roles/access";
 import { ACTIONS } from "../roles/access";
+/** What the device says for each reason a vault is read-only (pre-pilot plan 4). `readonly` uses the server's own reason. */
+const PROBLEM_TEXT: Record<Exclude<LicenceProblem, 'readonly'>, () => string> = {
+  noReply: () => msg("licence.problem.noReply"),
+  refused: () => msg("licence.problem.refused"),
+  unsupported: () => msg("licence.problem.unsupported"),
+  signature: () => msg("licence.problem.signature"),
+  scope: () => msg("licence.problem.scope"),
+  clock: () => msg("licence.problem.clock"),
+  expired: () => msg("licence.problem.expired"),
+};
 export class VaultLicence {
   claims: LicenceClaims | null = null;
   offline = false;
+  /** Why the last licence was refused or missing, when there are no claims. */
+  problem: LicenceProblem = 'noReply';
+  /**
+   * Server time minus device time, measured on each freshly received licence from its signed issue time (pre-pilot plan 4).
+   * A device whose clock is minutes or hours off (a wrong time zone on a manually set clock) still checks the licence on the
+   * server's clock. Beyond MAX_CLOCK_SKEW_MS no correction is made and the device is told to fix its clock.
+   */
+  private skew = 0;
+  private clockOff = false;
   private highWater = 0;
   constructor(private key: string) {}
-  async set(envelope: LicenceEnvelope | null, scope: Scope, device: string, offline: boolean) {
-    this.claims = null; this.offline = offline;
-    if (envelope) { const c = await verifyLicence(envelope,this.key,{userId:scope.userId,workspaceId:scope.tenantId},device); if(c.issued<this.highWater)throw new VaultError('LICENCE',msg("licence.olderLicenceAssertionRejected")); this.highWater=c.issued;this.claims=c; }
+  now() { return Date.now() + this.skew; }
+  async set(envelope: LicenceEnvelope | null, scope: Scope, device: string, offline: boolean, problem: LicenceProblem | '' = '') {
+    // No answer and nothing saved: a licence already verified in this session stays, inside its own offline allowance.
+    if (!envelope && offline && this.claims) { this.offline = true; return; }
+    if (!envelope) { this.claims = null; this.offline = offline; this.problem = problem || 'noReply'; return; }
+    let c: LicenceClaims;
+    try { c = await verifyLicence(envelope,this.key,{userId:scope.userId,workspaceId:scope.tenantId},device); }
+    catch (e) { this.claims = null; this.offline = offline; this.problem = licenceCheckCode(e); throw new VaultError('LICENCE', PROBLEM_TEXT[this.problem as Exclude<LicenceProblem,'readonly'>]()); }
+    // Another tab's slower reply can bring an older licence: keep the newer one this vault already holds.
+    if (c.issued < this.highWater) return;
+    this.highWater = c.issued; this.claims = c; this.offline = offline; this.problem = 'noReply';
+    if (!offline) { const skew = c.issued * 1000 - Date.now(); this.clockOff = Math.abs(skew) > MAX_CLOCK_SKEW_MS; this.skew = this.clockOff ? 0 : skew; }
   }
-  get writable() { return licenceWritable(this.claims,Date.now(),this.offline); }
+  get writable() { return licenceWritable(this.claims,this.now(),this.offline); }
   get tier(): Tier { return this.claims?.tier ?? 'starter'; }
   effective(tier:Tier) { return lowerTier(tier,this.tier); }
-  assert() { if (!this.writable) throw new VaultError('LICENCE',this.claims?.reason || msg("licence.yourLicenceIsUnavailable")); }
+  /** Why the vault is read-only, or '' when it is writable. */
+  code(): LicenceProblem | '' {
+    if (this.writable) return '';
+    if (!this.claims) return this.problem;
+    if (this.claims.state !== 'active') return 'readonly';
+    return this.clockOff ? 'clock' : licenceTimeProblem(this.claims,this.now(),this.offline) || 'expired';
+  }
+  reason() { const code = this.code(); return !code ? '' : code === 'readonly' ? this.claims?.reason || msg("licence.yourLicenceIsUnavailable") : PROBLEM_TEXT[code](); }
+  assert() { if (!this.writable) throw new VaultError('LICENCE',this.reason() || msg("licence.yourLicenceIsUnavailable")); }
   guard(action:Action) { if(ACTIONS[action].mode==="write")this.assert(); }
-  view() { return {writable:this.writable,tier:this.tier,offline:this.offline,until:this.claims ? String((this.offline?this.claims.offlineUntil:this.claims.expires)*1000) : null,reason:this.writable?'':this.claims?.reason||msg("licence.reconnectToVerifyYour")}; }
+  view() { return {writable:this.writable,tier:this.tier,offline:this.offline,until:this.claims ? String((this.offline?this.claims.offlineUntil:this.claims.expires)*1000) : null,reason:this.reason(),problem:this.code()}; }
 }
 
 export function capacitySql(tier:Tier){if(!["starter","professional","scale"].includes(tier))throw new VaultError("LICENCE",msg("licence.unsupportedLicensedTier"));return "UPDATE vault_meta SET tier='"+tier+"' WHERE id=1";}

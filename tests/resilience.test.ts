@@ -22,21 +22,24 @@ test("B-2: refreshLicence keeps the saved envelope through a server hiccup and d
   const reset = () => store.set(key, JSON.stringify(saved));
   for (const status of [500, 502, 503, 429]) {
     reset(); reply(async () => new Response("busy", { status }));
-    assert.deepEqual(await refreshLicence(scope, "d"), { envelope: saved, offline: true }, String(status));
+    assert.deepEqual(await refreshLicence(scope, "d"), { envelope: saved, offline: true, problem: "" }, String(status));
     assert.ok(store.has(key), "a server error deleted the saved licence");
   }
   reset(); reply(async () => new Response("<html>gateway</html>", { status: 200 }));
-  assert.deepEqual(await refreshLicence(scope, "d"), { envelope: saved, offline: true }, "a non-JSON reply is not a licence answer");
+  assert.deepEqual(await refreshLicence(scope, "d"), { envelope: saved, offline: true, problem: "" }, "a non-JSON reply is not a licence answer");
   reset(); reply(async () => { throw new TypeError("network"); });
-  assert.deepEqual(await refreshLicence(scope, "d"), { envelope: saved, offline: true });
+  assert.deepEqual(await refreshLicence(scope, "d"), { envelope: saved, offline: true, problem: "" });
   for (const status of [401, 403]) {
     reset(); reply(async () => new Response("{}", { status }));
-    assert.deepEqual(await refreshLicence(scope, "d"), { envelope: null, offline: false }, String(status));
+    assert.deepEqual(await refreshLicence(scope, "d"), { envelope: null, offline: false, problem: "refused" }, String(status));
     assert.ok(!store.has(key), "a refusal kept the saved licence");
   }
   reset(); reply(async () => Response.json({ assertion: "forged", signature: "x" }));
-  assert.deepEqual(await refreshLicence(scope, "d"), { envelope: null, offline: false }, "an invalid signature never gets the offline allowance");
+  assert.deepEqual(await refreshLicence(scope, "d"), { envelope: null, offline: false, problem: "signature" }, "an invalid signature never gets the offline allowance");
   assert.ok(!store.has(key));
+  // Pre-pilot plan 4: no reply with nothing saved says so (the vault then retries in seconds, not minutes).
+  store.clear(); reply(async () => { throw new TypeError("network"); });
+  assert.deepEqual(await refreshLicence(scope, "d"), { envelope: null, offline: true, problem: "noReply" });
 });
 
 test("B-6: commands marked read-only do not write without a writable licence", () => {

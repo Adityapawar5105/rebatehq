@@ -63,6 +63,21 @@ Done by Claude Code at the owner's "Yes, switch now". Secrets went from the oper
 - **Check:** `/api/relay` answers 401 to a signed-out request; with the switch off it answers 404.
 - **To turn sharing off:** set the variable back to `false` and redeploy.
 
+## Sign-in link template (pending the owner's OK, 6 Dec 2026)
+
+Production still uses Supabase's default sign-in email. Its PKCE link works only in the browser that asked for it, so a link opened on a phone or another computer fails, and the login page says so. The app already accepts the device-independent `token_hash` link (`app/auth/callback/route.ts`): a GET only shows `/auth/callback`'s confirm page, and only its same-origin POST signs in, so mail scanners cannot use up the link. Since the pre-pilot phase 4 change, the callback also reads an invitation from the link's `next` value, so an invitation opened on another device still joins the workspace.
+
+**The change, in Supabase `rebatehq-production` → Authentication → Emails → Templates**, for both **Magic link** and **Confirm signup** (custom SMTP is on, so both can be edited):
+
+```html
+<h2>Sign in to RebateHQ</h2>
+<p>Use this link to sign in. It works once, expires in an hour, and works on any device or browser.</p>
+<p><a href="{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=email&next={{ .RedirectTo }}">Sign in to RebateHQ</a></p>
+<p>If you did not ask to sign in, you can ignore this email.</p>
+```
+
+Subjects: "Your RebateHQ sign-in link" and "Confirm your RebateHQ email". The Site URL must stay `https://app.rebatehq.app`. **Check after the change:** request a link, open it on a second device, choose the confirm button and land on Home; then do the same from an invitation (pre-pilot phase 4, the hosted rehearsal). To roll back, choose "Reset to default" on both templates.
+
 ## Not done yet
 
 - **Backups and pausing:** the Free plan has no managed backups or point-in-time recovery and pauses a project after a week without activity. Move to Pro before the first pilot customer.

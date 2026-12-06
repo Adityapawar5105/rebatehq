@@ -489,7 +489,20 @@ async function activationUi(){
  try{await page.reload();await ready();await unlock();const licence=page.getByTestId('licence-status');await licence.filter({hasText:'offline grace'}).waitFor({timeout:30000});
   assert.equal(await licence.getAttribute('data-tone'),'ok','A 503 from the licence route made the vault read-only');}
  finally{await page.unroute('**/api/licence?device=*',failing);}
- results.checks.licenceOutageUi={serverErrorKeepsLicence:true,offlineGraceShown:true};
+ // Pre-pilot plan 4 (6 Dec 2026): with no reply and no saved licence (a new device on a slow first start), the line names
+ // the cause instead of "Reconnect to verify your licence", offers Check again, and the vault becomes writable once the
+ // server answers (the button, or the automatic retry after 10 seconds, whichever comes first).
+ await page.route('**/api/licence?device=*',failing);
+ try{await page.evaluate(()=>{for(const k of Object.keys(localStorage))if(k.startsWith('rebatehq-licence-v1:'))localStorage.removeItem(k);});
+  await page.reload();await ready();await unlock();const licence=page.getByTestId('licence-status');
+  await page.locator('[data-testid="licence-status"][data-problem="noReply"]').waitFor({timeout:30000});
+  assert.match(await licence.innerText(),/could not reach the licence server/,'The read-only line does not name the missed reply');
+  assert.equal(await page.getByTestId('licence-recheck').count(),1,'A read-only vault offers no Check again');}
+ finally{await page.unroute('**/api/licence?device=*',failing);}
+ await page.getByTestId('licence-recheck').click({timeout:3000}).catch(()=>undefined);
+ await page.locator('[data-testid="licence-status"][data-tone="ok"]').waitFor({timeout:30000});
+ assert.equal(await page.getByTestId('licence-recheck').count(),0,'Check again stays once the licence is back');
+ results.checks.licenceOutageUi={serverErrorKeepsLicence:true,offlineGraceShown:true,noReplyNamed:true,recheckRestores:true};
  results.checks.activationUi={bannerStillWhileLoading:true,startCard:true,playgroundOneClickLeak:true,sampleBannerEverySection:true,sampleBadge:true,appOpenCaveat:true,removeSample:true,mappingSummary:true,afterImportNotice:true};
  }catch(error){console.error('Activation UI diagnostics:',JSON.stringify(await diagnose()));throw error;}finally{await context.close();context=savedContext;page=savedPage;dataPlaneActive=active;}
 }

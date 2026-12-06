@@ -1,0 +1,75 @@
+// Pre-pilot plan 4 (6 Dec 2026): the vault says why it is read-only, checks a fresh licence on the server's clock,
+// and keeps a good licence instead of dropping it for an older reply or a missed one.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync, sign } from 'node:crypto';
+import { CLOCK_TOLERANCE_MS, licenceTimeProblem, licenceWritable, type LicenceClaims } from '../lib/licence-policy';
+import { LicenceCheckError, ed25519Supported, verifyLicence } from '../lib/licence-verify';
+import { VaultLicence } from '../lib/vault/licence';
+import { plainText } from '../lib/i18n/core';
+
+const pair = generateKeyPairSync('ed25519'), key = pair.publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
+const scope = { userId: 'u', tenantId: 'w' };
+const H = 3600, now = () => Math.floor(Date.now() / 1000);
+const claims = (issued: number, over: Partial<LicenceClaims> = {}): LicenceClaims => ({ v: 1, sub: 'u', workspace: 'w', device: 'd', tier: 'scale', state: 'active', issued, expires: issued + H, offlineUntil: issued + 24 * H, reason: '', ...over });
+const envelope = (c: LicenceClaims) => { const payload = JSON.stringify(c); return { payload, signature: sign(null, Buffer.from(payload), pair.privateKey).toString('base64') }; };
+const text = (l: VaultLicence) => plainText(l.view().reason);
+
+test('a saved licence tolerates a device clock up to 5 minutes behind (it was 60 seconds)', () => {
+  const c = claims(now());
+  assert.equal(licenceWritable(c, c.issued * 1000 - CLOCK_TOLERANCE_MS + 1000), true, '4m59s behind is accepted');
+  assert.equal(licenceTimeProblem(c, c.issued * 1000 - CLOCK_TOLERANCE_MS - 1000), 'clock', 'more than 5 minutes behind is a clock problem');
+  assert.equal(licenceTimeProblem(c, (c.expires) * 1000), 'expired');
+  assert.equal(licenceTimeProblem(c, (c.expires) * 1000, true), '', 'the offline allowance runs to offlineUntil');
+});
+
+test('a fresh licence is checked on the server clock, so a device hours behind or ahead stays writable', async () => {
+  // Device 3 hours behind the server: the signed issue time is 3 hours in the device's future.
+  const behind = new VaultLicence(key); await behind.set(envelope(claims(now() + 3 * H)), scope, 'd', false);
+  assert.equal(behind.writable, true); assert.equal(behind.view().problem, '');
+  // Device 2 hours ahead: by its own clock the one-hour assertion already ran out.
+  const ahead = new VaultLicence(key); await ahead.set(envelope(claims(now() - 2 * H)), scope, 'd', false);
+  assert.equal(ahead.writable, true, 'a device two hours ahead is corrected');
+  // The same 3-hours-ahead licence read from the saved copy after a reload has no measurement: it is a clock problem.
+  const saved = new VaultLicence(key); await saved.set(envelope(claims(now() + 3 * H)), scope, 'd', true);
+  assert.equal(saved.writable, false); assert.equal(saved.view().problem, 'clock');
+  assert.match(text(saved), /date and time/);
+  // More than a day off is not corrected: the device is told to fix its clock.
+  const far = new VaultLicence(key); await far.set(envelope(claims(now() + 30 * H)), scope, 'd', false);
+  assert.equal(far.writable, false); assert.equal(far.view().problem, 'clock');
+});
+
+test('each read-only cause has its own code and message', async () => {
+  const none = new VaultLicence(key); await none.set(null, scope, 'd', true, 'noReply');
+  assert.equal(none.view().problem, 'noReply'); assert.match(text(none), /could not reach the licence server/); assert.match(text(none), /read-only/);
+  const refused = new VaultLicence(key); await refused.set(null, scope, 'd', false, 'refused');
+  assert.equal(refused.view().problem, 'refused'); assert.match(text(refused), /refused this device/);
+  const bad = new VaultLicence(key); await assert.rejects(bad.set({ ...envelope(claims(now())), signature: Buffer.alloc(64).toString('base64') }, scope, 'd', false));
+  assert.equal(bad.view().problem, 'signature'); assert.equal(bad.writable, false, 'a bad signature still clears authority');
+  const other = new VaultLicence(key); await assert.rejects(other.set(envelope(claims(now(), { device: 'another' })), scope, 'd', false));
+  assert.equal(other.view().problem, 'scope'); assert.match(text(other), /another user, workspace or device/);
+  const expired = new VaultLicence(key); await expired.set(envelope(claims(now() - 25 * H)), scope, 'd', true);
+  assert.equal(expired.view().problem, 'expired'); assert.match(text(expired), /run out/);
+  const revoked = new VaultLicence(key); await revoked.set(envelope(claims(now(), { state: 'readonly', reason: 'Ask your workspace owner for a licence seat.' })), scope, 'd', false);
+  assert.equal(revoked.view().problem, 'readonly'); assert.equal(text(revoked), 'Ask your workspace owner for a licence seat.', "the server's own reason is shown");
+  const ok = new VaultLicence(key); await ok.set(envelope(claims(now())), scope, 'd', false);
+  assert.deepEqual([ok.view().problem, ok.view().reason], ['', '']);
+});
+
+test('a good licence is kept: an older reply from another tab, or a missed reply, does not drop it', async () => {
+  const l = new VaultLicence(key), t = now();
+  await l.set(envelope(claims(t)), scope, 'd', false);
+  await l.set(envelope(claims(t - 120)), scope, 'd', false);
+  assert.equal(l.claims?.issued, t, 'the older licence is ignored'); assert.equal(l.writable, true);
+  await l.set(null, scope, 'd', true, 'noReply');
+  assert.equal(l.writable, true, 'no reply keeps the verified licence'); assert.equal(l.offline, true, 'inside its offline allowance');
+  await l.set(null, scope, 'd', false, 'refused');
+  assert.equal(l.writable, false, 'a refusal still clears it'); assert.equal(l.view().problem, 'refused');
+});
+
+test('an invalid key is a signature problem; only a browser without Ed25519 is told it is unsupported', async () => {
+  assert.equal(await ed25519Supported(), true);
+  await assert.rejects(verifyLicence(envelope(claims(now())), Buffer.from('not a key').toString('base64'), { userId: 'u', workspaceId: 'w' }, 'd'),
+    (e: unknown) => e instanceof LicenceCheckError && e.code === 'signature');
+  await assert.rejects(verifyLicence(envelope(claims(now())), '', { userId: 'u', workspaceId: 'w' }, 'd'), (e: unknown) => e instanceof LicenceCheckError && e.code === 'signature');
+});
