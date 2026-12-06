@@ -35,11 +35,12 @@ export async function live(e:Engine,c:Claim){
  return {count:a.n,...value};
 }
 export async function preview(e:Engine,id:string){const claim=await get(e,id),v=await live(e,claim),currency=await workspaceCurrency(e),revision=(await rows(e,'SELECT pricing_revision::VARCHAR n FROM vault_meta WHERE id=1'))[0].n;return {claim,live:v,currency,fingerprint:await digest(JSON.stringify([claim,revision,v,currency]))};}
-export async function saveSql(e:Engine,i:ClaimInput,actor:string){
+/** `newId` names a new claim (the Playground's fixed ids); otherwise a new claim gets a random id. */
+export async function saveSql(e:Engine,i:ClaimInput,actor:string,newId?:string){
  let c:Claim;try{if(i.confirmed!==true)bad();validDate(i.from);validDate(i.to);validDate(i.due);if(i.from>i.to||!['rebate','ship_and_debit'].includes(i.type)||!['retroactive','incremental'].includes(i.mode))bad();
  const tiers=i.tiers.map(t=>({from:String(minorUnits(t.from)),to:t.to?String(minorUnits(t.to)):null,rate:t.rate}));if(i.type==='rebate'){if(!tiers.length||tiers.length>100)bad();accrueCents(BigInt(0),i.mode,tiers);}
  if(typeof i.authorization!=='string'||i.authorization.length>200||/[\x00-\x1f\x7f]/.test(i.authorization))bad();
- c={id:i.id?code(i.id):crypto.randomUUID(),reference:code(i.reference),supplier:code(i.supplier,64),program:code(i.program),type:i.type,from:i.from,to:i.to,due:i.due,mode:i.mode,tiers:i.type==='rebate'?tiers:[],eligible:skuList(i.eligible),excluded:skuList(i.excluded),requested:i.requested?String(minorUnits(i.requested)):null,authorization:i.authorization.trim(),status:'draft',claimed:null,snapshot:null,updated:new Date().toISOString()};
+ c={id:i.id?code(i.id):newId?code(newId):crypto.randomUUID(),reference:code(i.reference),supplier:code(i.supplier,64),program:code(i.program),type:i.type,from:i.from,to:i.to,due:i.due,mode:i.mode,tiers:i.type==='rebate'?tiers:[],eligible:skuList(i.eligible),excluded:skuList(i.excluded),requested:i.requested?String(minorUnits(i.requested)):null,authorization:i.authorization.trim(),status:'draft',claimed:null,snapshot:null,updated:new Date().toISOString()};
  }catch{return bad();}
  if(i.id){const old=await get(e,c.id);if(old.status!=='draft')throw new VaultError('SUPPLIER',msg('supplier.frozen'));}
  const overlap=await rows(e,`SELECT id FROM supplier_claims WHERE id<>${Q(c.id)} AND (reference=${Q(c.reference)} OR (status<>'cancelled' AND supplier=${Q(c.supplier)} AND program=${Q(c.program)} AND claim_type=${Q(c.type)} AND period_start<=DATE ${Q(c.to)} AND period_end>=DATE ${Q(c.from)})) LIMIT 1`);if(overlap.length)throw new VaultError('SUPPLIER',msg('supplier.overlap'));

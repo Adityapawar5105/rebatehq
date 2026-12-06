@@ -60,6 +60,7 @@ import { fitsLicenceCapacity } from "../licence-policy";
 import { dismissSql, fixGroups, fixRows, fixSetSql, recheck, roleOf } from "../studio/fixlater";
 import { health } from "../studio/health";
 import { PLAYGROUND_PREFIX, SAMPLE_COUNTS_SQL, generatePlayground, sampleState } from "../studio/playground";
+import { REMOVE_PLAYGROUND_CLAIMS_SQL, loadPlaygroundClaims, playgroundPurchasesFile } from "../studio/playground-supplier";
 import { AUTO_LOCK_MS, WARM_QUIET_MS, WARM_LATEST_MS, LOCK_WARNING_MS, LEASE_WAIT_MS, VaultError, vaultPhase, type LeaksView, type Scope, type Tier, type VaultStatus } from "./protocol";
 import { REBUILD_SQL, differencesChanged, effectiveRebuildSql, findDifferences, reconSummary, recordSql } from "../margin/aggregate";
 import { drill, math, waterfall, whale, type Dim, type Filters, type Metric } from "../margin/views";
@@ -933,18 +934,22 @@ export class VaultService {
     if (existing.some(s => !s.name.startsWith(PLAYGROUND_PREFIX))) throw new VaultError("PLAYGROUND", msg("vault.thePlaygroundLoadsOnly"));
     if (existing.length) throw new VaultError("PLAYGROUND", msg("vault.thePlaygroundIsAlready"));
     const { files, manifest } = generatePlayground();
+    // Pre-pilot plan 3.1: on Professional and Scale, where supplier claims exist, the Playground also carries the public
+    // walkthrough's supplier: its purchases file joins this batch, and its two claims are made after the commit.
+    const supplierCase = this.tier !== "starter";
     this.studio.clear();
-    await this.studio.add(files.map(f => new File([f.text], f.name, { type: "text/csv" })), []);
+    await this.studio.add([...files, ...(supplierCase ? [playgroundPurchasesFile()] : [])].map(f => new File([f.text], f.name, { type: "text/csv" })), []);
     await this.studio.plan(engine, this.tier, new AbortController().signal, progress);
     progress(msg("vault.loadingPlaygroundRows"), "0", "1");
     await this.studio.commit(engine, true);
+    if (supplierCase) await loadPlaygroundClaims(engine, this.identity.userId, businessToday());
     this.dirty = true; progress(msg("vault.updatingMarginTotals"), "0", "1"); await this.derived(engine, false); await this.save(); this.touch();
     return { status: await this.status(), manifest };
   }
   async playgroundRemove() {
     const engine = await this.writable(), sources = (await listSources(engine)).filter(s => s.name.startsWith(PLAYGROUND_PREFIX));
     for (const s of sources) await removeSource(engine, s.id);
-    if (sources.length) { this.dirty = true; await engine.conn.query(REMOVE_SAMPLE_SQL); await this.derived(engine); await this.save(); }
+    if (sources.length) { this.dirty = true; await engine.conn.query(REMOVE_SAMPLE_SQL + REMOVE_PLAYGROUND_CLAIMS_SQL); await this.derived(engine); await this.save(); }
     return { status: await this.status(), removed: String(sources.length) };
   }
   // ---- Margin intelligence (chunk 4D) -------------------------------------------------
