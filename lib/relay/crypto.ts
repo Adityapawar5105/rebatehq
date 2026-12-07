@@ -1,7 +1,7 @@
 import { DeviceSchema,EpochSchema,EventSchema,ContentSchema,PackVersionSchema,ManifestSchema,RelayError,ZERO_HASH,admin,fail,type Device,type DirectoryDevice,type Epoch,type EpochV2,type Grid,type PackWrap,type PackVersion,type Manifest,type Wrap,type RelayEvent,type Content } from './protocol';
 import { ALL_PACKS, COST_PACKS, costRole, packsFor, publisherRole, type AnyPack } from '../sharing/catalog';
 import { msg } from "../i18n/core";
-import { ThreadBodySchema, type ThreadBody } from '../sharing/threads';
+import { ThreadBodySchema, type ThreadBody, type ThreadPack } from '../sharing/threads';
 const enc=new TextEncoder();
 const bytes=(v:Uint8Array)=>new Uint8Array(v).buffer;
 export const base64=(v:Uint8Array)=>{let s='';for(const b of v)s+=String.fromCharCode(b);return btoa(s);};
@@ -155,7 +155,7 @@ export async function decryptEvent(e:RelayEvent,key:string){let plain:Uint8Array
  }finally{plain?.fill(0);}}
 
 // ---- Team sharing S5a: thread bodies, sealed under the pack key of the object they are about ----
-type ThreadBinding={eventId:string;tenantId:string;epochId:string;objectId:string;pack:AnyPack;senderUser:string};
+type ThreadBinding={eventId:string;tenantId:string;epochId:string;objectId:string;pack:ThreadPack;senderUser:string};
 const threadAad=(b:ThreadBinding)=>bytes(canonical(['rehq.relay.thread.v1',b.eventId,b.tenantId,b.epochId,b.objectId,b.pack,b.senderUser]));
 async function threadKey(packKey:string,b:ThreadBinding){const raw=unbase64(packKey);try{return await hkdf(raw,uuidBytes(b.eventId),['rehq.relay.thread.v1',b.tenantId,b.epochId,b.pack]);}finally{raw.fill(0);}}
 /** Seal a thread body so only devices holding `packKey` can read it, and so it cannot be moved to another event, thread,

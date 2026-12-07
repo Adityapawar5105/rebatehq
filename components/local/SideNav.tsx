@@ -7,7 +7,7 @@ import { Icon, type IconName } from "@/components/ui/Icon";
 import sh from "./shell.module.css";
 
 export type SideNavChild = { href: string; label: string; current: boolean; testId?: string; /** A plain-language note on the link (its tooltip). */ note?: string; /** Starts a labelled group (UI audit S08). */ group?: string };
-export type SideNavItem = { href: string; label: string; icon: IconName; current: boolean; children: SideNavChild[] };
+export type SideNavItem = { href: string; label: string; icon: IconName; current: boolean; children: SideNavChild[]; /** Inbox (8 Dec 2026): an unread count beside the link. */ badge?: { count: number; label: string } };
 
 export function SideNav({ label, items, collapsed = false, onNavigate }: { label: string; items: SideNavItem[]; collapsed?: boolean; onNavigate?: (href: string) => void }) {
   return <nav aria-label={label} className={sh.nav}>{items.map(item => {
@@ -15,7 +15,7 @@ export function SideNav({ label, items, collapsed = false, onNavigate }: { label
     return <div key={item.href} className={sh.navGroup} data-open={open ? "yes" : undefined}>
       <a href={item.href} className={sh.navLink} data-active={item.current ? "yes" : undefined} aria-current={item.current && !open ? "page" : undefined}
         title={collapsed ? item.label : undefined} onClick={() => onNavigate?.(item.href)}>
-        <Icon name={item.icon}/><span className={sh.label}>{item.label}</span>{tree && <Icon name="chevronRight" size={14} className={sh.chevron}/>}
+        <Icon name={item.icon}/><span className={sh.label}>{item.label}</span>{item.badge && <span className={sh.navBadge} data-testid="nav-badge" aria-label={item.badge.label}>{item.badge.count > 99 ? "99+" : item.badge.count}</span>}{tree &&<Icon name="chevronRight" size={14} className={sh.chevron}/>}
       </a>
       {open && <ul className={sh.subnav}>
         {collapsed && <li className={sh.subnavTitle} aria-hidden="true">{item.label}</li>}

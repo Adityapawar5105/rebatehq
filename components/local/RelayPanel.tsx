@@ -30,6 +30,9 @@ const onboardKey=(tenant:string,user:string)=>`rebatehq.relayOnboarding.dismisse
 const dismissed=(tenant:string,user:string)=>{try{return localStorage.getItem(onboardKey(tenant,user))==="yes";}catch{return false;}};
 /** The set-up card's button opens the inbox on the device-key step through this page event (no data is carried). */
 const SETUP_EVENT='rebatehq:relay-setup';
+/** Inbox (8 Dec 2026): the panel lives on Inbox › Sharing, so the Home card opens that page and the panel starts on the
+ *  device-key step when it mounts (or at once, if it is already open). */
+let setupPending=false;
 type Local={identity:boolean;pending:boolean;lastSyncedAt:string|null;live?:{joined:string[];rings:number;statuses?:Record<string,string>}|null};
 
 /** 8.5: "Turn on sharing" card, shown under the Home work tabs on Professional or Scale when the server has sharing on,
@@ -45,7 +48,7 @@ export function RelayOnboarding({client,userId,tenantId,relayEnabled}:{client:Va
   <p className={styles.muted}>{t("relay.onboard.notShared")}</p>
   <p className={styles.small}>{t("relay.onboard.steps")}</p>
   <div className={styles.row}>
-   <Button variant="primary" data-testid="relay-onboarding-start" onClick={()=>{setShow(false);window.dispatchEvent(new Event(SETUP_EVENT));}}>{t("relay.onboard.start")}</Button>
+   <Button variant="primary" data-testid="relay-onboarding-start" onClick={()=>{setShow(false);setupPending=true;location.hash='inbox-sharing';window.dispatchEvent(new Event(SETUP_EVENT));}}>{t("relay.onboard.start")}</Button>
    <Button variant="ghost" data-testid="relay-onboarding-dismiss" onClick={later}>{t("relay.onboard.later")}</Button>
   </div>
  </Card>;
@@ -81,7 +84,7 @@ export function RelayPanel({client,userId,tenantId,relayEnabled,onChange}:{clien
  const readLocal=useCallback(async()=>{try{setLocal(await client.call("relayLocal",{}));}catch{setLocal(null);}},[client]);
  useEffect(()=>{void readLocal();},[readLocal]);
  const start=(next:Tab)=>{setTab(next);setSelected('');setView(null);setError('');setBusy(true);setOpen(true);};
- useEffect(()=>{const go=()=>start('keys');window.addEventListener(SETUP_EVENT,go);return()=>window.removeEventListener(SETUP_EVENT,go);},[]);
+ useEffect(()=>{const go=()=>{setupPending=false;start('keys');};if(setupPending)go();window.addEventListener(SETUP_EVENT,go);return()=>window.removeEventListener(SETUP_EVENT,go);},[]);
  useEffect(()=>{if(!open)return;let active=true;dialog.current?.showModal();setView(null);setError('');setBusy(true);
   void readLocal();void client.call('relayView',{}).then(v=>{if(active){setView(v);setLive(v.sync);}}).catch(e=>{if(active)setError(e instanceof Error&&e.message?e.message:msg("relay.sharingCouldNotFinish"));}).finally(()=>{if(active)setBusy(false);});
   return()=>{active=false;dialog.current?.close();};

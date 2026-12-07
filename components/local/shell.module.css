@@ -181,3 +181,6 @@
   .status{width:100%;order:3}
 }
 @media (forced-colors:active){.navLink[aria-current=page],.subLink[aria-current=page]{outline:2px solid Highlight}.sidebar,.topbar{border:1px solid CanvasText}}
+/* Inbox (8 Dec 2026): the unread count beside the Inbox link; in the icon-only sidebar it sits on the icon. */
+.navBadge{margin-left:auto;min-width:20px;height:20px;padding:0 6px;border-radius:var(--radius-pill);background:var(--accent);color:var(--on-accent);font-size:var(--fs-xs);font-weight:600;line-height:20px;text-align:center}
+[data-nav=collapsed] .navBadge{position:absolute;margin:0;top:2px;left:24px;min-width:16px;height:16px;line-height:16px;padding:0 4px}

@@ -19,9 +19,13 @@ const notStarter = (c: SubTabContext) => c.tier !== "starter";
 const all = (...rules: ((c: SubTabContext) => boolean)[]) => (c: SubTabContext) => rules.every(r => r(c));
 
 /** The hash that opens each section; a sub-page hash starts with it ("data-hub-fix", "rebates-claims"). */
-export const SECTION_HASH: Record<Section, string> = { Home: "home", "Data Hub": "data-hub", Margin: "margin", Pricing: "pricing", Quotes: "quotes", "Rebates & Contracts": "rebates", Vendors: "vendors", Reports: "reports", Settings: "settings" };
+export const SECTION_HASH: Record<Section, string> = { Home: "home", Inbox: "inbox", "Data Hub": "data-hub", Margin: "margin", Pricing: "pricing", Quotes: "quotes", "Rebates & Contracts": "rebates", Vendors: "vendors", Reports: "reports", Settings: "settings" };
 
 export const SUBTABS: readonly SubTab[] = [
+  // Inbox (8 Dec 2026): mentions and tasks for you, the team conversation, and sharing (moved off Home)
+  { id: "inbox-for-you", section: "Inbox", label: "thread.inbox", hash: "inbox-for-you", testId: "inbox-tab-for-you" },
+  { id: "inbox-team", section: "Inbox", label: "inbox.teamTitle", hash: "inbox-team", testId: "inbox-tab-team" },
+  { id: "inbox-sharing", section: "Inbox", label: "inbox.sharingTitle", hash: "inbox-sharing", testId: "inbox-tab-sharing" },
   // Data Hub: four pages (23 Nov 2026, D1) holding the sections that were one long page
   { id: "data-import", section: "Data Hub", label: "nav.data.import", hash: "data-hub-import" },
   { id: "data-fix", section: "Data Hub", label: "nav.data.fix", hash: "data-hub-fix" },

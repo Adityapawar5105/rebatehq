@@ -9,9 +9,15 @@ import { z } from "zod";
 import { COST_PACKS, type AnyPack } from "./catalog";
 import type { Epoch, RelayEvent } from "../relay/protocol";
 
+/** Inbox (8 Dec 2026): the team conversation is about no record. Its body is sealed under the epoch's workspace key, which
+ *  every member's device holds (no pack is guaranteed to everyone), with its own HKDF label. Every member reads it, Sales
+ *  Reps included, so it must never carry cost: the page says so. */
+export const TEAM_PACK = "team" as const;
+export type ThreadPack = AnyPack | typeof TEAM_PACK;
 /** What a thread can be about, and the pack whose key seals it. One table, tested: anything cost can be worked out from
  *  maps to a cost pack, so a role without cost never holds the key. */
 export const TARGET_PACK = {
+  team: TEAM_PACK,      // the team conversation (Inbox › Team): every member
   item: "items",        // an SKU in the item master
   customer: "customers",
   price: "book",        // a book price line
@@ -22,7 +28,7 @@ export const TARGET_PACK = {
   leak: "cost",         // a leak finding (margin is worked out from cost)
   claim: "supplier",    // a supplier claim
   vendor: "supplier",   // a vendor price review
-} as const satisfies Record<string, AnyPack>;
+} as const satisfies Record<string, ThreadPack>;
 export type TargetType = keyof typeof TARGET_PACK;
 export const TARGET_TYPES = Object.keys(TARGET_PACK) as TargetType[];
 /** Every thread event uses this outer kind (the 7A relay allows three); the real target is inside the sealed body. */
@@ -47,7 +53,7 @@ export type ThreadBody = z.infer<typeof ThreadBodySchema>;
 export type SealedState = { state: "ok"; body: ThreadBody } | { state: "nokey" } | { state: "bad" };
 
 export type Thread = {
-  id: string; pack: AnyPack; target: Target; author: string; createdAt: string; updatedAt: string; sequence: string;
+  id: string; pack: ThreadPack; target: Target; author: string; createdAt: string; updatedAt: string; sequence: string;
   resolved: boolean; task: TaskState | null;
   messages: { id: string; author: string; text: string; at: string; mentions: string[]; sequence: string }[];
   events: { id: string; author: string; at: string; sequence: string; kind: "open" | "reply" | "resolved" | "reopened" | "task" }[];
@@ -57,10 +63,11 @@ type Entry = { event: RelayEvent; content: { kind: string; pack?: string } | nul
 /** The users whose device holds `pack` under `epoch` (from the signed per-device pack wraps). */
 export function holders(epoch: Epoch, pack: string) {
   if (epoch.v !== "2") return new Set<string>();
+  if (pack === TEAM_PACK) return new Set(epoch.members.map(m => m.userId));
   const devices = new Set(epoch.packWraps.filter(w => w.pack === pack).map(w => w.deviceId));
   return new Set(epoch.members.filter(m => devices.has(m.deviceId)).map(m => m.userId));
 }
-const deviceHolds = (epoch: Epoch, pack: string, deviceId: string) => epoch.v === "2" && epoch.packWraps.some(w => w.pack === pack && w.deviceId === deviceId);
+const deviceHolds = (epoch: Epoch, pack: string, deviceId: string) => epoch.v === "2" && (pack === TEAM_PACK ? epoch.members.some(m => m.deviceId === deviceId) : epoch.packWraps.some(w => w.pack === pack && w.deviceId === deviceId));
 
 /** Fold every thread event in log order. An event that breaks a rule is listed in `rejected` and changes nothing, so one
  *  member can never poison the log; events this device cannot open are skipped (their threads are not shown here). */
@@ -68,7 +75,7 @@ export function foldThreads(entries: Entry[], epochs: Epoch[], base: { threads: 
   const threads = new Map<string, Thread>((base?.threads ?? []).map(t => [t.id, structuredClone(t)])), rejected: string[] = [...(base?.threadRejected ?? [])], hidden = new Set<string>(base?.hidden ?? []);
   for (const { event: e, content: c, sealed } of entries) {
     if (!c || c.kind !== "thread") continue;
-    const epoch = epochs.find(p => p.id === e.epochId), pack = c.pack as AnyPack;
+    const epoch = epochs.find(p => p.id === e.epochId), pack = c.pack as ThreadPack;
     const bad = () => rejected.push(e.id);
     if (!epoch || e.objectKind !== THREAD_OBJECT_KIND || !deviceHolds(epoch, pack, e.senderDevice)) { bad(); continue; }
     const allowed = holders(epoch, pack);
@@ -96,7 +103,7 @@ export function foldThreads(entries: Entry[], epochs: Epoch[], base: { threads: 
   return { threads: [...threads.values()].sort((a, b) => BigInt(a.sequence) > BigInt(b.sequence) ? -1 : 1), rejected, hidden: [...hidden] };
 }
 
-export type InboxItem = { thread: string; kind: "mention" | "task" | "reply"; sequence: string; at: string; from: string; text: string; target: Target; pack: AnyPack };
+export type InboxItem = { thread: string; kind: "mention" | "task" | "reply"; sequence: string; at: string; from: string; text: string; target: Target; pack: ThreadPack };
 /** What needs this person: mentions of them, open tasks assigned to them, and replies by others in threads they wrote in. */
 export function inboxFor(threads: Thread[], me: string) {
   const items: InboxItem[] = [];
@@ -116,4 +123,4 @@ export function inboxFor(threads: Thread[], me: string) {
   return items.sort((a, b) => BigInt(a.sequence) > BigInt(b.sequence) ? -1 : 1);
 }
 /** Threads a role may see in this vault: the device must hold the key, and a role without cost never sees a cost pack. */
-export const visibleTo = (cost: boolean) => (t: Thread) => cost || !COST_PACKS.includes(t.pack);
+export const visibleTo = (cost: boolean) => (t: Thread) => cost || t.pack === TEAM_PACK || !COST_PACKS.includes(t.pack);

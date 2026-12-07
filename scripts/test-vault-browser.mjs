@@ -607,6 +607,8 @@ async function relayOffUi(){
   // With the relay on, an Owner's Home shows the sharing set-up card until this device joins; off, it never shows.
   await page.evaluate(()=>{location.hash='home';});await page.waitForFunction(()=>!document.querySelector('main [aria-busy="true"]'));await page.waitForTimeout(2000);
   assert.equal(await page.getByTestId('relay-onboarding').count(),0,'The sharing set-up card showed on Home with the relay off');
+  // Inbox (8 Dec 2026): with the relay off there is no Inbox section, and its address falls back to Home.
+  assert.equal(await page.locator('nav a[href="#inbox"]').count(),0,'The Inbox section showed with the relay off');
   await page.waitForTimeout(65000);
   await Promise.all(headerChecks);
   assert.equal(seen.relay,0,'A relay request was made with RELAY_ENABLED off');

@@ -11,7 +11,7 @@ const VIEW: Record<string, string> = {
   Margin: "components/local/MarginView.tsx", Pricing: "components/local/PricingView.tsx", Quotes: "components/local/QuotesView.tsx",
   "Rebates & Contracts": "components/local/RebatesView.tsx", Vendors: "components/local/VendorsView.tsx", Reports: "components/local/ReportsView.tsx",
   // Data Hub and Settings pages are chosen in the shell itself.
-  "Data Hub": "components/local/VaultApp.tsx", Settings: "components/local/VaultApp.tsx",
+  "Data Hub": "components/local/VaultApp.tsx", Settings: "components/local/VaultApp.tsx", Inbox: "components/local/VaultApp.tsx",
 };
 const shell = readFileSync("components/local/VaultApp.tsx", "utf8");
 const allUi = readdirSync("components/local").filter(f => f.endsWith(".tsx")).map(f => readFileSync("components/local/" + f, "utf8")).join("\n");
