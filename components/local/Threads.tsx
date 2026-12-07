@@ -10,19 +10,24 @@ import type { Results } from "@/lib/vault/protocol";
 import type { Target, TargetType, Thread } from "@/lib/sharing/threads";
 import { TARGET_PACK } from "@/lib/sharing/threads";
 import { fmt, msg, say, t, type MessageKey } from "@/lib/i18n";
-import { Badge, Button, Field, Notice } from "@/components/ui/ui";
+import { Badge, Button, ButtonLink, Field, Notice } from "@/components/ui/ui";
 import { DataGrid } from "@/components/ui/DataGrid";
 import styles from "./vault.module.css";
 
 const PACK_NAME: Record<string, MessageKey> = { items: "share.pack.items", customers: "share.pack.customers", book: "share.pack.book", contracts: "share.pack.contracts", guards: "share.pack.guards", cost: "share.pack.cost", cost_floors: "share.pack.cost_floors", supplier: "share.pack.supplier", rules: "share.pack.rules", competitors: "share.pack.competitors", documents: "share.pack.documents", results: "share.pack.results" };
-export const TARGET_NAME: Record<TargetType, MessageKey> = { item: "thread.target.item", customer: "thread.target.customer", price: "thread.target.price", contract: "thread.target.contract", guardrail: "thread.target.guardrail", quote: "thread.target.quote", cost: "thread.target.cost", leak: "thread.target.leak", claim: "thread.target.claim", vendor: "thread.target.vendor" };
+export const TARGET_NAME: Record<TargetType, MessageKey> = { team: "thread.target.team", item: "thread.target.item", customer: "thread.target.customer", price: "thread.target.price", contract: "thread.target.contract", guardrail: "thread.target.guardrail", quote: "thread.target.quote", cost: "thread.target.cost", leak: "thread.target.leak", claim: "thread.target.claim", vendor: "thread.target.vendor" };
 const ACTIVITY: Record<string, MessageKey> = { shared: "thread.act.shared", requested: "thread.act.requested", approved: "thread.act.approved", rejected: "thread.act.rejected", commented: "thread.act.commented", published: "thread.act.published", "thread.open": "thread.act.open", "thread.reply": "thread.act.reply", "thread.resolved": "thread.act.resolved", "thread.reopened": "thread.act.reopened", "thread.task": "thread.act.task" };
 const INBOX_KIND: Record<string, MessageKey> = { mention: "thread.kind.mention", reply: "thread.kind.reply", task: "thread.kind.task" };
 type List = Results["threadList"];
 const packName = (p: string) => p in PACK_NAME ? t(PACK_NAME[p]) : p;
 const errorText = (e: unknown) => e instanceof Error && e.message ? e.message : msg("relay.sharingCouldNotFinish");
 /** Pages refresh their thread counts when the worker reports a relay change (the doorbell, a poll or a send). */
-const REFRESH = "rebatehq:threads-changed";
+export const REFRESH = "rebatehq:threads-changed";
+/** Inbox (8 Dec 2026): where each kind of record is opened, for "View the record" in the inbox. */
+const TARGET_LINK: Record<TargetType, string | null> = { team: null, item: "data-hub-records", customer: "data-hub-records", price: "pricing", contract: "pricing", guardrail: "pricing", quote: "quotes-history", cost: "data-hub-records", leak: "margin", claim: "rebates-claims", vendor: "vendors-review" };
+/** The first letter of a name, for the round avatar in the inbox. */
+export const initial = (name: string) => (name.trim()[0] ?? "?").toLocaleUpperCase();
+export const aboutText = (target: Target) => target.type === "team" ? t("thread.target.team") : `${t(TARGET_NAME[target.type])}: ${target.label}`;
 export const threadsChanged = () => window.dispatchEvent(new Event(REFRESH));
 
 /** Open threads per object of one target type, for a "Discuss" column (one worker read per grid, not per row). */
@@ -100,7 +105,7 @@ function Mentions({ people, me, value, onChange, name, pack }: { people: string[
   const others = people.filter(p => p !== me);
   if (!others.length) return null;
   return <fieldset className={styles.relayChecks}><legend>{t("thread.mention")}</legend>
-    <p className={styles.small}>{t("thread.mentionHint", { pack: packName(pack) })}</p>
+    <p className={styles.small}>{pack === "team" ? t("inbox.mentionHintTeam") : t("thread.mentionHint", { pack: packName(pack) })}</p>
     {others.map(p => <label key={p}><input type="checkbox" checked={value.includes(p)} onChange={e => onChange(e.target.checked ? [...value, p] : value.filter(v => v !== p))} /><span translate="no">@{name(p)}</span></label>)}
   </fieldset>;
 }
@@ -126,7 +131,7 @@ function ThreadCard({ thread: x, userId, name, readers, busy, send, showTarget }
   const [assignee, setAssignee] = useState(x.task?.assignee ?? ""), [due, setDue] = useState(x.task?.due ?? ""), [editTask, setEditTask] = useState(false);
   return <article className={styles.threadCard} data-testid="thread-card" data-thread={x.id}>
     <div className={styles.row}>
-      {showTarget && <strong translate="no">{t(TARGET_NAME[x.target.type])}: {x.target.label}</strong>}
+      {showTarget && <strong translate="no">{aboutText(x.target)}</strong>}
       <Badge tone={x.resolved ? "ok" : "accent"}>{t(x.resolved ? "thread.resolved" : "thread.open")}</Badge>
       {x.task && <Badge tone={x.task.done ? "ok" : "warn"} data-testid="thread-task">{x.task.done ? t("thread.taskDone") : x.task.assignee ? (x.task.due ? t("thread.taskFor", { name: name(x.task.assignee), date: fmt.date(x.task.due) }) : t("thread.taskForNoDue", { name: name(x.task.assignee) })) : t("thread.task")}</Badge>}
     </div>
@@ -151,7 +156,7 @@ function ThreadCard({ thread: x, userId, name, readers, busy, send, showTarget }
 type Inbox = Results["inboxState"];
 type Feed = Results["activityFeed"];
 /** The shared inbox's "Threads and tasks" tab: what needs this person, open tasks and the activity feed. */
-export function ThreadsInbox({ client, userId, onUnread }: { client: VaultClient; userId: string; onUnread?: (n: number) => void }) {
+export function ThreadsInbox({ client, userId, onUnread, heading = true }: { client: VaultClient; userId: string; onUnread?: (n: number) => void; /** false on the Inbox page, whose card already names it. */ heading?: boolean }) {
   const [inbox, setInbox] = useState<Inbox | null>(null), [feed, setFeed] = useState<Feed | null>(null), [error, setError] = useState(""), [opened, setOpened] = useState<string | null>(null);
   const load = useCallback(async () => {
     try { const [i, f] = await Promise.all([client.call("inboxState", {}), client.call("activityFeed", {})]); setInbox(i); setFeed(f); onUnread?.(Number(i.unread)); setError(""); }
@@ -163,24 +168,32 @@ export function ThreadsInbox({ client, userId, onUnread }: { client: VaultClient
   if (!inbox || !feed) return <p role="status">{t("relay.workingInTheEncrypted")}</p>;
   if (!inbox.joined) return <Notice tone="info">{t("thread.notJoined")}</Notice>;
   return <section data-testid="threads-inbox">
-    <div className={styles.row}><h3>{t("thread.inbox")}</h3><Badge tone={inbox.unread === "0" ? "ok" : "accent"} data-testid="threads-unread">{t("thread.unread", { count: Number(inbox.unread) })}</Badge>
+    <div className={styles.row}>{heading && <h3>{t("thread.inbox")}</h3>}<Badge tone={inbox.unread === "0" ? "ok" : "accent"} data-testid="threads-unread">{t("thread.unread", { count: Number(inbox.unread) })}</Badge>
       <Button size="sm" disabled={inbox.unread === "0"} onClick={() => void client.call("inboxSeen", {}).then(i => { setInbox(i); onUnread?.(0); threadsChanged(); }).catch(e => setError(errorText(e)))}>{t("thread.markRead")}</Button></div>
     {!inbox.items.length && <p className={styles.muted}>{t("thread.inboxEmpty")}</p>}
-    <DataGrid label={t("thread.inbox")} rows={inbox.items} rowKey={r => `${r.thread}:${r.sequence}:${r.kind}`} columns={[
-      { id: "at", name: t("thread.col.when"), type: "date", value: r => r.at, cell: r => fmt.dateTime(r.at) },
-      { id: "kind", name: t("thread.col.what"), value: r => r.kind, label: v => v in INBOX_KIND ? t(INBOX_KIND[v]) : v, cell: r => t(INBOX_KIND[r.kind]) },
-      { id: "from", name: t("thread.col.who"), value: r => name(r.from) },
-      { id: "about", name: t("thread.col.about"), value: r => `${t(TARGET_NAME[r.target.type])}: ${r.target.label}` },
-      { id: "text", name: t("thread.col.message"), value: r => r.text },
-      { id: "open", name: t("thread.show"), cell: r => <Button size="sm" onClick={() => setOpened(r.thread)}>{t("thread.show")}</Button> },
-    ]} />
+    {/* Inbox (8 Dec 2026): a message feed instead of a grid; new items are marked, and each links to its record. */}
+    {inbox.items.length > 0 && <ul className={styles.inboxFeed} data-testid="inbox-feed" aria-label={t("thread.inbox")}>
+      {inbox.items.map(r => {
+        const unread = BigInt(r.sequence) > BigInt(inbox.seen), link = TARGET_LINK[r.target.type];
+        return <li key={`${r.thread}:${r.sequence}:${r.kind}`} className={styles.inboxItem} data-unread={unread ? "yes" : undefined} data-testid="inbox-item">
+          <span className={styles.inboxAvatar} aria-hidden="true" translate="no">{initial(name(r.from))}</span>
+          <div className={styles.inboxBody}>
+            <p className={styles.inboxHead}><strong translate="no">{name(r.from)}</strong> <Badge tone={r.kind === "task" ? "warn" : "accent"}>{t(INBOX_KIND[r.kind])}</Badge>{unread && <> <Badge tone="info">{t("inbox.new")}</Badge></>}
+              <span className={styles.inboxMeta}><span translate="no">{aboutText(r.target)}</span>{t("common.listSeparator")}<time dateTime={r.at}>{fmt.dateTime(r.at)}</time></span></p>
+            <p className={styles.inboxText} translate="no">{r.text}</p>
+            <div className={styles.row}><Button size="sm" onClick={() => setOpened(r.thread)}>{t("thread.show")}</Button>
+              {link && <ButtonLink size="sm" variant="ghost" href={"#" + link}>{t("inbox.viewRecord")}</ButtonLink>}</div>
+          </div>
+        </li>;
+      })}
+    </ul>}
     {opened && <div data-testid="thread-opened"><ThreadsFor client={client} userId={userId} target={null} only={opened} /><Button size="sm" variant="ghost" onClick={() => setOpened(null)}>{t("thread.close")}</Button></div>}
     <h3>{t("thread.tasks")}</h3>
     {!inbox.tasks.length && <p className={styles.muted}>{t("thread.tasksEmpty")}</p>}
     <DataGrid label={t("thread.tasks")} rows={inbox.tasks} rowKey={r => r.id} columns={[
       { id: "due", name: t("thread.col.due"), type: "date", value: r => r.task?.due ?? null, cell: r => r.task?.due ? fmt.date(r.task.due) : "" },
       { id: "assignee", name: t("thread.col.assignee"), value: r => r.task?.assignee ? name(r.task.assignee) : t("thread.nobody") },
-      { id: "about", name: t("thread.col.about"), value: r => `${t(TARGET_NAME[r.target.type])}: ${r.target.label}` },
+      { id: "about", name: t("thread.col.about"), value: r => aboutText(r.target) },
       { id: "text", name: t("thread.col.message"), value: r => r.messages[0].text },
       { id: "open", name: t("thread.show"), cell: r => <Button size="sm" onClick={() => setOpened(r.id)}>{t("thread.show")}</Button> },
     ]} />

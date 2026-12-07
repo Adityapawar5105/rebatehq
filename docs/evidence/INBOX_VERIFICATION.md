@@ -1,0 +1,66 @@
+# Inbox section and team conversation (verification)
+
+8 December 2026. Built by Claude Code at the owner's request: the shared inbox looked cramped inside a dialog on Home. The owner wanted:
+- a separate page;
+- mentioning anyone with @;
+- the person mentioned seeing it on their dashboard.
+
+Blueprint section 22, item 43. No server change, migration or vault schema change.
+
+## What changed
+
+**Inbox** is a sidebar section, after Home and the role's main section. It is shown only where Discuss works: sharing on (or the lab), the `collaborate` capability, and Professional or Scale. Anywhere else `#inbox` falls back to Home, and with sharing off the section is absent.
+
+| Page | What it holds |
+|---|---|
+| **For you** (`#inbox-for-you`) | Mentions, replies and tasks as a message feed, newest first. Unread items are marked "New". Each item has **Open** (the thread, inline) and **View the record**, which goes to the page where that kind of record lives. Open tasks and the activity feed follow. **Check for new messages** syncs at once. |
+| **Team** (`#inbox-team`) | A conversation about no record. Typing `@` lists teammates (arrow keys, Enter or Tab, Escape). Picking one writes "@Name" and mentions them, if the name is still in the text when it is sent. Posts show newest activity first, each with its replies. |
+| **Sharing** (`#inbox-sharing`) | The workspace sharing card (device keys, approvals, shared references), moved off Home. The Home set-up card's **Start** opens this page on the device-key step. |
+
+**Notifications**
+- The Inbox link in the sidebar shows the unread count (`nav-badge`, with a spoken label).
+- Home shows a card with the newest unread items (`home-inbox`) until they are read.
+- Both refresh when the worker reports a relay change: the doorbell, the minute poll or a send. That happens only while the app is open; email notices stay off.
+
+**The team conversation's key**
+- It is thread target `team`, with the pseudo-pack `team` (`TEAM_PACK` in `lib/sharing/threads.ts`).
+- Its body is sealed under the epoch's workspace key, with its own HKDF info, because the sharing grid guarantees no pack to every member.
+- Fold rule: the sender's device and everyone mentioned must be members of that epoch.
+- Every member reads it, Sales Reps included. The page says not to post costs or margins there; cost stays in Discuss on records (SECURITY_REVIEW.md R28).
+- The relay schema accepts `pack: "team"` in a thread event (`lib/relay/protocol.ts`).
+
+## Limits
+
+- **Late joiners:** someone who joins under a later epoch cannot open earlier team posts. The same holds for every thread.
+- **Older open tabs:** a tab still running the earlier build quarantines a team event and counts it as rejected until it is reloaded. After a reload the entries are read again (`RelaySession.sync`).
+- **The 200 newest:** `threadList` returns the 200 most recent threads. Each team post is one thread, so older posts drop off the page after 200.
+- **Discuss dialogs:** they keep their tick-box mentions. Typing @ is in the team conversation only.
+- **Not built:** "Last active", which the owner set aside.
+
+## Checks
+
+**Unit tests**
+- `tests/relay-threads.test.ts`, "Inbox team conversation", through real relay sessions:
+  - a rep's team post opens on the Owner's, manager's and rep's devices;
+  - the mentioned manager has it under For you, and a rep can be mentioned in a reply;
+  - mentioning someone outside the epoch is refused, and no team event is rejected;
+  - the words never reach the server's `relay_event` rows.
+- `tests/roles.test.ts` lists Inbox in every role's sections.
+- `tests/subtabs.test.ts` checks the three Inbox pages.
+
+**Relay gate (`scripts/test-relay-browser.mjs`, 19 checks)**
+- `open()` goes to Inbox › Sharing first.
+- New `inboxTeamUi`:
+  - the Owner types `@` and the first letters of the rep, picks them from the list, and sends;
+  - the rep checks for new messages and finds "Mentioned you" under For you, with the sidebar badge;
+  - the Home card shows the post, and its **Open inbox** link opens For you;
+  - the rep replies in Team, and **Mark all as read** removes the badge;
+  - the Owner sees the reply.
+
+**Vault gate:** the relay-off pass asserts there is no Inbox link.
+
+**Local runs (8 Dec 2026)**
+- All unit tests and `next build --webpack`.
+- The relay gate in the lab (local PGlite transport) passed with 19 checks.
+- The vault gate against a local production build with `VAULT_LAB_ENABLED`: Chrome passed with 73 check groups and Firefox with 72. The worker check `tests/browser/vault-worker.ts` now lists Inbox among a Sales Rep's sections.
+- `RELAY_SCREENSHOTS=<folder>` makes the relay gate save the Team and For you pages (synthetic data), for review.

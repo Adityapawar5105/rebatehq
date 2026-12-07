@@ -16,7 +16,8 @@ const browser=await chromium.launch({...(channel==='chromium'?{}:{channel}),head
 const result={date:new Date().toISOString(),auth,channel,browser:browser.version(),checks,webSocketFrames:0};
 async function settled(page){await page.locator('dialog[aria-labelledby="relay-title"][aria-busy="false"]').waitFor({state:'attached',timeout:60000});await page.getByRole('status').filter({hasText:'Working in the encrypted vault…'}).waitFor({state:'hidden',timeout:60000});const alerts=await page.getByRole('alert').filter({hasText:/\S/}).allInnerTexts();assert.equal(alerts.length,0,'Relay UI reported an error (content suppressed)');}
 async function click(page,name){await page.getByRole('button',{name,exact:true}).click();await settled(page);}
-async function open(page){await page.getByRole('button',{name:'Open shared inbox',exact:true}).click();await page.getByRole('dialog',{name:'Shared inbox',exact:true}).waitFor();await settled(page);}
+// Inbox (8 Dec 2026): the sharing card moved from Home to Inbox › Sharing, so opening it goes there first.
+async function open(page){await page.evaluate(()=>{if(location.hash!=='#inbox-sharing')location.hash='inbox-sharing';});await page.getByRole('button',{name:'Open shared inbox',exact:true}).click();await page.getByRole('dialog',{name:'Shared inbox',exact:true}).waitFor();await settled(page);}
 async function close(page){await page.getByRole('button',{name:'Close shared inbox',exact:true}).click();}
 async function syncAndSelect(page,title){await click(page,'Sync inbox');await page.getByRole('button',{name:title,exact:true}).click();}
 try{
@@ -149,6 +150,35 @@ try{
   await shut(owner);
   for(const page of [owner,rep])await open(page);}
  checks.threadsUi=true;
+ {const shut=async p=>{const d=p.getByRole('dialog',{name:'Shared inbox',exact:true});if(await d.isVisible()){await close(p);await d.waitFor({state:'hidden'});}};
+  for(const p of [owner,rep])await shut(p);
+  await owner.evaluate(()=>{location.hash='inbox-team';});const team=owner.getByTestId('team-conversation');await team.waitFor({timeout:60000});
+  await team.getByTestId('team-everyone').waitFor();
+  const box=team.getByTestId('team-new').getByLabel('Write to your team',{exact:true});
+  const repLabel=actors[2].email??actors[2].userId;
+  await box.fill(marker+'-team hello ');await box.pressSequentially('@'+repLabel.slice(0,3));
+  const list=owner.getByTestId('mention-list');await list.waitFor();await list.getByRole('option',{name:'@'+repLabel,exact:true}).click();
+  assert.ok((await box.inputValue()).includes('@'+repLabel+' '),'Picking a teammate did not write the mention');
+  await team.getByTestId('team-new').getByRole('button',{name:'Send',exact:true}).click();
+  await team.getByTestId('team-post').filter({hasText:marker+'-team'}).waitFor({timeout:60000});
+  assert.equal(await owner.getByRole('alert').filter({hasText:/\S/}).count(),0,'Posting in Team reported an error');
+  // The rep: Check for new messages, then the badge, the Home card and For you.
+  await rep.evaluate(()=>{location.hash='inbox-for-you';});await rep.getByTestId('inbox-sync').click();
+  const item=rep.getByTestId('inbox-item').filter({hasText:marker+'-team'});await item.waitFor({timeout:60000});
+  assert.ok((await item.innerText()).includes('Mentioned you'),'The team mention is not in the rep For you');
+  await rep.getByTestId('nav-badge').waitFor();assert.match(await rep.getByTestId('nav-badge').getAttribute('aria-label'),/unread in your inbox/);
+  await rep.evaluate(()=>{location.hash='home';});await rep.getByTestId('home-inbox').filter({hasText:marker+'-team'}).waitFor({timeout:30000});
+  await rep.getByTestId('home-inbox').getByRole('link',{name:'Open inbox',exact:true}).click();await rep.getByTestId('threads-inbox').waitFor();
+  await rep.evaluate(()=>{location.hash='inbox-team';});const post=rep.getByTestId('team-post').filter({hasText:marker+'-team'});await post.waitFor({timeout:30000});
+  await post.getByTestId('team-reply-open').click();await post.getByLabel('Reply',{exact:true}).fill(marker+'-team-reply');await post.getByRole('button',{name:'Send',exact:true}).click();
+  await post.getByText(marker+'-team-reply').waitFor({timeout:60000});
+  await rep.evaluate(()=>{location.hash='inbox-for-you';});await rep.getByTestId('threads-inbox').getByRole('button',{name:'Mark all as read',exact:true}).click();
+  await rep.getByTestId('nav-badge').waitFor({state:'detached'});
+  await owner.getByTestId('inbox-sync').click();await owner.getByTestId('team-post').filter({hasText:marker+'-team-reply'}).waitFor({timeout:60000});
+  // Optional screenshots of the Inbox pages for review (RELAY_SCREENSHOTS=<folder>; synthetic data only).
+  const shots=process.env.RELAY_SCREENSHOTS;if(shots){await owner.screenshot({path:shots+'/inbox-team.png',fullPage:true});await rep.evaluate(()=>{location.hash='inbox-for-you';});await rep.getByTestId('threads-inbox').waitFor();await rep.waitForTimeout(500);await rep.screenshot({path:shots+'/inbox-for-you.png',fullPage:true});}
+  for(const p of [owner,rep])await open(p);}
+ checks.inboxTeamUi=true;
  for(const page of pages){await page.getByTestId('relay-sync-status').filter({hasText:'Synced'}).waitFor();assert.ok((await page.getByTestId('relay-sync-status').innerText()).includes('Last synced:'));}checks.syncIndicator=true;
  await rep.getByRole('tab',{name:'Share a reference',exact:true}).click();await rep.getByLabel('Reference type').selectOption('quote');await rep.getByLabel('Shared title').fill(marker);await rep.getByLabel('Local reference').fill(marker+'-reference');await rep.getByLabel('Amount',{exact:true}).fill(amount);await click(rep,'Share encrypted reference');
  await rep.getByRole('button',{name:marker,exact:true}).click();await rep.getByLabel('Pricing Owner approver').selectOption(actors[0].userId);await rep.getByLabel('Second-level manager').selectOption(actors[1].userId);await click(rep,'Request approval');
@@ -173,7 +203,7 @@ try{
  // An injected leak must trip the same scanner, including binary and base64.
  for(const value of [{ciphertext:Buffer.from(marker)}, {content:Buffer.from(marker).toString('base64')}])assert.throws(()=>assertNoRelayPlaintext(value,markers),/Private fixture content/);checks.scannerNegativeControls=true;
  for(let i=0;i<inspections.length;i++)await inspections[i];assert.deepEqual(failures,[]);checks.requestsHeadersBodiesConsole=true;
- assert.equal(Object.keys(checks).length,18,'Relay privacy check count changed; update the gate record');
+ assert.equal(Object.keys(checks).length,19,'Relay privacy check count changed; update the gate record');
  console.log('Relay browser/privacy gate: '+Object.keys(checks).length+' checks passed ('+channel+', '+(auth?'real authenticated local Supabase':'local PGlite transport; auth unverified')+').');
  await writeFile('test-results/vault-relay-'+channel+(auth?'-auth':'')+'.json',JSON.stringify(result,null,2)+'\n');
 }catch(e){

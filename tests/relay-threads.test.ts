@@ -9,7 +9,7 @@ import { RelaySession, emptyRelay, type RelayState } from "../lib/relay/session"
 import { sealThread, openThread } from "../lib/relay/crypto";
 import type { Grid, Post } from "../lib/relay/protocol";
 import { COST_PACKS, RECOMMENDED, ALL_PACKS } from "../lib/sharing/catalog";
-import { foldThreads, inboxFor, TARGET_PACK, TARGET_TYPES, THREAD_OBJECT_KIND } from "../lib/sharing/threads";
+import { foldThreads, inboxFor, TARGET_PACK, TARGET_TYPES, TEAM_PACK, THREAD_OBJECT_KIND } from "../lib/sharing/threads";
 import { duckdbConnection, rows as q } from "./helpers/duckdb-node";
 import { schemaSql, SCHEMA_VERSION, ROLE_IDS } from "../lib/vault/schema";
 import { VaultService } from "../lib/vault/service";
@@ -39,7 +39,8 @@ async function team(db: any) {
 }
 
 test("S5a target map: one pack per target, and anything cost can be worked out from is a cost pack", () => {
-  for (const t of TARGET_TYPES) assert.ok((ALL_PACKS as readonly string[]).includes(TARGET_PACK[t]), t);
+  // Inbox (8 Dec 2026): the team conversation is the one target outside the pack catalog, sealed under the epoch key.
+  for (const t of TARGET_TYPES) assert.ok((ALL_PACKS as readonly string[]).includes(TARGET_PACK[t]) || (t === "team" && TARGET_PACK[t] === TEAM_PACK), t);
   for (const t of ["cost", "leak", "claim", "vendor"] as const) assert.ok(COST_PACKS.includes(TARGET_PACK[t]), `${t} must map to a cost pack`);
   for (const t of ["item", "customer", "price", "contract", "guardrail", "quote"] as const) assert.ok(!COST_PACKS.includes(TARGET_PACK[t]), `${t} is readable by a rep`);
   assert.equal(THREAD_OBJECT_KIND, "price_change", "the outer kind is one of the three the 7A relay allows, the same for every thread");
@@ -140,6 +141,34 @@ function service(c: Awaited<ReturnType<typeof duckdbConnection>>, userId: string
 }
 const call = <A extends Request["action"]>(s: VaultService, action: A, data: Extract<Request, { action: A }>["data"]) =>
   dispatch(s, { id: "1", action, data } as Request, { signal: () => new AbortController().signal, progress: () => undefined }) as Promise<any>;
+
+test("Inbox team conversation: every member reads it, a rep included; mentions reach anyone in the workspace", async () => {
+  const db = await testDatabase();
+  try {
+    const { owner, manager, rep, client } = await team(db);
+    const O = owner.actor.userId, M = manager.actor.userId, R = rep.actor.userId;
+    const target = { type: "team" as const, ref: ["team"], label: "Monday" };
+    // The rep starts a team post and mentions the manager; the post is sealed under the epoch key, not a pack key.
+    await client(rep).threadOpen(target, "TEAM-PRIVATE see the new price list", [M], null);
+    for (const who of [owner, manager]) await client(who).sync();
+    for (const who of [owner, manager, rep]) {
+      const t = client(who).threads().threads.find(x => x.target.type === "team")!;
+      assert.equal(t.pack, TEAM_PACK); assert.equal(t.messages[0].text, "TEAM-PRIVATE see the new price list", "every member opens the team post");
+    }
+    assert.deepEqual(inboxFor(client(manager).threads().threads, M).map(i => i.kind), ["mention"], "the mentioned manager has it in For you");
+    // The Owner replies and mentions the rep: a rep may be mentioned in the team conversation (it holds no cost).
+    const id = client(owner).threads().threads.find(x => x.target.type === "team")!.id;
+    await client(owner).threadReply(id, "TEAM-PRIVATE thanks", [R]);
+    await client(rep).sync();
+    assert.ok(inboxFor(client(rep).threads().threads, R).some(i => i.kind === "mention" && i.text === "TEAM-PRIVATE thanks"));
+    // Nobody outside the epoch can be mentioned, and no team event was rejected.
+    await assert.rejects(client(owner).threadReply(id, "x", ["00000000-0000-4000-8000-000000000000"]), code("CONTENT"));
+    assert.deepEqual(client(rep).threads().rejected, []);
+    // The server never sees the words: they are inside the sealed body.
+    const stored = JSON.stringify((await db.query("SELECT * FROM public.relay_event")).rows);
+    assert.ok(!stored.includes("TEAM-PRIVATE"), "team words reached the server in plain text");
+  } finally { await db.close(); }
+});
 
 test("S5a vault reads: thread list by object, inbox with unread and tasks, activity feed; a role without cost never sees a cost thread", async () => {
   const db = await testDatabase(), tag = Date.now().toString(36);

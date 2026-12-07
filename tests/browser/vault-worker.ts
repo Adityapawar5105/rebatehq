@@ -937,7 +937,7 @@ INSERT INTO sales_lines(source_id,line_id,product_id,customer_id,sale_date,quant
   assert(!('margin' in repHome)&&!('roi' in repHome)&&repPricing.rules.length===0&&repPricing.runs.length===0,'The Sales Rep home or pricing view carries cost-derived data');
   const seen=JSON.stringify([repStatus,repHome,repPricing,await call(service,'checklist'),await call(service,'roleList')]);
   assert(!seen.includes('8123457')&&!seen.includes('"cost":"'),'A cost value reached the Sales Rep view');
-  assert(repStatus.access.sections.join()==='Home,Pricing,Quotes,Rebates & Contracts,Reports','The Sales Rep section allowlist differs (progress-only Rebates & Contracts is allowed)');
+  assert(repStatus.access.sections.join()==='Home,Inbox,Pricing,Quotes,Rebates & Contracts,Reports','The Sales Rep section allowlist differs (progress-only Rebates & Contracts is allowed)');
   await call(service,'rolePreview',{role:null});assert((await call(service,'status')).access.role==='owner','Leaving the preview did not restore the Owner view');
   // 7B: the 5A "reps may see cost" switch is gone. A vault that still stores it "on" gives a rep nothing (decision 16).
   await rowsOf(service,"DELETE FROM access_settings; INSERT INTO access_settings VALUES(1,true)");await call(service,'rolePreview',{role:'sales_rep'});

@@ -91,7 +91,7 @@ import { ROLE_IDS } from "./schema";
 import { capsFor } from "../roles/access";
 import { RECOMMENDED, packsFor, type AnyPack } from "../sharing/catalog";
 import { GOVERNED, lockedPacks } from "../sharing/governed";
-import { holders, inboxFor, visibleTo, TargetSchema, TARGET_PACK, type TargetType } from "../sharing/threads";
+import { holders, inboxFor, visibleTo, TargetSchema, TARGET_PACK, TEAM_PACK, type TargetType } from "../sharing/threads";
 import { COST_PACKS, type AnyPack as SharedPack } from "../sharing/catalog";
 import { GridSchema, type Grid } from "../relay/protocol";
 import { checkGrid, gridBody, gridPublisher } from "../relay/crypto";
@@ -274,8 +274,10 @@ export class VaultService {
     const people=[...new Set([...(last?.members.map(m=>m.userId)??[]),...names.keys()])].sort().map(userId=>({userId,name:names.get(userId)??userId}));
     // Who can be mentioned or assigned on a thread about each pack: the people holding it under the latest epoch.
     const readers:Partial<Record<string,string[]>>={};
-    if(last)for(const p of new Set(Object.values(TARGET_PACK)))if(cost||!COST_PACKS.includes(p))readers[p]=[...holders(last,p)].sort();
-    return {state,threads,people,readers,joined:!!last,held:Object.keys(state.epochs.at(-1)?.packs??{})};
+    if(last)for(const p of new Set(Object.values(TARGET_PACK)))if(cost||p===TEAM_PACK||!COST_PACKS.includes(p))readers[p]=[...holders(last,p)].sort();
+    // Inbox: every member of a format 2 epoch can write in the team conversation (sealed under the epoch key).
+    const held=[...Object.keys(state.epochs.at(-1)?.packs??{}),...(last?.v==="2"?[TEAM_PACK]:[])];
+    return {state,threads,people,readers,joined:!!last,held};
   }
   async threadList(target:{type:TargetType;ref:string[]}|null){
     const c=await this.threadContext(),key=target?JSON.stringify([target.type,target.ref]):null;
@@ -285,7 +287,7 @@ export class VaultService {
   async inboxState(){
     const c=await this.threadContext(),seen=BigInt(c.state.inboxSeen??'0'),items=inboxFor(c.threads,this.identity.userId);
     const tasks=c.threads.filter(t=>t.task&&!t.task.done).sort((a,b)=>(a.task!.due??'9999')<(b.task!.due??'9999')?-1:(a.task!.due??'9999')>(b.task!.due??'9999')?1:0);
-    return {joined:c.joined,people:c.people,items:items.slice(0,200),unread:String(items.filter(i=>BigInt(i.sequence)>seen).length),tasks:tasks.slice(0,200)};
+    return {joined:c.joined,people:c.people,items:items.slice(0,200),unread:String(items.filter(i=>BigInt(i.sequence)>seen).length),seen:String(seen),tasks:tasks.slice(0,200)};
   }
   async inboxSeen(){
     const state=await this.relayStateRead();if(!state.epochs.length)return this.inboxState();

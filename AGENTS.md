@@ -495,3 +495,9 @@ See `docs/evidence/SECOND_AUDIT_PASS.md`. The independent security review (R02, 
 - **Retries:** after a missed reply with nothing saved, 10, 30, 60 and 120 s (`LICENCE_RETRY_S`), and on tab focus or network return at most once a minute; same allowed request.
 - **Token-hash links:** `/auth/callback` reads an invitation from the template's `next` (`inviteFromNext`, token only). Switching the production Magic link and Confirm signup templates waits for the owner's OK (PRODUCTION_SETUP.md).
 - Production check: kevin's workspace is active on the server, and the live worker has the production verify key. The cause on that device is still unproven; the new line names it. No schema, migration or new request. See docs/evidence/LICENCE_DIAGNOSIS_VERIFICATION.md.
+
+**Inbox section and team conversation (8 Dec 2026; built by Claude Code at the owner's request; blueprint section 22, item 43).** Licence diagnosis merged as PR #82 (`main` at `edd0bb0` passed CI #360 and deploy smoke test #23).
+- **Inbox** is a sidebar section where Discuss works (sharing on or the lab, `collaborate`, Professional or Scale): **For you** (a message feed with "View the record"), **Team** (a conversation about no record; typing @ picks a teammate, `MentionComposer` in `components/local/InboxView.tsx`) and **Sharing** (the RelayPanel card, moved off Home).
+- **Notifications:** the unread count on the Inbox link (`nav-badge`) and a Home card (`home-inbox`) until read, while the app is open.
+- **Team key:** thread target `team`, pseudo-pack `TEAM_PACK`, sealed under the epoch's workspace key; every member reads it, Sales Reps included (SECURITY_REVIEW.md R28). The relay schema accepts `pack: "team"`.
+- Relay gate: 19 checks (`inboxTeamUi`); its `open()` goes to `#inbox-sharing` first. No server change, migration or vault schema change. See docs/evidence/INBOX_VERIFICATION.md.

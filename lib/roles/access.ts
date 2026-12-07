@@ -133,5 +133,5 @@ export const READ_ONLY_ACTIONS: ReadonlySet<Action> = new Set((Object.keys(ACTIO
 /** Sections of the app a role can open (the worker still checks every command). */
 export function sectionsFor(caps: Cap[]): string[] {
   const has = (c: Cap) => caps.includes(c);
-  return ["Home", ...(has("data") ? ["Data Hub"] : []), ...(has("cost") ? ["Margin"] : []), ...(has("guards") ? ["Pricing"] : []), ...(has("quote") ? ["Quotes"] : []), ...(has("rebates") ? ["Rebates & Contracts"] : []), ...(has("cost") ? ["Vendors"] : []), ...(has("cost") || has("reconcile") || has("audit") || has("quote") ? ["Reports"] : []), ...(has("roles") || has("backup") || has("audit") ? ["Settings"] : [])];
+  return ["Home", ...(has("collaborate") ? ["Inbox"] : []), ...(has("data") ? ["Data Hub"] : []), ...(has("cost") ? ["Margin"] : []), ...(has("guards") ? ["Pricing"] : []), ...(has("quote") ? ["Quotes"] : []), ...(has("rebates") ? ["Rebates & Contracts"] : []), ...(has("cost") ? ["Vendors"] : []), ...(has("cost") || has("reconcile") || has("audit") || has("quote") ? ["Reports"] : []), ...(has("roles") || has("backup") || has("audit") ? ["Settings"] : [])];
 }

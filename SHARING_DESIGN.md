@@ -314,6 +314,19 @@ Together they change the following.
 - A line says email notices stay off until a sender exists.
 - See `docs/evidence/SHARING_S5B_VERIFICATION.md`.
 
+**Inbox (8 Dec 2026): its own section, and a team conversation.**
+- **Inbox** is a sidebar section with three pages:
+  - **For you:** mentions, replies and tasks as a message feed, with "View the record";
+  - **Team:** a conversation about no record, where typing @ picks a teammate;
+  - **Sharing:** this card, moved off Home.
+- The sidebar link shows the unread count, and Home shows a card until the items are read.
+- **The team conversation's key.** It is target `team` and pseudo-pack `team`: the body is sealed under the epoch's workspace key with its own HKDF info, because the sharing grid guarantees no pack to every member.
+  - Every member's device reads it, Sales Reps included, and every member can be mentioned.
+  - The page tells people not to post cost there.
+  - The fold rule: the sender's device is an epoch member, and so is everyone mentioned.
+- **Late joiners.** Someone who joins under a later epoch cannot open earlier team posts, which were sealed under an older key. The same holds for every thread.
+- **Older builds.** A build from before this change quarantines a team event it cannot parse, and counts it as rejected until it is reloaded. After a reload, the quarantined entries are read again.
+
 ## 9. Releases
 
 | Release | What | Server change | Depends on |

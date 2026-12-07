@@ -40,7 +40,8 @@ import { lockedPacks } from "@/lib/sharing/governed";
 /** Team sharing S3: the sections that hold shared packs, for the read-only banner on a receiving seat. */
 const SHARED_SECTIONS: Record<string, readonly string[] | undefined> = { Pricing: ["book", "contracts", "guards", "cost_floors"], "Data Hub": ["items", "customers", "cost"], "Rebates & Contracts": ["contracts"] };
 import { RelayOnboarding, RelayPanel, RelaySetupLine } from './RelayPanel';
-import { threadsChanged } from "./Threads";
+import { threadsChanged, ThreadsInbox } from "./Threads";
+import { InboxHomeCard, InboxSyncButton, TeamConversation, useInboxUnread } from "./InboxView";
 import { QuoteBranding } from './QuoteBranding';
 import { AgentsInbox } from './AgentsInbox';
 import { AuditPackButton } from './Templates';
@@ -56,17 +57,18 @@ import { tierName } from "./labels";
 import styles from "./vault.module.css";
 import sh from "./shell.module.css";
 // Section ids are stable identifiers (hash links, role access lists); labels are message keys.
-export const sections = ["Home", "Data Hub", "Margin", "Pricing", "Quotes", "Rebates & Contracts", "Vendors", "Reports", "Settings"] as const;
+export const sections = ["Home", "Inbox", "Data Hub", "Margin", "Pricing", "Quotes", "Rebates & Contracts", "Vendors", "Reports", "Settings"] as const;
 export type Section = typeof sections[number];
-export const SECTION_LABEL: Record<Section, MessageKey> = { Home: "shell.section.home", "Data Hub": "shell.section.dataHub", Margin: "shell.section.margin", Pricing: "shell.section.pricing", Quotes: "shell.section.quotes", "Rebates & Contracts": "rebate.section", Vendors: "vendor.section", Reports: "shell.section.reports", Settings: "shell.section.settings" };
-const SECTION_DESC: Record<Section, MessageKey> = { Home: "shell.desc.home", "Data Hub": "shell.desc.dataHub", Margin: "shell.desc.margin", Pricing: "shell.desc.pricing", Quotes: "shell.desc.quotes", "Rebates & Contracts": "rebate.description", Vendors: "vendor.description", Reports: "shell.desc.reports", Settings: "shell.desc.settings" };
+export const SECTION_LABEL: Record<Section, MessageKey> = { Home: "shell.section.home", Inbox: "inbox.section", "Data Hub": "shell.section.dataHub", Margin: "shell.section.margin", Pricing: "shell.section.pricing", Quotes: "shell.section.quotes", "Rebates & Contracts": "rebate.section", Vendors: "vendor.section", Reports: "shell.section.reports", Settings: "shell.section.settings" };
+const SECTION_DESC: Record<Section, MessageKey> = { Home: "shell.desc.home", Inbox: "inbox.desc", "Data Hub": "shell.desc.dataHub", Margin: "shell.desc.margin", Pricing: "shell.desc.pricing", Quotes: "shell.desc.quotes", "Rebates & Contracts": "rebate.description", Vendors: "vendor.description", Reports: "shell.desc.reports", Settings: "shell.desc.settings" };
 /** Pages whose own description says more than the section's (UI audit S01, S06 and S08, 4 Dec 2026). */
 const PAGE_DESC: Record<string, MessageKey> = {
   "settings-general": "pagedesc.settingsGeneral", "settings-security": "pagedesc.settingsSecurity", "settings-team": "pagedesc.settingsTeam",
   "reports-review": "pagedesc.reportsReview", "reports-leak": "pagedesc.reportsLeak", "reports-roi": "pagedesc.reportsRoi", "reports-scorecard": "pagedesc.reportsScorecard",
+  "inbox-for-you": "pagedesc.inboxForYou", "inbox-team": "pagedesc.inboxTeam", "inbox-sharing": "pagedesc.inboxSharing",
   "reports-audit": "pagedesc.reportsAudit", "reports-benchmarks": "pagedesc.reportsBench", "pricing-simulator": "pagedesc.pricingSimulator",
 };
-const SECTION_ICON: Record<Section, IconName> = { Home: "home", "Data Hub": "database", Margin: "chart", Pricing: "tag", Quotes: "quote", "Rebates & Contracts": "coins", Vendors: "inbox", Reports: "report", Settings: "settings" };
+const SECTION_ICON: Record<Section, IconName> = { Home: "home", Inbox: "message", "Data Hub": "database", Margin: "chart", Pricing: "tag", Quotes: "quote", "Rebates & Contracts": "coins", Vendors: "inbox", Reports: "report", Settings: "settings" };
 export const sectionHash = (s: Section) => s === "Rebates & Contracts" ? "rebates" : s.toLowerCase().replace(" ", "-");
 const NAV_KEY = "rebatehq.nav";
 export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = false, account = [], team = null, workspaceRole = null }: { scope: Scope; email: string; workspace: string; lab?: boolean; relayEnabled?: boolean; account?: AccountLink[]; /** Members and invitations for Team and roles (null in the lab). */ team?: TeamDirectory | null; /** The server membership role, to recognise an invited colleague (review R2). */ workspaceRole?: string | null }) {
@@ -143,10 +145,13 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
     finally { setBusy(false); setProgress(null); }
   }
   // 9.2: the page reads the worker's one phase value instead of combining flags.
-  const unlocked = !!status && status.phase !== "none" && status.phase !== "locked", access = status?.access, caps = access?.caps ?? [], visible = access?.sections ?? [...sections], shown: Section = visible.includes(section) ? section : "Home";
+  const unlocked = !!status && status.phase !== "none" && status.phase !== "locked", access = status?.access, caps = access?.caps ?? [];
   // Team sharing S5b: who may discuss shared data (Discuss buttons): sharing on (or the lab), the collaborate capability,
   // Professional or Scale. Before this device joins, the dialog says how to join.
   const discussAs = (relayEnabled || lab) && caps.includes("collaborate") && status?.licence?.tier !== "starter" && !!status?.licence?.tier ? scope.userId : null;
+  // Inbox (8 Dec 2026): the section is there only where Discuss works; elsewhere #inbox falls back to Home.
+  const visible = (access?.sections ?? [...sections]).filter(s => s !== "Inbox" || !!discussAs), shown: Section = visible.includes(section) ? section : "Home";
+  const inboxUnread = useInboxUnread(client.current, unlocked && !!discussAs);
   const primary = unlocked ? primarySection(caps) : null;
   const navItems = sections.filter(item => !unlocked || visible.includes(item)).sort((a, b) => (a === "Home" ? -2 : a === primary ? -1 : 0) - (b === "Home" ? -2 : b === primary ? -1 : 0));
   // Sub-pages per section (23 Nov 2026): the same role and tier rules as each view; Settings also lists the account pages.
@@ -158,7 +163,7 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
   // S3c: whether a write is read-only on this receiving seat (the same rule the worker enforces).
   const sharedLock = (action: import("@/lib/vault/protocol").Action) => lockedPacks(action, access?.shared ?? null).length > 0;
   const pages = pagesOf(shown), page = pageOfHash(hash, pages.filter(p => p.hash)) ?? "", pageInfo = pages.length > 1 ? pages.find(p => p.hash === page) : undefined;
-  const sideItems: SideNavItem[] = navItems.map(item => ({ href: `#${SECTION_HASH[item]}`, label: t(SECTION_LABEL[item]), icon: SECTION_ICON[item], current: shown === item,
+  const sideItems: SideNavItem[] = navItems.map(item => ({ href: `#${SECTION_HASH[item]}`, label: t(SECTION_LABEL[item]), icon: SECTION_ICON[item], current: shown === item, badge: item === "Inbox" && inboxUnread > 0 ? { count: inboxUnread, label: t("inbox.unreadLabel", { count: inboxUnread }) } : undefined,
     children: pagesOf(item).map(p => ({ href: p.href, label: p.label, testId: p.testId, note: p.note, group: p.group, current: shown === item && !!p.hash && p.hash === page })) }));
   // UI audit S11 (30 Nov 2026): the browser tab and history name the page, not just the product.
   const pageTitle = !unlocked ? "" : pageInfo ? pageInfo.label : t(SECTION_LABEL[shown]);
@@ -289,7 +294,11 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
           {shown === "Home" && client.current && <HomeView sample={status.sample} client={client.current} userId={scope.userId} version={`${status.lines}|${status.generation}|${access?.role}`} busy={busy} operation={operation} refresh={async () => setStatus(await client.current!.call("status", {}))} onHome={onHome}
             afterWork={caps.includes('collaborate') && status.licence?.tier !== 'starter' ? <RelayOnboarding client={client.current} userId={scope.userId} tenantId={scope.tenantId} relayEnabled={relayEnabled}/> : null}/>}
           {shown === "Home" && client.current && caps.includes("cost") && status.licence?.tier !== "starter" && <AgentsInbox client={client.current} version={`${status.lines}|${status.generation}`} canPrice={caps.includes("pricing")} busy={busy} operation={operation}/>}
-          {shown === "Home" && client.current && caps.includes('collaborate') && status.licence?.tier!=='starter' && <RelayPanel client={client.current} userId={scope.userId} tenantId={scope.tenantId} relayEnabled={relayEnabled} onChange={async()=>setStatus(await client.current!.call('status',{}))}/>}
+          {shown === "Home" && client.current && discussAs && <InboxHomeCard client={client.current}/>}
+          {/* Inbox (8 Dec 2026): For you, the team conversation, and sharing (device keys, approvals, shared references). */}
+          {shown === "Inbox" && client.current && page === "inbox-for-you" && <Card headingId="inbox-for-you-heading" title={t("thread.inbox")} actions={<InboxSyncButton client={client.current}/>}><ThreadsInbox client={client.current} userId={scope.userId} heading={false}/></Card>}
+          {shown === "Inbox" && client.current && page === "inbox-team" && <Card headingId="inbox-team-heading" title={t("inbox.teamTitle")} actions={<InboxSyncButton client={client.current}/>}><TeamConversation client={client.current} userId={scope.userId}/></Card>}
+          {shown === "Inbox" && client.current && page === "inbox-sharing" && <RelayPanel client={client.current} userId={scope.userId} tenantId={scope.tenantId} relayEnabled={relayEnabled} onChange={async()=>setStatus(await client.current!.call('status',{}))}/>}
           {/* D1 (23 Nov 2026): Data Hub's sections are split over four sub-pages picked in the sidebar. */}
           {client.current && SHARED_SECTIONS[shown] && <SharedBanner client={client.current} packs={SHARED_SECTIONS[shown]!} version={`${status.lines}|${status.generation}`}/>}
           {shown === "Data Hub" && client.current && (page === "data-hub-import" || page === "data-hub-fix") && <ImportStudio part={page === "data-hub-fix" ? "fix" : "import"} client={client.current} status={status} caps={caps} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}

@@ -2,7 +2,7 @@ import {admin,DirectorySchema,PageSchema,RelayError,ShareInputSchema,ZERO_HASH,l
 import {ALL_PACKS} from '../sharing/catalog';
 import {generateIdentity,verifyDevice,fingerprint,newEpoch,verifyEpoch,unwrapEpoch,unwrapPacks,encryptEvent,verifyEvent,decryptEvent,encryptPackVersion,verifyPackVersion,decryptPackVersion,gridPublisher,base64,unbase64,type Identity,sealThread,openThread} from './crypto';
 import type { AnyPack } from '../sharing/catalog';
-import { foldThreads, holders, THREAD_OBJECT_KIND, TARGET_PACK, type Target, type TaskState, type ThreadBody, type SealedState } from '../sharing/threads';
+import { foldThreads, holders, THREAD_OBJECT_KIND, TARGET_PACK, TEAM_PACK, type Target, type TaskState, type ThreadBody, type ThreadPack, type SealedState } from '../sharing/threads';
 import {PackPageSchema,type PackVersion} from './protocol';
 import {sealPack,openPack,openDelta} from '../sharing/publish';
 import type {DeltaData} from '../sharing/delta';
@@ -154,7 +154,7 @@ export class RelaySession{
   // S5a: an older version of the app quarantined content kinds it did not know (thread events); read them again now.
   for(const entry of this.state.entries){
    if(entry.content)continue;const keys=this.state.epochs.find(x=>x.epoch.id===entry.event.epochId);if(!keys)continue;
-   try{entry.content=await decryptEvent(entry.event,keys.key);entry.sealed=await this.openSealed(entry.event,entry.content,keys.packs);}catch(error){if(!(error instanceof RelayError&&['CONTENT','DECRYPT'].includes(error.code)))throw error;}
+   try{entry.content=await decryptEvent(entry.event,keys.key);entry.sealed=await this.openSealed(entry.event,entry.content,keys.packs,keys.key);}catch(error){if(!(error instanceof RelayError&&['CONTENT','DECRYPT'].includes(error.code)))throw error;}
   }
   for(let round=0;round<410;round++){
    this.signal.throwIfAborted();const page=PageSchema.parse(await this.transport.page(this.state.head.sequence,this.last()!.epoch.number));
@@ -173,7 +173,7 @@ export class RelaySession{
     // can submit invalid encrypted content: quarantine it without applying an
     // approval, so one member cannot permanently poison the workspace log.
     let content:Content|null=null;try{content=await decryptEvent(e,entry.key);}catch(error){if(!(error instanceof RelayError&&['CONTENT','DECRYPT'].includes(error.code)))throw error;}
-    const sealed=content?await this.openSealed(e,content,entry.packs):undefined;
+    const sealed=content?await this.openSealed(e,content,entry.packs,entry.key):undefined;
     this.state.entries.push(sealed?{event:e,content,sealed}:{event:e,content});this.state.head={sequence:e.sequence,hash:e.hash};
     if(this.state.pending?.id===e.id){if(this.state.pending.hash!==e.hash)fail();this.state.pending=null;}
    }
@@ -232,8 +232,9 @@ export class RelaySession{
  async decide(id:string,decision:'approve'|'reject'){await this.sync();const o=this.object(id),r=o.approval;if(!r)throw new RelayError('CONTENT',msg("relay.err.thisReferenceHasNo"));return this.send(id,o.kind,{kind:'decision',requestId:r.id,requestHash:r.hash,level:String(r.decisions.length+1) as '1'|'2',decision},[r.requester,...r.approvers].filter(u=>u!==this.scope.userId));}
  async comment(id:string,text:string,mentions:string[]){await this.sync();const o=this.object(id);return this.send(id,o.kind,{kind:'comment',text},mentions,mentions);}
  // ---- Team sharing S5a: threads and tasks (lib/sharing/threads.ts) ----
- private async openSealed(e:RelayEvent,content:Content,packs:Record<string,string>|undefined):Promise<SealedState|undefined>{
-  if(content.kind!=='thread')return undefined;const key=packs?.[content.pack];if(!key)return {state:'nokey'};
+ private async openSealed(e:RelayEvent,content:Content,packs:Record<string,string>|undefined,epochKey:string):Promise<SealedState|undefined>{
+  // Inbox: a team-conversation body is sealed under the epoch key every member holds; everything else under its pack key.
+  if(content.kind!=='thread')return undefined;const key=content.pack===TEAM_PACK?epochKey:packs?.[content.pack];if(!key)return {state:'nokey'};
   try{return {state:'ok',body:await openThread(key,{eventId:e.id,tenantId:e.tenantId,epochId:e.epochId,objectId:e.objectId,pack:content.pack,senderUser:e.senderUser},content)};}
   catch(error){if(error instanceof RelayError&&['CONTENT','DECRYPT'].includes(error.code))return {state:'bad'};throw error;}
  }
@@ -241,10 +242,10 @@ export class RelaySession{
  threads(){return relayThreads(this.state);}
  inboxSeen(){return this.state.inboxSeen??'0';}
  async markInboxSeen(){this.state.inboxSeen=this.state.head.sequence;await this.persist('inbox_seen');}
- private sealedSend(objectId:string,pack:AnyPack,body:ThreadBody,mentions:string[],recipients:string[]){
+ private sealedSend(objectId:string,pack:ThreadPack,body:ThreadBody,mentions:string[],recipients:string[]){
   return this.send(objectId,THREAD_OBJECT_KIND,async(last,id)=>{
    if(last.epoch.v!=='2')throw new RelayError('ROTATE',msg("relay.err.anAdministratorMustRotate"));
-   const key=last.packs?.[pack];if(!key)throw new RelayError('ACCESS',msg("relay.http.sharingRequiresAnApproved"));
+   const key=pack===TEAM_PACK?last.key:last.packs?.[pack];if(!key)throw new RelayError('ACCESS',msg("relay.http.sharingRequiresAnApproved"));
    // Everyone mentioned or assigned must be able to read the thread (hold the pack under this epoch).
    const allowed=holders(last.epoch,pack);if([...mentions,...recipients].some(u=>!allowed.has(u)))throw new RelayError('CONTENT',msg("thread.err.cannotRead"));
    const sealed=await sealThread(key,{eventId:id,tenantId:this.scope.tenantId,epochId:last.epoch.id,objectId,pack,senderUser:this.scope.userId},body);
@@ -253,7 +254,7 @@ export class RelaySession{
  }
  /** Set by the vault: which packs this person's vault role may discuss (a role without cost never writes a cost thread). */
  packGuard:(pack:AnyPack)=>boolean=()=>true;
- private guard(pack:AnyPack){if(!this.packGuard(pack))throw new RelayError('ACCESS',msg('share.err.costNotForYou'));}
+ private guard(pack:ThreadPack){if(pack!==TEAM_PACK&&!this.packGuard(pack))throw new RelayError('ACCESS',msg('share.err.costNotForYou'));}
  private thread(id:string){const t=this.threads().threads.find(x=>x.id===id);if(!t)throw new RelayError('CONTENT',msg("thread.err.notFound"));this.guard(t.pack);return t;}
  async threadOpen(target:Target,text:string,mentions:string[],task:TaskState|null){
   this.guard(TARGET_PACK[target.type]);await this.sync();return this.sealedSend(crypto.randomUUID(),TARGET_PACK[target.type],{kind:'open',target,text,task},mentions,task?.assignee?[task.assignee]:[]);
