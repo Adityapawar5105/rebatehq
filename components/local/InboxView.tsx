@@ -149,7 +149,7 @@ export function TeamConversation({ client, userId }: { client: VaultClient; user
 function TeamPost({ post, userId, name, people, busy, send }: { post: Thread; userId: string; name: (id: string) => string; people: Person[]; busy: boolean; send: (action: "relayThreadReply", data: never) => Promise<boolean> }) {
   const [replying, setReplying] = useState(false);
   const [first, ...replies] = post.messages;
-  const line = (m: Thread["messages"][number]) => <div className={styles.inboxItem}>
+  const line = (m: Thread["messages"][number]) => <div className={styles.teamLine}>
     <span className={styles.inboxAvatar} aria-hidden="true" translate="no">{initial(name(m.author))}</span>
     <div className={styles.inboxBody}>
       <p className={styles.inboxHead}><strong translate="no">{name(m.author)}</strong>{m.mentions.includes(userId) && <Badge tone="accent">{t("relay.mentionsYou")}</Badge>}

@@ -104,3 +104,5 @@
 .mentionList{position:absolute;z-index:20;left:0;top:100%;margin:4px 0 0;padding:4px;list-style:none;min-width:220px;max-width:100%;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-md);box-shadow:var(--shadow-2)}
 .mentionList li{padding:6px 10px;border-radius:6px;cursor:pointer}
 .mentionList li[aria-selected=true]{background:var(--selected);color:var(--on-selected)}
+.teamLine{display:flex;gap:12px;align-items:flex-start}
+.teamPost > .teamLine + *{margin-top:4px}

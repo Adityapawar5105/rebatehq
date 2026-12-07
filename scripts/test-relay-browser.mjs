@@ -175,6 +175,8 @@ try{
   await rep.evaluate(()=>{location.hash='inbox-for-you';});await rep.getByTestId('threads-inbox').getByRole('button',{name:'Mark all as read',exact:true}).click();
   await rep.getByTestId('nav-badge').waitFor({state:'detached'});
   await owner.getByTestId('inbox-sync').click();await owner.getByTestId('team-post').filter({hasText:marker+'-team-reply'}).waitFor({timeout:60000});
+  // Optional screenshots of the Inbox pages for review (RELAY_SCREENSHOTS=<folder>; synthetic data only).
+  const shots=process.env.RELAY_SCREENSHOTS;if(shots){await owner.screenshot({path:shots+'/inbox-team.png',fullPage:true});await rep.evaluate(()=>{location.hash='inbox-for-you';});await rep.getByTestId('threads-inbox').waitFor();await rep.waitForTimeout(500);await rep.screenshot({path:shots+'/inbox-for-you.png',fullPage:true});}
   for(const p of [owner,rep])await open(p);}
  checks.inboxTeamUi=true;
  for(const page of pages){await page.getByTestId('relay-sync-status').filter({hasText:'Synced'}).waitFor();assert.ok((await page.getByTestId('relay-sync-status').innerText()).includes('Last synced:'));}checks.syncIndicator=true;
