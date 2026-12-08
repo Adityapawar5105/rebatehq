@@ -46,7 +46,7 @@ test("every role has the capabilities the blueprint gives it; reps never get cos
   assert.ok(has("sales_manager", "quoteApprove") && has("owner", "quoteApprove") && has("pricing_owner", "quoteApprove") && !has("pricing_manager", "quoteApprove") && !has("sales_rep", "quoteApprove") && !has("sales_manager", "approve"));
   assert.deepEqual(sectionsFor(capsFor("sales_rep", false)), ["Home", "Inbox", "Pricing", "Quotes", "Rebates & Contracts", "Reports"]);
   assert.ok(!sectionsFor(capsFor("sales_rep", false)).includes("Margin"));
-  assert.deepEqual(sectionsFor(capsFor("admin", false)), ["Home", "Inbox", "Pricing", "Reports", "Settings"]); // Reports holds the audit log for Admin / IT
+  assert.deepEqual(sectionsFor(capsFor("admin", false)), ["Home", "Pricing", "Reports", "Settings"]); // Reports holds the audit log for Admin / IT; no collaborate, so no Inbox
   assert.deepEqual(intersect(capsFor("owner", false), capsFor("sales_rep", false)), ["view", "guards", "collaborate", "quote", "rebates"]);
 });
 test("every command is classified, and the dispatcher handles exactly the classified commands", () => {

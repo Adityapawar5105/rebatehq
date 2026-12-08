@@ -45,7 +45,13 @@ Blueprint section 22, item 43. No server change, migration or vault schema chang
   - the mentioned manager has it under For you, and a rep can be mentioned in a reply;
   - mentioning someone outside the epoch is refused, and no team event is rejected;
   - the words never reach the server's `relay_event` rows.
-- `tests/roles.test.ts` lists Inbox in every role's sections.
+- `tests/roles.test.ts` lists Inbox in a Sales Rep's sections, and not in Admin / IT's, which has no `collaborate` capability.
+- **CI #362 on `main` (`0ac7561`) failed:** `tests/relay-privacy.test.js` still expected the relay gate's 18 checks, and the roles test expected Inbox for Admin / IT. Both expectations were corrected; the code was right.
+- **CI #363 on PR #84 failed** at the dependency audit, before any test. A high advisory published on 8 Dec 2026, [GHSA-2756-j7rr-9464](https://github.com/advisories/GHSA-2756-j7rr-9464) (unzipper Zip Slip, versions up to 0.12.3), reached us through exceljs 4.4.0, the latest exceljs, which pins unzipper `^0.10.11`.
+  - **Fix:** an override in `pnpm-workspace.yaml` moves unzipper to 0.12.5, and the lockfile was updated by hand with the registry's integrity hashes (there is no pnpm on the authoring machine; CI's `pnpm install --frozen-lockfile` checks it).
+  - **What the lockfile lost:** unzipper 0.10's chain (`binary`, `chainsaw`, `traverse` 0.3.10 and the es-abstract family it pulled in, `fstream`, `rimraf` 2, `mkdirp` 0.5). Nothing else reached it. Every other lockfile entry is byte-identical.
+  - **Exposure:** RebateHQ reads workbooks with `xlsx.load` (JSZip), not exceljs's streaming reader, the only user of unzipper.
+  - **Advisories:** npm's bulk advisory endpoint now reports 1 low and 3 moderate advisories for the lockfile, and no high or critical one.
 - `tests/subtabs.test.ts` checks the three Inbox pages.
 
 **Relay gate (`scripts/test-relay-browser.mjs`, 19 checks)**
