@@ -2,3 +2,7 @@ packages:
   - .
 allowBuilds:
   esbuild: true
+# exceljs 4.4.0 (the latest) pins unzipper ^0.10.11; GHSA-2756-j7rr-9464 (Zip Slip, high) is fixed only from 0.12.4.
+# RebateHQ reads workbooks with xlsx.load (JSZip), not the streaming reader that uses unzipper, but the gate rejects it all the same.
+overrides:
+  unzipper: 0.12.5
