@@ -20,6 +20,30 @@ try {
     assert.equal(await page.getByTestId("walk-tier").innerText(), "Supplier claims are in the Professional and Scale plans.");
     assert.match(await page.getByTestId("walk-try").innerText(), /\$350\.00 still owed/);
     assert.equal(await page.getByRole("link", { name: "Open the Playground" }).getAttribute("href"), "/home#rebates-claims");
+    // Pre-pilot readiness phase 1: the pilot request form replaces the mailto link as the main call to action.
+    assert.equal(await page.getByRole("link", { name: "Request a pilot" }).getAttribute("href"), "#pilot-request");
+    const request = page.getByTestId("pilot-request");
+    assert.equal(await request.locator("form").getAttribute("action"), "/api/pilot-request");
+    assert.equal(await request.locator("form").getAttribute("method"), "post");
+    // The hidden field is out of the tab order and away from screen readers, and the visible fields are labelled.
+    const trap = request.locator('input[name="website"]');
+    assert.equal(await trap.getAttribute("tabindex"), "-1");
+    assert.equal(await trap.evaluate(el => el.closest("[aria-hidden='true']") !== null), true);
+    for (const label of ["Your name", "Work email", "Company"]) assert.equal(await request.getByLabel(label).isVisible(), true);
+    assert.equal(await page.getByRole("link", { name: "Email us instead" }).getAttribute("href"), "mailto:support@rebatehq.app");
+    assert.equal(await page.getByText("Ask about a pilot").count(), 0);
+    if (width === 1440) {
+      await request.getByLabel("Your name").fill("Test Visitor");
+      await request.getByLabel("Work email").fill("visitor@example.com");
+      await request.getByLabel("Company").fill("Example Supply");
+      await Promise.all([page.waitForURL(/[?&]pilot=/), request.getByRole("button", { name: "Send request" }).click()]);
+      // Without an email service the form says so; with one (or a local receiver) it confirms. A repeat run within the hour may be limited.
+      const state = await page.getByTestId("pilot-status").getAttribute("data-state");
+      assert.ok(["sent", "unavailable", "busy"].includes(state), "the form answered with " + state);
+      assert.equal(await page.getByTestId("pilot-status").isVisible(), true);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      await page.goto(base + path);
+    }
     const pending = page.waitForEvent("download");
     await page.getByRole("link", { name: "Download sample review (.xlsx)" }).click();
     const download = await pending;

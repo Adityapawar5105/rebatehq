@@ -5,6 +5,7 @@
 > - It also has the `rebatehq_storage` schema and the private `relay-packs` Storage bucket (S3), and a Realtime doorbell policy (S4).
 > - `/api/relay?mode=token` gives the vault worker the person's own session token, so the browser now reaches Supabase Storage and Realtime directly. That is a change to the boundary this map describes.
 > - `/api/licence/devices` and `/api/licence/locations` exist, and so does the operator subscriptions view.
+> - `/api/pilot-request` (8 Dec 2026) is a control-plane route: the public walkthrough's "Request a pilot" form posts to it, and it emails the support address through the invitation email's Resend settings. It stores nothing and reads no vault or business data.
 > - The scripts `seed-demo`, `import-prototype`, `benchmark-import` and `run-scheduled-ingestion` and the file `lib/quote-approval.ts` no longer exist. `next.config.ts` now sets COEP.
 > - The wave-1 and wave-2 business tables were dropped (6R, 8R). Statements below that they "stay" are history.
 

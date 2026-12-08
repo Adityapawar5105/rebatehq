@@ -2,10 +2,14 @@ import Link from "next/link";
 import { currency } from "@/lib/i18n/core";
 import { serverT } from "@/lib/i18n/server";
 import { sample, spend, expected, credited, gap } from "@/lib/rebate/public-sample.mjs";
+import { PILOT_HONEYPOT, pilotState } from "@/lib/pilot-request";
 import styles from "./public-walkthrough.module.css";
 
-export async function PublicWalkthrough() {
+export async function PublicWalkthrough({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
   const t = await serverT();
+  // The request form answers through the address (?pilot=sent), so the page needs no script to show the result.
+  const state = pilotState((await searchParams)?.pilot);
+  const answers = { sent: t("walk.pilotSent"), invalid: t("walk.pilotInvalid"), busy: t("walk.pilotBusy"), unavailable: t("walk.pilotUnavailable") };
   const usd = (cents: number) => currency(t.locale, BigInt(cents), "USD");
   const stats = [
     { label: t("walk.expected"), value: expected },
@@ -24,7 +28,8 @@ export async function PublicWalkthrough() {
           <h1>{t("walk.title")}</h1>
           <p className={styles.lede}>{t("walk.lede")}</p>
           <div className={styles.actions}>
-            <a className={styles.primary} href="#sample-review">{t("walk.start")}</a>
+            <a className={styles.primary} href="#pilot-request">{t("walk.pilotCta")}</a>
+            <a className={styles.secondary} href="#sample-review">{t("walk.start")}</a>
             <a className={styles.secondary} href="/samples/rebatehq-sample-review.xlsx" download>{t("walk.download")}</a>
           </div>
           <p className={styles.note}>{t("walk.noAccount")}</p>
@@ -58,7 +63,25 @@ export async function PublicWalkthrough() {
         <h2 id="try-heading">{t("walk.tryTitle")}</h2>
         <p>{t("walk.tryBody", { gap: usd(gap) })}</p>
         <p className={styles.tier} data-testid="walk-tier">{t("walk.tier")}</p>
+        <p>{t("walk.tryNote")}</p>
         <div className={styles.actions}><a className={styles.primary} href="/home#rebates-claims">{t("walk.tryOpen")}</a></div>
+      </section>
+      <section className={styles.pilot} id="pilot-request" aria-labelledby="pilot-heading" data-testid="pilot-request">
+        <h2 id="pilot-heading">{t("walk.pilotTitle")}</h2>
+        <p>{t("walk.pilotIntro")}</p>
+        {state && <p className={state === "sent" ? styles.sent : styles.problem} role={state === "sent" ? "status" : "alert"} data-testid="pilot-status" data-state={state}>{answers[state]}</p>}
+        <form method="post" action="/api/pilot-request" className={styles.form}>
+          <label>{t("walk.pilotName")}<input name="name" required maxLength={120} autoComplete="name"/></label>
+          <label>{t("walk.pilotEmail")}<input name="email" type="email" required maxLength={254} autoComplete="email"/></label>
+          <label>{t("walk.pilotCompany")}<input name="company" required maxLength={120} autoComplete="organization"/></label>
+          <label>{t("walk.pilotRole")}<input name="role" maxLength={120} autoComplete="organization-title"/></label>
+          <label>{t("walk.pilotErp")}<input name="erp" maxLength={120}/></label>
+          <label>{t("walk.pilotVolume")}<input name="volume" maxLength={80}/></label>
+          <label className={styles.wide}>{t("walk.pilotNote")}<textarea name="note" rows={4} maxLength={2000}/></label>
+          <div className={styles.trap} aria-hidden="true"><input name={PILOT_HONEYPOT} tabIndex={-1} autoComplete="off" defaultValue=""/></div>
+          <p className={`${styles.note} ${styles.wide}`}>{t("walk.pilotPrivacy")}</p>
+          <div className={styles.wide}><button className={styles.primary} type="submit">{t("walk.pilotSend")}</button></div>
+        </form>
       </section>
       <footer className={styles.footer}><p>{t("walk.footer")}</p><a href="mailto:support@rebatehq.app">{t("walk.contact")}</a></footer>
     </main>

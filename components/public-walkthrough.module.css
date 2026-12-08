@@ -34,3 +34,18 @@
 .try h2 { margin-top: 0; }
 .try p { color: var(--text-muted); }
 .try .tier { color: var(--heading); font-weight: 600; }
+/* Pre-pilot readiness, phase 1 (8 Dec 2026): the request-a-pilot form. Tokens only. */
+.pilot { margin: 28px auto 0; max-width: 780px; padding: 18px 20px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); scroll-margin-top: 16px; }
+.pilot h2 { margin-top: 0; color: var(--heading); }
+.pilot > p { color: var(--text-muted); }
+.form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.form label { display: grid; gap: 4px; font-weight: 600; color: var(--heading); min-width: 0; }
+.form input, .form textarea { font: inherit; font-weight: 400; color: var(--text); background: var(--surface); border: 1px solid var(--control-border); border-radius: var(--radius-md); padding: 9px 11px; min-height: 44px; min-width: 0; }
+.form textarea { resize: vertical; }
+.wide { grid-column: 1 / -1; }
+.trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.sent, .problem { padding: 10px 12px; border-radius: var(--radius-md); font-weight: 600; }
+.sent { background: var(--ok-bg); color: var(--ok-text); }
+.problem { background: var(--warn-bg); color: var(--warn-text); }
+button.primary { cursor: pointer; font: inherit; font-weight: 700; }
+@media (max-width: 720px) { .form { grid-template-columns: minmax(0, 1fr); } }
