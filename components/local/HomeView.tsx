@@ -5,6 +5,7 @@ import type { VaultClient } from "@/lib/vault/client";
 import type { HomeData } from "@/lib/vault/protocol";
 import type { QuoteSummary } from "@/lib/quotes/quotes";
 import { fmt, msg, say, t } from "@/lib/i18n";
+import { SupplierExampleCard } from "./SupplierGuide";
 import { Badge, Button, ButtonLink, Card, Field, Grid, Notice, Skeleton, StatTile, type Tone } from "@/components/ui/ui";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { Term } from "./Glossary";
@@ -106,7 +107,7 @@ export function CreateNew({ items }: { items: { href: string; label: string; ico
 /** Home: a greeting (in the page header), the work that is yours or waits on you, the numbers your role may see, and the ROI tracker.
  * The 7-day setup checklist was removed from Home on 14 Nov 2026, and the greeting + work tabs layout replaced the role card
  * on 15 Nov 2026, both at the user's request (blueprint section 22). */
-export function HomeView({ client, userId, version, busy, operation, refresh, onHome, sample, afterWork }: { client: VaultClient; userId: string; version: string; busy: boolean; operation: (f: () => Promise<void>) => Promise<void>; refresh: () => Promise<void>; onHome?: (home: HomeData) => void; sample?: SampleState; /** 8.5: shown directly under the work tabs (the sharing set-up card). */ afterWork?: ReactNode }) {
+export function HomeView({ client, userId, version, busy, operation, refresh, onHome, sample, supplierExample, afterWork }: { client: VaultClient; userId: string; version: string; busy: boolean; operation: (f: () => Promise<void>) => Promise<void>; refresh: () => Promise<void>; onHome?: (home: HomeData) => void; sample?: SampleState; /** Phase 2 of the pre-pilot readiness plan: this role and plan can open Supplier claims, so the sample's supplier case is worth a pointer. */ supplierExample?: boolean; /** 8.5: shown directly under the work tabs (the sharing set-up card). */ afterWork?: ReactNode }) {
   const [home, setHome] = useState<HomeData | null>(null), [owner, setOwner] = useState(""), [note, setNote] = useState("");
   const playLock = useSharedLock()("playgroundLoad");
   const [work, setWork] = useState<{ drafts: WorkItem[]; action: WorkItem[] } | null>(null);
@@ -139,6 +140,7 @@ export function HomeView({ client, userId, version, busy, operation, refresh, on
       <Button variant="primary" disabled={busy || !owner.trim()} onClick={() => void operation(async () => { await client.call("pricingOwner", { name: owner, userId, backupDays: 7 }); setOwner(""); await load(); await refresh(); })}>{t("home.nameMeAsPricing")}</Button>
     </Notice>}
     {sample === "empty" && has("data") && dataHub && <StartCard busy={busy || !!playLock} onPlayground={() => void operation(async () => { await client.call("playgroundLoad", {}); await refresh(); })}/>}
+    {supplierExample && (sample === "only" || sample === "mixed") && <SupplierExampleCard/>}
     {work ? <WorkTabs key={version} drafts={work.drafts} action={work.action}/> : <Card aria-busy="true"><Skeleton lines={3}/></Card>}
     {afterWork}
     {has('cost')&&<HomeMonitor client={client} version={version} sample={sample}/>}

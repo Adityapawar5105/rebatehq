@@ -467,6 +467,19 @@ async function activationUi(){
  await page.getByTestId('sample-banner').waitFor();await page.getByTestId('cash-leak-sample').waitFor();
  await page.getByTestId('cash-leak-checked').filter({hasText:'Checked when you open the app'}).waitFor();await page.getByTestId('home-health-checked').filter({hasText:'Checked when you open the app'}).waitFor();
  assert.equal(await page.getByTestId('home-start').count(),0,'The start card stays after the Playground loads');
+
+ // Pre-pilot readiness phase 2 (8 Dec 2026): after the Playground loads on a plan with supplier claims, Home points at the
+ // supplier example, the claims page shows a three-step guide with the walkthrough's figures, and hiding it is remembered.
+ {const card=page.getByTestId('home-supplier-example');await card.waitFor({timeout:60000});
+  await card.getByRole('link',{name:'Open Supplier claims',exact:true}).click();
+  const guide=page.getByTestId('supplier-guide');await guide.waitFor({timeout:60000});
+  assert.match(await guide.innerText(),/HAR-2026-Q3.*350\.00 is still owed/s,'The guide does not name the Q3 claim and what is owed');
+  await page.getByTestId('supplier-claims-grid').getByRole('cell',{name:'HAR-2026-Q3',exact:true}).waitFor();
+  await guide.getByRole('button',{name:'Hide this guide',exact:true}).click();await guide.waitFor({state:'detached'});
+  await page.reload();await ready();await unlock();await page.getByTestId('supplier-claims-grid').getByRole('cell',{name:'HAR-2026-Q3',exact:true}).waitFor({timeout:60000});
+  assert.equal(await page.getByTestId('supplier-guide').count(),0,'A hidden guide came back after a reload');
+  await page.getByRole('navigation').getByRole('link',{name:'Home',exact:true}).first().click();await page.getByTestId('home-supplier-example').waitFor();
+  results.checks.guideUi={homePointer:true,guideFigures:true,hideRemembered:true};}
  // CI #354: the leak scan's progress bar used to appear above the notices as Margin opened and move this button by 96 px,
  // so a click could land where it had been. Record the button's position on every frame while Margin loads: it must not move.
  await page.evaluate(()=>{window.__bannerFrames=[];const t0=performance.now();const tick=()=>{const b=[...document.querySelectorAll('[data-testid="sample-banner"] button')].find(x=>x.textContent.trim()==='Remove sample data');window.__bannerFrames.push([b?Math.round(b.getBoundingClientRect().top):null,!!document.getElementById('vault-progress'),document.querySelector('h1')?.textContent??'']);if(performance.now()-t0<4000)requestAnimationFrame(tick);};requestAnimationFrame(tick);});
@@ -990,6 +1003,7 @@ try {
   if(process.argv.includes('--phase5a-bench')){const m=await worker('phase5aBenchmark',{},900000);console.log(JSON.stringify(m,null,2));await writeFile('test-results/phase5a-benchmark-'+channel+'.json',JSON.stringify({browser:results.browser,machine:results.machine,...m},null,2));process.exit(0);}
   if(process.argv.includes('--pricing-only')){console.log(JSON.stringify(await worker('pricing',{},600000),null,2));process.exit(0);}
   await ready();assert.equal(await page.getByTestId('browser-support-notice').count(),0,'Supported browser is incorrectly flagged unsupported');results.checks.browserSupport=true;
+  if(process.argv.includes('--activation-only')){await activationUi();console.log(JSON.stringify(results.checks));process.exit(0);}
   results.checks.pricingTools=await worker("pricingTools",{},180000);console.log("7C-2 worker transactions, audit, role denial and encrypted reload: PASS");
   results.checks.pricingOps=await worker("pricingOps",{},180000);console.log("7C-1 worker transactions, audit and encrypted reload: PASS");
   if(process.argv.includes("--pricing-ops-only")){console.log(JSON.stringify(results.checks.pricingOps));process.exit(0);}
