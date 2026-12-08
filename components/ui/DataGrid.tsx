@@ -256,7 +256,7 @@ function HeaderCell<R>({ col, query, setQuery, open, setOpen, distinct, sticky }
 }
 
 function FilterPanel({ anchor, name, type, label, current, distinct, onClose, onApply }: { anchor: React.RefObject<HTMLButtonElement | null>; name: string; type: GridType; label?: (value: string) => string; current: (string | null)[] | null; distinct: (search: string) => Promise<{ values: DistinctValue[]; more: boolean }>; onClose: () => void; onApply: (values: (string | null)[] | null) => void }) {
-  const [search, setSearch] = useState(""), [list, setList] = useState<{ values: DistinctValue[]; more: boolean } | null>(null), [error, setError] = useState(false);
+  const [search, setSearch] = useState(""), [list, setList] = useState<{ values: DistinctValue[]; more: boolean; search: string } | null>(null), [error, setError] = useState(false);
   const [chosen, setChosen] = useState<Set<string | null> | null>(current ? new Set(current) : null);
   const box = useRef<HTMLDivElement>(null), searchRef = useRef<HTMLInputElement>(null), headingId = useId();
   // Fixed to the viewport beside its button, so the table's scroll box cannot clip it.
@@ -270,7 +270,7 @@ function FilterPanel({ anchor, name, type, label, current, distinct, onClose, on
     return () => { cancelAnimationFrame(again); grow?.disconnect(); window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
   }, [anchor]);
   useEffect(() => { searchRef.current?.focus(); }, []);
-  useEffect(() => { let on = true; setError(false); const timer = setTimeout(() => { distinct(search).then(v => { if (on) setList(v); }).catch(() => { if (on) setError(true); }); }, search ? 200 : 0); return () => { on = false; clearTimeout(timer); }; }, [search]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { let on = true; setError(false); const timer = setTimeout(() => { distinct(search).then(v => { if (on) setList({ ...v, search }); }).catch(() => { if (on) setError(true); }); }, search ? 200 : 0); return () => { on = false; clearTimeout(timer); }; }, [search]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const away = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node) && !anchor.current?.contains(e.target as Node)) onClose(); };
     document.addEventListener("mousedown", away); return () => document.removeEventListener("mousedown", away);
@@ -279,23 +279,31 @@ function FilterPanel({ anchor, name, type, label, current, distinct, onClose, on
   const flip = (v: string | null) => setChosen(c => { const base = c ?? new Set(list?.values.map(x => x.value) ?? []); const next = new Set(base); if (next.has(v)) next.delete(v); else next.add(v); return next; });
   const shown = list?.values ?? [];
   const searching = search.trim() !== "";
+  // The values shown can still be the earlier search's (a search waits 200 ms): Apply and Enter wait for this search's list,
+  // so they never apply the wrong values and the button does not move under a click when the list changes.
+  const ready = list !== null && list.search === search;
   // With a search, the filter keeps the matching values that are ticked (all of them until the user unticks one).
+  // Enter pressed before this search's list arrived applies as soon as it does.
+  const pendingApply = useRef(false);
   const apply = () => {
+    if (!ready) { pendingApply.current = true; return; }
+    pendingApply.current = false;
     if (searching) { const keep = shown.filter(v => isOn(v.value)).map(v => v.value); if (keep.length) onApply(keep); return; }
     if (chosen === null) return onApply(null); const everything = !list?.more && shown.every(v => chosen.has(v.value)); onApply(everything ? null : [...chosen]);
   };
+  useEffect(() => { if (ready && pendingApply.current) apply(); }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
   const ticked = shown.filter(v => isOn(v.value)).length;
   // Rendered on <body> so no stacking context (the sidebar, a scrolling table) can cover it.
   return createPortal(<div ref={box} className={s.filterPanel} style={pos ? { top: pos.top, left: pos.left } : { visibility: "hidden" }} role="dialog" aria-labelledby={headingId} onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
     <strong id={headingId} className={s.filterTitle}>{t("grid.filter", { name })}</strong>
     <label className={s.field}><span className={s.fieldLabel}>{t("grid.searchValues")}</span><input ref={searchRef} type="search" value={search} maxLength={160} placeholder={t("grid.searchPlaceholder")} onChange={e => setSearch(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); apply(); } }} data-testid="grid-filter-search"/></label>
-    {searching && list && <p className={s.fieldHint} role="status">{t("grid.matches", { count: shown.length })}</p>}
+    {searching && ready && <p className={s.fieldHint} role="status">{t("grid.matches", { count: shown.length })}</p>}
     <div className={s.row}>
       <button type="button" className={s.chip} onClick={() => setChosen(new Set([...(chosen ?? []), ...shown.map(v => v.value)]))}>{t("grid.selectAll")}</button>
       <button type="button" className={s.chip} onClick={() => setChosen(new Set([...(chosen ?? [])].filter(v => !shown.some(x => x.value === v))))}>{t("grid.selectNone")}</button>
     </div>
     {error ? <p className={s.fieldError} role="alert">{t("grid.valuesFailed")}</p> : !list ? <p className={s.fieldHint}>{t("grid.loadingValues")}</p> :
-      <ul className={s.filterList} aria-label={t("grid.values", { name })}>
+      <ul className={s.filterList} aria-label={t("grid.values", { name })} aria-busy={!ready}>
         {!shown.length && <li className={s.fieldHint}>{t("grid.noValues")}</li>}
         {shown.map(v => { const text = v.value !== null && label ? label(v.value) : showValue(type, v.value);
           return <li key={v.value ?? "\u0000"} className={s.filterItem}><label><input type="checkbox" checked={isOn(v.value)} onChange={() => flip(v.value)}/> <span translate={type === "text" && !label ? "no" : undefined}><Highlight text={text} find={search}/></span> <span className={s.fieldHint}>{fmt.int(v.count)}</span></label>
@@ -303,7 +311,7 @@ function FilterPanel({ anchor, name, type, label, current, distinct, onClose, on
       </ul>}
     {list?.more && <p className={s.fieldHint}>{t("grid.moreValues", { count: fmt.int(shown.length) })}</p>}
     <div className={s.row}>
-      <button type="button" className={cx(s.btn, s.primary, s.sm)} onClick={apply} disabled={searching && !ticked} data-testid="grid-filter-apply">{searching ? t("grid.applyMatches", { count: ticked }) : t("grid.apply")}</button>
+      <button type="button" className={cx(s.btn, s.primary, s.sm)} onClick={apply} disabled={!ready || (searching && !ticked)} data-testid="grid-filter-apply">{searching ? t("grid.applyMatches", { count: ticked }) : t("grid.apply")}</button>
       <button type="button" className={cx(s.btn, s.secondary, s.sm)} onClick={() => onApply(null)}>{t("grid.clearFilter")}</button>
       <button type="button" className={cx(s.btn, s.ghost, s.sm)} onClick={onClose}>{t("common.close")}</button>
     </div>

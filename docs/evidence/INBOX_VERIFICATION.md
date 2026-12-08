@@ -52,6 +52,20 @@ Blueprint section 22, item 43. No server change, migration or vault schema chang
   - **What the lockfile lost:** unzipper 0.10's chain (`binary`, `chainsaw`, `traverse` 0.3.10 and the es-abstract family it pulled in, `fstream`, `rimraf` 2, `mkdirp` 0.5). Nothing else reached it. Every other lockfile entry is byte-identical.
   - **Exposure:** RebateHQ reads workbooks with `xlsx.load` (JSZip), not exceljs's streaming reader, the only user of unzipper.
   - **Advisories:** npm's bulk advisory endpoint now reports 1 low and 3 moderate advisories for the lockfile, and no high or critical one.
+- **CI #365 on `main` (`bed9cbf`) failed** in the Firefox lab gate, while the same code had passed it in CI #364. The step that failed filters the customer grid by note (`pickOnly`).
+  - **What the diagnostics showed:** the filter panel was still open, with the search typed, "1 matching value" and "Apply (1 match)". Apply had not run.
+  - **Cause (inferred from the diagnostics, not reproduced locally):** the panel waits 200 ms after typing before it asks for the matching values. Until they arrive, it showed the previous list with Apply enabled. The test's wait passed on that old list. The new list was one row shorter, so Apply moved up while the click was landing, and the click hit the panel instead.
+  - **The same flaw was a product bug:** Enter pressed within those 200 ms applied the old list's values, not the matches.
+  - **Fix (`components/ui/DataGrid.tsx`, every grid):**
+    - The panel records which search its list belongs to.
+    - Apply stays off until this search's list arrives.
+    - Enter pressed earlier applies as soon as it does.
+    - The "N matching values" line appears only then.
+    - The list is marked `aria-busy` while it is stale.
+  - The gate's `pickOnly` now waits for that line before it ticks a value.
+  - **Local runs (8 Dec 2026), against a lab production build with the fix:**
+    - the vault gate passed in Firefox with 72 check groups and in Chrome with 73;
+    - `tsc --noEmit` passed.
 - `tests/subtabs.test.ts` checks the three Inbox pages.
 
 **Relay gate (`scripts/test-relay-browser.mjs`, 19 checks)**
