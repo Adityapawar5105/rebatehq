@@ -1,0 +1,28 @@
+"use client";
+import { useEffect, useState } from "react";
+import { fmt, t } from "@/lib/i18n";
+import { Button, ButtonLink, Card } from "@/components/ui/ui";
+import { GUIDE_STORAGE_KEY, exampleFigures } from "@/lib/rebate/sample-guide";
+
+/** Pre-pilot readiness, phase 2 (8 Dec 2026): after the Playground loads, Home points at the supplier example. */
+export function SupplierExampleCard() {
+  const f = exampleFigures();
+  return <Card title={t("home.example.title")} description={t("home.example.body", { owed: fmt.currency(f.owed) })} data-testid="home-supplier-example"
+    actions={<ButtonLink variant="primary" icon="chevronRight" href="#rebates-claims">{t("home.example.open")}</ButtonLink>}>{null}</Card>;
+}
+
+/** The three-step guide on Supplier claims while the Playground's claims are in the list. Hiding it is remembered on this device only. */
+export function SupplierGuide() {
+  const [hidden, setHidden] = useState(true);
+  useEffect(() => { try { setHidden(localStorage.getItem(GUIDE_STORAGE_KEY) === "hidden"); } catch { setHidden(false); } }, []);
+  if (hidden) return null;
+  const f = exampleFigures();
+  return <Card title={t("supplier.guide.title")} description={t("supplier.guide.intro")} data-testid="supplier-guide"
+    actions={<Button size="sm" variant="ghost" onClick={() => { setHidden(true); try { localStorage.setItem(GUIDE_STORAGE_KEY, "hidden"); } catch { /* storage blocked: it comes back next time */ } }}>{t("supplier.guide.hide")}</Button>}>
+    <ol>
+      <li>{t("supplier.guide.step1", { reference: f.reference, claimed: fmt.currency(f.claimed), received: fmt.currency(f.received), credit: f.credit, owed: fmt.currency(f.owed) })}</li>
+      <li>{t("supplier.guide.step2", { settle: t("payment.adjustHeading") })}</li>
+      <li>{t("supplier.guide.step3", { remove: t("shell.sample.remove") })}</li>
+    </ol>
+  </Card>;
+}

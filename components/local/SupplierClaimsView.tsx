@@ -13,6 +13,8 @@ import {yearEnd,yearStart} from '@/lib/vault/today';
 import {ClaimPayments,SettlementExceptions} from './RebateFinance';
 import {CreditReconciliation} from './CreditReconciliation';
 import {NearBanner,nearColumns} from './NearMiss';
+import {SupplierGuide} from './SupplierGuide';
+import {hasExampleClaims} from '@/lib/rebate/sample-guide';
 const fresh=():ClaimInput=>({reference:'',supplier:'',program:'',type:'rebate',from:yearStart(),to:yearEnd(),due:yearEnd(),mode:'retroactive',eligible:'',excluded:'',requested:'',authorization:'',tiers:[{from:'0',to:'',rate:'2'}],confirmed:false});
 const statusKeys={draft:'supplier.draft',prepared:'supplier.prepared',submitted:'supplier.submitted',approved:'supplier.approved',rejected:'supplier.rejected',paid:'supplier.paid',cancelled:'supplier.cancelled'} as const;
 const next:Record<ClaimStatus,ClaimStatus[]>={draft:['cancelled'],prepared:['draft','submitted','cancelled'],submitted:['approved','rejected'],approved:[],rejected:['draft','cancelled'],paid:[],cancelled:[]};
@@ -21,6 +23,8 @@ type Props={client:VaultClient;tab:'claims'|'purchases'|'supplier';manage:boolea
 export function SupplierClaimsView({client,tab,manage,data,busy,version,operation,refresh,discuss=null}:Props){
  const [claims,setClaims]=useState<Results['supplierClaims']>(),[purchases,setPurchases]=useState<Results['supplierPurchases']>(),[progress,setProgress]=useState<Results['supplierProgress']>(),[preview,setPreview]=useState<Results['supplierClaimPreview']>(),[form,setForm]=useState<ClaimInput>(fresh),[loading,setLoading]=useState(true),[failed,setFailed]=useState(false),[prepared,setPrepared]=useState<{id:string;name:string;url:string;format:'csv'|'xlsx';done?:boolean}>(),[query,setQuery]=useState<GridQuery>({});
  const request=useRef(0),reviewRequest=useRef(0);
+ // Phase 2 of the pre-pilot readiness plan: the guide shows while the Playground's claims are in the unfiltered list.
+ const [example,setExample]=useState(false);
  // Pre-pilot audit (5 Dec 2026): someone reconciling a credit starts with the claims, payments and export; the long terms
  // form opens only on Add claim (or Edit draft), right under the claims, with its Save kept in view.
  const [adding,setAdding]=useState(false),formRef=useRef<HTMLDivElement>(null);
@@ -29,7 +33,7 @@ export function SupplierClaimsView({client,tab,manage,data,busy,version,operatio
  // Revoke on a new URL only: marking the file downloaded replaces the object, and revoking then cancels the download.
  const preparedUrl=prepared?.url;useEffect(()=>()=>{if(preparedUrl)URL.revokeObjectURL(preparedUrl);},[preparedUrl]);
  useEffect(()=>()=>{request.current++;reviewRequest.current++;},[]);
- async function load(offset=0,q:GridQuery=query){const n=++request.current;setLoading(true);setFailed(false);try{if(tab==='claims'){const v=await client.call('supplierClaims',{offset,grid:q});if(n===request.current)setClaims(v);}else if(tab==='purchases'){const v=await client.call('supplierPurchases',{offset,grid:q});if(n===request.current)setPurchases(v);}else{const v=await client.call('supplierProgress',{offset,grid:q});if(n===request.current)setProgress(v);}}catch{if(n===request.current)setFailed(true);}finally{if(n===request.current)setLoading(false);}}
+ async function load(offset=0,q:GridQuery=query){const n=++request.current;setLoading(true);setFailed(false);try{if(tab==='claims'){const v=await client.call('supplierClaims',{offset,grid:q});if(n===request.current){setClaims(v);if(!q.filters?.length)setExample(hasExampleClaims(v.rows));}}else if(tab==='purchases'){const v=await client.call('supplierPurchases',{offset,grid:q});if(n===request.current)setPurchases(v);}else{const v=await client.call('supplierProgress',{offset,grid:q});if(n===request.current)setProgress(v);}}catch{if(n===request.current)setFailed(true);}finally{if(n===request.current)setLoading(false);}}
  useEffect(()=>{void load(0,{});setQuery({});return()=>{request.current++;};},[client,tab,version]); // one worker page per active tab/version
  async function review(id:string){const n=++reviewRequest.current;setPreview(undefined);try{const v=await client.call('supplierClaimPreview',{id});if(n===reviewRequest.current)setPreview(v);}catch{if(n===reviewRequest.current)setFailed(true);}}
  function edit(c:Claim){setPrepared(undefined);setAdding(true);setForm({id:c.id,reference:c.reference,supplier:c.supplier,program:c.program,type:c.type,from:c.from,to:c.to,due:c.due,mode:c.mode,eligible:c.eligible.join('|'),excluded:c.excluded.join('|'),requested:c.requested===null?'':centsText(BigInt(c.requested)),authorization:c.authorization,tiers:c.tiers.length?c.tiers.map(r=>({from:centsText(BigInt(r.from)),to:r.to===null?'':centsText(BigInt(r.to)),rate:r.rate})):[{from:'0',to:'',rate:'2'}],confirmed:false});}
@@ -38,6 +42,7 @@ export function SupplierClaimsView({client,tab,manage,data,busy,version,operatio
  const onQuery=(q:GridQuery)=>{setQuery(q);void load(0,q);};
  async function exportFile(format:'csv'|'xlsx'){if(!preview)return;setPrepared(undefined);const file=await client.call('supplierClaimExport',{id:preview.claim.id,format,fingerprint:preview.fingerprint});setPrepared({id:preview.claim.id,name:file.name,url:URL.createObjectURL(file.blob),format});await review(preview.claim.id);await refresh();}
  return <>
+ {tab==='claims'&&example&&<SupplierGuide/>}
  {tab==='claims'&&<SettlementExceptions client={client} version={version} busy={disabled} onReview={id=>{setPrepared(undefined);void review(id);}}/>}
  {/* The page is already titled Supplier claims, so the claims card names its task (pre-pilot audit: repeated labels). */}
  <Card title={t(tab==='claims'?'supplier.claimsList':tab==='purchases'?'supplier.purchases':'supplier.progress')} description={t(tab==='purchases'?'supplier.purchaseHelp':'supplier.intro')} data-testid="supplier-section" aria-busy={loading}
