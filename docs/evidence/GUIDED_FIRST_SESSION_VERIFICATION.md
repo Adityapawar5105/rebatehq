@@ -25,7 +25,7 @@
 
 ## Not verified
 
-- CI has not run on this change. Record its number here when it passes. The full vault gate in both browsers (Chromium and Firefox) has not been run locally; only the activation scenario.
+- CI: passed all five checks in [CI run 48071026386](https://github.com/Adityapawar5105/rebatehq/actions/runs/48071026386) on `75a7083` (8 December 2026), and merged as PR #87. That run included the full vault gate in Chromium and Firefox; it has not been run locally, only the activation scenario.
 - Nobody has watched a new accountant use the guide. That is part of the pilot's finance checks (readiness plan, Phase 5.3).
 - The guide appears only on Professional and Scale workspaces with cost access. A Starter workspace sees neither the card nor the guide, by design.
 - The guide shows once per device; a person who hides it and later loads the Playground on the same device will not see it again.

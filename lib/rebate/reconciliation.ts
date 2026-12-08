@@ -18,8 +18,39 @@ const MAX_ROWS = 200;
 const MAX_BYTES = 256 * 1024;
 const MAX_CLAIMS = 1000;
 const norm = (text: string) => text.trim().toLowerCase();
+const headerKey = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
+// Common spellings of each template column, compared with spaces, case and punctuation ignored. This is a fixed list, not a guess:
+// a header that is not here is refused by name, and the column rules below still apply to whatever the file holds.
+const ALIASES: Record<(typeof HEADERS)[number], string[]> = {
+  supplier: ["supplier", "suppliername", "vendor", "vendorname"],
+  credit_reference: ["creditreference", "creditref", "creditmemo", "creditmemono", "creditmemonumber", "creditnote", "creditnoteno", "creditnotenumber", "creditnumber", "creditid", "memonumber", "memoref"],
+  credit_date: ["creditdate", "date", "memodate", "creditmemodate", "creditnotedate", "receiveddate", "received"],
+  amount: ["amount", "creditamount", "creditmemoamount", "creditnoteamount", "memoamount", "total"],
+  currency: ["currency", "currencycode", "curr", "ccy"],
+  claim_reference: ["claimreference", "claimref", "claim", "claimno", "claimnumber", "claimid"],
+};
+const shown = (text: string) => text.replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, 40);
+
+export type StatementColumn = { field: (typeof HEADERS)[number]; header: string; renamed: boolean };
+// The columns may come in any order and with these alternative headings; every column must be present once.
+export function readHeader(values: string[]): { order: number[]; columns: StatementColumn[] } {
+  if (values.length !== HEADERS.length) return fail("creditReview.headerCount", { found: values.length, columns: HEADERS.join(", ") });
+  const order: number[] = [], columns: StatementColumn[] = [], seen = new Map<string, number>();
+  values.forEach((value, i) => {
+    const key = headerKey(value);
+    const field = HEADERS.find(h => ALIASES[h].includes(key));
+    if (!field) fail("creditReview.headerUnknown", { column: i + 1, header: shown(value), columns: HEADERS.join(", ") });
+    const known = field as (typeof HEADERS)[number];
+    if (seen.has(known)) fail("creditReview.headerDuplicate", { first: seen.get(known)! + 1, second: i + 1, field: known });
+    seen.set(known, i);
+    columns.push({ field: known, header: shown(value), renamed: norm(value) !== known });
+  });
+  // order[n] = where in the file column n of the template sits.
+  for (const h of HEADERS) order.push(seen.get(h)!);
+  return { order, columns };
+}
 const clean = (text: string, max: number) => text.length > 0 && text.length <= max && !/[\x00-\x1f\x7f]/.test(text);
-const fail = (key: MessageKey): never => { throw new VaultError("SUPPLIER", msg(key)); };
+const fail = (key: MessageKey, params: Record<string, string | number> = {}): never => { throw new VaultError("SUPPLIER", msg(key, params)); };
 const dateOkay = (s: string) => { try { return validDate(s); } catch { return false; } };
 
 type Source = { row: number; supplier: string; credit: string; date: string; amount: string; currency: string; claimRef: string; invalid: boolean };
@@ -27,60 +58,86 @@ type Candidate = { id: string; reference: string; first: string; last: string; d
 type MatchStatus = "invalid" | "currency" | "duplicate" | "recorded" | "unmatched" | "ambiguous" | "over" | "partial" | "exact" | "possible";
 type Match = Source & { status: MatchStatus; cents: string | null; candidate?: Candidate; alternatives?: number; token?: string };
 
-async function spreadsheet(bytes: Uint8Array): Promise<{ index: number; values: string[]; invalid: boolean }[]> {
+type Raw = { index: number; values: string[]; invalid: boolean };
+
+async function spreadsheet(bytes: Uint8Array): Promise<{ header: string[]; data: Raw[] }> {
   if ((await checkZip(bytes, "xlsx", 2 * 1024 * 1024)).length) fail("creditReview.fileError");
   const wb = XLSX.read(bytes, { type: "array", cellFormula: true, cellNF: true, cellStyles: true, cellHTML: false, cellDates: false, sheetRows: MAX_ROWS + 2 });
   if (wb.SheetNames.length !== 1 || wb.Workbook?.Sheets?.[0]?.Hidden) fail("creditReview.fileError");
   const sheet = wb.Sheets[wb.SheetNames[0]];
   if (!sheet?.["!ref"] || sheet["!merges"]?.length || sheet["!rows"]?.some(row => row?.hidden) || sheet["!cols"]?.some(col => col?.hidden)) fail("creditReview.fileError");
   const range = XLSX.utils.decode_range(sheet["!fullref"] || sheet["!ref"]);
-  if (range.s.r !== 0 || range.s.c !== 0 || range.e.c !== HEADERS.length - 1 || range.e.r > MAX_ROWS) fail("creditReview.fileError");
-  return Array.from({ length: range.e.r + 1 }, (_, r) => {
+  if (range.s.r !== 0 || range.s.c !== 0) fail("creditReview.fileError");
+  // Say how many columns there are before anything else, so a seventh column is named rather than refused as a bad file.
+  if (range.e.c !== HEADERS.length - 1) fail("creditReview.headerCount", { found: range.e.c + 1, columns: HEADERS.join(", ") });
+  if (range.e.r > MAX_ROWS) fail("creditReview.rowLimit", { limit: MAX_ROWS });
+  const headerCells = Array.from({ length: HEADERS.length }, (_, c) => sheet[XLSX.utils.encode_cell({ r: 0, c })]);
+  if (headerCells.some(cell => !cell || cell.f || cell.F || cell.t !== "s")) fail("creditReview.fileError");
+  const header = headerCells.map(cell => String(cell!.v ?? ""));
+  // Cells are read in file order; the caller puts them in template order once the headings have been matched.
+  const { order } = readHeader(header);
+  const data = Array.from({ length: range.e.r }, (_, n) => {
+    const r = n + 1;
     let invalid = false;
-    const values = HEADERS.map((_, c) => {
-      const cell = sheet[XLSX.utils.encode_cell({ r, c })];
+    const values = HEADERS.map((_, col) => {
+      const cell = sheet[XLSX.utils.encode_cell({ r, c: order[col] })];
       if (!cell) return "";
       if (cell.f || cell.F || !["n", "s", "z"].includes(cell.t)) { invalid = true; return ""; }
       if (cell.t === "n" && cell.z && XLSX.SSF.is_date(cell.z)) {
-        if (c !== 2 || Number(cell.v) % 1 !== 0) { invalid = true; return ""; }
+        if (col !== 2 || Number(cell.v) % 1 !== 0) { invalid = true; return ""; }
         const date = XLSX.SSF.parse_date_code(Number(cell.v), { date1904: Boolean(wb.Workbook?.WBProps?.date1904) });
         if (!date) { invalid = true; return ""; }
         return [date.y, date.m, date.d].map((v, i) => String(v).padStart(i === 0 ? 4 : 2, "0")).join("-");
       }
       // Text fields must remain text, so an Excel-converted ID with lost leading zeroes never matches.
-      if (cell.t === "n" && c !== 3) { invalid = true; return ""; }
+      if (cell.t === "n" && col !== 3) { invalid = true; return ""; }
       return String(cell.v ?? "");
     });
     return { index: r + 1, values, invalid };
   });
+  return { header, data };
 }
 
-export async function readStatement(file: File): Promise<Source[]> {
+// Returns the rows and how each column of the file was read, so the screen can show it before anything is saved.
+export async function readStatementFile(file: File): Promise<{ rows: Source[]; columns: StatementColumn[] }> {
   if (!(file instanceof File) || file.size < 1 || file.size > MAX_BYTES) return fail("creditReview.fileError");
-  let data: Awaited<ReturnType<typeof spreadsheet>>;
+  let header: string[], data: Raw[];
   try {
-    if (/\.xlsx$/i.test(file.name)) data = await spreadsheet(new Uint8Array(await file.arrayBuffer()));
+    if (/\.xlsx$/i.test(file.name)) ({ header, data } = await spreadsheet(new Uint8Array(await file.arrayBuffer())));
     else if (/\.csv$/i.test(file.name)) {
       const input = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
       const parsed = Papa.parse<string[]>(input, { delimiter: ",", dynamicTyping: false });
       if (parsed.errors.length) return fail("creditReview.fileError");
       // Use logical record numbers; reject embedded newlines so they also remain source line numbers.
       if (parsed.data.some(r => r.some(cell => /[\r\n]/.test(cell)))) return fail("creditReview.fileError");
-      data = parsed.data.map((values, i) => ({ values, index: i + 1, invalid: false }));
+      header = parsed.data[0] ?? [];
+      if (!header.some(cell => cell.trim())) return fail("creditReview.noRows");
+      const { order } = readHeader(header);
+      // A row with the wrong number of cells is flagged, never padded; a wholly blank line is not a row.
+      data = parsed.data.slice(1).map((values, i) => ({
+        index: i + 2, invalid: values.length !== HEADERS.length && values.some(v => v.trim()), values: order.map(c => values[c] ?? ""),
+      }));
+      if (data.length > MAX_ROWS + 1) return fail("creditReview.rowLimit", { limit: MAX_ROWS });
     } else return fail("creditReview.fileError");
-  } catch { return fail("creditReview.fileError"); }
-  const header = data.shift();
-  if (!header || header.invalid || header.values.length !== HEADERS.length || !HEADERS.every((col, i) => norm(header.values[i]) === col)) return fail("creditReview.fileError");
+  } catch (err) {
+    if (err instanceof VaultError) throw err;
+    return fail("creditReview.fileError");
+  }
+  const { columns } = readHeader(header);
   while (data.length && !data.at(-1)!.invalid && data.at(-1)!.values.every(v => !v.trim())) data.pop();
-  if (!data.length || data.length > MAX_ROWS) return fail("creditReview.fileError");
+  if (!data.length) return fail("creditReview.noRows");
+  if (data.length > MAX_ROWS) return fail("creditReview.rowLimit", { limit: MAX_ROWS });
   const result = data.filter(r => r.invalid || r.values.some(v => v.trim())).map(({ values, index, invalid }) => {
     const [supplier, credit, date, amount, currency, claimRef] = HEADERS.map((_, i) => (values[i] ?? "").trim());
-    return { row: index, supplier: supplier.slice(0, 64), credit: credit.slice(0, 100), date: date.slice(0, 10), amount: amount.slice(0, 16), currency: currency.slice(0, 3).toUpperCase(), claimRef: claimRef.slice(0, 100), invalid: invalid || values.length !== HEADERS.length || !clean(supplier, 64) || !clean(credit, 100) || !clean(date, 10) || !/^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/.test(amount) || !/^[A-Z]{3}$/i.test(currency) || (!!claimRef && !clean(claimRef, 100)) };
+    return { row: index, supplier: supplier.slice(0, 64), credit: credit.slice(0, 100), date: date.slice(0, 10), amount: amount.slice(0, 16), currency: currency.slice(0, 3).toUpperCase(), claimRef: claimRef.slice(0, 100), invalid: invalid || !clean(supplier, 64) || !clean(credit, 100) || !clean(date, 10) || !/^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/.test(amount) || !/^[A-Z]{3}$/i.test(currency) || (!!claimRef && !clean(claimRef, 100)) };
   });
-  const suppliers = new Set(result.map(r => norm(r.supplier)).filter(Boolean));
-  if (!result.length || suppliers.size > 1) return fail("creditReview.fileError");
-  return result;
+  const names = new Map(result.filter(r => r.supplier).map(r => [norm(r.supplier), r.supplier]));
+  if (!result.length) return fail("creditReview.noRows");
+  if (names.size > 1) { const [first, second] = [...names.values()]; return fail("creditReview.oneSupplier", { first: shown(first), second: shown(second) }); }
+  return { rows: result, columns };
 }
+
+export async function readStatement(file: File): Promise<Source[]> { return (await readStatementFile(file)).rows; }
 
 async function openClaims(e: Engine, supplier: string): Promise<Candidate[]> {
   // Compare a full supplier name; intentionally no fuzzy name matching.
@@ -94,7 +151,7 @@ async function openClaims(e: Engine, supplier: string): Promise<Candidate[]> {
 }
 
 export async function statementReview(e: Engine, file: File, today: string) {
-  const source = await readStatement(file), currency = await workspaceCurrency(e), supplier = norm(source.find(r => r.supplier)?.supplier ?? "");
+  const { rows: source, columns } = await readStatementFile(file), currency = await workspaceCurrency(e), supplier = norm(source.find(r => r.supplier)?.supplier ?? "");
   const candidates = await openClaims(e, supplier);
   const allRefs = new Set(source.map(r => norm(r.credit)).filter(Boolean));
   const prior = new Set((await rows(e, "SELECT DISTINCT lower(trim(p.reference)) AS ref FROM claim_payments p JOIN supplier_claims c ON c.id=p.claim_id WHERE p.voided_at IS NULL AND p.kind='payment' AND " +
@@ -122,7 +179,7 @@ export async function statementReview(e: Engine, file: File, today: string) {
     const token = await digest(JSON.stringify([r, cents, candidate, status]));
     return result(status, cents, { candidate, token });
   }));
-  return { currency, rows: reviewed };
+  return { currency, rows: reviewed, columns };
 }
 
 export async function statementPayment(e: Engine, file: File, rowNumber: number, token: string, actor: string, at: string, today: string) {

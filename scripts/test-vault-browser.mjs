@@ -868,6 +868,8 @@ assert.ok(d.suggestedFilename().endsWith('.'+format)&&bytes.length>100,'Empty cl
  await recon.getByRole('button',{name:'Preview matches',exact:true}).click();
  const creditRow=credit=>recon.getByTestId('credit-review-row').filter({has:page.getByRole('cell',{name:credit,exact:true})});
  await creditRow(partialCredit).locator('td').filter({hasText:'Partial credit'}).waitFor();
+ // Pre-pilot phase 3: the review says how each column was read before anything is recorded.
+ assert.match(await recon.getByTestId('credit-columns').innerText(),/credit_reference → credit_reference/);
  assert.equal(await recon.locator('tr[data-status=duplicate]').count(),2);
  assert.equal(await recon.locator('tr[data-status=unmatched]').count(),1);
  await claim.getByTestId('claim-balance').waitFor();
