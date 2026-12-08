@@ -45,7 +45,8 @@ Blueprint section 22, item 43. No server change, migration or vault schema chang
   - the mentioned manager has it under For you, and a rep can be mentioned in a reply;
   - mentioning someone outside the epoch is refused, and no team event is rejected;
   - the words never reach the server's `relay_event` rows.
-- `tests/roles.test.ts` lists Inbox in every role's sections.
+- `tests/roles.test.ts` lists Inbox in a Sales Rep's sections, and not in Admin / IT's, which has no `collaborate` capability.
+- **CI #362 on `main` (`0ac7561`) failed:** `tests/relay-privacy.test.js` still expected the relay gate's 18 checks, and the roles test expected Inbox for Admin / IT. Both expectations were corrected; the code was right.
 - `tests/subtabs.test.ts` checks the three Inbox pages.
 
 **Relay gate (`scripts/test-relay-browser.mjs`, 19 checks)**
