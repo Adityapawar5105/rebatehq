@@ -60,6 +60,8 @@ export function CreditReconciliation({ client, busy, operation, onChanged }: {
       {saved && <Notice tone="ok" role="status">{t("creditReview.saved", { credit: saved })}</Notice>}
       {review && <>
         <p role="status">{t("creditReview.count", { total: review.rows.length, ready, code: review.currency })}</p>
+        <p data-testid="credit-columns"><strong>{t("creditReview.columnsTitle")}:</strong>{" "}
+          {review.columns.map((c, i) => <span key={c.field} translate="no">{i > 0 && "; "}{t("creditReview.columnRead", { header: c.header, field: c.field })}</span>)}</p>
         <label><input type="checkbox" checked={onlyIssues} disabled={busy || !!pending} onChange={e => setOnlyIssues(e.target.checked)}/>{" "}{t("creditReview.filter")}</label>
         {pending?.candidate && pending.cents !== null && <Notice tone="warn" role="status" actions={<>
           <Button disabled={busy} variant="primary" onClick={() => record(pending)}>{t("creditReview.record")}</Button>
