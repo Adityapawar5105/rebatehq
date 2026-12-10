@@ -1247,6 +1247,22 @@ try {
   page.off('download',capture);
   await openSub('settings-security');const encrypted=page.waitForEvent('download');await page.getByRole('button',{name:'Download encrypted backup',exact:true}).click();const enc=await encrypted;assert.ok((await readFile(await enc.path())).subarray(0,8).toString()==='MDVAULT1','Backup export is not encrypted');
   if(!auth){await page.getByRole('button',{name:'Use licensed capacity',exact:true}).click();await page.getByRole('status').filter({hasText:'Licensed capacity applied'}).waitFor();results.checks.licensedCapacityUpgrade=true;}
+  // 10 Dec 2026 team test: Settings can restore a backup into the unlocked vault, behind a safety copy, the backup's passphrase and a typed word.
+  {
+    await openSub('settings-security');const replace=page.getByTestId('backup-replace');await replace.waitFor();
+    const linesBefore=await page.getByTestId('line-count').getAttribute('data-value');
+    assert.ok(await replace.getByTestId('backup-replace-go').isDisabled(),'Restore is offered before the safety copy, file, passphrase and word');
+    await replace.getByTestId('backup-replace-file').setInputFiles(await enc.path());
+    await replace.locator('input[type=password]').fill(secret);
+    const safety=page.waitForEvent('download');await replace.getByTestId('backup-replace-safety').click();assert.ok((await readFile(await(await safety).path())).subarray(0,8).toString()==='MDVAULT1','The safety copy is not an encrypted backup');
+    assert.ok(await replace.getByTestId('backup-replace-go').isDisabled(),'Restore is offered before the word is typed');
+    await replace.getByTestId('backup-replace-word').fill('REPLACE');
+    await replace.getByTestId('backup-replace-go').click();
+    await replace.getByTestId('backup-replace-note').filter({hasText:'Backup restored'}).waitFor({timeout:120000});
+    assert.equal(await page.locator('#app-sidebar').count(),1,'The restore locked the vault');
+    assert.equal(await page.getByTestId('line-count').getAttribute('data-value'),linesBefore,'The restored vault differs from the backup it came from');
+    results.checks.settingsRestore=true;
+  }
   results.checks.pricingUi={owner:true,guardrails:true,rule:true,simulation:true,preview:true,approval:true,erpExportAndLog:true,folderHandleSeam:true,encryptedBackup:true};
 
 

@@ -155,6 +155,7 @@ export type Commands = {
   backupNow: Record<string, never>;
   backupExport: Record<string, never>;
   backupRestore: { file:Blob; passphrase:string };
+  backupReplace: { file:Blob; passphrase:string };
   init: { scope: Scope };
   /** ownerName is required: a vault always starts with a named Pricing Owner. */
   capacityUpgrade: Record<string, never>;
@@ -307,6 +308,7 @@ export type Results = {
   backupNow: Awaited<ReturnType<VaultService['backupNow']>>;
   backupExport: Awaited<ReturnType<VaultService['backupExport']>>;
   backupRestore: Awaited<ReturnType<VaultService['backupRestore']>>;
+  backupReplace: Awaited<ReturnType<VaultService['backupReplace']>>;
   init: VaultStatus; create: VaultStatus; unlock: VaultStatus; lock: VaultStatus; status: VaultStatus;
   touch: { ok: boolean }; cancel: { ok: boolean }; save: VaultStatus;
   verify: { valid: boolean; entries: string }; storage: StorageStatus;

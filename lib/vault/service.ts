@@ -1643,6 +1643,46 @@ export class VaultService {
     }catch(error){await this.dispose();throw error instanceof VaultError?error:new VaultError('BACKUP',msg("vault.wrongPassphraseWorkspaceOr"));}
   }
 
+  /**
+   * Restore a backup into a vault that is already unlocked (10 Dec 2026 team test: restore was offered only before a vault
+   * existed). The backup is authenticated first, so a wrong passphrase or another workspace's file changes nothing. The
+   * current vault is then saved and closed, the backup is opened and checked while this device's own snapshots are still on
+   * disk, and only a usable backup replaces them: it is saved under its own key and the older snapshots are removed, as in a
+   * passphrase change. A backup that cannot be used leaves the vault locked and unchanged. Returns the counts before and
+   * after so the page can show what changed.
+   */
+  async backupReplace(file: Blob, passphrase: string) {
+    this.requireEngine();
+    if (file.size > 600 * 1024 * 1024) throw new VaultError("BACKUP", msg("vault.thisBackupExceedsThe"));
+    let value: Awaited<ReturnType<typeof decrypt>>;
+    try { value = await decrypt(file, passphrase, this.storage.scope); }
+    catch { throw new VaultError("BACKUP", msg("vault.wrongPassphraseWorkspaceOr")); }
+    finally { passphrase = ""; }
+    const count = (s: VaultStatus) => ({ lines: s.lines, products: s.products, customers: s.customers });
+    const before = count(await this.status());
+    if (this.dirty) await this.save();
+    const previous = BigInt(this.generation);
+    await this.dispose();
+    await this.lease();
+    try {
+      this.snapshotSize = value.bytes.byteLength; this.engine = await openMemory(value.bytes); this.key = value.key;
+      const meta = (await this.engine.conn.query("SELECT scope,tier FROM vault_meta WHERE id=1")).toArray()[0];
+      if (meta.scope !== this.storage.scope || !["starter", "professional", "scale"].includes(meta.tier)) throw new Error("metadata");
+      if (!(await verifyAudit(this.engine)).valid) throw new Error("audit");
+      this.vaultTier = meta.tier as Tier; this.tier = this.licence.effective(this.vaultTier); await this.migrate(); await makeWritable(this.engine);
+      await this.engine.conn.query("BEGIN"); await appendAudit(this.engine, "backup.replaced", {}); await this.engine.conn.query("COMMIT");
+    } catch { await this.dispose(); throw new VaultError("BACKUP", msg("vault.backup.replaceKeptCurrent")); }
+    try {
+      // The new snapshot must sort after this device's own, so the pointer moves forward.
+      const restored = BigInt(value.sequence); this.generation = (restored > previous ? restored : previous).toString();
+      this.dirty = true; await this.save();
+    } catch (error) { await this.dispose(); throw error instanceof VaultError ? error : new VaultError("SAVE", msg("vault.backup.replaceKeptCurrent")); }
+    try { await this.storage.dropOlder(); } catch { throw new VaultError("SAVE", msg("vault.backup.cleanupFailed")); }
+    this.recovered = false; this.accessCache = null; this.touch();
+    const status = await this.status();
+    return { status, before, after: count(status) };
+  }
+
   async verify() { return verifyAudit(this.requireEngine()); }
   async lock() {
     if (this.engine && this.dirty) await this.save();

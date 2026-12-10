@@ -11,6 +11,7 @@ import type { VaultClient } from "@/lib/vault/client";
 import type { RoleList } from "@/lib/vault/protocol";
 import { ROLES, type RoleId } from "@/lib/roles/access";
 import { roleConflict, type TeamDirectory, type WorkspaceRole } from "@/lib/team";
+import { readInviteRoles, type InviteRole } from "@/lib/invite-roles";
 import { COST_PACKS } from "@/lib/sharing/catalog";
 import { fmt, msg, say, t, type MessageKey } from "@/lib/i18n";
 import { Badge, Button, ButtonLink, Dialog, Field, Notice, Toast } from "@/components/ui/ui";
@@ -22,6 +23,8 @@ type Status = "active" | "suspended" | "invited" | "local";
 type Row = {
   key: string; userId: string | null; name: string; email: string; role: RoleId | null; assigned: boolean; you: boolean;
   workspace: WorkspaceRole | null; status: Status; joined: string; receives: string[] | null; expires?: string;
+  /** The role chosen when this person was invited (remembered in this browser); only a suggestion until it is assigned. */
+  suggested?: boolean;
 };
 const WORKSPACE: Record<WorkspaceRole, MessageKey> = { owner: "users.owner", manager: "users.manager", analyst: "users.analyst", rep: "users.rep" };
 const STATUS: Record<Status, MessageKey> = { active: "people.status.active", suspended: "people.status.suspended", invited: "people.status.invited", local: "people.status.local" };
@@ -31,11 +34,12 @@ const roleLabel = (r: RoleId) => say(ROLES.find(x => x.id === r)!.label);
 const initials = (name: string) => (name.trim().split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map(w => w[0]!.toUpperCase()).join("") || "?");
 const hue = (key: string) => AVATAR[[...key].reduce((a, c) => (a + c.charCodeAt(0)) % 997, 0) % AVATAR.length];
 
-function rowsOf(list: RoleList, team: TeamDirectory | null): Row[] {
+function rowsOf(list: RoleList, team: TeamDirectory | null, invited: Record<string, InviteRole> = {}): Row[] {
   const vault = new Map(list.people.map(x => [x.userId, x])), receives = list.sharing.receives, seen = new Set<string>(), out: Row[] = [];
   for (const m of team?.members ?? []) {
     const v = vault.get(m.userId); seen.add(m.userId);
-    out.push({ key: m.userId, userId: m.userId, name: v?.name || m.email.split("@")[0] || m.email, email: m.email, role: v?.role ?? "sales_rep", assigned: !!v, you: v?.you ?? false,
+    const hint = v ? undefined : invited[m.email.toLowerCase()];
+    out.push({ key: m.userId, userId: m.userId, name: v?.name || m.email.split("@")[0] || m.email, email: m.email, role: v?.role ?? hint ?? "sales_rep", assigned: !!v, suggested: !!hint, you: v?.you ?? false,
       workspace: m.role, status: m.status === "active" ? "active" : "suspended", joined: m.joinedAt, receives: receives?.[m.userId] ?? null });
   }
   for (const v of list.people) if (!seen.has(v.userId))
@@ -45,15 +49,17 @@ function rowsOf(list: RoleList, team: TeamDirectory | null): Row[] {
   return out;
 }
 
-export function PeopleView({ client, busy, list, team, onList, refresh, operation }: {
-  client: VaultClient; busy: boolean; list: RoleList; team: TeamDirectory | null; onList: (l: RoleList) => void;
+export function PeopleView({ client, tenantId, busy, list, team, onList, refresh, operation }: {
+  client: VaultClient; tenantId?: string; busy: boolean; list: RoleList; team: TeamDirectory | null; onList: (l: RoleList) => void;
   refresh: () => Promise<void>; operation: (f: () => Promise<void>) => Promise<void>;
 }) {
   const [search, setSearch] = useState(""), [roleFilter, setRoleFilter] = useState(""), [statusFilter, setStatusFilter] = useState("");
   const [editing, setEditing] = useState<Row | null>(null), [form, setForm] = useState<{ name: string; role: RoleId }>({ name: "", role: "sales_rep" });
   const [toast, setToast] = useState<{ title: string; body?: string; undo?: () => Promise<RoleList> } | null>(null), [error, setError] = useState("");
   const [byId, setById] = useState({ userId: "", name: "", role: "sales_rep" as RoleId });
-  const all = useMemo(() => rowsOf(list, team), [list, team]), sharing = list.sharing;
+  const [invited, setInvited] = useState<Record<string, InviteRole>>({});
+  useEffect(() => { if (tenantId) setInvited(readInviteRoles(window.localStorage, tenantId)); }, [tenantId, team]);
+  const all = useMemo(() => rowsOf(list, team, invited), [list, team, invited]), sharing = list.sharing;
   useEffect(() => { if (!toast) return; const id = setTimeout(() => setToast(null), 8000); return () => clearTimeout(id); }, [toast]);
   // With sharing on, the signed grid decides roles: an Owner's edit is a draft until the next rotation, and anyone else's
   // local edit would be overwritten by the next signed grid, so it is not offered.
@@ -119,7 +125,7 @@ export function PeopleView({ client, busy, list, team, onList, refresh, operatio
         <span className={p.who}><span className={p.name} translate="no">{r.name}{r.you && <span className={p.you} translate="yes">{t("people.you")}</span>}</span>
           {r.email && r.email !== r.name && <span className={p.email} translate="no">{r.email}</span>}</span></span> },
       { id: "role", name: t("people.col.role"), value: r => r.role, label: v => roleLabel(v as RoleId), cell: r => r.role === null ? <span className={p.muted}>{t("people.noRoleYet")}</span>
-        : <span className={p.role}>{roleLabel(r.role)}{!r.assigned && <span className={p.muted}>{t("people.byDefault")}</span>}</span> },
+        : <span className={p.role}>{roleLabel(r.role)}{!r.assigned && <span className={p.muted}>{t(r.suggested ? "people.fromInvite" : "people.byDefault")}</span>}</span> },
       ...(team ? [{ id: "workspace", name: t("people.col.workspace"), value: (r: Row) => r.workspace, label: (v: string) => t(WORKSPACE[v as WorkspaceRole]),
         cell: (r: Row) => r.workspace ? <span>{t(WORKSPACE[r.workspace])}{r.role && roleConflict(r.role, false, r.workspace) && <Badge tone="warn" icon="alert">{t("people.conflict")}</Badge>}</span> : <span className={p.muted}>—</span> }] : []),
       // Status needs the server's membership; in the lab every person is only on this device, so the column says nothing.

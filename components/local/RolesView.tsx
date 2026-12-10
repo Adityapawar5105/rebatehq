@@ -10,7 +10,7 @@ import p from "./people.module.css";
 import { PeopleView } from "./PeopleView";
 /** Team roles. The worker enforces them: a role without cost access never receives cost values.
  *  The people list (25 Nov 2026) joins these roles with the workspace's members and invitations (`team`, from the server). */
-export function RolesView({ client, busy, operation, refresh, team = null, children }: { client: VaultClient; busy: boolean; operation: (f: () => Promise<void>) => Promise<void>; refresh: () => Promise<void>; team?: TeamDirectory | null; /** 8.5: the sharing set-up line sits inside this card. */ children?: ReactNode }) {
+export function RolesView({ client, busy, operation, refresh, team = null, tenantId, children }: { client: VaultClient; tenantId?: string; busy: boolean; operation: (f: () => Promise<void>) => Promise<void>; refresh: () => Promise<void>; team?: TeamDirectory | null; /** 8.5: the sharing set-up line sits inside this card. */ children?: ReactNode }) {
   const [list, setList] = useState<RoleList | null>(null), [note, setNote] = useState("");
   useEffect(() => { let on = true; void client.call("roleList", {}).then(l => { if (on) setList(l); }).catch(() => { if (on) setNote(msg("roles.couldNotLoadRoles")); }); return () => { on = false; }; }, [client]);
   if (!list) return <section className={styles.card} aria-busy="true"><h2>{t("roles.teamAndRoles2")}</h2><p role="status">{say(note) || t("roles.loadingRoles")}</p></section>;
@@ -24,7 +24,7 @@ export function RolesView({ client, busy, operation, refresh, team = null, child
     </div>
     <p className={styles.muted}>{t("roles.rolesAreStoredIn")}</p>
     <p role="status">{say(note)}</p>
-    {list.canManage ? <PeopleView client={client} busy={busy} list={list} team={team} onList={setList} refresh={refresh} operation={operation}/>
+    {list.canManage ? <PeopleView client={client} tenantId={tenantId} busy={busy} list={list} team={team} onList={setList} refresh={refresh} operation={operation}/>
       : <p className={styles.muted}>{t("roles.onlyAnOwnerOr")}</p>}
     <p className={styles.muted} data-testid="reps-never-see-cost">{t("roles.repsNeverSeeCost")}</p>
     <details className={p.guide}>
