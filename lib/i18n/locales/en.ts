@@ -2254,6 +2254,7 @@ const patches = {
   "nav.reports.bench": "Benchmarks",
   "nav.group.supplierCost": "Supplier cost",
   "nav.group.inventory": "Inventory",
+  "nav.group.team": "Team",
   "nav.group.account": "Account and workspace",
   "vendor.modelChange": "Model a price or cost change in the scenario simulator",
   "shell.account.menu": "Account and workspace menu",

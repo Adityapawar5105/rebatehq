@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { HomeData } from "@/lib/vault/protocol";
 import { CurrencySettings } from './CurrencySettings';
 import { VaultClient } from "@/lib/vault/client";
+import { acquireVaultClient, releaseVaultClient } from "@/lib/vault/shared-client";
+import { AppLink } from "@/components/ui/AppLink";
 import type { Scope, StorageStatus, Tier, VaultStatus } from "@/lib/vault/protocol";
 import { fmt, msg, say, t, useLocale, setWorkspaceCurrency, type MessageKey } from "@/lib/i18n";
 import { Preferences } from "@/components/Preferences";
@@ -63,7 +65,9 @@ export const SECTION_LABEL: Record<Section, MessageKey> = { Home: "shell.section
 const SECTION_DESC: Record<Section, MessageKey> = { Home: "shell.desc.home", Inbox: "inbox.desc", "Data Hub": "shell.desc.dataHub", Margin: "shell.desc.margin", Pricing: "shell.desc.pricing", Quotes: "shell.desc.quotes", "Rebates & Contracts": "rebate.description", Vendors: "vendor.description", Reports: "shell.desc.reports", Settings: "shell.desc.settings" };
 /** Pages whose own description says more than the section's (UI audit S01, S06 and S08, 4 Dec 2026). */
 const PAGE_DESC: Record<string, MessageKey> = {
-  "settings-general": "pagedesc.settingsGeneral", "settings-security": "pagedesc.settingsSecurity", "settings-team": "pagedesc.settingsTeam",
+  "settings-general": "pagedesc.settingsGeneral", "settings-currency": "pagedesc.settingsGeneral", "settings-branding": "pagedesc.settingsGeneral", "settings-glossary": "pagedesc.settingsGeneral",
+  "settings-passphrase": "pagedesc.settingsSecurity", "settings-backup": "pagedesc.settingsSecurity", "settings-storage": "pagedesc.settingsSecurity", "settings-offline": "pagedesc.settingsSecurity",
+  "settings-team": "pagedesc.settingsTeam", "settings-handoff": "pagedesc.settingsTeam", "settings-grid": "pagedesc.settingsTeam",
   "reports-review": "pagedesc.reportsReview", "reports-leak": "pagedesc.reportsLeak", "reports-roi": "pagedesc.reportsRoi", "reports-scorecard": "pagedesc.reportsScorecard",
   "inbox-for-you": "pagedesc.inboxForYou", "inbox-team": "pagedesc.inboxTeam", "inbox-sharing": "pagedesc.inboxSharing",
   "reports-audit": "pagedesc.reportsAudit", "reports-benchmarks": "pagedesc.reportsBench", "pricing-simulator": "pagedesc.pricingSimulator",
@@ -105,7 +109,8 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
   const toggleNav = () => setCollapsed(c => { try { localStorage.setItem(NAV_KEY, c ? "open" : "collapsed"); } catch {} return !c; });
   useEffect(() => {
     let active = true;
-    const c = new VaultClient(scope, event => {
+    // 11 Dec 2026: the worker outlives this view (lib/vault/shared-client.ts), so opening an account page and coming back keeps the vault unlocked.
+    const c = acquireVaultClient(scope, event => {
       if (!active) return;
       if(event.event === "licence"){setStatus(event.status);}
       else if (event.event === "locking") setLocking(true);
@@ -125,7 +130,7 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
     const startTimer = setTimeout(() => { if (active) setDead(d => d || !gotStatus); }, 45_000);
     let gotStatus = false;
     client.current = c;
-    c.ready.then(s => { gotStatus = true; clearTimeout(startTimer); if (active) { setStatus(s); setMessage(msg(s.exists ? "shell.unlockPrompt" : "shell.createPrompt")); } }).catch(e => { if (active) setError(e instanceof Error ? e.message : msg("common.operationFailed")); });
+    c.ready.then(() => c.call("status", {})).then(s => { gotStatus = true; clearTimeout(startTimer); if (active) { setStatus(s); if (s.state === "locked") setMessage(msg(s.exists ? "shell.unlockPrompt" : "shell.createPrompt")); } }).catch(e => { if (active) setError(e instanceof Error ? e.message : msg("common.operationFailed")); });
     void c.call("storage", {}).then(s => { if (active) setStorage(s); }).catch(() => undefined);
     setSupported(/Chrome|Edg\/|Firefox\//.test(navigator.userAgent));
     let lastActivity = 0;
@@ -137,7 +142,7 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
     // A view that changes its own sub-page (an opened quote) rewrites the hash without a hashchange event.
     const subpage = () => setHash(location.hash.slice(1));
     hash(); window.addEventListener("hashchange", hash); window.addEventListener(SUBPAGE_EVENT, subpage);
-    return () => { active = false; clearTimeout(startTimer); window.removeEventListener("pointerdown", touch); window.removeEventListener("keydown", touch); window.removeEventListener("wheel", touch); window.removeEventListener("scroll", touch, { capture: true }); window.removeEventListener("pagehide", leaving); window.removeEventListener("hashchange", hash); window.removeEventListener(SUBPAGE_EVENT, subpage); c.close(); client.current = null; };
+    return () => { active = false; clearTimeout(startTimer); window.removeEventListener("pointerdown", touch); window.removeEventListener("keydown", touch); window.removeEventListener("wheel", touch); window.removeEventListener("scroll", touch, { capture: true }); window.removeEventListener("pagehide", leaving); window.removeEventListener("hashchange", hash); window.removeEventListener(SUBPAGE_EVENT, subpage); releaseVaultClient(c); client.current = null; };
   }, [scope.userId, scope.tenantId]);
   async function operation(work: () => Promise<void>) {
     setBusy(true); setError(""); setProgress(null);
@@ -189,7 +194,7 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
   const recheck = () => void operation(async () => { const next = await client.current!.recheckLicence(); setStatus(next); if (next.licence?.writable) setMessage(msg("shell.licenceRestored")); });
   const licenceLine = status?.licence && <p role="status" data-testid="licence-status" className={sh.licence} data-tone={status.licence.writable ? "ok" : "bad"} data-problem={status.licence.problem || undefined}>
     <Icon name={status.licence.writable ? "shield" : "alert"} size={15}/>
-    <span>{status.licence.writable?(t("shell.licensed", { tier: tierName(status.licence.tier) })+(status.licence.offline?t("shell.offlineGrace"):'')):t("shell.readOnly", { reason: say(status.licence.reason) })}{t("common.listSeparator")}<a href="/account/licence">{t("shell.licenceLink")}</a></span>
+    <span>{status.licence.writable?(t("shell.licensed", { tier: tierName(status.licence.tier) })+(status.licence.offline?t("shell.offlineGrace"):'')):t("shell.readOnly", { reason: say(status.licence.reason) })}{t("common.listSeparator")}<AppLink href="/account/licence">{t("shell.licenceLink")}</AppLink></span>
     {!status.licence.writable && client.current && <Button size="sm" variant="ghost" data-testid="licence-recheck" disabled={busy} onClick={recheck}>{t("shell.licenceRecheck")}</Button>}
   </p>;
   return <GridTotalsProvider value={gridTotals}><div className={`${styles.shell} ${sh.frame}`} data-nav={collapsed ? "collapsed" : "open"} data-drawer={drawer ? "open" : "closed"} data-locked={locked ? "yes" : undefined}>
@@ -222,7 +227,7 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
             </dl>
           </details>
           {licenceLine}
-          {waiting > 0 && <a href="/account/licence" data-testid="devices-waiting"><Badge tone="warn" icon="key">{t("shell.devicesWaiting", { count: waiting })}</Badge></a>}
+          {waiting > 0 && <AppLink href="/account/licence" data-testid="devices-waiting"><Badge tone="warn" icon="key">{t("shell.devicesWaiting", { count: waiting })}</Badge></AppLink>}
         </div>}
         <div className={sh.tools}>
           {/* UI audit I08 and S06: Lock vault keeps one fixed place in the top bar; theme and language are in Settings, and the
@@ -328,17 +333,17 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
           {shown === "Reports" && page === "reports-audit" && caps.includes("audit") && <Card headingId="audit-heading" title={t("shell.audit.heading")} description={t("shell.audit.body", { entries: Number(status.auditEntries), version: status.schemaVersion })}><Button variant="primary" icon="shield" disabled={busy} onClick={() => void operation(async () => { const result = await client.current!.call("verify", {}); if (!result.valid) throw new Error(msg("shell.audit.failed")); setMessage(msg("shell.audit.verified", { entries: Number(result.entries) })); })}>{t("shell.audit.button")}</Button> <AuditPackButton client={client.current!} busy={busy} operation={operation} setMessage={setMessage}/><p className={styles.muted}>{t("shell.audit.note")}</p><p className={styles.muted}>{t("auditpack.help")}</p></Card>}
           {/* D2 (23 Nov 2026): Settings is three sub-pages (general, security and storage, team); account pages follow in the sidebar. */}
           {shown === "Settings" && page === "settings-general" && <Card headingId="prefs-heading" title={t("shell.prefs.heading")} description={t("shell.prefs.body")}><Preferences pseudo={lab} className={styles.row}/><p>{t("fx.moneyNote", {code:status.currency})}</p></Card>}
-          {shown === "Settings" && page === "settings-general" && client.current && <CurrencySettings client={client.current} status={status} busy={busy} operation={operation} onStatus={setStatus}/>}
-          {shown === "Settings" && page === "settings-security" && client.current && caps.includes("backup") && <BackupView client={client.current} busy={busy} operation={operation} unlocked onStatus={setStatus}/>}
-          {shown === "Settings" && page === "settings-security" && client.current && <PassphraseCard client={client.current} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}
+          {shown === "Settings" && page === "settings-currency" && client.current && <CurrencySettings client={client.current} status={status} busy={busy} operation={operation} onStatus={setStatus}/>}
+          {shown === "Settings" && page === "settings-backup" && client.current && caps.includes("backup") && <BackupView client={client.current} busy={busy} operation={operation} unlocked onStatus={setStatus}/>}
+          {shown === "Settings" && page === "settings-passphrase" && client.current && <PassphraseCard client={client.current} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}
           {shown === "Settings" && page === "settings-team" && client.current && <RolesView client={client.current} tenantId={scope.tenantId} busy={busy} operation={operation} team={team} refresh={async () => setStatus(await client.current!.call("status", {}))}>
             {caps.includes('collaborate') && status.licence?.tier !== 'starter' && <RelaySetupLine client={client.current} userId={scope.userId} tenantId={scope.tenantId} relayEnabled={relayEnabled}/>}
           </RolesView>}
-          {shown === "Settings" && page === "settings-team" && client.current && status.licence?.tier !== "starter" && <ShareHandoff client={client.current} busy={busy} operation={operation} refresh={async () => setStatus(await client.current!.call("status", {}))}/>}
-          {shown === "Settings" && page === "settings-team" && client.current && caps.includes("collaborate") && caps.includes("roles") && status.licence?.tier !== "starter" && <ShareGrid client={client.current} busy={busy} operation={operation}/>}
-          {shown === "Settings" && page === "settings-general" && client.current && caps.includes("quote") && status.licence?.tier !== "starter" && <QuoteBranding client={client.current} busy={busy} operation={operation} canEdit={caps.includes("roles")}/>}
+          {shown === "Settings" && page === "settings-handoff" && client.current && status.licence?.tier !== "starter" && <ShareHandoff client={client.current} busy={busy} operation={operation} refresh={async () => setStatus(await client.current!.call("status", {}))}/>}
+          {shown === "Settings" && page === "settings-grid" && client.current && caps.includes("collaborate") && caps.includes("roles") && status.licence?.tier !== "starter" && <ShareGrid client={client.current} busy={busy} operation={operation}/>}
+          {shown === "Settings" && page === "settings-branding" && client.current && caps.includes("quote") && status.licence?.tier !== "starter" && <QuoteBranding client={client.current} busy={busy} operation={operation} canEdit={caps.includes("roles")}/>}
           {/* 8.17: used and available space as tiles in MB or GB, not byte counts. */}
-          {shown === "Settings" && page === "settings-security" && <Card headingId="storage-heading" title={t("shell.storage.heading")} description={t("shell.storage.summary", { saved: status.lastSaved ? fmt.dateTime(status.lastSaved) : t("common.none") })}
+          {shown === "Settings" && page === "settings-storage" && <Card headingId="storage-heading" title={t("shell.storage.heading")} description={t("shell.storage.summary", { saved: status.lastSaved ? fmt.dateTime(status.lastSaved) : t("common.none") })}
             actions={status.licence?.writable&&status.tier!==status.licence.tier&&caps.includes('roles')?<Button disabled={busy} onClick={()=>void operation(async()=>{setStatus(await client.current!.call('capacityUpgrade',{}));setMessage(msg("shell.storage.upgraded"));})}>{t("shell.storage.upgrade")}</Button>:undefined}>
             <Grid min={180} data-testid="storage-tiles">
               <StatTile icon="database" label={t("shell.storage.used")} value={storage?.usage ? fmt.bytes(Number(storage.usage)) : t("common.unknown")} valueProps={{ "data-testid": "storage-used" }} hint={storage?.namedOpfsBytes ? t("shell.storage.vaultFiles", { size: fmt.bytes(Number(storage.namedOpfsBytes)) }) : undefined}/>
@@ -346,9 +351,9 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
               <StatTile icon="shield" tone={storage?.persistent ? "ok" : "warn"} label={t("shell.storage.persistenceLabel")} value={storage ? t(storage.persistent ? "shell.storage.granted" : "shell.storage.notGranted") : t("common.unknown")} valueProps={{ "data-testid": "storage-persistence" }}/>
             </Grid>
             <Button variant="primary" onClick={() => void operation(async () => { await navigator.storage.persist(); setStorage(await client.current!.call("storage", {})); setMessage(msg("shell.storage.refreshed")); })}>{t("shell.storage.request")}</Button>
-            <p className={styles.muted}>{t("shell.storage.note")}</p>{!lab && <p><a href="/account/users">{t("shell.storage.team")}</a>{t("common.listSeparator")}<a href="/account/workspace">{t("shell.storage.workspace")}</a></p>}</Card>}
-          {shown === "Settings" && page === "settings-general" && <GlossaryCard/>}
-          {shown === "Settings" && page === "settings-security" && <OfflineCard licenceUntil={status.licence?.offline && status.licence.until ? new Date(Number(status.licence.until)).toISOString() : null}/>}
+            <p className={styles.muted}>{t("shell.storage.note")}</p>{lab && <p><AppLink href="/lab/elsewhere" data-testid="lab-elsewhere">{t("shell.storage.team")}</AppLink></p>}{!lab && <p><AppLink href="/account/users">{t("shell.storage.team")}</AppLink>{t("common.listSeparator")}<AppLink href="/account/workspace">{t("shell.storage.workspace")}</AppLink></p>}</Card>}
+          {shown === "Settings" && page === "settings-glossary" && <GlossaryCard/>}
+          {shown === "Settings" && page === "settings-offline" && <OfflineCard licenceUntil={status.licence?.offline && status.licence.until ? new Date(Number(status.licence.until)).toISOString() : null}/>}
         </>}
       </SharedLockProvider></main>
     </div>

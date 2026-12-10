@@ -1008,6 +1008,7 @@ export const fr: Catalog = {
   "nav.reports.bench": "Repères",
   "nav.group.supplierCost": "Coûts fournisseurs",
   "nav.group.inventory": "Stocks",
+  "nav.group.team": "Équipe",
   "nav.group.account": "Compte et espace de travail",
   "vendor.modelChange": "Modéliser un changement de prix ou de coût dans le simulateur de scénarios",
   "shell.account.menu": "Menu du compte et de l’espace de travail",

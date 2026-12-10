@@ -1008,6 +1008,7 @@ export const es: Catalog = {
   "nav.reports.bench": "Referencias",
   "nav.group.supplierCost": "Costo de proveedores",
   "nav.group.inventory": "Inventario",
+  "nav.group.team": "Equipo",
   "nav.group.account": "Cuenta y espacio de trabajo",
   "vendor.modelChange": "Modelar un cambio de precio o costo en el simulador de escenarios",
   "shell.account.menu": "Menú de cuenta y espacio de trabajo",

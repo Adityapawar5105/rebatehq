@@ -3,6 +3,7 @@
 // of tabs above the page. Only the open section shows its sub-pages; a section with one page shows none. The vault and
 // the account pages both use this, so there is one sidebar everywhere. When the sidebar is collapsed to icons, the open
 // section's sub-pages appear as a flyout on hover or keyboard focus.
+import { AppLink } from "@/components/ui/AppLink";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import sh from "./shell.module.css";
 
@@ -13,13 +14,13 @@ export function SideNav({ label, items, collapsed = false, onNavigate }: { label
   return <nav aria-label={label} className={sh.nav}>{items.map(item => {
     const tree = item.children.length > 1, open = item.current && tree;
     return <div key={item.href} className={sh.navGroup} data-open={open ? "yes" : undefined}>
-      <a href={item.href} className={sh.navLink} data-active={item.current ? "yes" : undefined} aria-current={item.current && !open ? "page" : undefined}
+      <AppLink href={item.href} className={sh.navLink} data-active={item.current ? "yes" : undefined} aria-current={item.current && !open ? "page" : undefined}
         title={collapsed ? item.label : undefined} onClick={() => onNavigate?.(item.href)}>
         <Icon name={item.icon}/><span className={sh.label}>{item.label}</span>{item.badge && <span className={sh.navBadge} data-testid="nav-badge" aria-label={item.badge.label}>{item.badge.count > 99 ? "99+" : item.badge.count}</span>}{tree &&<Icon name="chevronRight" size={14} className={sh.chevron}/>}
-      </a>
+      </AppLink>
       {open && <ul className={sh.subnav}>
         {collapsed && <li className={sh.subnavTitle} aria-hidden="true">{item.label}</li>}
-        {item.children.map(c => <li key={c.href} className={c.group ? sh.subGroupStart : undefined}>{c.group && <span className={sh.subGroup}>{c.group}</span>}<a href={c.href} className={sh.subLink} aria-current={c.current ? "page" : undefined} data-testid={c.testId} title={c.note ? `${c.label}: ${c.note}` : c.label} onClick={() => onNavigate?.(c.href)}>{c.label}{c.note && <span className={sh.subNote} aria-hidden="true"> ↗</span>}</a></li>)}
+        {item.children.map(c => <li key={c.href} className={c.group ? sh.subGroupStart : undefined}>{c.group && <span className={sh.subGroup}>{c.group}</span>}<AppLink href={c.href} className={sh.subLink} aria-current={c.current ? "page" : undefined} data-testid={c.testId} title={c.note ? `${c.label}: ${c.note}` : c.label} onClick={() => onNavigate?.(c.href)}>{c.label}{c.note && <span className={sh.subNote} aria-hidden="true"> ↗</span>}</AppLink></li>)}
       </ul>}
     </div>;
   })}</nav>;
