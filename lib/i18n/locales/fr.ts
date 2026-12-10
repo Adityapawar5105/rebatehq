@@ -653,6 +653,8 @@ export const fr: Catalog = {
   "cadence.reviewTab": "Revues",
   "cadence.roiTab": "Récupérations",
   "cadence.scoreTab": "Conformité",
+  "cadence.reviewNeedsPro": "Les revues mensuelles nécessitent Professional ou Scale.",
+  "cadence.scoreNeedsPro": "La conformité de l’équipe nécessite Professional ou Scale.",
   "cadence.openOnly":"Les contrôles se font uniquement lorsque l’application est ouverte. Utilisez Vérifier maintenant ; aucun service en arrière-plan ni envoi par courriel.",
   "cadence.checked":"Dernière vérification : {at}",
   "cadence.never":"Aucune vérification sur cet appareil.",

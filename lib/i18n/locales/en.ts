@@ -3718,6 +3718,8 @@ export const en = {
   "cadence.reviewTab":"Review packs",
   "cadence.roiTab":"Recovery tracker",
   "cadence.scoreTab":"Team compliance",
+  "cadence.reviewNeedsPro":"Review packs require Professional or Scale.",
+  "cadence.scoreNeedsPro":"Team compliance requires Professional or Scale.",
   "cadence.openOnly":"Checks run only while this app is open. Use Check now to refresh; no background service or email delivery.",
   "cadence.checked":"Last checked: {at}",
   "cadence.never":"Not checked on this device yet.",

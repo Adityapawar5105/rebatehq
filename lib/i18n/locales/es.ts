@@ -653,6 +653,8 @@ export const es: Catalog = {
   "cadence.reviewTab": "Revisiones",
   "cadence.roiTab": "Recuperación",
   "cadence.scoreTab": "Cumplimiento",
+  "cadence.reviewNeedsPro": "Las revisiones mensuales requieren Professional o Scale.",
+  "cadence.scoreNeedsPro": "El cumplimiento del equipo requiere Professional o Scale.",
   "cadence.openOnly":"Las comprobaciones solo se ejecutan con la aplicación abierta. Use Comprobar ahora; no hay servicio en segundo plano ni envío de correo.",
   "cadence.checked":"Última comprobación: {at}",
   "cadence.never":"Aún no se ha comprobado en este dispositivo.",

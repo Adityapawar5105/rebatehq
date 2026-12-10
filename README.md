@@ -36,7 +36,7 @@ Supported browsers: Chrome and Edge, and Firefox. Safari is not claimed.
 
 **Lab mode (no Supabase).**
 1. Put `VAULT_LAB_ENABLED=true` and a key set from `scripts/control-plane-keys.mjs` in a git-ignored `.env.local`.
-2. Run `pnpm dev`. The worker is rebuilt first (`prepare:spike`).
+2. Run `pnpm dev`. The worker is rebuilt first (`prepare:spike`). It takes `NEXT_PUBLIC_LICENCE_VERIFY_KEY` from the shell, then `.env.local`, then `.env`, and stops with a message if the lab is on and the key is missing. If you change the key later, run `node scripts/build-spike.mjs` again.
 3. `/` opens the local vault with a synthetic user and a short-lived Scale lab licence.
 
 **With Supabase.** Requirements: Node.js 24, pnpm 10 and Docker.
