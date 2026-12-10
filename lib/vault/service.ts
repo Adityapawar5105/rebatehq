@@ -42,11 +42,14 @@ import * as pricing from '../pricing/rules';
 import { backupConfig, storeBackupConfig, writeBackup } from './backup';
 import { openMemory, bootMemory, attachSnapshot, snapshotBytes, closeMemory, makeWritable, readyToWrite, startWarmup, type Engine } from "./engine";
 import { VaultStorage } from "./storage";
+import { classifySaveError, publishWithRetry, type SaveFailure } from "./save-errors";
 import { MAX_VAULT_BYTES, NEAR_VAULT_BYTES, decrypt, deriveKey, type Key } from "./crypto";
 /** Whole MiB, for the size messages. */
 export const mib = (bytes: number) => String(Math.ceil(bytes / (1024 * 1024)));
 /** Ten seconds plus one for every 4 MiB of the last snapshot, at most three minutes (review flaw 11). */
 export const snapshotTimeout = (bytes: number) => Math.min(180_000, 10_000 + Math.ceil(bytes / (4 * 1024 * 1024)) * 1000);
+/** The message for a failed save: the cause when the browser named one (QA 10 Dec 2026, RHQ-03), else the general one. */
+export const saveMessage = (kind: SaveFailure) => kind === "quota" ? msg("vault.save.quota") : kind === "busy" ? msg("vault.save.busy") : kind === "blocked" ? msg("vault.save.blocked") : msg("vault.theChangeIsIn");
 /** The size line in the status: near from 85% of the limit. */
 export const vaultSize = (bytes: number) => bytes > 0 ? { bytes: String(bytes), limit: String(MAX_VAULT_BYTES), near: bytes >= NEAR_VAULT_BYTES } : undefined;
 import { appendAudit, verifyAudit, GENESIS } from "./audit";
@@ -766,9 +769,9 @@ export class VaultService {
     }
     try {
       const sequence = (BigInt(this.generation) + BigInt(1)).toString();
-      const head = await this.storage.publish(bytes, this.key!, sequence);
+      const head = await publishWithRetry(() => this.storage.publish(bytes, this.key!, sequence));
       this.generation = sequence; this.lastSaved = head.savedAt; this.dirty = false; this.snapshotSize = bytes.byteLength;
-    } catch { throw new VaultError("SAVE", msg("vault.theChangeIsIn")); }
+    } catch (error) { throw new VaultError("SAVE", saveMessage(classifySaveError(error))); }
     finally { if (bytes.byteLength) bytes.fill(0); }
     return this.status();
   }
