@@ -32,7 +32,7 @@ Built by Claude Code after the owner's first two-person staging test (batch C of
 
 ## Not verified
 
-- CI has not run on this branch (its pull request is not open yet). The Firefox lab gate, the authenticated Chromium gate and the relay gate (which now opens `#settings-grid`) have not run here.
-- The authenticated variant of the round trip (real account pages) has not run anywhere; CI's authenticated Chromium gate will be its first run.
+- **CI (11 Dec 2026): passed** in [run 48635831264](https://github.com/Adityapawar5105/rebatehq/actions/runs/48635831264) on `df83b6b` (PR #96): the Firefox lab gate, the authenticated Chromium gate (including the first run of the leave-and-return step through the real account pages) and the relay gate (which now opens `#settings-grid`).
+- The round trip was checked by hand in a real browser only in lab mode; the authenticated variant is covered by CI only, not by a person on staging.
 - Starting directly on an account page and then following a link to the vault page is an ordinary page load by design (the vault is locked on a fresh page anyway).
 - Phone-size layout of the longer Settings sidebar; native review of the two new group labels.
