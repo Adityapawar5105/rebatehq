@@ -7,17 +7,29 @@ import { VaultClient } from "./client";
 import type { Response, Scope } from "./protocol";
 
 type Handler = (event: Extract<Response, { event: string }>) => void;
-let current: { key: string; client: VaultClient } | null = null;
+let current: { key: string; client: VaultClient; unwatch: () => void } | null = null;
 const keyOf = (scope: Scope) => `${scope.userId}:${scope.tenantId}`;
+
+/**
+ * Leaving the page locks the worker (the browser may freeze the page for its back button, or end it). It is registered here, once per
+ * worker, and not by the view, so it stays in force while the view is detached on another app page.
+ */
+function lockOnPageHide(client: VaultClient) {
+  if (typeof window === "undefined") return () => undefined;
+  const leaving = () => { void client.call("lock", {}).catch(() => undefined); };
+  window.addEventListener("pagehide", leaving);
+  return () => window.removeEventListener("pagehide", leaving);
+}
+function closeCurrent() { if (!current) return; current.unwatch(); current.client.close(); current = null; }
 
 /** The running client for this person and workspace, rebound to the caller, or a new one. A client for another person, or a
  *  worker that has stopped, is closed first. */
 export function acquireVaultClient(scope: Scope, onEvent: Handler, onFailed?: () => void): VaultClient {
   const key = keyOf(scope);
-  if (current && (current.key !== key || current.client.failed)) { current.client.close(); current = null; }
+  if (current && (current.key !== key || current.client.failed)) closeCurrent();
   if (current) { current.client.rebind(onEvent, onFailed); return current.client; }
   const client = new VaultClient(scope, onEvent, onFailed);
-  current = { key, client };
+  current = { key, client, unwatch: lockOnPageHide(client) };
   return client;
 }
 

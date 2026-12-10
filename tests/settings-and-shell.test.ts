@@ -8,15 +8,17 @@ class FakeWorker {
   static all: FakeWorker[] = [];
   onmessage: ((e: { data: unknown }) => void) | null = null; onerror: ((e: { preventDefault(): void }) => void) | null = null; terminated = false;
   constructor() { FakeWorker.all.push(this); }
-  postMessage() { /* the commands never answer; only events are tested */ }
+  posted: { action: string }[] = [];
+  postMessage(message: { action: string }) { this.posted.push(message); /* the commands never answer; only events are tested */ }
   terminate() { this.terminated = true; }
 }
 const store = new Map<string, string>();
+const pageListeners: [string, () => void][] = [];
 Object.assign(globalThis, {
   Worker: FakeWorker,
   localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) },
   document: { addEventListener() {}, removeEventListener() {}, visibilityState: "visible" },
-  window: { addEventListener() {}, removeEventListener() {} },
+  window: { addEventListener(type: string, fn: () => void) { pageListeners.push([type, fn]); }, removeEventListener(type: string, fn: () => void) { const i = pageListeners.findIndex(l => l[0] === type && l[1] === fn); if (i >= 0) pageListeners.splice(i, 1); } },
 });
 
 test("the vault client outlives its view: the same worker is taken over, and events follow the newest view", async () => {
@@ -33,6 +35,11 @@ test("the vault client outlives its view: the same worker is taken over, and eve
   worker.onmessage!({ data: { event: "locking" } });
   assert.deepEqual(first, ["locking"], "a detached view receives nothing");
   assert.equal(worker.terminated, false, "the worker is kept");
+  // Leaving the page still locks the worker while the view is detached (a tab close or a back-forward freeze on another app page).
+  const lock = (w: FakeWorker) => w.posted.filter(m => m.action === "lock").length;
+  assert.equal(lock(worker), 0);
+  for (const [type, fn] of [...pageListeners]) if (type === "pagehide") fn();
+  assert.equal(lock(worker), 1, "pagehide locks the detached worker");
   // The view that returns gets the very same client and takes over its events.
   const b = acquireVaultClient(scope, e => void second.push(e.event));
   assert.equal(b, a, "the same client is handed back");
@@ -42,6 +49,7 @@ test("the vault client outlives its view: the same worker is taken over, and eve
   // Another person or workspace never inherits the unlocked worker.
   const c = acquireVaultClient({ userId: "u2", tenantId: "t1" }, () => undefined); c.ready.catch(() => undefined);
   assert.notEqual(c, a); assert.equal(worker.terminated, true, "the earlier worker was closed");
+  assert.equal(pageListeners.filter(l => l[0] === "pagehide").length, 1, "the earlier worker's page-hide lock was removed with it");
   // A worker that stopped is replaced, not reused.
   const failing = FakeWorker.all.at(-1)!; failing.onerror!({ preventDefault() {} });
   assert.equal(hasVaultClient(), false, "a stopped worker is not a running vault");
@@ -67,6 +75,8 @@ test("the vault view hands its worker on instead of closing it", () => {
   assert.match(app, /releaseVaultClient\(c\); client\.current = null;/);
   assert.doesNotMatch(app, /new VaultClient\(/);
   assert.doesNotMatch(app, /\bc\.close\(\)/, "unmounting no longer closes the worker");
+  assert.doesNotMatch(app, /pagehide/, "the page-hide lock lives with the worker (shared-client.ts), not with a view that can be detached");
+  assert.match(readFileSync("lib/vault/shared-client.ts", "utf8"), /addEventListener\("pagehide", leaving\)/);
   assert.match(app, /c\.ready\.then\(\(\) => c\.call\("status", \{\}\)\)/, "a returning view reads the worker's current state, not the first one");
   assert.match(app, /if \(s\.state === "locked"\) setMessage/, "the unlock prompt is only for a locked vault");
 });

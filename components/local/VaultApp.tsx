@@ -135,14 +135,13 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
     setSupported(/Chrome|Edg\/|Firefox\//.test(navigator.userAgent));
     let lastActivity = 0;
     const touch = () => { setLocking(false); if (Date.now() - lastActivity > 5000) { lastActivity = Date.now(); void c.call("touch", {}).catch(() => undefined); } };
-    const leaving = () => { void c.call("lock", {}).catch(() => undefined); };
     // Reading counts as activity too: the mouse wheel and scrolling (audit B-8).
-    window.addEventListener("pointerdown", touch); window.addEventListener("keydown", touch); window.addEventListener("wheel", touch, { passive: true }); window.addEventListener("scroll", touch, { passive: true, capture: true }); window.addEventListener("pagehide", leaving);
+    window.addEventListener("pointerdown", touch); window.addEventListener("keydown", touch); window.addEventListener("wheel", touch, { passive: true }); window.addEventListener("scroll", touch, { passive: true, capture: true });
     const hash = () => { const moved = MOVED[location.hash.slice(1)]; if (moved) { history.replaceState(null, "", "#" + moved); } const raw = location.hash.slice(1); setHash(raw); const match = sectionOfHash(raw); if (match) setSection(match); setError(""); };
     // A view that changes its own sub-page (an opened quote) rewrites the hash without a hashchange event.
     const subpage = () => setHash(location.hash.slice(1));
     hash(); window.addEventListener("hashchange", hash); window.addEventListener(SUBPAGE_EVENT, subpage);
-    return () => { active = false; clearTimeout(startTimer); window.removeEventListener("pointerdown", touch); window.removeEventListener("keydown", touch); window.removeEventListener("wheel", touch); window.removeEventListener("scroll", touch, { capture: true }); window.removeEventListener("pagehide", leaving); window.removeEventListener("hashchange", hash); window.removeEventListener(SUBPAGE_EVENT, subpage); releaseVaultClient(c); client.current = null; };
+    return () => { active = false; clearTimeout(startTimer); window.removeEventListener("pointerdown", touch); window.removeEventListener("keydown", touch); window.removeEventListener("wheel", touch); window.removeEventListener("scroll", touch, { capture: true }); window.removeEventListener("hashchange", hash); window.removeEventListener(SUBPAGE_EVENT, subpage); releaseVaultClient(c); client.current = null; };
   }, [scope.userId, scope.tenantId]);
   async function operation(work: () => Promise<void>) {
     setBusy(true); setError(""); setProgress(null);
