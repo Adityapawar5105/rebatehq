@@ -91,7 +91,7 @@ try{
   for(const [label,value] of Object.entries({'Customer tier':'TS4B','Product category':'Valves','Start price':'120.00','Target price':'100.00','Floor price':'80.00'}))await owner.getByLabel(label,{exact:true}).fill(value);
   await owner.getByRole('button',{name:'Save guardrails',exact:true}).click();await owner.getByRole('status').filter({hasText:'Guardrails saved.'}).waitFor();
   const seen=storageRequests.length;
-  await owner.evaluate(()=>{location.hash='#settings-team';});await owner.getByTestId('share-publish').click();await owner.getByText('Published 1 kind of data to the team.',{exact:true}).waitFor({timeout:120000});
+  await owner.evaluate(()=>{location.hash='#settings-grid';});await owner.getByTestId('share-publish').click();await owner.getByText('Published 1 kind of data to the team.',{exact:true}).waitFor({timeout:120000});
   const t0=Date.now();let after=before,now=start;while(after<=before&&Date.now()-t0<180000){await rep.waitForTimeout(3000);const text=await rep.getByTestId('shared-banner').innerText().catch(()=>'');now={book:Number((/Book prices, version (\d+)/.exec(text)||[])[1]||0),guards:Number((/Guardrails, version (\d+)/.exec(text)||[])[1]||0)};after=now.guards;}
   assert.ok(after>before,'The rep did not receive the new publish without pressing Sync');const took=Date.now()-t0;
   assert.equal(now.book,start.book,'A guardrail change published the book prices again');
@@ -193,7 +193,7 @@ try{
  // Reload must recover keys, history and verification heads from encrypted OPFS.
  await close(owner);await owner.reload();await owner.getByLabel('Vault passphrase').fill(secret);await owner.getByRole('button',{name:'Unlock vault',exact:true}).click();await owner.getByRole('button',{name:'Lock vault',exact:true}).waitFor();await open(owner);await syncAndSelect(owner,marker);assert.ok((await owner.getByTestId('relay-object').innerText()).includes(marker+'-comment'));checks.reloadEncryptedKeys=true;
  // Team sharing S3a: the Owner's grid screen shows the cost lock, previews a change, then saves and discards a draft.
- await close(owner);await owner.evaluate(()=>{location.hash='settings-team';});await owner.getByTestId('share-grid').waitFor();
+ await close(owner);await owner.evaluate(()=>{location.hash='settings-grid';});await owner.getByTestId('share-grid').waitFor();
  assert.equal(await owner.getByTestId('share-grid-lock-sales_rep-cost').count(),1,'The cost lock is missing for Sales Reps');
  await owner.getByTestId('share-grid-sales_rep-contracts').uncheck();await owner.getByTestId('share-grid-changes').filter({hasText:'will stop receiving'}).waitFor();
  await owner.getByTestId('share-grid-save').click();await owner.getByTestId('share-grid-draft').waitFor();

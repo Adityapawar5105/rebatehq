@@ -17,10 +17,14 @@ export class VaultClient {
   /** Checks the licence again now (the shell's "Check again"). */
   recheckLicence:()=>Promise<Results["licenceSet"]>;
   private requests = new Map<string, { resolve(value: unknown): void; reject(error: Error): void }>();
+  /** Where the page receives events and a worker failure. VaultApp rebinds these when it shows an already running client again. */
+  private emit: (event: Extract<Response, { event: string }>) => void;
+  private fail: (() => void) | undefined;
   constructor(scope: Scope, onEvent: (event: Extract<Response, { event: string }>) => void, onFailed?: () => void) {
+    this.emit = onEvent; this.fail = onFailed;
     this.worker = new Worker("/spike/vault-worker.js", { type: "module" });
     this.worker.onmessage = ({ data }: MessageEvent<Response>) => {
-      if ("event" in data) { onEvent(data); return; }
+      if ("event" in data) { this.emit(data); return; }
       const request = this.requests.get(data.id); if (!request) return;
       this.requests.delete(data.id);
       if ("error" in data) request.reject(new VaultClientError(data.error.code, data.error.message)); else request.resolve(data.result);
@@ -28,7 +32,7 @@ export class VaultClient {
     this.worker.onerror = event => {
       event.preventDefault(); this.failed = true;
       for (const request of this.requests.values()) request.reject(new VaultClientError("WORKER", msg("vault.client.theVaultWorkerStopped")));
-      this.requests.clear(); onFailed?.();
+      this.requests.clear(); this.fail?.();
     };
     const device=deviceId(scope);
     // Pre-pilot plan 4 (6 Dec 2026): a missed reply with nothing saved (a slow first start, a dropped connection) used to leave
@@ -37,7 +41,7 @@ export class VaultClient {
     let last=0,attempt=0;
     const refresh=async()=>{
       last=Date.now();if(this.retryTimer){clearTimeout(this.retryTimer);this.retryTimer=null;}
-      const result=await refreshLicence(scope,device);const status=await this.call('licenceSet',{...result,device});onEvent({event:'licence',status});
+      const result=await refreshLicence(scope,device);const status=await this.call('licenceSet',{...result,device});this.emit({event:'licence',status});
       if(!this.closed&&status.licence?.problem==='noReply'&&attempt<LICENCE_RETRY_S.length){this.retryTimer=setTimeout(()=>void refresh().catch(()=>undefined),LICENCE_RETRY_S[attempt++]*1000);}
       else if(status.licence?.writable)attempt=0;
       return status;
@@ -51,6 +55,10 @@ export class VaultClient {
     }
   }
   ready: Promise<Results["init"]>;
+  /** The page that shows this client now takes over its events (a client-side navigation back to the vault page). */
+  rebind(onEvent: (event: Extract<Response, { event: string }>) => void, onFailed?: () => void) { this.emit = onEvent; this.fail = onFailed; }
+  /** The page that showed this client went away without the page unloading: the worker keeps running, events are dropped until it is rebound. */
+  detach() { this.emit = () => undefined; this.fail = undefined; }
   call<K extends Action>(action: K, data: Commands[K]): Promise<Results[K]> {
     if(this.closed)return Promise.reject(new VaultClientError("CLOSED",msg("vault.client.vaultWorkerClosed2")));
     if(this.failed)return Promise.reject(new VaultClientError("WORKER",msg("vault.client.theVaultWorkerStopped")));

@@ -63,7 +63,7 @@ test("the palette matches every typed word and opens a sub-tab even when its has
 });
 
 test("every hash in the app and the browser gate resolves to its section and sub-page (23 Nov 2026)", () => {
-  const owner = { caps: ["cost", "pricing", "data", "quote", "quoteApprove", "audit", "backup", "roles"] as never, tier: "scale" as const };
+  const owner = { caps: ["cost", "pricing", "data", "quote", "quoteApprove", "audit", "backup", "roles", "collaborate"] as never, tier: "scale" as const };
   const cases: [string, string | null, string | null][] = [
     ["#home", "Home", null], ["#data-hub", "Data Hub", "data-hub-import"], ["#data-hub-fix", "Data Hub", "data-hub-fix"], ["#data-hub-cleanup", "Data Hub", "data-hub-cleanup"],
     ["#margin", "Margin", "margin-waterfall"], ["#margin-health", "Margin", "margin-health"], ["#margin-bridge", "Margin", "margin-bridge"], ["#margin-competitors", "Margin", "margin-competitors"], ["#margin-service", "Margin", "margin-service"],
@@ -72,7 +72,7 @@ test("every hash in the app and the browser gate resolves to its section and sub
     ["#rebates", "Rebates & Contracts", "rebates-customer"], ["#rebates-purchases", "Rebates & Contracts", "rebates-purchases"], ["#rebates-claims", "Rebates & Contracts", "rebates-claims"],
     ["#vendors", "Vendors", "vendors-review"], ["#vendors-ppv", "Vendors", "vendors-ppv"], ["#vendors-index", "Vendors", "vendors-index"], ["#vendors-dead", "Vendors", "vendors-dead"], ["#pricing-simulator", "Pricing", "pricing-simulator"],
     ["#reports", "Reports", "reports-review"], ["#reports-review", "Reports", "reports-review"], ["#reports-leak", "Reports", "reports-leak"], ["#reports-roi", "Reports", "reports-roi"], ["#reports-roi-runs", "Reports", "reports-roi"], ["#reports-scorecard", "Reports", "reports-scorecard"], ["#reports-audit", "Reports", "reports-audit"], ["#reports-benchmarks", "Reports", "reports-benchmarks"],
-    ["#settings", "Settings", "settings-general"], ["#settings-security", "Settings", "settings-security"], ["#settings-team", "Settings", "settings-team"],
+    ["#settings", "Settings", "settings-general"], ["#settings-currency", "Settings", "settings-currency"], ["#settings-passphrase", "Settings", "settings-passphrase"], ["#settings-backup", "Settings", "settings-backup"], ["#settings-storage", "Settings", "settings-storage"], ["#settings-offline", "Settings", "settings-offline"], ["#settings-team", "Settings", "settings-team"], ["#settings-handoff", "Settings", "settings-handoff"], ["#settings-grid", "Settings", "settings-grid"],
     ["#nowhere", null, null], ["", null, null],
   ];
   for (const [hash, section, page] of cases) {
@@ -93,7 +93,16 @@ test("the sidebar lists only pages, follows role and tier, and a one-page sectio
   assert.deepEqual(rep("Reports"), ["reports-scorecard"]);
   assert.deepEqual(sectionPages("Vendors", { caps: ["cost"] as never, tier: "starter" }), [], "Starter has no vendor pages");
   assert.deepEqual(sectionPages("Data Hub", { caps: ["data", "cost"] as never, tier: "starter" }).map(p => p.hash), ["data-hub-import", "data-hub-fix", "data-hub-cleanup", "data-hub-records"]);
-  assert.deepEqual(sectionPages("Settings", { caps: [] as never, tier: "starter" }).map(p => p.hash), ["settings-general", "settings-security", "settings-team"]);
+  // 11 Dec 2026: one card per page, three groups; a role without backup, quote or sharing rights simply has fewer pages.
+  assert.deepEqual(sectionPages("Settings", { caps: [] as never, tier: "starter" }).map(p => p.hash), ["settings-general", "settings-currency", "settings-glossary", "settings-passphrase", "settings-storage", "settings-offline", "settings-team"]);
+  assert.deepEqual(sectionPages("Settings", { caps: ["backup", "quote", "roles", "collaborate"] as never, tier: "scale" }).map(p => p.hash),
+    ["settings-general", "settings-currency", "settings-branding", "settings-glossary", "settings-passphrase", "settings-backup", "settings-storage", "settings-offline", "settings-team", "settings-handoff", "settings-grid"]);
+  // Each group opens with a page every role can see, so its label is never lost.
+  for (const caps of [[], ["backup", "quote", "roles", "collaborate"]]) {
+    const pages = sectionPages("Settings", { caps: caps as never, tier: "scale" });
+    assert.deepEqual(pages.filter(p => p.group).map(p => p.hash), ["settings-general", "settings-passphrase", "settings-team"]);
+  }
+  assert.equal(MOVED["settings-security"], "settings-backup", "the old Security link opens Backup and restore");
 });
 
 test("every heading sits on a page that exists, so an old link to it switches page first", () => {
@@ -113,7 +122,8 @@ test("UI audit S08: the simulator is a Pricing page, old links follow it, and Ve
   assert.ok(sectionPages("Pricing", owner).some(p => p.hash === "pricing-simulator"));
   assert.ok(!sectionPages("Vendors", owner).some(p => p.hash.includes("sim")));
   assert.deepEqual(sectionPages("Pricing", { caps: ["cost"] as never, tier: "scale" }).map(p => p.hash), ["pricing-rules"], "the simulator needs the pricing capability");
-  for (const [from, to] of Object.entries(MOVED)) { assert.notEqual(sectionOfHash(from), sectionOfHash(to)); assert.ok(SUBTABS.some(s => s.hash === to), `${from} moves to a page that does not exist`); }
+  // A moved link leaves its old page behind: either it opens another section, or (Settings, 11 Dec 2026) the old hash is no page any more.
+  for (const [from, to] of Object.entries(MOVED)) { assert.ok(sectionOfHash(from) !== sectionOfHash(to) || !SUBTABS.some(s => s.hash === from), `${from} is still a page`); assert.ok(SUBTABS.some(s => s.hash === to), `${from} moves to a page that does not exist`); }
   const vendors = sectionPages("Vendors", owner);
   assert.deepEqual(vendors.map(p => p.group ?? null), ["nav.group.supplierCost", null, null, "nav.group.inventory"]);
   for (const p of vendors) if (p.group) assert.ok(p.group in en);

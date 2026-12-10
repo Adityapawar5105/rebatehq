@@ -14,7 +14,7 @@ export async function AppFrame({ context, children }: { context: AppContext; chi
   const t = await serverT(), role = context.role in ROLE_KEY ? t(ROLE_KEY[context.role]) : context.role;
   // One sidebar (23 Nov 2026, A1): Home, then Settings with its three pages and the account pages this role can open.
   const nav: AccountNavItem[] = [{ href: "/home", label: t("shell.section.home"), icon: "home" }, { href: "/home#settings", label: t("shell.section.settings"), icon: "settings", children: [
-    { href: "/home#settings-general", label: t("nav.settings.general") }, { href: "/home#settings-security", label: t("nav.settings.security") }, { href: "/home#settings-team", label: t("roles.teamAndRoles") },
+    { href: "/home#settings-general", label: t("nav.settings.general") }, { href: "/home#settings-passphrase", label: t("nav.settings.security") }, { href: "/home#settings-team", label: t("roles.teamAndRoles") },
     ...accountLinks(context.role, process.env.NODE_ENV === "development" && process.env.DEV_IMPERSONATION_ENABLED === "true").map(l => ({ href: l.href, label: t(l.label) })),
   ] }];
   return <AccountShell workspace={context.tenantName} email={context.email} nav={nav}

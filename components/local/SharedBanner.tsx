@@ -20,7 +20,7 @@ export function SharedBanner({ client, packs, version }: { client: VaultClient; 
   const names = [...new Set(books.map(b => b.publisher))].join(", "), newest = books.reduce((m, b) => b.receivedAt > m ? b.receivedAt : m, books[0].receivedAt);
   const age = daysSince(state.lastSyncedAt), stale = !!state.lastSyncedAt && age > STALE_DAYS;
   return <Notice tone={stale ? "warn" : "info"} title={t("share.banner.title", { name: names })} data-testid="shared-banner"
-    actions={<a href="#settings-team">{t("share.banner.changes")}</a>}>
+    actions={<a href="#settings-grid">{t("share.banner.changes")}</a>}>
     <p>{books.map(b => t("share.banner.pack", { pack: t(`share.pack.${b.pack}` as MessageKey), version: b.version })).join(" · ")} · {t("share.banner.received", { date: fmt.date(newest) })}</p>
     <p>{t("share.banner.body")}</p>
     {stale && <p data-testid="shared-banner-stale">{t("share.banner.stale", { count: age })}</p>}

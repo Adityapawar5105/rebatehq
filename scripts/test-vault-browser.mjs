@@ -176,7 +176,7 @@ async function rebatesUi(){
  try{
   dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();
   await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic rebate owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
-  await page.locator('nav a[href="#settings"]').click();await page.locator('section[aria-labelledby="currency-heading"] select').selectOption('CAD');await page.getByRole('button',{name:'Save currency',exact:true}).click();await page.getByText('Current currency: CAD',{exact:true}).waitFor();
+  await openSub('settings-currency');await page.locator('section[aria-labelledby="currency-heading"] select').selectOption('CAD');await page.getByRole('button',{name:'Save currency',exact:true}).click();await page.getByText('Current currency: CAD',{exact:true}).waitFor();
   const customer=marker+'-RC',sku=marker+'-RP',ref=marker+'-NORTH';
   const sales=Buffer.from('line_id,product_id,customer_id,sale_date,quantity,list_amount,discount_amount,freight_amount,rebate_amount,cost_amount\n1,'+sku+','+customer+',2026-03-31,1,29500.00,0,0,350.00,10000.00\n');
   const agreement=Buffer.from('program_id,party,rate_percent,threshold_amount,period_start,period_end,calculation_mode,to_amount,eligible_skus,excluded_skus,party_type,rebate_treatment\n'+ref+','+customer+',2,0,2026-01-01,2026-03-31,retroactive,,,,customer,replace\n');
@@ -203,7 +203,7 @@ async function vendorsUi(){
  context=await browserType.launchPersistentContext(await mkdtemp(path.join(os.tmpdir(),'rebatehq-vendors-')),browserOptions);await configureContext();page=await openPage();
  try{
  dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic vendor owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
- await page.locator('nav a[href="#settings"]').click();await page.locator('section[aria-labelledby="currency-heading"] select').selectOption('CAD');await page.getByRole('button',{name:'Save currency',exact:true}).click();await page.getByText('Current currency: CAD',{exact:true}).waitFor();
+ await openSub('settings-currency');await page.locator('section[aria-labelledby="currency-heading"] select').selectOption('CAD');await page.getByRole('button',{name:'Save currency',exact:true}).click();await page.getByText('Current currency: CAD',{exact:true}).waitFor();
  const sku=marker+'-VALVE',vendor=marker+'-MILLS',unknown=marker+'-NOT-IN-ITEMS';
  const batch=async files=>{await page.locator('nav a[href="#data-hub"]').click();await review(files);await page.getByRole('button',{name:'Confirm and import locally',exact:true}).click();await page.getByRole('heading',{name:'Batch report'}).waitFor({state:'detached'});};
  await batch([
@@ -237,7 +237,7 @@ async function simUi(){
  context=await browserType.launchPersistentContext(await mkdtemp(path.join(os.tmpdir(),'rebatehq-sim-')),browserOptions);await configureContext();page=await openPage();
  try{
  dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic simulator owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
- await page.locator('nav a[href="#settings"]').click();await page.locator('section[aria-labelledby="currency-heading"] select').selectOption('CAD');await page.getByRole('button',{name:'Save currency',exact:true}).click();await page.getByText('Current currency: CAD',{exact:true}).waitFor();
+ await openSub('settings-currency');await page.locator('section[aria-labelledby="currency-heading"] select').selectOption('CAD');await page.getByRole('button',{name:'Save currency',exact:true}).click();await page.getByText('Current currency: CAD',{exact:true}).waitFor();
  const sku=marker+'-SIMVALVE',customer=marker+'-SIMCUST';
  await page.locator('nav a[href="#data-hub"]').click();await review([
   {name:'synthetic-items.csv',mimeType:'text/csv',buffer:Buffer.from('product_id,description,category,uom,current_cost,list_price\n'+sku+',Synthetic valve,Valves,EA,60.00,100.00\n')},
@@ -543,8 +543,16 @@ async function phase8Ui(){
  assert.ok((await scanned.innerText()).includes('fixed-width converter'),'The scanned-PDF message does not name the alternatives');
  assert.equal(await page.locator('#local-content > [role="alert"]').count(),0,'A scanned PDF still raised the red banner at the top of the page');
  await scanned.getByRole('button',{name:'Remove this file',exact:true}).click();await scanned.waitFor({state:'detached'});
- await openSub('settings-security');const used=page.getByTestId('storage-used');await used.waitFor();
+ await openSub('settings-storage');const used=page.getByTestId('storage-used');await used.waitFor();
  await until(async()=>!/^\d[\d,.\s]*$/.test((await used.innerText()).trim()),'Settings > Storage still shows a bare byte count',30000);
+ // 11 Dec 2026 team test: a link to another page inside the app keeps the vault unlocked (the worker outlives the vault view).
+ await page.evaluate(()=>{window.__stayed=true;});
+ if(!auth){await page.getByTestId('lab-elsewhere').click();await page.getByTestId('lab-elsewhere-page').waitFor();await page.getByTestId('lab-back').click();}
+ else{dataPlaneActive=false;await page.getByRole('link',{name:'Licence, seats and devices',exact:true}).first().click();await page.waitForURL('**/account/licence');await page.locator('a[href="/home"]').first().click();await page.waitForURL(u=>u.pathname==='/home');}
+ await page.locator('#app-sidebar').waitFor({timeout:60000});
+ assert.equal(await page.evaluate(()=>window.__stayed===true),true,'The in-app link reloaded the page');
+ assert.equal(await page.getByLabel('Vault passphrase',{exact:true}).count(),0,'Leaving the vault page and coming back asked for the passphrase again');
+ results.checks.vaultStaysUnlockedAcrossPages=true;
  let accountShell='not-signed-in';
  if(auth){
   // The account page is control plane (licence and devices), so the business-data request sensor is off for it.
@@ -578,7 +586,7 @@ async function passphraseUi(){
  assert.equal(await page.getByLabel('Vault passphrase',{exact:true}).getAttribute('type'),'text','Show passphrase did not reveal it');assert.equal(await reveal.getAttribute('aria-pressed'),'true');await reveal.click();
  assert.equal(await page.getByLabel('Vault passphrase',{exact:true}).getAttribute('type'),'password','Hide did not mask the passphrase again');
  await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic recovery owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
- await openSub('settings-security');await page.getByTestId('passphrase-card').waitFor();
+ await openSub('settings-passphrase');await page.getByTestId('passphrase-card').waitFor();
  await page.getByTestId('passphrase-current').fill(secret);await page.getByTestId('passphrase-next').fill(next);await page.getByTestId('passphrase-again').fill(next);
  await page.getByTestId('passphrase-submit').click();await page.getByRole('status').filter({hasText:'Passphrase changed'}).waitFor({timeout:60000});
  assert.equal(await page.getByTestId('passphrase-current').inputValue(),'','A passphrase stayed in the form after the change');
@@ -641,7 +649,7 @@ async function shareUi(){
  context=await browserType.launchPersistentContext(await mkdtemp(path.join(os.tmpdir(),'rebatehq-share-')),browserOptions);await configureContext();page=await openPage();
  try{
  dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic sharing owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
- await openSub('settings-team');await page.getByTestId('share-card').waitFor();
+ await openSub('settings-handoff');await page.getByTestId('share-card').waitFor();
  await page.getByTestId('share-role').selectOption('sales_rep');
  assert.ok(await page.getByTestId('share-pack-cost').isDisabled(),'Cost can be ticked for a Sales Rep');assert.ok(!await page.getByTestId('share-pack-cost').isChecked(),'Cost is ticked for a Sales Rep');
  const download=page.waitForEvent('download');await page.getByTestId('share-export').click();const file=await(await download).path();
@@ -722,12 +730,12 @@ async function offlineUi(){
  await page.waitForFunction(async()=>!!(await navigator.serviceWorker.ready)&&!!navigator.serviceWorker.controller,null,{timeout:60000});
  // Online reload: the page and the engine go through the worker once, so they are stored.
  dataPlaneActive=false;await page.reload();await ready();await unlock();await page.locator('[data-testid="line-count"][data-value="2"]').waitFor({timeout:60000});dataPlaneActive=true;
- await openSub('settings-security');await page.locator('[data-testid="offline-card"][data-state="ready"]').waitFor({timeout:60000});
+ await openSub('settings-offline');await page.locator('[data-testid="offline-card"][data-state="ready"]').waitFor({timeout:60000});
  // Offline: reload, unlock, read the same data.
  await relay.close();await context.route('**/api/licence?device=*',cut);await context.setOffline(true);dataPlaneActive=false;
  await page.reload();await ready();await unlock();await page.locator('[data-testid="line-count"][data-value="2"]').waitFor({timeout:60000});dataPlaneActive=true;
  assert.ok(await page.evaluate(()=>!navigator.onLine),'The browser was not offline');const probe=await page.evaluate(async()=>{try{await fetch('/spike/assets.json?probe=1',{cache:'no-store'});return 'reached';}catch{return 'blocked';}});assert.equal(probe,'blocked','The server was still reachable in the offline phase');
- await openSub('settings-security');await page.getByTestId('offline-card').waitFor();const grace=(await page.getByTestId('offline-card').innerText()).includes('Working offline');
+ await openSub('settings-offline');await page.getByTestId('offline-card').waitFor();const grace=(await page.getByTestId('offline-card').innerText()).includes('Working offline');
  await page.setViewportSize({width:375,height:812});await page.waitForTimeout(300);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Settings overflows a phone offline');await page.screenshot({path:'test-results/offline-'+channel+'.png',fullPage:true});await page.setViewportSize({width:1280,height:800});
  // The cache scan: every stored response, its path and whether its body carries the import marker.
  const scan=await page.evaluate(async m=>{const out=[];for(const name of await caches.keys()){const c=await caches.open(name);for(const req of await c.keys()){const res=await c.match(req);const body=new Uint8Array(await res.arrayBuffer());let text='';try{text=new TextDecoder('utf-8',{fatal:false}).decode(body);}catch{}out.push({cache:name,path:new URL(req.url).pathname,search:new URL(req.url).search,bytes:body.length,marker:text.includes(m)});}}return out;},marker);
@@ -799,7 +807,7 @@ async function reportsUi(){
  context=await browserType.launchPersistentContext(await mkdtemp(path.join(os.tmpdir(),'rebatehq-reports-')),browserOptions);await configureContext();page=await openPage();
  try{
  dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic review owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
- await page.locator('nav a[href="#settings"]').click();await page.locator('section[aria-labelledby="currency-heading"] select').selectOption('CAD');await page.getByRole('button',{name:'Save currency',exact:true}).click();await page.getByText('Current currency: CAD',{exact:true}).waitFor();
+ await openSub('settings-currency');await page.locator('section[aria-labelledby="currency-heading"] select').selectOption('CAD');await page.getByRole('button',{name:'Save currency',exact:true}).click();await page.getByText('Current currency: CAD',{exact:true}).waitFor();
  const sku=marker+'-REVIEW-P',customer=marker+'-REVIEW-C';
  await page.locator('nav a[href="#data-hub"]').click();await importFiles([
  {name:'review-items.csv',mimeType:'text/csv',buffer:Buffer.from('product_id,description,category,uom,current_cost,list_price\n'+sku+',Synthetic valve,Valves,EA,80.00,120.00\n')},
@@ -844,7 +852,7 @@ async function suppliersUi(){
  context=await browserType.launchPersistentContext(await mkdtemp(path.join(os.tmpdir(),'rebatehq-suppliers-')),browserOptions);await configureContext();page=await openPage();
  try{
  dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic supplier owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
- await page.locator('nav a[href="#settings"]').click();await page.locator('section[aria-labelledby="currency-heading"] select').selectOption('CAD');await page.getByRole('button',{name:'Save currency',exact:true}).click();await page.getByText('Current currency: CAD',{exact:true}).waitFor();
+ await openSub('settings-currency');await page.locator('section[aria-labelledby="currency-heading"] select').selectOption('CAD');await page.getByRole('button',{name:'Save currency',exact:true}).click();await page.getByText('Current currency: CAD',{exact:true}).waitFor();
  const supplier=marker+'-SUP',sku=marker+'-PURCHASE',ref=marker+'-CLAIM';
  const csv=Buffer.from('line_id,receipt_ref,supplier,product_id,receipt_date,quantity,purchase_amount,entry_kind,uom\n1,PO1,'+supplier+','+sku+',2026-03-31,1,30000.00,receipt,EA\n2,PO2,'+supplier+','+sku+',2026-03-31,1,400.00,return,EA\n3,PO3,'+supplier+','+sku+',2026-03-31,0,100.00,credit_memo,EA\n');
  await page.locator('nav a[href="#data-hub"]').click();await review([{name:'synthetic-po-receipts.csv',mimeType:'text/csv',buffer:csv}]);await page.getByRole('button',{name:'Confirm and import locally',exact:true}).click();await page.getByRole('heading',{name:'Batch report'}).waitFor({state:'detached'});
@@ -923,7 +931,7 @@ async function monitorUi(){
  try{
   dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();
   await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic monitor owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
-  await page.locator('nav a[href="#settings"]').click();await page.locator('section[aria-labelledby="currency-heading"] select').selectOption('CAD');await page.getByRole('button',{name:'Save currency',exact:true}).click();await page.getByText('Current currency: CAD',{exact:true}).waitFor();
+  await openSub('settings-currency');await page.locator('section[aria-labelledby="currency-heading"] select').selectOption('CAD');await page.getByRole('button',{name:'Save currency',exact:true}).click();await page.getByText('Current currency: CAD',{exact:true}).waitFor();
   const today=new Date().toISOString().slice(0,10),before=new Date(Date.now()-100*86400000).toISOString().slice(0,10),sku=marker+'-MON',customer=marker+'-CUSTOMER';
   const items=Buffer.from('product_id,category,current_cost,list_price\n'+[[sku,'Parts','50.00','100.00'],[sku+'-A','Parts','60.00','120.00'],[sku+'-B','Parts','60.00','110.00'],[sku+'-C','Parts','60.00','110.00']].map(r=>r.join(',')).join('\n')+'\n');
   const values=[[1,sku,customer,before,1,'100.00','0','0','0','50.00','OLD-1'],[2,sku,customer,before,1,'100.00','0','0','0','50.00','OLD-2'],[3,sku,customer,before,1,'100.00','0','0','0','50.00','OLD-3'],[4,sku,customer,today,1,'100.00','10.00','20.00','0','90.00','NEW'],[5,sku+'-A',customer,today,1,'120.00','0','0','0','60.00','NEW'],[6,sku+'-B',customer,today,1,'110.00','0','0','0','60.00','NEW'],[7,sku+'-C',customer,today,1,'110.00','0','0','0','60.00','NEW']];
@@ -1077,7 +1085,7 @@ try {
   await page.getByRole("button", { name: "Confirm and import locally" }).click();
   await page.locator('[data-testid="line-count"][data-value="100016"]').waitFor({ timeout: 120000 });
   results.checks.multiFormatImport = { files: marked.map(f => f.name), lines: 16 };
-  await openSub("settings-security"); await page.getByRole("button", { name: "Request persistent storage" }).click();
+  await openSub("settings-storage"); await page.getByRole("button", { name: "Request persistent storage" }).click();
   await page.getByRole("status").filter({ hasText: /Storage status refreshed/ }).waitFor(); results.checks.storage = await worker("storage");
   if(channel === "firefox")assert.equal(results.checks.storage.persistent,true,"Granted persistent-storage permission did not take effect");
   results.checks.cipherOnly = await worker("cipherOnly");
@@ -1226,7 +1234,7 @@ try {
     'pricing-sales.csv':header+'9000001,'+priceSku+',E-CUSTOMER,2025-03-01,1,100.00,10.00,1.00,0.00,66.00\n'
   };const pricePaths=[];for(const [name,body]of Object.entries(files4E)){const file=path.resolve('test-results',name);await writeFile(file,body);pricePaths.push(file);}
   const oldCount=BigInt(await page.getByTestId('line-count').getAttribute('data-value'));await importFiles(pricePaths,String(oldCount+BigInt(1)));
-  await openSub('settings-security');
+  await openSub('settings-backup');
   await page.evaluate(()=>{window.showDirectoryPicker=async()=>await(await navigator.storage.getDirectory()).getDirectoryHandle('privacy-backup-seam',{create:true});});
   await page.getByRole('button',{name:'Choose backup folder',exact:true}).click();await page.getByRole('status').filter({hasText:'Encrypted folder backup written.'}).waitFor();
   await page.getByRole('link',{name:'Pricing',exact:true}).click();await page.getByLabel('Pricing Owner name',{exact:true}).fill('Synthetic Pricing Owner');
@@ -1245,11 +1253,11 @@ try {
   await page.getByRole('status').filter({hasText:/unverified until tested on a real import/}).waitFor();assert.equal(outputs.length,2,'Missing ERP export or change log');
   for(const d of outputs){const bytes=await readFile(await d.path());assert.ok(bytes.includes(Buffer.from('104.50')),'Export omitted approved cents');}
   page.off('download',capture);
-  await openSub('settings-security');const encrypted=page.waitForEvent('download');await page.getByRole('button',{name:'Download encrypted backup',exact:true}).click();const enc=await encrypted;assert.ok((await readFile(await enc.path())).subarray(0,8).toString()==='MDVAULT1','Backup export is not encrypted');
-  if(!auth){await page.getByRole('button',{name:'Use licensed capacity',exact:true}).click();await page.getByRole('status').filter({hasText:'Licensed capacity applied'}).waitFor();results.checks.licensedCapacityUpgrade=true;}
+  await openSub('settings-backup');const encrypted=page.waitForEvent('download');await page.getByRole('button',{name:'Download encrypted backup',exact:true}).click();const enc=await encrypted;assert.ok((await readFile(await enc.path())).subarray(0,8).toString()==='MDVAULT1','Backup export is not encrypted');
+  if(!auth){await openSub('settings-storage');await page.getByRole('button',{name:'Use licensed capacity',exact:true}).click();await page.getByRole('status').filter({hasText:'Licensed capacity applied'}).waitFor();results.checks.licensedCapacityUpgrade=true;}
   // 10 Dec 2026 team test: Settings can restore a backup into the unlocked vault, behind a safety copy, the backup's passphrase and a typed word.
   {
-    await openSub('settings-security');const replace=page.getByTestId('backup-replace');await replace.waitFor();
+    await openSub('settings-backup');const replace=page.getByTestId('backup-replace');await replace.waitFor();
     const linesBefore=await page.getByTestId('line-count').getAttribute('data-value');
     assert.ok(await replace.getByTestId('backup-replace-go').isDisabled(),'Restore is offered before the safety copy, file, passphrase and word');
     await replace.getByTestId('backup-replace-file').setInputFiles(await enc.path());
@@ -1409,7 +1417,7 @@ try {
   // Phase 11 (21 Nov 2026): on the quote just submitted, the Owner sets the quote branding, downloads the customer PDF
   // (prices only), revises it into a new version, sets that version's validity date, copies it, and exports a price list.
   const quoteNumber=/Q-\d{4}-\d{4}/.exec(await page.locator('#quote-heading').innerText())?.[0];assert.ok(quoteNumber,'The open quote shows no number');
-  await page.getByRole('link',{name:'Settings',exact:true}).click();await page.locator('[data-testid="quote-branding"][data-loaded="yes"]').waitFor();
+  await page.getByRole('link',{name:'Settings',exact:true}).click();await openSub('settings-branding');await page.locator('[data-testid="quote-branding"][data-loaded="yes"]').waitFor();
   await page.getByTestId('branding-company').fill('Gate Supply Co');await page.getByTestId('branding-terms').fill('Net 30 gate terms');
   await page.getByTestId('branding-save').click();await page.getByRole('status').filter({hasText:'Document branding saved.'}).waitFor();
   await page.getByRole('link',{name:'Quotes',exact:true}).click();await page.getByTestId('quotes-tab-history').click();
@@ -1441,7 +1449,7 @@ try {
     await setPref('theme',theme);
     for(const size of [{width:1366,height:768},{width:375,height:812}]){
       await page.setViewportSize(size);
-      for(const hash of ['#home','#data-hub','#margin','#margin-health','#margin-bridge','#pricing','#pricing-planner','#pricing-versions','#pricing-exceptions','#pricing-expiry','#quotes','#rebates','#vendors','#vendors-ppv','#vendors-dead','#pricing-simulator','#reports','#reports-leak','#reports-audit','#reports-benchmarks','#settings','#data-hub-fix','#data-hub-cleanup','#data-hub-records','#settings-security','#settings-team']){
+      for(const hash of ['#home','#data-hub','#margin','#margin-health','#margin-bridge','#pricing','#pricing-planner','#pricing-versions','#pricing-exceptions','#pricing-expiry','#quotes','#rebates','#vendors','#vendors-ppv','#vendors-dead','#pricing-simulator','#reports','#reports-leak','#reports-audit','#reports-benchmarks','#settings','#data-hub-fix','#data-hub-cleanup','#data-hub-records','#settings-security','#settings-passphrase','#settings-storage','#settings-handoff','#settings-grid','#settings-team']){
         await page.evaluate(h=>{location.hash=h;},hash);await page.waitForTimeout(300);await page.waitForFunction(()=>!document.querySelector('main [aria-busy="true"]'),null,{timeout:60000});if(hash==='#pricing-versions'&&theme==='dark'&&size.width===375)await opsShot('versions-dark-mobile');
         if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1))overflowed.push(`${hash} ${theme} ${size.width}px`);
       }
@@ -1575,7 +1583,7 @@ try {
     const device=await page.evaluate(()=>{const key=Object.keys(localStorage).find(k=>k.startsWith('rebatehq-device-v1:'));return localStorage.getItem(key);});assert.ok(device);
     const revoked=await context.request.post(base+'/api/licence/devices',{data:{id:device,status:'revoked'}});assert.equal(revoked.status(),200);
     await page.reload();await ready();await page.getByTestId('licence-status').filter({hasText:'Read-only'}).waitFor();await unlock();
-    await openSub('settings-security');const backup=page.waitForEvent('download');await page.getByRole('button',{name:'Download encrypted backup',exact:true}).click();assert.ok((await readFile(await(await backup).path())).subarray(0,8).toString()==='MDVAULT1');
+    await openSub('settings-backup');const backup=page.waitForEvent('download');await page.getByRole('button',{name:'Download encrypted backup',exact:true}).click();assert.ok((await readFile(await(await backup).path())).subarray(0,8).toString()==='MDVAULT1');
     results.checks.revokedReadOnlyRecovery=true;
   }
   await page.setViewportSize({ width: 390, height: 844 });

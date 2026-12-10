@@ -29,7 +29,7 @@ export function RecoveryCheck({ client, version }: { client: VaultClient; versio
   const [missing, setMissing] = useState(false);
   useEffect(() => { let on = true; void client.call("backupStatus", {}).then(b => { if (on) setMissing(!b.last); }).catch(() => undefined); return () => { on = false; }; }, [client, version]);
   if (!missing) return null;
-  return <Notice tone="warn" data-testid="recovery-check" actions={<ButtonLink size="sm" variant="primary" icon="download" href="#settings-security">{t("recover.action")}</ButtonLink>}>
+  return <Notice tone="warn" data-testid="recovery-check" actions={<ButtonLink size="sm" variant="primary" icon="download" href="#settings-backup">{t("recover.action")}</ButtonLink>}>
     <strong>{t("recover.title")}</strong> {t("recover.body")}
   </Notice>;
 }

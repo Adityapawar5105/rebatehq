@@ -84,19 +84,21 @@ export const SUBTABS: readonly SubTab[] = [
   { id: "scorecard", section: "Reports", label: "cadence.scoreTab", hash: "reports-scorecard", show: has("quote"), testId: "reports-tab-scorecard" },
   { id: "audit", section: "Reports", label: "nav.reports.audit", hash: "reports-audit", show: has("audit"), testId: "reports-tab-audit" },
   { id: "bench", section: "Reports", label: "nav.reports.bench", hash: "reports-benchmarks", show: all(has("cost"), notStarter), testId: "reports-tab-bench" },
-  // Settings: three pages (23 Nov 2026, D2); the account pages follow them in the sidebar (A1)
-  { id: "settings-general", section: "Settings", label: "nav.settings.general", hash: "settings-general" },
-  { id: "settings-security", section: "Settings", label: "nav.settings.security", hash: "settings-security" },
-  { id: "settings-team", section: "Settings", label: "roles.teamAndRoles", hash: "settings-team" },
-  { id: "prefs", section: "Settings", label: "shell.prefs.heading", anchor: "prefs-heading", page: "settings-general" },
-  { id: "currency", section: "Settings", label: "fx.workspace", anchor: "currency-heading", page: "settings-general" },
-  { id: "backup", section: "Settings", label: "backup.encryptedBackupAndRestore", anchor: "backup-heading", page: "settings-security", show: has("backup") },
-  { id: "storage", section: "Settings", label: "shell.storage.heading", anchor: "storage-heading", page: "settings-security" },
-  { id: "offline", section: "Settings", label: "offline.heading", anchor: "offline-heading", page: "settings-security" },
-  { id: "roles", section: "Settings", label: "roles.teamAndRoles", anchor: "roles-heading", page: "settings-team" },
+  // Settings (11 Dec 2026): one card per page, in three groups, after the team test found three long stacked pages too cluttered.
+  // The first page of General and of Team keep their old hashes, and #settings-security now opens Backup (see MOVED). The account
+  // pages follow in the sidebar (A1). A group's label is drawn above its first page, so a group starts with a page every role sees.
+  { id: "settings-general", section: "Settings", label: "shell.prefs.heading", hash: "settings-general", group: "nav.settings.general" },
+  { id: "settings-currency", section: "Settings", label: "fx.workspace", hash: "settings-currency" },
+  { id: "settings-branding", section: "Settings", label: "qdoc.brandingTitle", hash: "settings-branding", show: all(has("quote"), notStarter) },
+  { id: "settings-glossary", section: "Settings", label: "glossary.heading", hash: "settings-glossary" },
+  { id: "settings-passphrase", section: "Settings", label: "passphrase.heading", hash: "settings-passphrase", group: "nav.settings.security" },
+  { id: "settings-backup", section: "Settings", label: "backup.encryptedBackupAndRestore", hash: "settings-backup", show: has("backup") },
+  { id: "settings-storage", section: "Settings", label: "shell.storage.heading", hash: "settings-storage" },
+  { id: "settings-offline", section: "Settings", label: "offline.heading", hash: "settings-offline" },
+  { id: "settings-team", section: "Settings", label: "roles.teamAndRoles", hash: "settings-team", group: "nav.group.team" },
   // Team sharing S1: the encrypted hand-off file (Professional and Scale; the worker checks the tier and role)
-  { id: "share", section: "Settings", label: "share.heading", anchor: "share-heading", page: "settings-team", show: notStarter },
-  { id: "share-grid", section: "Settings", label: "share.grid.heading", anchor: "share-grid-heading", page: "settings-team", show: c => notStarter(c) && c.caps.includes("roles") },
+  { id: "settings-handoff", section: "Settings", label: "share.heading", hash: "settings-handoff", show: notStarter },
+  { id: "settings-grid", section: "Settings", label: "share.grid.heading", hash: "settings-grid", show: c => notStarter(c) && c.caps.includes("roles") && c.caps.includes("collaborate") },
 ];
 
 /** Palette search: every word typed must appear in the item's text, so "purchase receipts" and "pricing grid" both match. */
@@ -125,8 +127,8 @@ export function primarySection(caps: readonly Cap[]): Section | null {
   return null;
 }
 
-/** Pages that moved to another section (UI audit S08, 4 Dec 2026): an old link or bookmark opens the new place. */
-export const MOVED: Readonly<Record<string, string>> = { "vendors-sim": "pricing-simulator" };
+/** Pages that moved (UI audit S08, 4 Dec 2026; Settings, 11 Dec 2026): an old link or bookmark opens the new place. */
+export const MOVED: Readonly<Record<string, string>> = { "vendors-sim": "pricing-simulator", "settings-security": "settings-backup" };
 /** The section a hash belongs to ("quotes-open-12" is Quotes, "data-hub" is Data Hub), or null for an unknown hash. */
 export function sectionOfHash(raw: string): Section | null {
   const value = raw.replace(/^#/, "");

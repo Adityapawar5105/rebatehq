@@ -9,6 +9,7 @@ import { Icon, type IconName } from "@/components/ui/Icon";
 import { SideNav } from "@/components/local/SideNav";
 import { useDrawer } from "@/components/local/drawer";
 import { Button } from "@/components/ui/ui";
+import { AppLink } from "@/components/ui/AppLink";
 import { clearOfflineCopy } from "@/components/local/OfflineMode";
 import sh from "@/components/local/shell.module.css";
 import vault from "@/components/local/vault.module.css";
@@ -22,7 +23,7 @@ export function AccountShell({ text, nav, workspace, email, tools, footer, child
   return <div className={`${vault.shell} ${sh.frame}`} data-nav="open" data-drawer={drawer ? "open" : "closed"}>
     <aside className={sh.sidebar} id="account-sidebar" aria-label={text.sidebar} {...menu.drawerProps}>
       {drawer && menu.phone && <button type="button" ref={menu.closeRef} className={sh.drawerClose} aria-label={text.closeMenu} onClick={menu.close}><Icon name="close"/></button>}
-      <a href="/home" className={sh.brand}><span className={sh.mark} aria-hidden="true">{text.brandMark}</span><span className={sh.label}>{text.brand}</span></a>
+      <AppLink href="/home" className={sh.brand}><span className={sh.mark} aria-hidden="true">{text.brandMark}</span><span className={sh.label}>{text.brand}</span></AppLink>
       <SideNav label={text.mainNav} items={items} onNavigate={() => { if (drawer) menu.close(); }}/>
       <div className={sh.sideFoot}>
         <div className={sh.workspace}><strong translate="no">{workspace}</strong><span translate="no">{email}</span></div>
