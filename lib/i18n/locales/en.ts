@@ -2785,7 +2785,7 @@ const palette = {
 
 const account = {
   "page.login.signInToYour": "Sign in to your workspace",
-  "page.login.useAVerifiedEmail": "Use a verified email address. A new company creates its own workspace after signing in; to join an existing one, use the address you were invited with.",
+  "page.login.useAVerifiedEmail": "Enter the work email you signed up with. We email you a link that signs you in, so there is no password to remember.",
   "page.setup.verifiedAccountNoWorkspace": "Verified account · no workspace access",
   "page.setup.createANewWorkspace": "Create a new workspace",
   "page.setup.youAreNotA": "You are not a member of an existing workspace. Create a new company workspace, or sign in using the email address that received your invitation.",
@@ -2916,6 +2916,13 @@ const account = {
   "login.help": "Trouble signing in? Write to",
   "login.sending": "Sending…",
   "login.emailMeASign": "Email me a sign-in link",
+  "login.tabsLabel": "Sign in or create an account",
+  "login.tabSignIn": "Sign in",
+  "login.tabCreate": "Create account",
+  "login.createTitle": "Create your RebateHQ account",
+  "login.createIntro": "Enter your work email. We email a link to confirm it, then you set up your company's workspace. To join a colleague's workspace, use the email address they invited instead.",
+  "login.emailMeCreate": "Email me a link to create my account",
+  "login.sentToCreate": "We sent a link to {email}. Open it in this browser to confirm your email and set up your workspace: each link works once and expires after a short time.",
   "switcher.workspace": "Workspace",
   "users.roleCouldNotBe2": "Role could not be changed.",
   "users.roleUpdatedFor": "Role updated for {email}.",
