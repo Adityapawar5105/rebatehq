@@ -30,7 +30,7 @@ Built by Claude Code after the owner's first two-person staging test (batch B of
 
 ## Not verified
 
-- CI has not run (the pull request is not open yet). The Firefox lab gate, the authenticated Chromium gate and the relay gate have not run on this branch.
+- **CI (11 Dec 2026): passed** in [run 48631731624](https://github.com/Adityapawar5105/rebatehq/actions/runs/48631731624) on `44e7851` (PR #95), including the Firefox lab gate, the authenticated Chromium gate and the relay gate. The first run failed in the invitation gate (`scripts/test-invite-browser.mjs` selected the old role value); the gate now picks Sales Rep and checks the access help line.
 - The invitation flow end to end (account page, email, accepting, the suggestion appearing in People) and a restore of a backup from another device on staging.
 - A backup from an older schema version restored through Settings (the first-setup path migrates the same way).
 - Native review of the new es and fr wording.
