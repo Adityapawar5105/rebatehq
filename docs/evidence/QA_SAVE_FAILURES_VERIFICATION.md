@@ -48,7 +48,7 @@ limit. This does not explain a small vault in QA's Harbor journey, so it is one 
 
 ## Not verified
 
-- CI has not run on this change; record its number here when it passes.
+- CI: all five checks passed in [CI run 48516303678](https://github.com/Adityapawar5105/rebatehq/actions/runs/48516303678) (10 December 2026) and the change merged as PR #91.
 - The new messages were not seen in a browser. The existing gate's injected quota failure should now show the
   "quota" message; that run is CI's.
 - The cause of the QA failure. If it comes back, the message now says which of quota, busy or blocked it was, which is
