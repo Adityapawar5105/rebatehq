@@ -8,7 +8,7 @@ import type { Results } from "@/lib/vault/protocol";
 import type { Grid } from "@/lib/relay/protocol";
 import { ALL_PACKS, COST_PACKS, RECOMMENDED, VAULT_ROLES, costRole, packsFor, publisherRole, type AnyPack, type RoleId } from "@/lib/sharing/catalog";
 import { ROLE_LABEL } from "@/lib/roles/access";
-import { Button, Card, Field, Notice } from "@/components/ui/ui";
+import { Button, ButtonLink, Card, Field, Notice } from "@/components/ui/ui";
 import { msg, say, t, type MessageKey } from "@/lib/i18n";
 import styles from "./vault.module.css";
 
@@ -41,7 +41,7 @@ export function ShareGrid({ client, busy, operation }: { client: VaultClient; bu
   return <Card headingId="share-grid-heading" title={t("share.grid.heading")} description={t("share.grid.body")} data-testid="share-grid">
     <p role="status">{say(note)}</p>
     {!state.canSign && <Notice tone="info">{t("share.grid.readOnly")}</Notice>}
-    {state.draft && (state.stale ? <Notice tone="bad" data-testid="share-grid-stale">{t("share.grid.stale")}</Notice> : <Notice tone="warn" data-testid="share-grid-draft">{t("share.grid.draftPending")}</Notice>)}
+    {state.draft && (state.stale ? <Notice tone="bad" data-testid="share-grid-stale">{t("share.grid.stale")}</Notice> : <Notice tone="warn" data-testid="share-grid-draft" actions={<ButtonLink href="#inbox-sharing" size="sm" variant="primary">{t("people.publishKeys")}</ButtonLink>}>{t("share.grid.draftPending")}</Notice>)}
     {state.canSign && <p><span className={styles.muted}>{t("share.grid.presets")}: </span>
       <Button size="sm" disabled={!edit} onClick={() => preset("recommended")}>{t("share.grid.recommended")}</Button>{" "}
       <Button size="sm" disabled={!edit} onClick={() => preset("open")}>{t("share.grid.open")}</Button>{" "}

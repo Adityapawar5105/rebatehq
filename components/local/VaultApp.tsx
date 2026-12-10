@@ -197,7 +197,8 @@ export function VaultApp({ scope, email, workspace, lab = false, relayEnabled = 
     {/* Until the vault is unlocked only the unlock card shows: no navigation, search or business screens (16 Nov 2026). */}
     {!locked && <aside className={sh.sidebar} id="app-sidebar" aria-label={t("shell.sidebar")} {...nav.drawerProps}>
       {drawer && nav.phone && <button type="button" ref={nav.closeRef} className={sh.drawerClose} aria-label={t("shell.closeMenu")} onClick={nav.close}><Icon name="close"/></button>}
-      <a href="/home" className={sh.brand}><span className={sh.mark} aria-hidden="true">{t("shell.brandMark")}</span><span className={sh.label}>{t("app.name")}</span></a>
+      {/* A full-page link to /home reloaded the app, which wipes the vault key from memory and locks it. The logo stays in the app like every sidebar link. */}
+      <a href="#home" className={sh.brand} data-testid="brand-home" onClick={() => navigate("#home")}><span className={sh.mark} aria-hidden="true">{t("shell.brandMark")}</span><span className={sh.label}>{t("app.name")}</span></a>
       <SideNav label={t("shell.mainNav")} items={sideItems} collapsed={collapsed} onNavigate={navigate}/>
       <div className={sh.sideFoot}>
         <div className={sh.workspace}><strong translate="no">{workspace}</strong><span translate="no">{email}</span></div>

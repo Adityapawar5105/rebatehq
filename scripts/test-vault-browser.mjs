@@ -533,6 +533,10 @@ async function phase8Ui(){
  context=await browserType.launchPersistentContext(await mkdtemp(path.join(os.tmpdir(),'rebatehq-phase8-')),browserOptions);await configureContext();page=await openPage();
  try{
  dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic phase 8 owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).first().waitFor({timeout:120000});dataPlaneActive=true;
+ // 8 Dec 2026 team test: the logo used to be a full-page link to /home, which reloaded the app and locked the vault.
+ await page.locator('nav a[href="#data-hub"]').click();await page.getByTestId('brand-home').click();
+ assert.equal(await page.evaluate(()=>location.hash),'#home','The logo did not open Home inside the app');
+ assert.equal(await page.locator('#app-sidebar').count(),1,'The logo locked the vault');
  await page.locator('nav a[href="#data-hub"]').click();
  await page.getByTestId('studio-files').setInputFiles([{name:'scanned-report.pdf',mimeType:'application/pdf',buffer:Buffer.from(scannedPdf())}]);
  const scanned=page.getByTestId('scanned-pdf');await scanned.filter({hasText:'scanned-report.pdf is a scanned PDF'}).waitFor({timeout:60000});
@@ -556,7 +560,7 @@ async function phase8Ui(){
   await page.setViewportSize({width:1280,height:900});
   assert.equal(wide,'','The account page overflows a 375px phone screen');accountShell='vault-frame';
  }
- results.checks.phase8Ui={scannedPdfBesideDropZone:true,noTopBanner:true,storageSizes:true,accountShell};
+ results.checks.phase8Ui={logoStaysUnlocked:true,scannedPdfBesideDropZone:true,noTopBanner:true,storageSizes:true,accountShell};
  }catch(error){console.error('Phase 8 UI diagnostics:',JSON.stringify(await diagnose()));throw error;}finally{await context.close();context=savedContext;page=savedPage;dataPlaneActive=active;}
 }
 // Recovery (audit B-3, 20 Nov 2026), in a fresh vault: change the passphrase, then the old one opens nothing and the new
