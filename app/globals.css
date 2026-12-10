@@ -60,5 +60,6 @@ input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:3px s
 
 /* Sign-in: the sent state and its actions in one column (UI audit I04); 16 px inputs on phones so the page does not zoom. */
 .login-sent{display:grid;gap:var(--space-3)}.login-sent h2{margin:0;font-size:var(--fs-xl);color:var(--heading)}.login-sent h2:focus{outline:none}.login-sent h2:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.app-card .login-tabs{margin-top:var(--space-5)}
 .login-actions{display:flex;flex-wrap:wrap;gap:var(--space-2)}button.ghost{background:none;border-color:transparent;color:var(--link)}
 @media(max-width:600px){.input{font-size:16px}}
