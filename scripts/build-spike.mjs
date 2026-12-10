@@ -3,10 +3,14 @@ import {createRequire} from "node:module";
 import {mkdir,copyFile,writeFile,readFile,rm} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import path from "node:path";
+import {licenceKeyForWorker} from "./lab-env.mjs";
 const require=createRequire(import.meta.url);
 const root=path.resolve(import.meta.dirname,"..");
 const dist=path.dirname(require.resolve("@duckdb/duckdb-wasm"));
 const output=path.join(root,"public","spike");
+// QA 10 Dec 2026 (RHQ-01): the key can live in .env.local, which a package script does not see; see scripts/lab-env.mjs.
+const licence=licenceKeyForWorker(root);
+
 await mkdir(output,{recursive:true});
 const names=["duckdb-mvp.wasm","duckdb-eh.wasm","duckdb-coi.wasm","duckdb-browser-mvp.worker.js","duckdb-browser-eh.worker.js","duckdb-browser-coi.worker.js","duckdb-browser-coi.pthread.worker.js"];
 const files={};
@@ -30,7 +34,8 @@ for(const name of Object.keys(files))pins[name]={integrity:"sha256-"+Buffer.from
 await rm(path.join(output,"chunks"),{recursive:true,force:true});
 for(const [entry,out] of [["lib/vault/worker.ts","vault-worker.js"]]){ // the spike lab worker went with the lab (13.4)
  const split=out==="vault-worker.js";
- await build({entryPoints:split?{"vault-worker":path.join(root,entry)}:[path.join(root,entry)],...(split?{outdir:output,splitting:true,entryNames:"[name]",chunkNames:"chunks/[name]-[hash]"}:{outfile:path.join(output,out)}),bundle:true,format:"esm",platform:"browser",target:"es2022",minify:true,legalComments:"eof",banner:{js:silence},define:{__DUCKDB_ASSET_PINS__:JSON.stringify(pins),"process.env.NODE_ENV":'"production"',"process.env.NEXT_PUBLIC_LICENCE_VERIFY_KEY":JSON.stringify(process.env.NEXT_PUBLIC_LICENCE_VERIFY_KEY||"")}});
+ await build({entryPoints:split?{"vault-worker":path.join(root,entry)}:[path.join(root,entry)],...(split?{outdir:output,splitting:true,entryNames:"[name]",chunkNames:"chunks/[name]-[hash]"}:{outfile:path.join(output,out)}),bundle:true,format:"esm",platform:"browser",target:"es2022",minify:true,legalComments:"eof",banner:{js:silence},define:{__DUCKDB_ASSET_PINS__:JSON.stringify(pins),"process.env.NODE_ENV":'"production"',"process.env.NEXT_PUBLIC_LICENCE_VERIFY_KEY":JSON.stringify(licence.key)}});
 }
 await writeFile(path.join(output,"assets.json"),JSON.stringify({duckdbWasm:"1.32.0",files,pins},null,2)+"\n");
+console.log("Licence verification key for the worker: "+(licence.key?"from "+licence.source:"not set")+".");
 console.log("Built local workers with embedded integrity pins for seven DuckDB assets, the RAM wrapper and the Parquet extension (no CDN).");

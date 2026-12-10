@@ -77,8 +77,8 @@ Same fixtures and method, `main` plus this change, `scripts/test-capacity-bounda
 
 ## Not verified
 
-- CI has not run on this change; record its number here when it passes. The browser vault gate in Chromium and
-  Firefox has not been run locally.
+- CI: all five checks passed in [CI run 48499626525](https://github.com/Adityapawar5105/rebatehq/actions/runs/48499626525) (10 December 2026) and the change merged as PR #89. That run included the
+  Chromium and Firefox vault gates, which were not run locally.
 - Only Chrome was used. Starter, and the SKU (item master) boundaries, were not re-run here: that code path is
   unchanged. QA's own matrix reports 24 of 24 on its copy of the patch.
 - One file shape: unique line IDs, 100 products, 200 customers, five lines to an invoice. Not run: an
