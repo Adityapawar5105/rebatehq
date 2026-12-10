@@ -39,7 +39,7 @@ test, not a rendered Starter session.
 
 ## Not verified
 
-- CI has not run on this change; record its number here when it passes.
+- CI: all five checks passed in [CI run 48508131089](https://github.com/Adityapawar5105/rebatehq/actions/runs/48508131089) (10 December 2026) and the change merged as PR #90.
 - The two notices were not seen on screen in a Starter vault, in any language.
 - The `.env.local` case was run on Windows with Node 26 and `util.parseEnv`. The repository pins Node 24, which has
   the same function.
