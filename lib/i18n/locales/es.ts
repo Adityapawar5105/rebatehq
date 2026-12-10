@@ -2748,6 +2748,7 @@ export const es: Catalog = {
   "vault.worker.sharingCancelledSyncTo": "Uso compartido cancelado. Sincronice para comprobar si llegó un elemento pendiente; se conserva su guardado cifrado.",
   "vault.worker.importCancelledNoRows": "Importación cancelada. No se confirmó ninguna fila.",
   "vault.worker.theLocalOperationFailed": "La operación local falló. No se registró ningún valor de origen. Mantenga esta pestaña abierta si hay un guardado pendiente.",
+  "vault.worker.outOfMemory": "El motor local se quedó sin memoria en este paso, así que no se guardó nada. Cierre otras pestañas e inténtelo de nuevo con menos filas: en Vista previa y corrección, elija un rango de fechas para el archivo de ventas, o importe los archivos de uno en uno.",
   "vault.backup.backupSettingsUnavailable": "Configuración de copia de seguridad no disponible.",
   "vault.backup.backupCouldNotBe": "No se pudo escribir la copia de seguridad. Vuelva a seleccionar la carpeta y reintente; se conservan la bóveda y la copia anterior.",
   "vault.storage.aSignedInWorkspace": "Se necesita un espacio de trabajo con sesión iniciada.",

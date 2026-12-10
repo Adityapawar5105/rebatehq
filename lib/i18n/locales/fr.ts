@@ -2748,6 +2748,7 @@ export const fr: Catalog = {
   "vault.worker.sharingCancelledSyncTo": "Partage annulé. Synchronisez pour vérifier si un élément en attente est arrivé ; votre enregistrement chiffré est conservé.",
   "vault.worker.importCancelledNoRows": "Importation annulée. Aucune ligne n'a été validée.",
   "vault.worker.theLocalOperationFailed": "L'opération locale a échoué. Aucune valeur source n'a été journalisée. Gardez cet onglet ouvert si un enregistrement est en attente.",
+  "vault.worker.outOfMemory": "Le moteur local a manqué de mémoire à cette étape, donc rien n’a été enregistré. Fermez les autres onglets et réessayez avec moins de lignes : dans Aperçu et correction, choisissez une plage de dates pour le fichier de ventes, ou importez les fichiers un par un.",
   "vault.backup.backupSettingsUnavailable": "Paramètres de sauvegarde indisponibles.",
   "vault.backup.backupCouldNotBe": "La sauvegarde n'a pas pu être écrite. Sélectionnez de nouveau le dossier et réessayez ; le coffre-fort et la sauvegarde précédente sont conservés.",
   "vault.storage.aSignedInWorkspace": "Un espace de travail connecté est requis.",

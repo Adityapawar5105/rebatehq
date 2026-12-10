@@ -10,7 +10,7 @@ import { plainText } from "../lib/i18n/core";
 // Mapping problems are message references (chunk 7U); compare their English text.
 const mappingProblems = (...a: Parameters<typeof problemRefs>) => problemRefs(...a).map(plainText);
 import { Studio } from "../lib/studio/studio";
-import { createStage, fillItemCost, joinHeaders, markUnjoined, resetStage, spreadFreight, validate, type StagedFile } from "../lib/studio/load";
+import { commitSql, createStage, fillItemCost, joinHeaders, markUnjoined, resetStage, retainRejectedSales, salesInsertRanges, spreadFreight, validate, type StagedFile } from "../lib/studio/load";
 import { sheetGrid, MAX_SHEET_ROWS } from "../lib/studio/sheets";
 import { sampleSheet, streamSheet, unescapeXml } from "../lib/studio/xlsxstream";
 import { schemaSql, tablesFor } from "../lib/vault/schema";
@@ -138,6 +138,38 @@ test("6A: duplicate rules are unchanged by the repeat pre-filter that keeps 1M-r
   assert.deepEqual(q(c, "SELECT err FROM ty_price_list ORDER BY src_row").map(r => r.err), [null, "duplicate_row", null]);
   assert.equal(q(c, "SELECT count(*)::VARCHAR AS n FROM duckdb_tables() WHERE table_name='studio_repeats'")[0].n, "0", "the helper table is dropped");
   await resetStage(engine);
+});
+
+test("direct sales validation retains rejected source cells and commits across distant row ranges", async () => {
+  const c = await duckdbConnection();
+  try {
+    for (const table of [...tablesFor(8)].reverse()) c.query(`DROP TABLE IF EXISTS ${table}`);
+    c.query(schemaSql(8));
+    const engine = { conn: c } as unknown as Engine;
+    const scan = (values: string) => `SELECT * FROM (VALUES ${values}) AS rows(file_ord,src_row,line_id,invoice_id,product_id,customer_id,sale_date,quantity,list_amount,discount_amount,freight_amount,rebate_amount,cost_amount,line_type)`;
+    const sales = new Map([
+      [0, scan(`(0,2,'1','INV-1','P','C','2026-01-05','1','10.00','0','0','0','4.00',NULL::VARCHAR),
+        (0,51002,'2','INV-1','P','C','2026-01-05','2','20.00','0','0','0','8.00',NULL::VARCHAR)`)],
+      [1, scan(`(1,2,'1','INV-1','P','C','2026-01-05','1','10.00','0','0','0','4.00',NULL::VARCHAR),
+        (1,3,'3','INV-2','P','C','2026-01-06','broken','10.00','0','0','0','4.00',NULL::VARCHAR),
+        (1,4,'4','INV-2','P','C','2026-01-06','1','11.00','0','0','0','4.00',NULL::VARCHAR)`)],
+    ]);
+    await validate(engine, "sales_history", [staged(0, "sales_history"), staged(1, "sales_history")], null, sales);
+    await retainRejectedSales(engine, sales);
+    assert.deepEqual(q(c, "SELECT src_row::VARCHAR AS row, quantity FROM st_sales_history ORDER BY src_row"),
+      [{ row: "2", quantity: "1" }, { row: "3", quantity: "broken" }]);
+    const chunks = await salesInsertRanges(engine);
+    assert.equal(chunks.length, 3);
+    c.query(`INSERT INTO source_files VALUES ('s0','first.csv','sales_history',1,'2026-01-05'),('s1','second.csv','sales_history',1,'2026-01-06');
+CREATE TEMP TABLE studio_files AS SELECT * FROM (VALUES (0,'s0'),(1,'s1')) AS s(file_ord,source_id);
+CREATE TEMP TABLE studio_messages AS SELECT * FROM (VALUES (1,'duplicate_row','A','duplicate'),(1,'quantity:invalid','F','invalid')) AS m(file_ord,code,column_name,message);
+BEGIN;
+${commitSql(new Set(["sales_history"]), chunks)}
+COMMIT;`);
+    assert.deepEqual(q(c, "SELECT line_id::VARCHAR AS id, list_cents::VARCHAR AS cents, invoice_id FROM sales_lines ORDER BY line_id"),
+      [{ id: "1", cents: "1000", invoice_id: "INV-1" }, { id: "2", cents: "2000", invoice_id: "INV-1" }, { id: "4", cents: "1100", invoice_id: "INV-2" }]);
+    assert.deepEqual(q(c, "SELECT code FROM rejected_rows ORDER BY source_row"), [{ code: "duplicate_row" }, { code: "quantity:invalid" }]);
+  } finally { c.close(); }
 });
 
 /** Build an XLSX workbook in memory with SheetJS (cell types, styles and formulas as Excel writes them). */
