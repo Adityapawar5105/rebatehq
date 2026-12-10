@@ -60,7 +60,8 @@ try {
 
   // 2. The invitation, through the app's own form and its normal Resend call.
   await ownerPage.goto(new URL('/account/users', base).href);
-  await ownerPage.locator('#invite-email').fill(invitee); await ownerPage.locator('#invite-role').selectOption('rep');
+  await ownerPage.locator('#invite-email').fill(invitee); await ownerPage.locator('#invite-role').selectOption('sales_rep'); // 11 Dec 2026: the form lists the RebateHQ roles; Sales Rep is sent as workspace access 'rep'
+  assert.match(await ownerPage.getByTestId('invite-role-help').innerText(), /Workspace access: Rep/, 'The invite form does not say which workspace access the role needs');
   const [answer] = await Promise.all([
     ownerPage.waitForResponse(r => new URL(r.url()).pathname === '/api/invites' && r.request().method() === 'POST'),
     ownerPage.getByRole('button', { name: 'Invite user', exact: true }).click(),
