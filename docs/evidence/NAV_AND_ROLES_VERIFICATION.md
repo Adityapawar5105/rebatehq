@@ -1,6 +1,6 @@
 # Logo no longer locks the vault, and role drafts say where to publish (10 Dec 2026)
 
-Built by Claude Code after the owner's first two-person staging test (batch A of the five-point plan). Local checks only so far; CI has not run.
+Built by Claude Code after the owner's first two-person staging test (batch A of the five-point plan). **CI passed** in [run 48610036664](https://github.com/Adityapawar5105/rebatehq/actions/runs/48610036664) on `19afc72` (PR #94, merged 11 Dec 2026).
 
 ## What the owner saw
 
