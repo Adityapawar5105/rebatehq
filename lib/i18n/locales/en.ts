@@ -1366,6 +1366,7 @@ const worker = {
   "vault.worker.sharingCancelledSyncTo": "Sharing cancelled. Sync to check whether a pending item arrived; your encrypted save is retained.",
   "vault.worker.importCancelledNoRows": "Import cancelled. No rows were committed.",
   "vault.worker.theLocalOperationFailed": "The local operation failed. No source values were logged. Keep this tab open if a save is pending.",
+  "vault.worker.outOfMemory": "The local engine ran out of memory on this step, so nothing was saved. Close other tabs and try again with fewer rows: in Preview and fix, choose a date range for the sales file, or import the files one at a time.",
   "vault.backup.backupSettingsUnavailable": "Backup settings unavailable.",
   "vault.backup.backupCouldNotBe": "Backup could not be written. Re-select the folder and retry; the vault and previous backup are retained.",
   "vault.storage.aSignedInWorkspace": "A signed-in workspace is required.",

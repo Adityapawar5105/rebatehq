@@ -92,18 +92,25 @@ export async function createStage(engine: Engine, role: Role) {
   const cols = ROLE_FIELDS[role].map(f => `${q(f.name)} VARCHAR`).join(",");
   await engine.conn.query(`CREATE TEMP TABLE ${stage(role)}(file_ord INTEGER, src_row BIGINT, ${cols})`);
 }
-/** Load one converted internal CSV (canonical columns c0..cN in ROLE_FIELDS order) into its role's stage. */
-export async function stageFile(engine: Engine, file: StagedFile, blob: Blob) {
+/** A converted CSV can be read directly by validation without materializing its raw strings in DuckDB. */
+export async function openStageFile(engine: Engine, file: StagedFile, blob: Blob) {
   const path = `studio-${crypto.randomUUID()}.csv`, width = ROLE_FIELDS[file.role].length;
   await engine.db.registerFileHandle(path, new File([blob], path), duckdb.DuckDBDataProtocol.BROWSER_FILEREADER, true);
+  const columns = ["__md_row", ...Array.from({ length: width }, (_, i) => `c${i}`)].map(c => `${sqlText(c)}:'VARCHAR'`).join(",");
+  const values = ROLE_FIELDS[file.role].map((f, i) => `nullif(c${i},'') AS ${q(f.name)}`).join(",");
+  const select = `SELECT ${file.ord} AS file_ord, CAST(__md_row AS BIGINT) AS src_row, ${values} FROM read_csv(${sqlText(path)},header=true,auto_detect=false,delim=',',quote='"',escape='"',strict_mode=true,columns={${columns}})`;
+  return { select, close: async () => { await engine.db.dropFile(path); } };
+}
+
+/** Load a converted CSV into a mutable stage (used where header joins amend the raw rows). */
+export async function stageFile(engine: Engine, file: StagedFile, blob: Blob) {
+  const source = await openStageFile(engine, file, blob);
   try {
-    const columns = ["__md_row", ...Array.from({ length: width }, (_, i) => `c${i}`)].map(c => `${sqlText(c)}:'VARCHAR'`).join(",");
-    const values = ROLE_FIELDS[file.role].map((_, i) => `nullif(c${i},'')`).join(",");
-    await engine.conn.query(`INSERT INTO ${stage(file.role)} SELECT ${file.ord}, CAST(__md_row AS BIGINT), ${values} FROM read_csv(${sqlText(path)},header=true,auto_detect=false,delim=',',quote='"',escape='"',strict_mode=true,columns={${columns}})`);
-  } finally { await engine.db.dropFile(path); }
+    await engine.conn.query(`INSERT INTO ${stage(file.role)} ${source.select}`);
+  } finally { await source.close(); }
 }
 /** Build typed rows with the first failing field per row, then mark duplicates. */
-export async function validate(engine: Engine, role: Role, files: StagedFile[], replaces: string | null) {
+export async function validate(engine: Engine, role: Role, files: StagedFile[], replaces: string | null, sources?: ReadonlyMap<number, string>) {
   const fields = ROLE_FIELDS[role];
   const parts = files.filter(f => f.role === role).map(file => {
     const sql = fields.map(f => ({ f, ...fieldSql(f, CANONICAL, file.settings.fxRate ?? "1"), out: output(f) }));
@@ -111,7 +118,8 @@ export async function validate(engine: Engine, role: Role, files: StagedFile[], 
     const err = `coalesce(${sql.map(s => `CASE WHEN ${q(s.f.name)} IS NULL THEN ${s.f.required ? sqlText(s.f.name + ":required") : "NULL"}${signed(s.f) ? ` WHEN ${q(s.f.name)} LIKE '-%' THEN ${sqlText(s.f.name + ":negative")}` : ""} WHEN NOT coalesce(${s.ok},false) THEN ${sqlText(s.f.name + ":invalid")} END`).join(",")})`;
     // Amounts are parsed (micro) and rounded (pre) in inner queries, so the checks below read columns, not text.
     const micro = sql.flatMap(s => s.micro ? [s.micro] : []), pre = sql.flatMap(s => s.pre ? [s.pre] : []);
-    const from = `(SELECT *${pre.map(p => ", " + p).join("")} FROM (SELECT *${micro.map(p => ", " + p).join("")} FROM ${stage(role)} WHERE file_ord=${file.ord}))`;
+    const source = sources ? `(${sources.get(file.ord)})` : `(SELECT * FROM ${stage(role)} WHERE file_ord=${file.ord})`;
+    const from = `(SELECT *${pre.map(p => ", " + p).join("")} FROM (SELECT *${micro.map(p => ", " + p).join("")} FROM ${source}))`;
     return `SELECT file_ord, src_row, ${sql.map(s => `CASE WHEN ${q(s.f.name)} IS NOT NULL AND coalesce(${s.ok},false) THEN ${s.value} END::${s.out.type} AS ${q(s.out.name)}`).join(",")}, ${err} AS err FROM ${from}`;
   });
   await engine.conn.query(`CREATE TEMP TABLE ${typed(role)} AS ${parts.join(" UNION ALL ")}`);
@@ -165,6 +173,15 @@ WHERE ${t}.file_ord=d.file_ord AND ${t}.src_row=d.src_row`);
   if(role==='rebate_agreement')await validateRebateGroups(engine,t,replaces);
 }
 const SALES = stage("sales_history"), TY_SALES = typed("sales_history");
+/** Fix Later needs the original strings only for rejected rows. Drop the CSV handles after copying those rows. */
+export async function retainRejectedSales(engine: Engine, sources: ReadonlyMap<number, string>) {
+  await createStage(engine, "sales_history");
+  const rejected = (await counts(engine, "sales_history")).filter(file => file.bad !== "0");
+  for (const { ord } of rejected) {
+    await engine.conn.query(`INSERT INTO ${SALES} SELECT s.* FROM (${sources.get(ord)}) s
+ SEMI JOIN (SELECT src_row FROM ${TY_SALES} WHERE file_ord=${ord} AND err IS NOT NULL) r USING (src_row)`);
+  }
+}
 /**
  * 6A header/line exports: fill the customer and date of staged sales lines from the
  * batch's valid order header rows, matched by invoice number. Call after the header
@@ -288,9 +305,19 @@ DELETE FROM products WHERE source_id IS NULL AND product_id IN (SELECT id FROM s
 DELETE FROM customers WHERE source_id IS NULL AND customer_id IN (SELECT id FROM studio_affected WHERE kind='c') AND customer_id NOT IN (SELECT customer_id FROM sales_lines);
 DROP TABLE studio_affected;`;
 }
+type SalesRange = { file: number; first: number; last: number };
+const SALES_INSERT_ROWS = 50_000;
+
+/** Keep sort/constraint input bounded while the whole import remains one transaction. */
+export async function salesInsertRanges(engine: Engine): Promise<SalesRange[]> {
+  const rows = await engine.conn.query(`SELECT file_ord, min(src_row) AS first_row, max(src_row) AS last_row
+FROM ${TY_SALES} WHERE err IS NULL GROUP BY file_ord, src_row // ${SALES_INSERT_ROWS} ORDER BY file_ord, first_row`);
+  return rows.toArray().map(row => ({ file: Number(row.file_ord), first: Number(row.first_row), last: Number(row.last_row) }));
+}
+
 /** Insert valid typed rows for every role in the batch (inside the caller's transaction). */
-export function commitSql(roles: Set<Role>) {
-  const v = (role: Role) => `(SELECT t.*, m.source_id FROM ${typed(role)} t JOIN studio_files m USING(file_ord) WHERE t.err IS NULL)`;
+export function commitSql(roles: Set<Role>, salesRanges: SalesRange[] = [], rejectedRoles = roles) {
+  const v = (role: Role, scope = "") => `(SELECT t.*, m.source_id FROM ${typed(role)} t JOIN studio_files m USING(file_ord) WHERE t.err IS NULL${scope})`;
   const out: string[] = [];
   if(roles.has('purchases'))out.push(`INSERT INTO products(product_id) SELECT DISTINCT product_id FROM ${v('purchases')} WHERE product_id NOT IN(SELECT product_id FROM products);
  INSERT INTO purchases(source_id,line_id,receipt_ref,supplier,product_id,receipt_date,quantity,amount_cents,entry_kind,uom,source_row) SELECT source_id,line_id,receipt_ref,supplier,product_id,receipt_date,CASE WHEN entry_kind='receipt' THEN quantity ELSE -quantity END,CASE WHEN entry_kind='receipt' THEN purchase_cents ELSE -purchase_cents END,entry_kind,coalesce(uom,''),src_row FROM ${v('purchases')} ORDER BY supplier,receipt_date,line_id;`);
@@ -298,10 +325,19 @@ export function commitSql(roles: Set<Role>) {
   if(roles.has('inventory'))out.push(`DELETE FROM inventory_levels WHERE (product_id,location) IN (SELECT product_id,coalesce(location,'') FROM ${v('inventory')});`);
   if(roles.has('inventory'))out.push(`INSERT INTO inventory_levels(source_id,product_id,location,on_hand,source_row) SELECT source_id,product_id,coalesce(location,''),on_hand,src_row FROM ${v('inventory')};`);
   if(roles.has('cost_index'))out.push(`INSERT INTO cost_index_points(source_id,index_name,period_date,index_value,source_row) SELECT source_id,index_name,period_date,index_value,src_row FROM ${v('cost_index')};`);
-  if (roles.has("sales_history")) out.push(`INSERT INTO products(product_id) SELECT DISTINCT product_id FROM ${v("sales_history")} WHERE product_id NOT IN (SELECT product_id FROM products);
-INSERT INTO customers(customer_id) SELECT DISTINCT customer_id FROM ${v("sales_history")} WHERE customer_id NOT IN (SELECT customer_id FROM customers);
-INSERT INTO sales_lines(source_id,line_id,product_id,customer_id,sale_date,quantity,list_cents,discount_cents,freight_cents,rebate_cents,cost_cents,source_row,invoice_id)
- SELECT source_id,line_id,product_id,customer_id,sale_date,quantity,list_cents,coalesce(discount_cents,0),coalesce(freight_cents,0),coalesce(rebate_cents,0),cost_cents,src_row,invoice_id FROM ${v("sales_history")} ORDER BY customer_id,sale_date,line_id;`);
+  if (roles.has("sales_history")) {
+    const referenced = (column: "product_id" | "customer_id", master: "products" | "customers") => `
+SELECT DISTINCT ${column}
+FROM (SELECT DISTINCT file_ord, ${column} FROM ${TY_SALES} WHERE err IS NULL) ids
+WHERE file_ord IN (SELECT file_ord FROM studio_files) AND ${column} NOT IN (SELECT ${column} FROM ${master})`;
+    out.push(`INSERT INTO products(product_id) ${referenced("product_id", "products")};
+INSERT INTO customers(customer_id) ${referenced("customer_id", "customers")};`);
+    const scopes = salesRanges.length > 1
+      ? salesRanges.map(({ file, first, last }) => ` AND t.file_ord=${file} AND t.src_row BETWEEN ${first} AND ${last}`)
+      : [""];
+    for (const scope of scopes) out.push(`INSERT INTO sales_lines(source_id,line_id,product_id,customer_id,sale_date,quantity,list_cents,discount_cents,freight_cents,rebate_cents,cost_cents,source_row,invoice_id)
+ SELECT source_id,line_id,product_id,customer_id,sale_date,quantity,list_cents,coalesce(discount_cents,0),coalesce(freight_cents,0),coalesce(rebate_cents,0),cost_cents,src_row,invoice_id FROM ${v("sales_history", scope)} ORDER BY customer_id,sale_date,line_id;`);
+  }
   if (roles.has("item_master")) out.push(`UPDATE products SET description=coalesce(t.description,''),category=coalesce(t.category,''),uom=coalesce(t.uom,'EA'),current_cost=t.current_cost,list_price=t.list_price,barcode=nullif(trim(t.barcode),''),source_id=t.source_id,source_row=t.src_row FROM ${v("item_master")} t WHERE products.product_id=t.product_id;
 INSERT INTO products(product_id,description,category,uom,current_cost,list_price,barcode,source_id,source_row) SELECT product_id,coalesce(description,''),coalesce(category,''),coalesce(uom,'EA'),current_cost,list_price,nullif(trim(barcode),''),source_id,src_row FROM ${v("item_master")} WHERE product_id NOT IN (SELECT product_id FROM products);`);
   if (roles.has("customer_list")) out.push(`UPDATE customers SET name=coalesce(t.name,''),tier=coalesce(t.tier,''),branch=coalesce(t.branch,''),region=coalesce(t.region,''),payment_terms=coalesce(t.payment_terms,''),source_id=t.source_id,source_row=t.src_row FROM ${v("customer_list")} t WHERE customers.customer_id=t.customer_id;
@@ -310,7 +346,7 @@ INSERT INTO customers(customer_id,name,tier,branch,region,payment_terms,source_i
   if (roles.has("price_list")) out.push(`INSERT INTO price_matrix(id,product_id,category,customer_id,tier,qty_break,price,valid_from,valid_to,source_id,source_row) SELECT gen_random_uuid()::VARCHAR,product_id,category,customer_id,tier,coalesce(qty_break,0),price,valid_from,valid_to,source_id,src_row FROM ${v("price_list")};`);
   if (roles.has("ar_aging")) out.push(`INSERT INTO customers(customer_id) SELECT DISTINCT customer_id FROM ${v("ar_aging")} WHERE customer_id NOT IN (SELECT customer_id FROM customers);
 INSERT INTO credit_profiles(customer_id,as_of,current_cents,d1_30_cents,d31_60_cents,d61_90_cents,d90_plus_cents,credit_limit_cents,dso_days,source_id,source_row) SELECT customer_id,as_of_date,coalesce(current_cents,0),coalesce(due_1_30_cents,0),coalesce(due_31_60_cents,0),coalesce(due_61_90_cents,0),coalesce(due_over_90_cents,0),credit_limit_cents,dso_days,source_id,src_row FROM ${v("ar_aging")};`);
-  for (const role of roles) out.push(`INSERT INTO import_issues(id,source_id,row_number,column_name,message,status,code) SELECT gen_random_uuid()::VARCHAR, m.source_id, t.src_row, s.column_name, s.message, 'open', t.err FROM ${typed(role)} t JOIN studio_files m USING(file_ord) JOIN studio_messages s ON s.file_ord=t.file_ord AND s.code=t.err WHERE t.err IS NOT NULL;
+  for (const role of rejectedRoles) out.push(`INSERT INTO import_issues(id,source_id,row_number,column_name,message,status,code) SELECT gen_random_uuid()::VARCHAR, m.source_id, t.src_row, s.column_name, s.message, 'open', t.err FROM ${typed(role)} t JOIN studio_files m USING(file_ord) JOIN studio_messages s ON s.file_ord=t.file_ord AND s.code=t.err WHERE t.err IS NOT NULL;
 ${keepRejectedSql(role)}`);
   return out.join("\n");
 }

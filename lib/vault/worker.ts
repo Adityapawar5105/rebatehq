@@ -39,7 +39,9 @@ scope.onmessage = event => {
     // Only our own fixed messages cross the boundary; engine errors can embed cell values.
     const own = error instanceof VaultError || error instanceof StudioError || error instanceof RelayError;
     const cancelled = controller.signal.aborted && !own;
-    post({ id: request.id, error: { code: error instanceof VaultError || error instanceof RelayError ? error.code : cancelled ? "CANCELLED" : error instanceof StudioError ? error.code : own ? "STUDIO" : "LOCAL", message: own ? error.message : cancelled ? request.action.startsWith('sim') ? msg("sim.cancelled") : request.action.startsWith('relay') ? msg("vault.worker.sharingCancelledSyncTo") : msg("vault.worker.importCancelledNoRows") : msg("vault.worker.theLocalOperationFailed") } });
+    // DuckDB's out-of-memory error can quote cell values, so only the fact is passed on, never its text (QA 10 Dec 2026).
+    const memory = !own && !cancelled && /out of memory/i.test(String((error as { message?: unknown } | null)?.message ?? ""));
+    post({ id: request.id, error: { code: error instanceof VaultError || error instanceof RelayError ? error.code : cancelled ? "CANCELLED" : error instanceof StudioError ? error.code : own ? "STUDIO" : memory ? "MEMORY" : "LOCAL", message: own ? error.message : cancelled ? request.action.startsWith('sim') ? msg("sim.cancelled") : request.action.startsWith('relay') ? msg("vault.worker.sharingCancelledSyncTo") : msg("vault.worker.importCancelledNoRows") : memory ? msg("vault.worker.outOfMemory") : msg("vault.worker.theLocalOperationFailed") } });
   }).finally(() => {
     inFlight--;
     if (inFlight === 0 && lockAfterWork) { lockAfterWork = false; service.graceLock(); }

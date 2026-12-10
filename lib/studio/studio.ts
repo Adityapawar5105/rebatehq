@@ -25,7 +25,7 @@ import { CsvWriter, Normalizer, emptyStats, headingColumns, headingLevel, stream
 /** Line types that are product lines; with a line type column mapped, other lines (G/L accounts, charges, comments) are skipped. */
 const ITEM_LINE = new Set(["item", "items", "inventory", "inventorypart", "noninventorypart", "noninventory", "product", "stock", "nonstock", "goods", "merchandise", "part", "assembly", "kit", "artikel"]);
 export const isItemLine = (value: string) => ITEM_LINE.has(normalizeHeader(value));
-import { CODES, capUsage, commitSql, counts, createStage, dropOutsideRange, fillItemCost, finishRemovalSql, issueColumn, issueMessage, joinHeaders, markUnjoined, removeChildrenSql, resetStage, salesRanges, sampleIssues, spreadFreight, stageFile, validate, type StagedFile } from "./load";
+import { CODES, capUsage, commitSql, counts, createStage, dropOutsideRange, fillItemCost, finishRemovalSql, issueColumn, issueMessage, joinHeaders, markUnjoined, openStageFile, removeChildrenSql, resetStage, retainRejectedSales, salesInsertRanges, salesRanges, sampleIssues, spreadFreight, stageFile, validate, type StagedFile } from "./load";
 import { msg, tierRef } from "../i18n/core";
 
 export const MAX_TEXT_BYTES = 256 * 1024 * 1024, MAX_FILES = 64, SAMPLE_BYTES = 256 * 1024;
@@ -495,9 +495,9 @@ export class Studio {
     for (const e of entries.filter(x => !USABLE.includes(x.role!))) warnings.push(msg("import.filesAreConvertedOnly", { name: e.file.name, value: ROLE_LABELS[e.role!] }));
     if (!load.some(e => LOADABLE.includes(e.role!))) throw new StudioError(load.length ? msg("import.orderHeaderFilesOnly") : msg("import.noFileInThis"));
     const headerFile = load.some(e => e.role === "order_header");
-    for (const e of load) if (e.role === "sales_history" && !headerFile && Object.values(this.mappingOf(e)).some(s => s.kind === "header"))
-      throw new StudioError(msg("import.someFieldsComeFrom", { name: e.file.name }));
-    if (headerFile && !load.some(e => e.role === "sales_history" && Object.values(this.mappingOf(e)).some(s => s.kind === "header")))
+    const headerMapped = load.find(e => e.role === "sales_history" && Object.values(this.mappingOf(e)).some(s => s.kind === "header"));
+    if (headerMapped && !headerFile) throw new StudioError(msg("import.someFieldsComeFrom", { name: headerMapped.file.name }));
+    if (headerFile && !headerMapped)
       warnings.push(msg("import.theOrderHeaderFile"));
     if (replaces) {
       const role = (await engine.conn.query(`SELECT coalesce(k.kind, s.role) AS role FROM source_files s LEFT JOIN source_kinds k ON k.source_id=s.id WHERE s.id=${sqlText(replaces)}`)).toArray()[0]?.role;
@@ -505,6 +505,9 @@ export class Studio {
       if (role !== load[0].role) throw new StudioError(msg("import.theReplacementMustAlso", { value: ROLE_LABELS[role as Role] ?? role }));
     }
     const roles = new Set(load.map(e => e.role!)), files: StagedFile[] = [], stats = new Map<number, Stats>(), cleanups = new Map<number, FileReport["cleaned"]>();
+    // Sales already containing their own header fields can be typed from the converted CSV.
+    const salesScans = new Map<number, string>();
+    const closeScans: (() => Promise<void>)[] = [];
     // Staging more data rows than the plan's line cap cannot load and can exhaust the 512 MB
     // engine budget, so the batch stops with the cap message instead (6A).
     const rowCap = CAPS[tier].lines; let batchRows = 0;
@@ -514,7 +517,7 @@ export class Studio {
     let clock = performance.now(); const lap = (step: string) => { const now = performance.now(); timings[step] = Math.round(timings[step] + now - clock); clock = now; };
     try {
       await resetStage(engine);
-      for (const role of roles) await createStage(engine, role);
+      for (const role of roles) if (role !== "sales_history" || headerMapped) await createStage(engine, role);
       for (let ord = 0; ord < load.length; ord++) {
         const e = load[ord], writer = new CsvWriter("internal"), role = e.role!, mapping = this.mappingOf(e), canonical = ROLE_FIELDS[role].map(f => f.name);
         progress(msg("import.convertingOf2", { name: e.file.name, value: ord + 1, length: load.length }), "0", String(e.file.size));
@@ -542,7 +545,12 @@ export class Studio {
         const staged: StagedFile = { ord, role, name: e.file.name, bytes: e.file.size, fingerprint: await fileFingerprint(e.file), alignment, settings: e.settings, keyed: !!e.grid?.keyed, headers, colOffset: e.grid?.colOffset ?? 0, generatedIds: mapping.line_id?.kind === "generate" && mapping.line_id.lineNo === null,
           fromHeader: Object.entries(mapping).flatMap(([field, s]) => s.kind === "header" ? [field] : []), itemCost: mapping.cost_amount?.kind === "item_cost" };
         signal.throwIfAborted(); lap("convert");
-        await stageFile(engine, staged, writer.blob()); lap("stage");
+        if (role === "sales_history" && !headerMapped) {
+          const source = await openStageFile(engine, staged, writer.blob());
+          salesScans.set(ord, source.select);
+          closeScans.push(source.close);
+        } else await stageFile(engine, staged, writer.blob());
+        lap("stage");
         const structure = [...(normalizer.headings ? [{ field: "rows", note: msg("import.sectionHeadingsCopiedInto"), count: String(normalizer.headings) }] : []),
           ...(nonItem ? [{ field: "line_type", note: msg("import.skippedLinesThatAre"), count: String(nonItem) }] : []),
           ...(outside ? [{ field: "sale_date", note: msg("import.skippedRowsOutsideThe2", { value: range!.from ?? msg("import.rangeStart"), value2: range!.to ?? msg("import.rangeEnd") }), count: String(outside) }] : []),
@@ -567,7 +575,8 @@ export class Studio {
             }
           }
         }
-        await validate(engine, role, files, replaces);
+        const scans = role === "sales_history" && salesScans.size ? salesScans : undefined;
+        await validate(engine, role, files, replaces, scans);
         if (role === "sales_history") {
           await markUnjoined(engine, files);
           const freight = await spreadFreight(engine, files);
@@ -578,6 +587,7 @@ export class Studio {
             if (cost.costed) cleanups.get(f.ord)!.push({ field: "cost_amount", note: msg("import.quantityXTheItem"), count: String(cost.costed) });
             if (cost.unknown) cleanups.get(f.ord)!.push({ field: "cost_amount", note: msg("import.leftUnknownTheItem"), count: String(cost.unknown) });
           }
+          if (scans) await retainRejectedSales(engine, scans);
         }
       }
       lap("validate");
@@ -614,6 +624,7 @@ export class Studio {
       this.staged = { files, stats, entries: load, replaces, roles }; lap("report");
       return this.report;
     } catch (error) { await resetStage(engine).catch(() => undefined); throw error; }
+    finally { for (const close of closeScans) await close().catch(() => undefined); }
   }
   /** Commit the planned batch. The caller made the engine writable and saves afterwards. */
   async commit(engine: Engine, acknowledge: boolean) {
@@ -638,7 +649,10 @@ CREATE TEMP TABLE studio_messages AS SELECT * FROM (VALUES ${messages}) v(file_o
         await engine.conn.query(`INSERT INTO source_files VALUES (${sqlText(sources[i])},${sqlText(f.name)},${sqlText(["ar_aging","rebate_agreement","purchases","cost_index","inventory"].includes(f.role) ? "customer_list" : f.role)},${f.bytes},${sqlText(now)});${["ar_aging","rebate_agreement","purchases","cost_index","inventory"].includes(f.role) ? `INSERT INTO source_kinds VALUES (${sqlText(sources[i])},${sqlText(f.role)});` : ""}
 INSERT INTO import_batches(id,source_id,rows_loaded,rows_rejected,imported_at,content_sha256,fingerprint,rows_skipped,source_currency,workspace_currency,fx_rate,header_fx) VALUES (${sqlText(id())},${sqlText(sources[i])},${r.rowsLoaded},${r.rowsRejected},${sqlText(now)},NULL,${sqlText(f.fingerprint)},${r.rowsSkipped},${sqlText(f.settings.sourceCurrency ?? "USD")},${sqlText(await workspaceCurrency(engine))},${sqlText(f.settings.fxRate ?? "1")},${sqlText(JSON.stringify(staged.files.filter(h=>h.role === "order_header").map(h=>({sourceCurrency:h.settings.sourceCurrency,fxRate:h.settings.fxRate}))))})`);
       }
-      await engine.conn.query(commitSql(new Set([...staged.roles].filter(r => r !== "order_header"))));
+      const roles = new Set<Role>([...staged.roles].filter(r => r !== "order_header"));
+      const saleRanges = roles.has("sales_history") ? await salesInsertRanges(engine) : [];
+      const rejectedRoles = new Set(report.files.filter(f => roles.has(f.role) && f.rowsRejected !== "0").map(f => f.role));
+      await engine.conn.query(commitSql(roles, saleRanges, rejectedRoles));
       await rebuildAccruals(engine);
       for (const [i, f] of kept.entries()) {
         const issues = staged.stats.get(f.ord)!.issues;
