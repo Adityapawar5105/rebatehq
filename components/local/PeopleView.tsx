@@ -98,7 +98,10 @@ export function PeopleView({ client, busy, list, team, onList, refresh, operatio
       </div>}
     </header>
     {locked && <Notice tone="info" data-testid="people-follows-grid">{t("people.followsGrid")}</Notice>}
-    {draft && <Notice tone="info" data-testid="people-draft-note">{t("people.draftNote")}</Notice>}
+    {/* A role change is only a draft until new keys are published, so nobody else sees it yet (8 Dec 2026 review): say so for as long as one is waiting, with a way to the publish step. */}
+    {draft && (sharing.draft
+      ? <Notice tone="warn" data-testid="people-draft-pending" actions={<ButtonLink href="#inbox-sharing" size="sm" variant="primary">{t("people.publishKeys")}</ButtonLink>}>{t("people.draftPending")}</Notice>
+      : <Notice tone="info" data-testid="people-draft-note">{t("people.draftNote")}</Notice>)}
     {error && <Notice tone="bad" role="alert">{say(error)}</Notice>}
     <div className={p.toolbar} role="search">
       <label className={p.search}><Icon name="search" size={16}/><span className={p.sr}>{t("people.search")}</span>
