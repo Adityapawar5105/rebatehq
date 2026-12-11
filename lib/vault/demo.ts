@@ -6,6 +6,9 @@ import type { Action, Scope } from "./protocol";
 import type { VaultStorage } from "./storage";
 import type { LicenceClaims } from "../licence-policy";
 
+/** Where the open Playground lives (P1). The public walkthrough and the website link here. */
+export const PLAYGROUND_URL = "https://try.rebatehq.app/";
+
 /** The fixed scope of every Playground session. It is never a real user or workspace id (those are UUIDs). */
 export const DEMO_SCOPE: Scope = { userId: "playground", tenantId: "playground" };
 

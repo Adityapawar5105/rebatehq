@@ -19,7 +19,8 @@ try {
     // Pre-pilot plan 3.1-3.2: the Playground continues this example, and the page says which plans have supplier claims.
     assert.equal(await page.getByTestId("walk-tier").innerText(), "Supplier claims are in the Professional and Scale plans.");
     assert.match(await page.getByTestId("walk-try").innerText(), /\$350\.00 still owed/);
-    assert.equal(await page.getByRole("link", { name: "Open the Playground" }).getAttribute("href"), "/home#rebates-claims");
+    // Open Playground (blueprint item 44): the link opens try.rebatehq.app, with no sign-in.
+    assert.equal(await page.getByRole("link", { name: "Open the Playground" }).getAttribute("href"), "https://try.rebatehq.app/#rebates-claims");
     // Pre-pilot readiness phase 1: the pilot request form replaces the mailto link as the main call to action.
     assert.equal(await page.getByRole("link", { name: "Request a pilot" }).getAttribute("href"), "#pilot-request");
     const request = page.getByTestId("pilot-request");

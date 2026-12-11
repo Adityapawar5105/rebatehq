@@ -3,6 +3,7 @@ import { currency } from "@/lib/i18n/core";
 import { serverT } from "@/lib/i18n/server";
 import { sample, spend, expected, credited, gap } from "@/lib/rebate/public-sample.mjs";
 import { PILOT_HONEYPOT, pilotState } from "@/lib/pilot-request";
+import { PLAYGROUND_URL } from "@/lib/vault/demo";
 import styles from "./public-walkthrough.module.css";
 
 export async function PublicWalkthrough({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
@@ -64,7 +65,8 @@ export async function PublicWalkthrough({ searchParams }: { searchParams?: Promi
         <p>{t("walk.tryBody", { gap: usd(gap) })}</p>
         <p className={styles.tier} data-testid="walk-tier">{t("walk.tier")}</p>
         <p>{t("walk.tryNote")}</p>
-        <div className={styles.actions}><a className={styles.primary} href="/home#rebates-claims">{t("walk.tryOpen")}</a></div>
+        {/* Open Playground (blueprint item 44): no sign-in, fictional data, nothing saved or sent. */}
+        <div className={styles.actions}><a className={styles.primary} href={PLAYGROUND_URL + "#rebates-claims"} data-testid="walk-playground">{t("walk.tryOpen")}</a></div>
       </section>
       <section className={styles.pilot} id="pilot-request" aria-labelledby="pilot-heading" data-testid="pilot-request">
         <h2 id="pilot-heading">{t("walk.pilotTitle")}</h2>
