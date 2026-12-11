@@ -90,7 +90,8 @@ export async function vendorReview(e: Engine, sheetId: unknown, window?: unknown
  coalesce(sum(CAST(margin_impact AS HUGEINT)), 0)::VARCHAR AS margin_impact, count(*) FILTER (WHERE rules <> '')::VARCHAR AS rule_lines FROM (${base}) r`))[0];
   const quotes = (await rows(e, `SELECT count(DISTINCT q.id)::VARCHAR AS n FROM quotes q JOIN quote_lines l ON l.quote_id = q.id
  WHERE q.status IN ${OPEN_QUOTES} AND l.product_id IN (SELECT product_id FROM (${base}) r WHERE CAST(change AS BIGINT) <> 0)`))[0].n;
-  const page = await gridPage(e, base, REVIEW_GRID, gridQuery(REVIEW_GRID, grid), { fallback: "g.product_id, g.vendor, g.effective_date, g.id", limit: 50, offset });
+  // QA 11 Dec 2026: with no sort chosen, the biggest margin loss comes first, so cost increases are not buried under unchanged SKUs.
+  const page = await gridPage(e, base, REVIEW_GRID, gridQuery(REVIEW_GRID, grid), { fallback: "CAST(g.margin_impact AS HUGEINT) ASC NULLS LAST, g.product_id, g.vendor, g.effective_date, g.id", limit: 50, offset });
   return { sheet, window: days, offset, totals: { lines: String(t.lines), increases: String(t.increases), decreases: String(t.decreases), conflicts: String(t.conflicts), firstCosts: String(t.first_costs), marginImpact: String(t.margin_impact), ruleLines: String(t.rule_lines), quotes: String(quotes) },
     rows: page.rows.map(r => ({ id: String(r.id), product_id: String(r.product_id), description: String(r.description), category: String(r.category), vendor: String(r.vendor), effective_date: String(r.effective_date), source_row: S(r.source_row) ?? "", new_cost: String(r.new_cost), previous_cost: S(r.previous_cost), current_cost: S(r.current_cost), change: S(r.change), change_pct: S(r.change_pct), status: String(r.status) as ReviewStatus, volume: String(r.volume), margin_impact: S(r.margin_impact), open_quotes: String(r.open_quotes), rules: String(r.rules ?? "") })) as ReviewRow[], grid: page.grid };
 }

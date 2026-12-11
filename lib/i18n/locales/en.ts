@@ -21,6 +21,9 @@ const common = {
 } as const;
 
 const shell = {
+  "shell.privacy.title": "How your data stays in your browser",
+  "shell.privacy.body": "Your files are converted and kept only in this browser, inside your encrypted vault. The server never receives vault files, and your passphrase stays on this device.",
+  "shell.privacy.demo": "This sample is built in this browser tab. Nothing is saved or sent to RebateHQ's servers, and closing the tab clears everything.",
   "shell.section.home": "Home",
   "shell.section.dataHub": "Data Hub",
   "shell.section.margin": "Margin",
@@ -1726,6 +1729,7 @@ const patches = {
   "agents.invalid": "Check the schedule: every 15 minutes to once a day, thresholds as positive numbers, contracts within 30, 60 or 90 days.",
   "agents.failed": "The agent inbox could not load.",
   "agents.empty": "Nothing to look at: no finding so far.",
+  "agents.notRun": "No check has run yet. Press Check now to look for leaks, prices below the floor, contracts ending and cost rises.",
   "agents.inbox": "Agent findings",
   "agents.rule": "Check",
   "agents.rule.leak": "Margin leak",
@@ -3751,7 +3755,7 @@ export const en = {
   "cadence.scoreNeedsPro":"Team compliance requires Professional or Scale.",
   "cadence.openOnly":"Checks run only while this app is open. Use Check now to refresh; no background service or email delivery.",
   "cadence.checked":"Last checked: {at}",
-  "cadence.never":"Not checked on this device yet.",
+  "cadence.never":"No pack built yet. Press Check now to build this period's pack from your imported sales.",
   "cadence.stale":"Inputs changed or the vault was reopened. Check again before preparing the PDF.",
   "cadence.failed":"Could not complete the local checks. No partial report was published.",
   "cadence.invalid":"Choose a valid report period and language.",
@@ -3913,6 +3917,7 @@ export const en = {
   "creditReview.columnsTitle": "How RebateHQ read your columns",
   "creditReview.columnRead": "{header} → {field}",
   "creditReview.changed": "This match changed or was already recorded. Review the updated statement before trying again.",
+  "demo.priceCheckExample": "Sample: a bronze ball valve for Ridgeline Mechanical, checked against their contract price. Change the item or the customer to check another. This sample sets no price floors, so the green, amber and red bands stay empty until you add one in Pricing, Rules and previews.",
   "demo.blocked": "The Playground can't do this. It keeps nothing and sends nothing. In your own workspace, this works.",
   "demo.notHere": "The Playground opens only at try.rebatehq.app.",
   "demo.pdfWatermark": "SAMPLE - RebateHQ Playground - fictional data",
