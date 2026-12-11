@@ -70,7 +70,7 @@ function PriceReview({ client, version, canImport }: { client: VaultClient; vers
           { id: "change", name: t("vendor.change"), type: "money", num: true, value: x => x.change },
           { id: "change_pct", name: t("vendor.changePct"), type: "percent", num: true, value: x => x.change_pct },
           { id: "status", name: t("vendor.status"), value: x => x.status, label: statusText, cell: x => <span className={styles.pill} data-status={x.status}>{statusText(x.status)}</span> },
-          { id: "volume", name: t("vendor.volume"), type: "decimal", num: true, value: x => x.volume },
+          { id: "volume", name: t("vendor.volume"), type: "decimal", num: true, value: x => x.volume, cell: x => x.volume === null ? t("common.unknown") : fmt.decimal(x.volume.includes(".") ? x.volume.replace(/0+$/, "").replace(/\.$/, "") : x.volume) },
           { id: "margin_impact", name: t("vendor.marginImpact"), type: "money", num: true, value: x => x.margin_impact },
           { id: "open_quotes", name: t("vendor.openQuotes"), type: "int", num: true, value: x => x.open_quotes },
           { id: "rules", name: t("vendor.rulesHit"), value: x => x.rules || null, cell: x => x.rules ? <span translate="no">{x.rules}</span> : "" },

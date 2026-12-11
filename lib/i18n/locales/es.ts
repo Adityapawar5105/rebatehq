@@ -917,7 +917,7 @@ export const es: Catalog = {
   "supplier.intro":"Estimaciones locales de recepciones importadas. Sin envío automático, asiento de pago ni determinación legal.",
   "supplier.purchaseHelp":"Importe en Datos. Use importes y cantidades positivos y tipo receipt / return / credit_memo. Moneda según lote; sin conversión implícita de unidades.",
   "supplier.reference":"Referencia del reclamo",
-  "supplier.supplier":"ID del proveedor",
+  "supplier.supplier":"Proveedor",
   "supplier.program":"Programa del proveedor",
   "supplier.type":"Tipo de reclamo",
   "supplier.rebateType":"Rebaja del proveedor",

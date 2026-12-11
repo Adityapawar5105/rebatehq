@@ -3376,7 +3376,7 @@ const supplier={
   "supplier.intro":"Local estimates from imported PO receipts. No automatic submission, payment posting or legal entitlement decision.",
   "supplier.purchaseHelp":"Import through Data Hub. Use positive amounts and quantities plus an explicit receipt / return / credit_memo kind. Currency follows the import batch. Units are recorded, never converted implicitly.",
   "supplier.reference":"Claim reference",
-  "supplier.supplier":"Supplier ID",
+  "supplier.supplier":"Supplier",
   "supplier.program":"Supplier program",
   "supplier.type":"Claim type",
   "supplier.rebateType":"Supplier rebate",
