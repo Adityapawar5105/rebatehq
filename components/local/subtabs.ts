@@ -13,7 +13,7 @@ export type SubTabContext = { caps: readonly Cap[]; tier: Tier | undefined; demo
  * Pages the open Playground leaves out: importing files (Phase 2 brings its own audit), the inbox and sharing, team and
  * roles, backups, the passphrase, storage, the offline copy and benchmarks. The worker refuses their commands as well.
  */
-export const DEMO_HIDDEN: ReadonlySet<string> = new Set(["inbox-for-you", "inbox-team", "inbox-sharing", "data-import", "settings-passphrase", "settings-backup", "settings-storage", "settings-offline", "settings-team", "settings-handoff", "settings-grid", "bench"]);
+export const DEMO_HIDDEN: ReadonlySet<string> = new Set(["inbox-for-you", "inbox-team", "inbox-sharing", "studio", "playground", "sources", "settings-passphrase", "settings-backup", "settings-storage", "settings-offline", "settings-team", "settings-handoff", "settings-grid", "bench"]);
 const hiddenInDemo = (s: SubTab) => DEMO_HIDDEN.has(s.id) || (!!s.page && SUBTABS.some(t => t.hash === s.page && DEMO_HIDDEN.has(t.id)));
 const shownIn = (s: SubTab, c: SubTabContext) => !(c.demo && hiddenInDemo(s)) && (!s.show || s.show(c));
 /** `nav: false` keeps an entry out of the sidebar (palette only); `testId` is the sidebar link's test id; `group` starts a

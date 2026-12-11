@@ -21,6 +21,7 @@ export const GOVERNED: Readonly<Partial<Record<Action, readonly PackId[] | "impo
   studioPlan: "import", studioCommit: "import",
   fixRecheck: "import",                           // reloads rows of one earlier file: decided by that file's kind (review R1)
   playgroundLoad: "any",                          // loads sample items, customers and prices
+  demoClear: "any",                               // empties a Playground tab before the owner's own file
   shareImport: "any",                             // an S1 hand-off file would replace relay copies
   backupReplace: "any",                           // a restored vault replaces every table, shared rows included (a publisher may; a receiving seat may not)
 };

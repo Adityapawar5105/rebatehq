@@ -1,0 +1,120 @@
+"use client";
+// Open Playground, Phase 2 (blueprint section 22, item 44 (4)): the owner checks one of their own invoice exports in this
+// tab. The file goes through the normal import path into the tab's in-memory vault, after the sample is taken out, so the
+// results come from their file alone. Columns are matched automatically; the check screen appears only when a required
+// column is missing or its match is doubtful. Results separate definite losses from findings worth reviewing, and every
+// amount opens its invoice lines. Nothing is saved or sent: reloading the page brings the sample back.
+import { useEffect, useState } from "react";
+import type { VaultClient } from "@/lib/vault/client";
+import type { VaultStatus } from "@/lib/vault/protocol";
+import type { FileView } from "@/lib/studio/studio";
+import type { Finding } from "@/lib/margin/leaks";
+import { monthsBack, needsCheck, type DemoAudit } from "@/lib/vault/demo";
+import { CAPS } from "@/lib/vault/protocol";
+import { businessToday } from "@/lib/vault/today";
+import { fmt, say, t } from "@/lib/i18n";
+import { Icon } from "@/components/ui/Icon";
+import { Button, ButtonLink, Card, FilePick, Grid, Notice, StatTile } from "@/components/ui/ui";
+import { MappingEditor, type Patch } from "./ImportStudio";
+import { MathView } from "./MarginView";
+import { PILOT_URL } from "./Playground";
+import styles from "./vault.module.css";
+
+const ACCEPT = ".csv,.tsv,.txt,.xlsx,.xlsm,.xls,.xlsb,.ods";
+/** The most lines one Playground tab checks: the Scale plan's import limit (P3). */
+const CAP = CAPS.scale.lines;
+type Props = { client: VaultClient; busy: boolean; own: boolean; operation: (work: () => Promise<void>) => Promise<void>; onStatus: (s: VaultStatus) => void };
+
+export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
+  const [file, setFile] = useState<FileView | null>(null), [stage, setStage] = useState<"pick" | "check" | "big">("pick"), [audit, setAudit] = useState<DemoAudit | null>(null), [lines, setLines] = useState<Finding | null>(null), [over, setOver] = useState(false);
+  // Coming back to this page after a check shows the same results, read again from the tab's vault.
+  useEffect(() => { if (own && !audit) void client.call("demoAudit", {}).then(setAudit).catch(() => undefined); }, [own]);
+  const patch = (id: string) => async (data: Patch) => { const s = await client.call("studioUpdate", { id, ...data }); setFile(s.files[0] ?? null); };
+
+  /** Read the file and match its columns as invoice lines. */
+  const add = (picked: File | undefined) => { if (!picked) return; void operation(async () => {
+    setAudit(null); setLines(null); await client.call("studioClear", {});
+    let s = await client.call("studioAdd", { files: [picked] }), f = s.files[0];
+    if (f && f.role !== "sales_history") { s = await client.call("studioUpdate", { id: f.id, role: "sales_history" }); f = s.files[0]; }
+    setFile(f ?? null);
+    if (!f) return;
+    if (needsCheck(f)) { setStage("check"); return; }
+    await check(f);
+  }); };
+  /** Empty the tab, load the file, and read what it shows. `from` limits a large file to its recent months. */
+  async function check(f: FileView, from?: string) {
+    if (f.needsConfirmation && !f.confirmed) { f = (await client.call("studioUpdate", { id: f.id, confirmed: true })).files[0]; setFile(f); }
+    if (!f.loadable) { setStage("check"); return; }
+    if (!from && BigInt(f.estimatedRows || "0") > BigInt(CAP)) { setStage("big"); return; }
+    if (from) await client.call("studioUpdate", { id: f.id, range: { from, to: null } });
+    await client.call("demoClear", {});
+    await client.call("studioPlan", {});
+    const done = await client.call("studioCommit", { acknowledge: true });
+    onStatus(done.status);
+    setAudit(await client.call("demoAudit", {})); setStage("pick"); setFile(null);
+  }
+
+  if (audit) return <>
+    {lines && <MathView client={client} target={{ leak: lines }} onClose={() => setLines(null)}/>}
+    <Card headingId="own-results-heading" title={t("own.result.title")} data-testid="own-results">
+      <p data-testid="own-scope">{audit.from && audit.to ? t("own.result.scope", { lines: fmt.int(audit.lines), from: fmt.date(audit.from), to: fmt.date(audit.to) }) : t("own.result.empty")}</p>
+      <Grid min={200}>
+        <StatTile label={t("own.result.definite")} value={fmt.currency(audit.definiteCents)} hint={t("own.result.definiteHint")} valueProps={{ "data-testid": "own-definite" }}/>
+        <StatTile label={t("own.result.review")} value={fmt.currency(audit.reviewCents)} hint={t("own.result.reviewHint")} valueProps={{ "data-testid": "own-review" }}/>
+      </Grid>
+      {audit.uncosted !== "0" && <Notice tone="warn" data-testid="own-uncosted">{t("own.result.noCost", { count: fmt.int(audit.uncosted) })}</Notice>}
+      <Group title={t("own.result.definite")} list={audit.definite} open={setLines} testId="own-definite-list"/>
+      <Group title={t("own.result.review")} list={audit.review} open={setLines} testId="own-review-list"/>
+      <p className={styles.muted}>{t("own.result.overlap")}</p>
+      <div className={styles.row}>
+        <ButtonLink size="sm" variant="primary" href={PILOT_URL} target="_blank" rel="noopener noreferrer">{t("demo.bar.pilot")}</ButtonLink>
+        <ButtonLink size="sm" href="#margin">{t("own.result.margin")}</ButtonLink>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => setAudit(null)}>{t("own.result.again")}</Button>
+        <Button size="sm" variant="ghost" onClick={() => location.reload()}>{t("own.result.sample")}</Button>
+      </div>
+    </Card>
+  </>;
+
+  return <Card headingId="own-heading" title={t("own.title")} data-testid="own-file">
+    <p>{t("own.intro")}</p>
+    <p className={styles.muted}>{t("own.needs")}</p>
+    {stage === "pick" && <div className={styles.drop} data-over={over || undefined} onDragOver={e => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+      onDrop={e => { e.preventDefault(); setOver(false); if (!busy) add(e.dataTransfer.files[0]); }}>
+      <span aria-hidden="true"><Icon name="upload" size={22}/></span>
+      <p><strong>{t("own.drop")}</strong></p>
+      <FilePick primary label={t("own.choose")} data-testid="own-pick" accept={ACCEPT} disabled={busy} onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; add(f); }}/>
+      <p className={styles.small} data-testid="own-privacy"><Icon name="shield" size={14}/> {t("own.privacy")}</p>
+    </div>}
+    {stage === "pick" && <p className={styles.muted}>{t("own.replaces")}</p>}
+    {stage === "check" && file && <div data-testid="own-check">
+      <h3>{t("own.check.title")}</h3>
+      <p>{t("own.check.body", { name: file.name })}</p>
+      {file.reason && <Notice tone="warn">{say(file.reason)}</Notice>}
+      <MappingEditor file={file} busy={busy} patch={patch(file.id)}/>
+      <div className={styles.row}>
+        <Button variant="primary" data-testid="own-check-go" disabled={busy || file.missing.length > 0} onClick={() => void operation(() => check(file))}>{t("own.check.go")}</Button>
+        <Button variant="ghost" disabled={busy} onClick={() => { setStage("pick"); setFile(null); void client.call("studioClear", {}); }}>{t("own.cancel")}</Button>
+      </div>
+    </div>}
+    {stage === "big" && file && <div data-testid="own-big">
+      <h3>{t("own.big.title")}</h3>
+      <p>{t("own.big.body", { rows: fmt.int(file.estimatedRows), cap: fmt.int(String(CAP)) })}</p>
+      <div className={styles.row}>{[12, 6, 3].map(n => <Button key={n} disabled={busy} onClick={() => void operation(() => check(file, monthsBack(businessToday(), n)))}>{t("own.big.months", { count: n })}</Button>)}
+        <Button variant="ghost" disabled={busy} onClick={() => { setStage("pick"); setFile(null); void client.call("studioClear", {}); }}>{t("own.cancel")}</Button></div>
+    </div>}
+  </Card>;
+}
+
+function Group({ title, list, open, testId }: { title: string; list: Finding[]; open: (f: Finding) => void; testId: string }) {
+  return <section data-testid={testId}>
+    <h3>{title}</h3>
+    {!list.length ? <p className={styles.muted}>{t("own.result.none")}</p> : <div className={styles.tableWrap}><table className={styles.table}>
+      <thead><tr><th scope="col">{t("own.result.finding")}</th><th scope="col">{t("own.result.lines")}</th><th scope="col">{t("own.result.amount")}</th></tr></thead>
+      <tbody>{list.map(f => <tr key={f.id}>
+        <td className={styles.wrap}><strong>{say(f.title)}</strong><br/><span className={styles.muted}>{say(f.label)}</span></td>
+        <td>{fmt.int(f.lines)}</td>
+        <td><button type="button" className={styles.linkish} onClick={() => open(f)} aria-label={t("own.result.openLines", { amount: fmt.currency(f.cents) })}>{fmt.currency(f.cents)}</button></td>
+      </tr>)}</tbody>
+    </table></div>}
+  </section>;
+}

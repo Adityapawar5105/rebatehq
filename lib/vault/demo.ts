@@ -78,3 +78,33 @@ export function demoStorage(): VaultStorage {
   };
   return storage as unknown as VaultStorage;
 }
+
+/**
+ * Playground Phase 2 (blueprint item 44 (4)): what the owner's own invoice file shows. Definite losses are lines sold
+ * below their cost or with freight not billed back; everything else the finder raises (price and discount differences a
+ * contract may explain, cost-to-serve estimates) is worth reviewing. Each finding keeps its own lines on the Margin page.
+ */
+export const DEFINITE_LEAKS: ReadonlySet<string> = new Set(["below_cost", "negative_margin", "unrecovered_freight"]);
+export type DemoAudit = {
+  /** First and last invoice date in the file, ISO; null when nothing loaded. */
+  from: string | null; to: string | null;
+  lines: string; uncosted: string; untiered: string;
+  definite: import("../margin/leaks").Finding[]; review: import("../margin/leaks").Finding[];
+  definiteCents: string; reviewCents: string; dedupedCents: string;
+};
+/** Splits the finder's findings into definite losses and worth reviewing, each biggest first, with each group's total. */
+export function splitAudit(findings: import("../margin/leaks").Finding[]) {
+  const big = (a: { cents: string }, b: { cents: string }) => { const d = BigInt(b.cents) - BigInt(a.cents); return d > BigInt(0) ? 1 : d < BigInt(0) ? -1 : 0; };
+  const definite = findings.filter(f => DEFINITE_LEAKS.has(f.type)).sort(big), review = findings.filter(f => !DEFINITE_LEAKS.has(f.type)).sort(big);
+  const sum = (list: { cents: string }[]) => list.reduce((t, f) => t + BigInt(f.cents), BigInt(0)).toString();
+  return { definite, review, definiteCents: sum(definite), reviewCents: sum(review) };
+}
+
+/** A required column the person should look at: not found, or matched with less than 90% confidence. Doubts about
+ *  optional columns (discount, freight, cost) do not stop the check: those fields only add findings. */
+export const needsCheck = (file: Pick<import("../studio/studio").FileView, "missing" | "fields">) => file.missing.length > 0 || file.fields.some(f => f.required && (f.source.kind === "none" || (f.source.kind === "column" && f.confidence < 0.9)));
+/** The first day of the month `months` whole months before `today` (ISO), for "check the last N months". */
+export function monthsBack(today: string, months: number) {
+  const [y, m] = today.split("-").map(Number), index = y * 12 + (m - 1) - (months - 1);
+  return `${Math.floor(index / 12)}-${String(index % 12 + 1).padStart(2, "0")}-01`;
+}

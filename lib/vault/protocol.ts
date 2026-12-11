@@ -195,6 +195,9 @@ export type Commands = {
   health: Record<string, never>;
   playgroundLoad: Record<string, never>;
   playgroundRemove: Record<string, never>;
+  /** Open Playground, the owner's own file: empty this tab's in-memory vault, then check what was imported (demo only). */
+  demoClear: Record<string, never>;
+  demoAudit: Record<string, never>;
   creditsLoad: { sourceId: string };
   marginWaterfall: { filters?: Filters };
   marginDrill: { dim: Dim; filters?: Filters; sort?: "margin" | "pocket" | "rate"; grid?: GridQuery };
@@ -323,7 +326,7 @@ export type Results = {
   sources: SourceView[]; sourceRemove: { status: VaultStatus; cleanup: boolean };
   fixGroups: FixGroup[]; fixRows: FixRow[]; fixSet: FixGroup[]; fixDismiss: { status: VaultStatus; groups: FixGroup[] };
   fixRecheck: { status: VaultStatus; groups: FixGroup[]; loaded: string; stillRejected: string };
-  health: Health; playgroundLoad: { status: VaultStatus; manifest: PlaygroundManifest }; playgroundRemove: { status: VaultStatus; removed: string };
+  health: Health; playgroundLoad: { status: VaultStatus; manifest: PlaygroundManifest }; playgroundRemove: { status: VaultStatus; removed: string }; demoClear: { status: VaultStatus; removed: string }; demoAudit: import("./demo").DemoAudit;
   creditsLoad: { status: VaultStatus; groups: FixGroup[]; loaded: string; stillRejected: string };
   marginWaterfall: Waterfall; marginDrill: Drill; marginWhale: Whale; marginMath: MathPanel;
   leaks: LeaksView; leakRows: { rows: LeakRow[]; count: string; sum: string; engineAgrees: boolean; grid: GridMeta };

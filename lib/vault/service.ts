@@ -98,7 +98,7 @@ import { holders, inboxFor, visibleTo, TargetSchema, TARGET_PACK, TEAM_PACK, typ
 import { COST_PACKS, type AnyPack as SharedPack } from "../sharing/catalog";
 import { GridSchema, type Grid } from "../relay/protocol";
 import { checkGrid, gridBody, gridPublisher } from "../relay/crypto";
-import { DEMO_BLOCKED, DEMO_SCOPE, demoClaims, demoOriginAllowed, demoStorage } from "./demo";
+import { DEMO_BLOCKED, DEMO_SCOPE, demoClaims, demoOriginAllowed, demoStorage, splitAudit, type DemoAudit } from "./demo";
 import { setPdfWatermark } from "../margin/pdf";
 export class VaultService {
   /** v2.6 gap 2: whether this device already has a relay identity, read from the vault only (no network request).
@@ -983,6 +983,29 @@ export class VaultService {
     for (const s of sources) await removeSource(engine, s.id);
     if (sources.length) { this.dirty = true; await engine.conn.query(REMOVE_SAMPLE_SQL + REMOVE_PLAYGROUND_CLAIMS_SQL); await this.derived(engine); await this.save(); }
     return { status: await this.status(), removed: String(sources.length) };
+  }
+  /**
+   * Playground Phase 2 (blueprint item 44 (4)): before the owner's own invoice file is loaded, every file in this tab's
+   * in-memory vault is taken out, the sample included, so what follows comes from their file alone. The staged file in
+   * the Studio is kept. Demo workers only: a real vault never runs this.
+   */
+  async demoClear() {
+    if (!this.demo) throw new VaultError("DEMO", msg("demo.onlyPlayground"));
+    const engine = await this.writable(), sources = await listSources(engine);
+    for (const s of sources) await removeSource(engine, s.id);
+    await engine.conn.query(REMOVE_SAMPLE_SQL + REMOVE_PLAYGROUND_CLAIMS_SQL);
+    this.dirty = true; await this.derived(engine); await this.save();
+    return { status: await this.status(), removed: String(sources.length) };
+  }
+  /** What the owner's own file shows: its dates, its lines, and the finder's findings split into definite losses and
+   *  worth reviewing (lib/vault/demo.ts). Demo workers only. */
+  async demoAudit(): Promise<DemoAudit> {
+    if (!this.demo) throw new VaultError("DEMO", msg("demo.onlyPlayground"));
+    const result = await this.leakResult(), engine = this.requireEngine();
+    const row = (await engine.conn.query("SELECT min(sale_date)::VARCHAR AS a, max(sale_date)::VARCHAR AS b FROM sales_lines WHERE line_kind='sale'")).toArray()[0] ?? {};
+    const split = splitAudit(result.findings);
+    this.touch();
+    return { from: row.a == null ? null : String(row.a), to: row.b == null ? null : String(row.b), lines: result.checked.saleLines, uncosted: result.checked.uncostedLines, untiered: result.checked.untieredLines, ...split, dedupedCents: result.dedupedCents };
   }
   // ---- Margin intelligence (chunk 4D) -------------------------------------------------
   private dataVersion = 0;

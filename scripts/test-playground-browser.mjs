@@ -3,7 +3,9 @@
 //   - the page and its worker talk only to the Playground's own origin, and set no cookie;
 //   - the sample distributor loads with no sign-in or passphrase, and the planted leaks match the manifest to the cent;
 //   - the screen: the sample bar with the list price, the tour, plan badges, HAR-2026-Q3 with $350.00 owed, and no
-//     sign-out, lock, backup, passphrase, team, storage, offline, import or benchmark pages;
+//     sign-out, lock, backup, passphrase, team, storage, offline or benchmark pages;
+//   - the owner's own file (Phase 2): a small invoice export is read in the tab, its definite losses match the file to
+//     the cent, and the drop zone's privacy sentence holds (the network check below covers this step too);
 //   - blocked commands are refused by the worker itself, and demo mode cannot start on an origin off the allow-list;
 //   - after the tab closes, the origin holds no OPFS files and no IndexedDB database.
 // The build must allow http://try.localhost:<port>: PLAYGROUND_EXTRA_ORIGINS=http://try.localhost:3200 node scripts/build-playground.mjs
@@ -64,7 +66,7 @@ try {
   assert.equal(await page.getByTestId("licence-status").count(), 0);
   assert.equal(await page.getByTestId("sample-banner").count(), 0, "the app's Remove sample data banner in the Playground");
   const hrefs = await page.locator("#app-sidebar a").evaluateAll(as => as.map(a => a.getAttribute("href")));
-  for (const hidden of ["#settings-backup", "#settings-passphrase", "#settings-team", "#settings-storage", "#settings-offline", "#settings-handoff", "#settings-grid", "#data-hub-import", "#reports-benchmarks", "#inbox"]) assert.ok(!hrefs.includes(hidden), `${hidden} is in the Playground sidebar`);
+  for (const hidden of ["#settings-backup", "#settings-passphrase", "#settings-team", "#settings-storage", "#settings-offline", "#settings-handoff", "#settings-grid", "#reports-benchmarks", "#inbox"]) assert.ok(!hrefs.includes(hidden), `${hidden} is in the Playground sidebar`);
   results.checks.screen = { bar: true, price: true, tour: true, noLock: true, noSignOut: true, hiddenPages: true };
 
   await page.goto(origin + "/#rebates-claims");
@@ -97,6 +99,23 @@ try {
   for (const [action, code] of Object.entries(worker.refused)) assert.equal(code, "DEMO", `${action} was not refused in the Playground (${code})`);
   assert.equal(worker.again, "STATE", "a second demoStart was not refused");
   results.checks.worker = { plantedLeaks: manifest.leaks.length, refused: Object.keys(worker.refused).length, secondStartRefused: true };
+
+  // ---- Phase 2: the owner's own invoice file, read in this tab. Ten lines; two are sold below cost ($30.00 and
+  // $12.50 under) and one has $40.00 of freight on a $100.00 line, which is not billed back.
+  const ownCsv = ["Invoice Date,Invoice Number,Line,Customer Number,Item Number,Quantity,Extended Price,Extended Cost,Freight",
+    ...Array.from({ length: 7 }, (_, i) => `2026-10-${String(i + 1).padStart(2, "0")},20${i},1,C10${i % 3},ITEM-${i},2,200.00,150.00,0`),
+    "2026-10-20,300,1,C100,ITEM-8,1,100.00,130.00,0", "2026-10-21,301,1,C101,ITEM-9,5,50.00,62.50,0", "2026-11-02,302,1,C102,ITEM-7,1,100.00,60.00,40.00"].join("\n");
+  await page.goto(origin + "/#data-hub-import");
+  assert.match(await page.getByTestId("own-privacy").innerText(), /Your file is read by this browser tab\. RebateHQ's servers never receive it\./);
+  await page.getByTestId("own-pick").locator("input[type=file]").setInputFiles({ name: "invoice-lines.csv", mimeType: "text/csv", buffer: Buffer.from(ownCsv) });
+  await page.getByTestId("own-results").waitFor({ timeout: 120_000 });
+  assert.match(await page.getByTestId("own-scope").innerText(), /Checked 10 invoice lines dated .*2026 to .*2026\./);
+  const definite = await page.getByTestId("own-definite-list").innerText();
+  assert.match(definite, /\$42\.50/, "the two below-cost lines ($30.00 + $12.50) are not a definite loss: " + definite);
+  assert.match(definite, /\$40\.00/, "the unbilled freight is not a definite loss: " + definite);
+  assert.match(await page.getByTestId("demo-bar").innerText(), /Your own file, checked in this tab/);
+  assert.equal(await page.getByTestId("demo-tour").count(), 0, "the sample tour still shows over the owner's own file");
+  results.checks.ownFile = { lines: 10, belowCost: "$42.50", freight: "$40.00", privacyNote: true };
 
   // ---- Network and cookies: nothing but this origin, no cookie.
   const foreign = requests.filter(u => !own(u));

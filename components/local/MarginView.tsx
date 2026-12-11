@@ -208,7 +208,7 @@ function MathRows({ leak, lines, list, meta, gq, setGq, fetch }: { leak: boolean
       : { id: "contribution", name: t("margin.contributes"), type: "money", num: true, value: r => lines ? null : (r as MathPanel["rows"][number]).contribution, cell: r => lines ? t("margin.lineCount", { count: 1 }) : $((r as MathPanel["rows"][number]).contribution) },
   ]}/>;
 }
-function MathView({ client, target, onClose }: { client: VaultClient; target: NonNullable<MathTarget>; onClose: () => void }) {
+export function MathView({ client, target, onClose }: { client: VaultClient; target: NonNullable<MathTarget>; onClose: () => void }) {
   const [gq, setGq] = useState<GridQuery>({}), [panel, setPanel] = useState<MathPanel | null>(null), [rows, setRows] = useState<{ rows: LeakRow[]; count: string; sum: string; engineAgrees: boolean; grid?: import("@/lib/grid/core").GridMeta } | null>(null), [offset, setOffset] = useState(0), [error, setError] = useState("");
   const leak = "leak" in target ? target.leak : null;
   useEffect(() => { setGq({}); setOffset(0); }, [target]);

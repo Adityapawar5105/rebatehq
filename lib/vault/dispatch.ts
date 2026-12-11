@@ -192,6 +192,8 @@ export async function dispatch(service: VaultService, request: Request, hooks: H
     case "health": return service.health();
     case "playgroundLoad": return service.playgroundLoad(progress);
     case "playgroundRemove": return service.playgroundRemove();
+    case "demoClear": return service.demoClear();
+    case "demoAudit": return service.demoAudit();
     case "creditsLoad": return service.creditsLoad(request.data.sourceId);
     case "marginWaterfall": return service.marginWaterfall(request.data.filters);
     case "marginDrill": return service.marginDrill(request.data.dim, request.data.filters, request.data.sort, request.data.grid);

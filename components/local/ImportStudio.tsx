@@ -202,7 +202,7 @@ export function ImportStudio({ part = "import", client, status, caps = [], busy,
   </>}
   </>;
 }
-type Patch = { erp?: ErpProfile; field?: { name: string; source: FieldSource }; confirmed?: boolean; range?: { from: string | null; to: string | null } };
+export type Patch = { erp?: ErpProfile; field?: { name: string; source: FieldSource }; confirmed?: boolean; range?: { from: string | null; to: string | null } };
 const sourceValue = (s: FieldSource) => s.kind === "column" || s.kind === "unit" || s.kind === "percent" || s.kind === "fraction" ? `${s.kind}:${s.index}` : s.kind === "generate" ? `generate:${s.lineNo ?? ""}` : s.kind;
 function parseSource(v: string): FieldSource {
   const [kind, rest] = v.split(":");
@@ -211,7 +211,7 @@ function parseSource(v: string): FieldSource {
   return { kind: kind as "zero" | "none" | "header" | "item_cost" };
 }
 /** Column mapping: one source per canonical field, with confidence and the reason it was suggested. */
-function MappingEditor({ file, busy, patch }: { file: FileView; busy: boolean; patch: (data: Patch) => Promise<void> }) {
+export function MappingEditor({ file, busy, patch }: { file: FileView; busy: boolean; patch: (data: Patch) => Promise<void> }) {
   // Show the tick at once; the worker's reply (file.confirmed) wins once it arrives, e.g. after a failed save.
   const [confirmed, setConfirmed] = useState(file.confirmed);
   useEffect(() => { setConfirmed(file.confirmed); }, [file.confirmed, file.id]);
