@@ -141,9 +141,10 @@ export function HomeView({ client, userId, version, busy, operation, refresh, on
     </Notice>}
     {sample === "empty" && has("data") && dataHub && <StartCard busy={busy || !!playLock} onPlayground={() => void operation(async () => { await client.call("playgroundLoad", {}); await refresh(); })}/>}
     {supplierExample && (sample === "only" || sample === "mixed") && <SupplierExampleCard/>}
+    {/* 11 Dec 2026 QA: the 90-day cash leak is Home's one headline number, so it comes before the work lists. */}
+    {has('cost')&&<HomeMonitor client={client} version={version} sample={sample}/>}
     {work ? <WorkTabs key={version} drafts={work.drafts} action={work.action}/> : <Card aria-busy="true"><Skeleton lines={3}/></Card>}
     {afterWork}
-    {has('cost')&&<HomeMonitor client={client} version={version} sample={sample}/>}
     <Card headingId="role-view-heading" title={t("home.whatMattersForYour")} data-testid="role-view">
       <Grid min={190}>
         {home.margin && <>

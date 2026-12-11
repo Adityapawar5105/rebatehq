@@ -116,5 +116,21 @@
 .demoLoadingBar{height:3px;margin:var(--space-6) auto 0;max-width:280px;background:var(--chart-track);overflow:hidden;border-radius:var(--radius-pill)}
 .demoLoadingBar span{display:block;width:35%;height:100%;background:var(--accent);animation:demoSlide 1.4s var(--ease) infinite}
 @keyframes demoSlide{from{transform:translateX(-100%)}to{transform:translateX(290%)}}
+/* 11 Dec 2026 QA: the Playground tour is a small panel in the corner of every page, with Back and Next. */
+.tourPanel{position:fixed;right:var(--space-5);bottom:var(--space-5);z-index:40;width:min(360px,calc(100vw - 2 * var(--space-4)));display:grid;gap:var(--space-2);padding:var(--space-4);border:1px solid var(--border);border-top:3px solid var(--accent);border-radius:var(--radius-lg);background:var(--surface);box-shadow:var(--shadow-3)}
+.tourHead{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
+.tourHead h2{margin:0;font-family:var(--font-display);font-size:var(--fs-lg);font-weight:500}
+.tourCount{margin:0;color:var(--text-muted);font-size:var(--fs-xs);letter-spacing:.06em;text-transform:uppercase}
+.tourTitle{margin:0;font-size:var(--fs-md);font-weight:600;display:flex;flex-wrap:wrap;gap:var(--space-1) var(--space-2);align-items:center}
+.tourBody{margin:0;color:var(--text-muted);font-size:var(--fs-sm);line-height:1.5}
+.tourNav{display:flex;justify-content:space-between;gap:var(--space-2)}
+.tourSteps{display:flex;gap:var(--space-1);margin:0;padding:0;list-style:none}
+.tourSteps a{display:grid;place-items:center;width:28px;height:28px;border:1px solid var(--border);border-radius:var(--radius-pill);color:var(--text);font-size:var(--fs-xs);text-decoration:none}
+.tourSteps li[data-current] a{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.tourStepName{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+:global([data-tour-target]){outline:3px solid var(--accent);outline-offset:4px;border-radius:var(--radius-md);animation:tourPulse 1.6s ease-out 2}
+@keyframes tourPulse{0%{outline-offset:12px}100%{outline-offset:4px}}
+@media (max-width:640px){.tourPanel{right:var(--space-2);left:var(--space-2);bottom:var(--space-2);width:auto;padding:var(--space-3)}.tourBody{display:none}}
+@media (prefers-reduced-motion:reduce){:global([data-tour-target]){animation:none}}
 .tour{display:grid;gap:var(--space-3);margin:0;padding-left:1.25rem}
 .tour li p{margin:var(--space-1) 0 0}

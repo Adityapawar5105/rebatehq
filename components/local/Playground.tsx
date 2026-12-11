@@ -5,8 +5,7 @@
 import { useState } from "react";
 import { fmt, t } from "@/lib/i18n";
 import { LIST_PRICE_MONTHLY_USD } from "@/lib/plans";
-import { Badge, Button, ButtonLink, Card } from "@/components/ui/ui";
-import { scrollToHeading } from "./scroll";
+import { Badge, Button, ButtonLink } from "@/components/ui/ui";
 import styles from "./vault.module.css";
 
 /** The pilot request form lives on the app's public walkthrough; the Playground never posts to it. */
@@ -41,26 +40,57 @@ export function PlanBadge({ plan }: { plan: "professional" | "scale" | null }) {
   return <Badge tone="info" data-testid="plan-badge" data-plan={plan}>{t(plan === "scale" ? "demo.plan.scale" : "demo.plan.professional", { pro: price(LIST_PRICE_MONTHLY_USD.professional), scale: price(LIST_PRICE_MONTHLY_USD.scale) })}</Badge>;
 }
 
-const STEPS: { href: string; anchor?: string; title: Parameters<typeof t>[0]; body: Parameters<typeof t>[0]; plan: "professional" | "scale" | null }[] = [
-  { href: "#home", anchor: "cash-leak-heading", title: "demo.tour.leak.title", body: "demo.tour.leak.body", plan: null },
-  { href: "#margin", title: "demo.tour.finding.title", body: "demo.tour.finding.body", plan: null },
-  { href: "#margin", title: "demo.tour.lines.title", body: "demo.tour.lines.body", plan: null },
-  { href: "#rebates-claims", title: "demo.tour.claim.title", body: "demo.tour.claim.body", plan: "professional" },
-  { href: "#pricing-simulator", title: "demo.tour.sim.title", body: "demo.tour.sim.body", plan: "scale" },
+type Step = { href: string; target: string; title: Parameters<typeof t>[0]; body: Parameters<typeof t>[0]; plan: "professional" | "scale" | null };
+/** 11 Dec 2026 QA: each step opens its page and outlines the exact thing to look at (a card, the top leak, the claim). */
+const STEPS: Step[] = [
+  { href: "#home", target: '[data-testid="cash-leak"]', title: "demo.tour.leak.title", body: "demo.tour.leak.body", plan: null },
+  { href: "#margin", target: '[data-testid="leak-findings"] tbody tr', title: "demo.tour.finding.title", body: "demo.tour.finding.body", plan: null },
+  { href: "#margin", target: '[data-testid="leak-findings"] tbody tr button', title: "demo.tour.lines.title", body: "demo.tour.lines.body", plan: null },
+  { href: "#rebates-claims", target: '[data-testid="supplier-guide"]', title: "demo.tour.claim.title", body: "demo.tour.claim.body", plan: "professional" },
+  { href: "#pricing-simulator", target: '[data-testid="sim"]', title: "demo.tour.sim.title", body: "demo.tour.sim.body", plan: "scale" },
 ];
+// The tour's place lives in memory only, like everything in the Playground: a reload or a closed tab starts it again.
+const tour = { step: 0, open: true };
+/** Open the step's page, wait for its target to mount (up to five seconds), bring it to the middle of the screen and
+ *  outline it until the next step. */
+function show(step: Step) {
+  if (location.hash !== step.href) location.hash = step.href;
+  document.querySelectorAll("[data-tour-target]").forEach(el => el.removeAttribute("data-tour-target"));
+  let tries = 50;
+  const find = () => {
+    const el = document.querySelector<HTMLElement>(step.target);
+    if (el) { el.setAttribute("data-tour-target", ""); el.scrollIntoView({ block: "center", behavior: "smooth" }); }
+    else if (tries-- > 0) setTimeout(find, 100);
+  };
+  find();
+}
 
-/** Five steps through the sample, each naming the plan it needs. Hidden for the rest of this tab once closed.
- *  Step 1 scrolls to the cash leak card on Home itself (11 Dec 2026 QA: it used to link to the page already open). */
+/** Five steps through the sample, each naming the plan it needs: a small panel that stays in the corner on every page,
+ *  with Back and Next. The numbered list stays, so any step can be opened directly. Hidden for this tab once closed. */
 export function DemoTour() {
-  const [open, setOpen] = useState(true);
+  const [step, setStep] = useState(tour.step), [open, setOpen] = useState(tour.open);
   if (!open) return null;
-  return <Card headingId="demo-tour-heading" title={t("demo.tour.heading")} description={t("demo.tour.intro")} data-testid="demo-tour"
-    actions={<Button size="sm" variant="ghost" onClick={() => setOpen(false)}>{t("demo.tour.hide")}</Button>}>
-    <ol className={styles.tour}>
-      {STEPS.map((s, i) => <li key={i} data-testid={`demo-step-${i + 1}`}>
-        <a href={s.href} onClick={s.anchor ? event => { event.preventDefault(); if (location.hash !== s.href) location.hash = s.href; scrollToHeading(s.anchor!); } : undefined}><strong>{t(s.title)}</strong></a> <PlanBadge plan={s.plan}/>
-        <p className={styles.small}>{t(s.body)}</p>
+  const go = (i: number) => { tour.step = i; setStep(i); show(STEPS[i]); };
+  const hide = () => { tour.open = false; setOpen(false); document.querySelectorAll("[data-tour-target]").forEach(el => el.removeAttribute("data-tour-target")); };
+  const s = STEPS[step], last = step === STEPS.length - 1;
+  return <aside className={styles.tourPanel} aria-labelledby="demo-tour-heading" data-testid="demo-tour">
+    <div className={styles.tourHead}>
+      <h2 id="demo-tour-heading">{t("demo.tour.heading")}</h2>
+      <Button size="sm" variant="ghost" onClick={hide}>{t("demo.tour.hide")}</Button>
+    </div>
+    <p className={styles.tourCount} aria-live="polite">{t("demo.tour.count", { step: step + 1, total: STEPS.length })}</p>
+    <h3 className={styles.tourTitle}>{t(s.title)} <PlanBadge plan={s.plan}/></h3>
+    <p className={styles.tourBody}>{t(s.body)}</p>
+    <div className={styles.tourNav}>
+      <Button size="sm" variant="ghost" disabled={step === 0} onClick={() => go(step - 1)}>{t("demo.tour.back")}</Button>
+      {last ? <Button size="sm" variant="primary" onClick={hide}>{t("demo.tour.done")}</Button>
+        : <Button size="sm" variant="primary" data-testid="demo-tour-next" onClick={() => go(step + 1)}>{t("demo.tour.next")}</Button>}
+    </div>
+    <ol className={styles.tourSteps} aria-label={t("demo.tour.all")}>
+      {STEPS.map((x, i) => <li key={i} data-testid={`demo-step-${i + 1}`} data-current={i === step || undefined}>
+        <a href={x.href} aria-current={i === step ? "step" : undefined} onClick={event => { event.preventDefault(); go(i); }}>
+          <span aria-hidden="true">{i + 1}</span><span className={styles.tourStepName}>{t(x.title)}</span></a>
       </li>)}
     </ol>
-  </Card>;
+  </aside>;
 }

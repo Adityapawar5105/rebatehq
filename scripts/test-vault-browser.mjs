@@ -862,7 +862,7 @@ assert.ok(d.suggestedFilename().endsWith('.'+format)&&bytes.length>100,'Empty cl
  // Deliberately expire transient activation: asynchronous export work must not auto-download.
  await page.evaluate(()=>{const original=Worker.prototype.postMessage;Worker.prototype.postMessage=function(message,...args){if(message.action==='supplierClaimExport')setTimeout(()=>original.call(this,message,...args),6500);else original.call(this,message,...args);};});
  await checkDownload('Prepare claim CSV','csv');await claim.getByText('Recorded claimed amount: CA$590.00',{exact:false}).waitFor();await checkDownload('Prepare claim XLSX','xlsx');
- for(const [name,status] of [['Mark submitted','Submitted by operator'],['Mark approved','Approved by supplier']]){
+ for(const [name,status] of [['Mark submitted','Sent to the supplier'],['Mark approved','Approved by supplier']]){
    await claim.getByRole('button',{name,exact:true}).click();
    await page.getByTestId('supplier-claims-grid').getByRole('cell',{name:status,exact:true}).waitFor();
  }

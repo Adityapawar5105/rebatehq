@@ -301,7 +301,8 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
             </> : undefined}>{t(status.sample === "only" ? "shell.sample.only" : "shell.sample.mixed")}</Notice>}
             {shown === "Home" && client.current && caps.includes("backup") && status.lines !== "0" && status.sample !== "only" && <RecoveryCheck client={client.current} version={status.generation}/>}
           </div>
-          {shown === "Home" && demo && <DemoTour/>}
+          {/* 11 Dec 2026 QA: the tour panel stays on every page, so Next can lead from page to page. */}
+          {demo && <DemoTour/>}
           {shown === "Home" && client.current && <HomeView sample={status.sample} supplierExample={visible.includes("Rebates & Contracts") && sectionPages("Rebates & Contracts", navCtx).some(p => p.hash === "rebates-claims")} client={client.current} userId={scope.userId} version={`${status.lines}|${status.generation}|${access?.role}`} busy={busy} operation={operation} refresh={async () => setStatus(await client.current!.call("status", {}))} onHome={onHome}
             afterWork={!demo && caps.includes('collaborate') && status.licence?.tier !== 'starter' ? <RelayOnboarding client={client.current} userId={scope.userId} tenantId={scope.tenantId} relayEnabled={relayEnabled}/> : null}/>}
           {shown === "Home" && client.current && caps.includes("cost") && status.licence?.tier !== "starter" && <AgentsInbox client={client.current} version={`${status.lines}|${status.generation}`} canPrice={caps.includes("pricing")} busy={busy} operation={operation}/>}

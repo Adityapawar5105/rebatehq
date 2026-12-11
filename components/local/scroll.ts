@@ -7,3 +7,9 @@ export function scrollToHeading(anchor: string, tries = 30) {
   if (el) { el.scrollIntoView({ block: "start" }); if (el.tabIndex < 0 && !el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1"); el.focus({ preventScroll: true }); }
   else if (tries) setTimeout(() => scrollToHeading(anchor, tries - 1), 100);
 }
+/** 11 Dec 2026 QA: open a page by its hash, then bring one section into view, as one step. Used by the Home hero's
+ *  "See the biggest leak" button and the Playground tour, so a click never lands on the top of a long page. */
+export function goTo(href: string, anchor?: string) {
+  if (location.hash !== href) location.hash = href;
+  if (anchor) scrollToHeading(anchor);
+}

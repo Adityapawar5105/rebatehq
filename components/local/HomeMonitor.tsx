@@ -12,6 +12,7 @@ import {fmt,say,t} from '@/lib/i18n';
 import {Badge,Button,ButtonLink,Card,DataTable,Dialog,EmptyState,Field,Grid,Notice,Skeleton,StatTile,uiStyles as ui} from '@/components/ui/ui';
 import {DataGrid} from '@/components/ui/DataGrid';
 import type {SampleState} from '@/lib/studio/playground';
+import {goTo} from './scroll';
 type View=Results['homeMonitor'];
 type MathTarget='leak'|CustomerAlert|null;
 const money=(v:string)=>fmt.currency(v);
@@ -35,8 +36,8 @@ export function HomeMonitor({client,version,sample}:{client:VaultClient;version:
  <Grid min={300} className={ui.cardRow}>
  <Card headingId="cash-leak-heading" title={t('monitor.cashLeak')} description={t('monitor.windowHelp')} data-testid="cash-leak" aria-busy={busy} actions={sampled?<Badge tone="info" data-testid="cash-leak-sample">{t('monitor.sampleBadge')}</Badge>:undefined}>
   {error&&<Notice tone="warn" role="alert">{error}</Notice>}
-  {!view?!error&&<Skeleton/>:<><StatTile wide icon="coins" tone="warn" label={t('monitor.window',{from:fmt.date(view.health.window.from),to:fmt.date(view.health.window.to)})} value={money(view.leaks.dedupedCents)} valueProps={{'data-testid':'cash-leak-value'}}/>{checked('cash-leak-checked')}
-  <div className={ui.actionRow}><Button disabled={busy} onClick={()=>setMath('leak')}>{t('monitor.showMath')}</Button><ButtonLink variant="ghost" href="#margin" icon="chart">{t('home.openMargin')}</ButtonLink></div></>}
+  {!view?!error&&<Skeleton/>:<><StatTile wide icon="coins" tone="warn" label={t('monitor.window',{from:fmt.date(view.health.window.from),to:fmt.date(new Date(Date.parse(view.health.window.to)-86400000).toISOString().slice(0,10))})} value={money(view.leaks.dedupedCents)} valueProps={{'data-testid':'cash-leak-value'}}/>{checked('cash-leak-checked')}
+  <div className={ui.actionRow}>{/* 11 Dec 2026 QA: one button straight to the findings, the biggest first. */}<ButtonLink variant="primary" href="#margin" icon="chart" data-testid="cash-leak-open" onClick={e=>{e.preventDefault();goTo('#margin','leaks-heading');}}>{t('monitor.biggestLeak')}</ButtonLink><Button disabled={busy} onClick={()=>setMath('leak')}>{t('monitor.showMath')}</Button></div></>}
  </Card>
  <Card title={t('monitor.health')} description={t('monitor.homeHealthHelp')} data-testid="home-health" aria-busy={busy}>
   {error&&<Notice tone="warn" role="alert" data-testid="home-health-error">{error}</Notice>}
