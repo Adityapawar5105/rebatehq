@@ -126,7 +126,7 @@
 .tourBody{margin:0;color:var(--text-muted);font-size:var(--fs-sm);line-height:1.5}
 .tourNav{display:flex;justify-content:space-between;gap:var(--space-2)}
 .tourSteps{display:flex;gap:var(--space-1);margin:0;padding:0;list-style:none}
-.tourSteps a{position:relative;box-sizing:border-box;flex:none;display:grid;place-items:center;width:28px;height:28px;padding:0;line-height:1;border:1px solid var(--border);border-radius:var(--radius-pill);color:var(--text);font-size:var(--fs-xs);text-decoration:none}
+.tourSteps a{position:relative;box-sizing:border-box;flex:none;display:grid;place-items:center;width:36px;height:36px;min-height:36px;padding:0;line-height:1;border:1px solid var(--border);border-radius:var(--radius-pill);color:var(--text);font-size:var(--fs-xs);text-decoration:none}
 .tourSteps li[data-current] a{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .tourStepName{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 :global([data-tour-target]){outline:3px solid var(--accent);outline-offset:4px;border-radius:var(--radius-md);animation:tourPulse 1.6s ease-out 2}

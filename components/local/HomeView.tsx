@@ -162,7 +162,8 @@ export function HomeView({ client, userId, version, busy, operation, refresh, on
       </Grid>
       {!has("cost") && <p className={styles.muted}>{t("home.costAndMarginAre")}</p>}
     </Card>
-    {home.roi && <Card headingId="roi-heading" title={<Term id="roi">{t("home.roiTracker")}</Term>} description={t("home.aRunningTotalOf")} actions={<ButtonLink href="#reports-roi" icon="report">{t("home.openRecovery")}</ButtonLink>}>
+    {/* A recovery total from your own data is always $0.00 in the sample, so the sample does not show it. */}
+    {home.roi && !(sample === "only" && home.roi.identifiedCents === "0") && <Card headingId="roi-heading" title={<Term id="roi">{t("home.roiTracker")}</Term>} description={t("home.aRunningTotalOf")} actions={<ButtonLink href="#reports-roi" icon="report">{t("home.openRecovery")}</ButtonLink>}>
       <StatTile icon="coins" tone="ok" label={t("home.leakDollarsFoundSo")} value={money(home.roi.identifiedCents)} valueProps={{ "data-testid": "roi-total" }}
         hint={t(home.roi.since ? "home.acrossFindingsSince" : "home.acrossFindings", { count: Number(home.roi.findings), since: fmt.date(home.roi.since?.slice(0, 10)) })}/>
       {home.roi.sampleFindings !== "0" && <p className={styles.small}>{t("home.playgroundSampleFindingsAre", { sampleCents: money(home.roi.sampleCents) })}</p>}
