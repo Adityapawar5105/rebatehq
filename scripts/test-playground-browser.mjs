@@ -1,0 +1,140 @@
+// Open Playground browser gate, tryUi (blueprint section 22, item 44). Serves out-playground/ like the static host
+// (scripts/serve-playground.mjs) and checks, in a real browser:
+//   - the page and its worker talk only to the Playground's own origin, and set no cookie;
+//   - the sample distributor loads with no sign-in or passphrase, and the planted leaks match the manifest to the cent;
+//   - the screen: the sample bar with the list price, the tour, plan badges, HAR-2026-Q3 with $350.00 owed, and no
+//     sign-out, lock, backup, passphrase, team, storage, offline, import or benchmark pages;
+//   - blocked commands are refused by the worker itself, and demo mode cannot start on an origin off the allow-list;
+//   - after the tab closes, the origin holds no OPFS files and no IndexedDB database.
+// The build must allow http://try.localhost:<port>: PLAYGROUND_EXTRA_ORIGINS=http://try.localhost:3200 node scripts/build-playground.mjs
+// Usage: node scripts/test-playground-browser.mjs --browser=chromium|chrome|firefox [--port=3200]
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { chromium, firefox } from "@playwright/test";
+
+const arg = (name, fallback) => process.argv.find(a => a.startsWith(`--${name}=`))?.split("=")[1] ?? fallback;
+const kind = arg("browser", "chromium"), port = Number(arg("port", "3200"));
+const origin = `http://try.localhost:${port}`, offList = `http://localhost:${port}`;
+const root = path.resolve(import.meta.dirname, "..");
+const manifest = JSON.parse(readFileSync(path.join(root, "tests/fixtures/playground-manifest.json"), "utf8"));
+const results = { browser: kind, checks: {}, measurements: {} };
+
+const server = spawn(process.execPath, [path.join(root, "scripts/serve-playground.mjs"), String(port)], { stdio: ["ignore", "pipe", "inherit"] });
+await new Promise((resolve, reject) => { server.stdout.on("data", d => { if (/Playground on/.test(String(d))) resolve(); }); server.on("exit", code => reject(new Error(`server exited ${code}`))); });
+
+// Firefox does not resolve *.localhost by itself; this preference sends try.localhost to this machine.
+const browser = kind === "firefox"
+  ? await firefox.launch({ firefoxUserPrefs: { "network.dns.localDomains": "try.localhost" } })
+  : await chromium.launch(kind === "chrome" ? { channel: "chrome" } : {});
+const own = url => url.startsWith(origin + "/") || url.startsWith("blob:") || url.startsWith("data:");
+try {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: "en-US" });
+  const requests = [];
+  context.on("request", r => requests.push(r.url()));
+  const page = await context.newPage();
+  page.on("worker", w => w.on("console", () => undefined));
+  const errors = []; page.on("pageerror", e => errors.push(String(e)));
+
+  // ---- Open with no sign-in, time to the first number.
+  const t0 = Date.now();
+  const res = await page.goto(origin + "/");
+  assert.equal(res.status(), 200);
+  for (const header of ["content-security-policy", "cross-origin-opener-policy", "x-frame-options"]) assert.ok(res.headers()[header], `missing ${header}`);
+  assert.match(res.headers()["content-security-policy"], /connect-src 'self' blob:/);
+  assert.doesNotMatch(res.headers()["content-security-policy"], /'unsafe-eval'|supabase/i); // 'wasm-unsafe-eval' is needed for the engine
+  await page.getByTestId("demo-loading").waitFor({ timeout: 30_000 }).catch(() => undefined);
+  const leak = page.getByTestId("cash-leak-value");
+  await leak.waitFor({ timeout: 240_000 });
+  await page.waitForFunction(() => /[1-9]/.test(document.querySelector('[data-testid="cash-leak-value"]')?.textContent ?? ""), null, { timeout: 120_000 });
+  results.measurements.firstNumberMs = Date.now() - t0;
+  assert.equal(await page.getByLabel("Passphrase").count(), 0, "the Playground asked for a passphrase");
+  results.checks.opensWithoutSignIn = true;
+
+  // ---- The screen.
+  const bar = page.getByTestId("demo-bar");
+  assert.match(await bar.innerText(), /Scale plan \(\$1,999 a month, billed annually; list price, pilot terms are separate\)/);
+  assert.match(await bar.innerText(), /Closing this tab clears everything/);
+  assert.equal(await bar.getByTestId("demo-pilot").getAttribute("href"), "https://app.rebatehq.app/walkthrough#pilot-request");
+  assert.equal(await page.getByTestId("demo-tour").locator("li").count(), 5);
+  assert.equal(await page.getByRole("button", { name: "Lock vault" }).count(), 0, "a lock button in the Playground");
+  assert.equal(await page.getByRole("button", { name: "Sign out" }).count(), 0, "a sign-out button in the Playground");
+  assert.equal(await page.getByTestId("licence-status").count(), 0);
+  assert.equal(await page.getByTestId("sample-banner").count(), 0, "the app's Remove sample data banner in the Playground");
+  const hrefs = await page.locator("#app-sidebar a").evaluateAll(as => as.map(a => a.getAttribute("href")));
+  for (const hidden of ["#settings-backup", "#settings-passphrase", "#settings-team", "#settings-storage", "#settings-offline", "#settings-handoff", "#settings-grid", "#data-hub-import", "#reports-benchmarks", "#inbox"]) assert.ok(!hrefs.includes(hidden), `${hidden} is in the Playground sidebar`);
+  results.checks.screen = { bar: true, price: true, tour: true, noLock: true, noSignOut: true, hiddenPages: true };
+
+  await page.goto(origin + "/#rebates-claims");
+  await page.getByTestId("supplier-claims-grid").getByRole("cell", { name: "HAR-2026-Q3", exact: true }).waitFor({ timeout: 120_000 });
+  assert.match(await page.getByTestId("supplier-guide").innerText(), /HAR-2026-Q3.*350\.00 is still owed/s);
+  assert.match(await page.getByTestId("plan-badge").first().innerText(), /^Professional and Scale \(from \$999 a month\)$/);
+  results.checks.supplierCase = { claim: "HAR-2026-Q3", owed: "$350.00", planBadge: true };
+
+  // ---- The worker itself: planted leaks, refused commands. A fresh worker, as the page starts one.
+  const worker = await page.evaluate(async ({ blocked }) => {
+    const w = new Worker("/spike/vault-worker.js", { type: "module" });
+    let n = 0; const call = (action, data = {}) => new Promise(resolve => {
+      const id = "gate-" + (++n);
+      const on = e => { if (e.data?.id !== id) return; w.removeEventListener("message", on); resolve(e.data); };
+      w.addEventListener("message", on); w.postMessage({ id, action, data });
+    });
+    const started = await call("demoStart");
+    const leaks = await call("leaks");
+    const refused = {};
+    for (const action of blocked) refused[action] = (await call(action, {}))?.error?.code ?? "ALLOWED";
+    const again = (await call("demoStart"))?.error?.code ?? "ALLOWED";
+    w.terminate();
+    return { status: started.result ?? started.error, findings: leaks.result?.result?.findings ?? null, refused, again };
+  }, { blocked: ["init", "create", "unlock", "vaultReset", "passphraseChange", "licenceSet", "backupExport", "backupRestore", "folderSet", "priceExport", "shareExport", "sharePublish", "relaySync", "benchShared", "quoteShare", "playgroundRemove"] });
+  assert.equal(worker.status?.demo, true, "demoStart did not report demo mode: " + JSON.stringify(worker.status));
+  assert.equal(worker.status?.licence?.tier, "scale");
+  assert.equal(worker.status?.sample, "only");
+  assert.ok(Array.isArray(worker.findings), "the worker returned no leak findings");
+  for (const planted of manifest.leaks) assert.equal(worker.findings.filter(f => f.type === planted.type && f.lines === String(planted.lines) && f.cents === planted.cents).length, 1, `planted leak ${planted.id} does not match the manifest`);
+  for (const [action, code] of Object.entries(worker.refused)) assert.equal(code, "DEMO", `${action} was not refused in the Playground (${code})`);
+  assert.equal(worker.again, "STATE", "a second demoStart was not refused");
+  results.checks.worker = { plantedLeaks: manifest.leaks.length, refused: Object.keys(worker.refused).length, secondStartRefused: true };
+
+  // ---- Network and cookies: nothing but this origin, no cookie.
+  const foreign = requests.filter(u => !own(u));
+  assert.deepEqual(foreign, [], "requests left the Playground's origin");
+  assert.equal((await context.cookies()).length, 0, "the Playground set a cookie");
+  results.measurements.requests = requests.length;
+  results.checks.privacy = { ownOriginOnly: true, cookies: 0 };
+  assert.deepEqual(errors, [], "page errors");
+
+  // ---- After the tab closes: nothing left on the origin.
+  await page.close();
+  const after = await context.newPage();
+  await after.goto(origin + "/404-check-" + Date.now());
+  const left = await after.evaluate(async () => {
+    let opfs = 0; try { const dir = await navigator.storage.getDirectory(); for await (const _ of dir.keys()) opfs++; } catch { opfs = -1; }
+    const dbs = indexedDB.databases ? (await indexedDB.databases()).map(d => d.name) : null;
+    return { opfs, dbs, localStorage: Object.keys(localStorage), sessionStorage: Object.keys(sessionStorage) };
+  });
+  assert.ok(left.opfs === 0 || left.opfs === -1, `OPFS holds ${left.opfs} entries after the tab closed`);
+  if (left.dbs) assert.deepEqual(left.dbs, [], "an IndexedDB database is left after the tab closed");
+  results.checks.nothingLeft = { opfsEntries: left.opfs, indexedDb: left.dbs ?? "not listable in this browser", localStorageKeys: left.localStorage };
+  await after.close();
+
+  // ---- Off the allow-list (same files, other origin): demo mode refuses to start.
+  const other = await context.newPage();
+  await other.goto(offList + "/404-check");
+  const code = await other.evaluate(() => new Promise(resolve => {
+    const w = new Worker("/spike/vault-worker.js", { type: "module" });
+    w.onmessage = e => { if (e.data?.id === "x") { resolve(e.data.error?.code ?? "STARTED"); w.terminate(); } };
+    w.postMessage({ id: "x", action: "demoStart", data: {} });
+  }));
+  assert.equal(code, "DEMO", "demo mode started on an origin off the allow-list");
+  results.checks.offListRefused = { origin: offList, code };
+  await context.close();
+} finally {
+  await browser.close();
+  server.kill();
+}
+const count = Object.keys(results.checks).length;
+assert.ok(count > 0);
+console.log(JSON.stringify(results, null, 2));
+console.log(`tryUi: ${count} check groups passed in ${kind}.`);

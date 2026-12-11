@@ -106,3 +106,5 @@
 .mentionList li[aria-selected=true]{background:var(--selected);color:var(--on-selected)}
 .teamLine{display:flex;gap:12px;align-items:flex-start}
 .teamPost > .teamLine + *{margin-top:4px}
+.tour{display:grid;gap:var(--space-3);margin:0;padding-left:1.25rem}
+.tour li p{margin:var(--space-1) 0 0}

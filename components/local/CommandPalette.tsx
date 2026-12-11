@@ -44,12 +44,12 @@ function readRecent(key: string): string[] {
   try { const v = JSON.parse(localStorage.getItem(key) ?? "[]"); return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && !isHit(x)).slice(0, RECENT_COUNT) : []; } catch { return []; }
 }
 
-export function CommandPalette({ client, caps, tier, sections, go, commands, storageKey }: { client: VaultClient | null; caps: Cap[]; tier: Tier | undefined; sections: readonly Section[]; go: (s: Section) => void; commands: { lock?: () => void; save?: () => void }; storageKey: string }) {
+export function CommandPalette({ client, caps, tier, sections, go, commands, storageKey, demo = false }: { /** Open Playground: hide its pages and keep no recent list. */ demo?: boolean; client: VaultClient | null; caps: Cap[]; tier: Tier | undefined; sections: readonly Section[]; go: (s: Section) => void; commands: { lock?: () => void; save?: () => void }; storageKey: string }) {
   const [open, setOpen] = useState(false), [query, setQuery] = useState(""), [hits, setHits] = useState<SearchHit[]>([]), [active, setActive] = useState(0), [picked, setPicked] = useState<SearchHit | null>(null);
   const [recent, setRecent] = useState<string[]>([]);
   const recentHits = useRef(new Map<string, SearchHit>());
   const input = useRef<HTMLInputElement>(null), opener = useRef<Element | null>(null), dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => { setRecent(readRecent(storageKey)); }, [storageKey]);
+  useEffect(() => { setRecent(demo ? [] : readRecent(storageKey)); }, [storageKey, demo]);
   // Recent SKUs and customers never outlive the unlocked vault or the role that found them.
   const capsKey = caps.join(",");
   useEffect(() => { recentHits.current.clear(); setRecent(r => r.filter(id => !isHit(id))); }, [client, capsKey]);
@@ -74,7 +74,7 @@ export function CommandPalette({ client, caps, tier, sections, go, commands, sto
     if (hit) recentHits.current.set(id, hit);
     setRecent(r => {
       const next = [id, ...r.filter(x => x !== id)].slice(0, RECENT_COUNT);
-      try { localStorage.setItem(storageKey, JSON.stringify(next.filter(x => !isHit(x)))); } catch { /* storage blocked: recents last for this page */ }
+      if (!demo) try { localStorage.setItem(storageKey, JSON.stringify(next.filter(x => !isHit(x)))); } catch { /* storage blocked: recents last for this page */ }
       return next;
     });
   };
@@ -82,7 +82,7 @@ export function CommandPalette({ client, caps, tier, sections, go, commands, sto
   const items = useMemo<Row[]>(() => {
     const list: Item[] = sections.map(s => ({ id: "screen:" + s, group: "screen", label: t(SECTION_LABEL[s]), run: () => { go(s); close(); } }));
     // Sub-tabs and on-page sections this role can open (e.g. "Purchase receipts" in Rebates & Contracts).
-    for (const s of visibleSubTabs(sections, { caps, tier })) list.push({ id: `tab:${s.section}:${s.id}`, group: "tab", label: t(s.label), detail: t(SECTION_LABEL[s.section]), run: () => { close(); openSubTab(s, go); } });
+    for (const s of visibleSubTabs(sections, { caps, tier, demo })) list.push({ id: `tab:${s.section}:${s.id}`, group: "tab", label: t(s.label), detail: t(SECTION_LABEL[s.section]), run: () => { close(); openSubTab(s, go); } });
     const home = sections.includes("Settings") ? "Settings" : null;
     if (home) list.push({ id: "cmd:glossary", group: "command", label: t("palette.glossary"), run: () => { go(home); close(); setTimeout(() => { const g = document.getElementById("glossary") as HTMLDetailsElement | null; if (g) { g.open = true; g.scrollIntoView(); g.querySelector("summary")?.focus(); } }, 50); } });
     if (commands.save) list.push({ id: "cmd:save", group: "command", label: t("shell.retrySave"), run: () => { commands.save!(); close(); } });
