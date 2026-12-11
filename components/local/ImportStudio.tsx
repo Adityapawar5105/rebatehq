@@ -4,6 +4,7 @@ import type { VaultStatus } from "@/lib/vault/protocol";
 import { CURRENCIES } from '@/lib/vault/currency';
 import { DATE_FORMATS, ROLES, ROLE_LABELS, kindOf, type Role, type Settings, type SettingsPatch } from "@/lib/studio/formats";
 import { parseBoundaries } from "@/lib/studio/layout";
+import { RECIPE_FILE_MAX_BYTES } from "@/lib/studio/recipe-file";
 import { FolderReimport } from "./FolderReimport";
 import type { FileView, SourceView, StudioState } from "@/lib/studio/studio";
 import type { ErpProfile, FieldSource } from "@/lib/studio/mapper";
@@ -127,6 +128,11 @@ export function ImportStudio({ part = "import", client, status, caps = [], busy,
       {status.sample === "empty" && !files.length && <p className={styles.small} data-testid="studio-try-playground">{t("studio.noFileHandy")}{" "}
         <UiButton size="sm" variant="ghost" disabled={busy || !!playLock} title={playLock ?? undefined} onClick={() => void operation(async () => { const out = await client.call("playgroundLoad", {}); onStatus(out.status); await refreshSources(); bump(); setMessage(msg("studio.playgroundLoadedInvoiceLines", { lines: out.manifest.lines, count: out.manifest.leaks.length })); })}>{t("home.start.sampleButton")}</UiButton></p>}
       <FolderReimport client={client} busy={busy} operation={operation} setMessage={setMessage} onAdded={next => { setStudio(next); setAck(false); setOpen(next.files.at(-1)?.id ?? null); }}/>
+      {!status.demo && <p className={styles.small} data-testid="studio-recipe-load">{t("studio.recipeFile.prompt")}{" "}
+        <FilePick icon="upload" label={t("studio.recipeFile.load")} data-testid="studio-recipe-file" accept=".json,application/json" disabled={busy} onChange={event => { const picked = event.target.files?.[0]; event.target.value = ""; if (!picked) return; void operation(async () => {
+          if (picked.size > RECIPE_FILE_MAX_BYTES) throw new Error(msg("import.recipeFileInvalid"));
+          setStudio(await client.call("recipeImport", { text: await picked.text() })); setMessage(msg("studio.recipeFile.loaded"));
+        }); }}/></p>}
     </Card>
     {files.length > 0 && <Card headingId="batch-heading" title={t("studio.filesInThisBatch")}>
       {files.some(f => f.replaces) && <Notice tone="warn">{t("studio.thisBatchReplacesAn")}</Notice>}

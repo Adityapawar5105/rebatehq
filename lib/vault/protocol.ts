@@ -185,6 +185,8 @@ export type Commands = {
   studioZip: Record<string, never>;
   recipeSave: { id: string; name: string };
   recipeApply: { id: string; recipeId: string };
+  recipeExport: { id: string; name: string };
+  recipeImport: { text: string };
   sources: Record<string, never>;
   sourceRemove: { id: string };
   fixGroups: Record<string, never>;
@@ -320,7 +322,7 @@ export type Results = {
   touch: { ok: boolean }; cancel: { ok: boolean }; save: VaultStatus;
   verify: { valid: boolean; entries: string }; storage: StorageStatus;
   studioAdd: StudioState; studioUpdate: StudioState; studioDrop: StudioState; studioClear: StudioState; studioState: StudioState;
-  studioPlan: StudioState; recipeSave: StudioState; recipeApply: StudioState;
+  studioPlan: StudioState; recipeSave: StudioState; recipeApply: StudioState; recipeExport: { text: string }; recipeImport: StudioState;
   studioCommit: { status: VaultStatus; studio: StudioState; result: CommitResult };
   studioDownload: { name: string; blob: Blob }; studioZip: { name: string; blob: Blob };
   sources: SourceView[]; sourceRemove: { status: VaultStatus; cleanup: boolean };

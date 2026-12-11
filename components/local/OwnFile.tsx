@@ -12,7 +12,7 @@ import type { Finding } from "@/lib/margin/leaks";
 import { monthsBack, needsCheck, type DemoAudit } from "@/lib/vault/demo";
 import { CAPS } from "@/lib/vault/protocol";
 import { businessToday } from "@/lib/vault/today";
-import { fmt, say, t } from "@/lib/i18n";
+import { fmt, msg, say, t } from "@/lib/i18n";
 import { Icon } from "@/components/ui/Icon";
 import { Button, ButtonLink, Card, FilePick, Grid, Notice, StatTile } from "@/components/ui/ui";
 import { MappingEditor, type Patch } from "./ImportStudio";
@@ -24,6 +24,14 @@ const ACCEPT = ".csv,.tsv,.txt,.xlsx,.xlsm,.xls,.xlsb,.ods";
 /** The most lines one Playground tab checks: the Scale plan's import limit (P3). */
 const CAP = CAPS.scale.lines;
 type Props = { client: VaultClient; busy: boolean; own: boolean; operation: (work: () => Promise<void>) => Promise<void>; onStatus: (s: VaultStatus) => void };
+
+/** The column recipe of the last file checked in this tab. Kept in memory only, so it is gone when the tab closes. */
+let keptRecipe: string | null = null;
+const RECIPE_FILE_NAME = "rebatehq-column-recipe.json";
+function saveText(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "application/json" })), a = document.createElement("a");
+  a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
   const [file, setFile] = useState<FileView | null>(null), [stage, setStage] = useState<"pick" | "check" | "big">("pick"), [audit, setAudit] = useState<DemoAudit | null>(null), [lines, setLines] = useState<Finding | null>(null), [over, setOver] = useState(false);
@@ -47,6 +55,8 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
     if (!f.loadable) { setStage("check"); return; }
     if (!from && BigInt(f.estimatedRows || "0") > BigInt(CAP)) { setStage("big"); return; }
     if (from) await client.call("studioUpdate", { id: f.id, range: { from, to: null } });
+    // Phase 3: keep the column choices (header names and field choices only) before the batch is loaded and cleared.
+    keptRecipe = await client.call("recipeExport", { id: f.id, name: msg("own.recipe.name") }).then(r => r.text, () => null);
     await client.call("demoClear", {});
     await client.call("studioPlan", {});
     const done = await client.call("studioCommit", { acknowledge: true });
@@ -66,6 +76,9 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
       <Group title={t("own.result.definite")} list={audit.definite} open={setLines} testId="own-definite-list"/>
       <Group title={t("own.result.review")} list={audit.review} open={setLines} testId="own-review-list"/>
       <p className={styles.muted}>{t("own.result.overlap")}</p>
+      {keptRecipe && <Notice tone="info" data-testid="own-recipe" title={t("own.recipe.title")} actions={<Button size="sm" icon="download" data-testid="own-recipe-save" onClick={() => saveText(RECIPE_FILE_NAME, keptRecipe!)}>{t("own.recipe.save")}</Button>}>
+        <p>{t("own.recipe.body")}</p>
+      </Notice>}
       <div className={styles.row}>
         <ButtonLink size="sm" variant="primary" href={PILOT_URL} target="_blank" rel="noopener noreferrer">{t("demo.bar.pilot")}</ButtonLink>
         <ButtonLink size="sm" href="#margin">{t("own.result.margin")}</ButtonLink>

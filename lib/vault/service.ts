@@ -56,6 +56,7 @@ import { appendAudit, verifyAudit, GENESIS } from "./audit";
 import { V1_SQL, SCHEMA_VERSION, upgradeSql } from "./schema";
 import { sqlText } from "../spike/exact";
 import { Studio, listSources, loadRecipes, recipeSql, removeSource, type Progress } from "../studio/studio";
+import { parseRecipeFile, recipeFileText } from "../studio/recipe-file";
 import type { Role, Settings, SettingsPatch } from "../studio/formats";
 import type { ErpProfile, FieldSource } from "../studio/mapper";
 import { capUsage } from "../studio/load";
@@ -921,6 +922,22 @@ export class VaultService {
     const recipe = this.studio.recipeFor(id, name), engine = await this.writable();
     await engine.conn.query("BEGIN");
     try { await engine.conn.query(recipeSql(recipe)); await appendAudit(engine, "recipe.saved", { name: recipe.name, profile: recipe.profile }); await engine.conn.query("COMMIT"); }
+    catch (error) { await engine.conn.query("ROLLBACK"); throw error; }
+    this.dirty = true; await this.save(); return this.studioState();
+  }
+  /** Playground phase 3: the column recipe as a small file (header names and field choices only). */
+  async recipeExport(id: string, name: string) {
+    this.requireEngine();
+    const { recipe, headers } = this.studio.recipeExport(id, name);
+    return { text: recipeFileText(recipe, headers) };
+  }
+  /** Loads a recipe file kept from the Playground, so the first real import matches its columns. */
+  async recipeImport(text: string) {
+    const recipe = parseRecipeFile(text);
+    if (!recipe) throw new VaultError("RECIPE", msg("import.recipeFileInvalid"));
+    const engine = await this.writable();
+    await engine.conn.query("BEGIN");
+    try { await engine.conn.query(recipeSql(recipe)); await appendAudit(engine, "recipe.imported", { name: recipe.name, profile: recipe.profile }); await engine.conn.query("COMMIT"); }
     catch (error) { await engine.conn.query("ROLLBACK"); throw error; }
     this.dirty = true; await this.save(); return this.studioState();
   }

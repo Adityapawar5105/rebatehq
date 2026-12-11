@@ -115,7 +115,14 @@ try {
   assert.match(definite, /\$40\.00/, "the unbilled freight is not a definite loss: " + definite);
   assert.match(await page.getByTestId("demo-bar").innerText(), /Your own file, checked in this tab/);
   assert.equal(await page.getByTestId("demo-tour").count(), 0, "the sample tour still shows over the owner's own file");
-  results.checks.ownFile = { lines: 10, belowCost: "$42.50", freight: "$40.00", privacyNote: true };
+  // Phase 3: the column recipe file holds header names and field choices only, made in this tab.
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId("own-recipe-save").click()]);
+  assert.equal(download.suggestedFilename(), "rebatehq-column-recipe.json");
+  const recipeText = readFileSync(await download.path(), "utf8"), recipe = JSON.parse(recipeText);
+  assert.equal(recipe.format, "rebatehq-column-recipe");
+  assert.deepEqual(recipe.headers, ownCsv.split("\n")[0].split(","));
+  for (const value of ["ITEM-8", "C100", "130.00", "62.50", "invoice-lines"]) assert.equal(recipeText.includes(value), false, `the recipe file carries ${value}`);
+  results.checks.ownFile = { lines: 10, belowCost: "$42.50", freight: "$40.00", privacyNote: true, recipeFile: "headers and field choices only" };
 
   // ---- Network and cookies: nothing but this origin, no cookie.
   const foreign = requests.filter(u => !own(u));

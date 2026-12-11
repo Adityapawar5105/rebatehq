@@ -182,6 +182,8 @@ export async function dispatch(service: VaultService, request: Request, hooks: H
     case "studioZip": return service.studioZip(hooks.signal());
     case "recipeSave": return service.recipeSave(request.data.id, request.data.name);
     case "recipeApply": return service.recipeApply(request.data.id, request.data.recipeId);
+    case "recipeExport": return service.recipeExport(request.data.id, request.data.name);
+    case "recipeImport": return service.recipeImport(request.data.text);
     case "sources": return service.sources();
     case "sourceRemove": return service.sourceRemove(request.data.id);
     case "fixGroups": return service.fixGroups();

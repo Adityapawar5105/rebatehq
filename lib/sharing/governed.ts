@@ -49,7 +49,7 @@ export const NOT_GOVERNED: Readonly<Partial<Record<Action, string>>> = {
   ruleSave: "a draft that needs approval", ruleSimulate: "a preview", priceExport: "export files and receipts",
   exportLayoutSave: "export layouts", exportLayoutDelete: "export layouts", backupRestore: "whole-vault recovery; newer publishes apply again",
   studioAdd: "staging only", studioUpdate: "staging only", studioDrop: "staging only", studioClear: "staging only",
-  recipeSave: "import recipes", recipeApply: "staging only", sourceRemove: "removes only rows its own file supplied",
+  recipeSave: "import recipes", recipeImport: "import recipes", recipeApply: "staging only", sourceRemove: "removes only rows its own file supplied",
   fixSet: "staging only", fixDismiss: "staging only", playgroundRemove: "removes only sample files",
   creditsLoad: "credit notes", leakReport: "a generated file", reconAccept: "reconciliation", reconRebuild: "reconciliation",
   quoteCreate: "quotes", quoteLines: "quotes", quoteSubmit: "quotes", quoteWithdraw: "quotes", quoteCopy: "quotes", quoteRevise: "quotes",

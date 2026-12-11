@@ -56,6 +56,8 @@ export const DEMO_BLOCKED: ReadonlySet<Action> = new Set<Action>([
   "benchPreview", "benchMapSave", "benchShared", "benchFiguresSave", "benchWithdrawn",
   // Removing the sample would leave an empty Playground.
   "playgroundRemove",
+  // A recipe file is loaded into a saved vault in the pilot; the Playground only writes one.
+  "recipeImport",
 ]);
 
 /** The built-in demo entitlement: Scale features for one browser tab. It is not a signed licence and never reaches one. */

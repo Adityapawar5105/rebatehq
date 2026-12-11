@@ -115,7 +115,7 @@ export const ACTIONS: Record<Action, { cap: Cap | null; mode: Mode }> = {
   backupStatus:r("backup"), backupConfigure:r("backup"), backupNow:r("backup"), backupExport:r("backup"), backupRestore:w(null), backupReplace:w("backup"),
   verify:r("audit"),
   studioAdd:w("data"), studioUpdate:w("data"), studioDrop:w("data"), studioClear:w("data"), studioState:r("data"), studioPlan:w("data"), studioCommit:w("data"), studioDownload:r("data"), studioZip:r("data"),
-  recipeSave:w("data"), recipeApply:w("data"), sources:r("data"), sourceRemove:w("data"),
+  recipeSave:w("data"), recipeApply:w("data"), recipeExport:r("data"), recipeImport:w("data"), sources:r("data"), sourceRemove:w("data"),
   fixGroups:r("data"), fixRows:r("data"), fixSet:w("data"), fixDismiss:w("data"), fixRecheck:w("data"), health:r("data"),
   playgroundLoad:w("data"), playgroundRemove:w("data"), demoClear:w("data"), demoAudit:r("cost"), creditsLoad:w("data"),
   cleanupScan:r("data"), cleanupApply:w("data"), cleanupUndo:w("data"), cleanupMergeAll:w("data"), cleanupUndoMany:w("data"), cleanupHistory:r("data"), costBasis:r("cost"), costBasisSet:w("data"),
