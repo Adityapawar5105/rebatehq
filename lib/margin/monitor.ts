@@ -38,7 +38,7 @@ export async function customerHealth(e:Engine,thresholdBp='500',today?:string,li
  LEFT JOIN orders bo ON bo.customer_id=b.customer_id AND bo.period='before' LEFT JOIN orders ao ON ao.customer_id=b.customer_id AND ao.period='after' WHERE b.period='before'),
  rules AS(SELECT *,
  (bn=bk AND an=ak AND bn>0 AND an>0 AND bp>0 AND ap>0 AND ((bp-bc)*ap-(ap-ac)*bp)*10000>CAST(${thresholdBp} AS HUGEINT)*bp*ap) margin_drop,
- (ao<bo AND bl>0 AND al>0 AND ad*bl>bd*al) frequency_drop FROM paired)
+ (ao<bo AND bl>0 AND al>0 AND (CAST(ad AS HUGEINT)*bl-CAST(bd AS HUGEINT)*al)*200>CAST(al AS HUGEINT)*bl) frequency_drop FROM paired)
  SELECT *,count(*) OVER()::VARCHAR AS alert_count,CASE WHEN bn=bk THEN ${rateBpSql('bp-bc','bp')}::VARCHAR END before_rate,CASE WHEN an=ak THEN ${rateBpSql('ap-ac','ap')}::VARCHAR END after_rate,
  ${rateBpSql('bd','bl')}::VARCHAR before_discount,${rateBpSql('ad','al')}::VARCHAR after_discount
  FROM rules WHERE margin_drop OR frequency_drop ORDER BY customer_id LIMIT ${cap}`);

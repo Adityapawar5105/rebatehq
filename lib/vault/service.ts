@@ -1284,7 +1284,7 @@ export class VaultService {
     return { settings: s, last, due: agents.due(s, last, Date.now()), nextAt: last && s.enabled ? new Date(Date.parse(last.finishedAt) + s.intervalMinutes * 60_000).toISOString() : null, counts: await agents.counts(e) };
   }
   async agentRows(offset = 0, grid?: unknown) { this.opsTier(); return agents.inbox(this.requireEngine(), offset, grid); }
-  async agentRun(signal: AbortSignal, progress: Progress) { this.opsTier(); await this.agentPass('manual', signal, n => progress(msg('agents.progress', { step: n + 1 }), String(n), '7')); this.touch(); return this.agentState(); }
+  async agentRun(signal: AbortSignal, progress: Progress) { this.opsTier(); await this.agentPass('manual', signal, n => progress(msg('agents.progress', { step: n + 1 }), String(n), '7', 'check')); this.touch(); return this.agentState(); }
   async agentMark(key: unknown, status: unknown) { this.opsTier(); const sql = agents.markSql(key, status); await this.write('agents.marked', { status: String(status) }, e => e.conn.query(sql).then(() => undefined)); return this.agentState(); }
   async agentSettingsSave(input: unknown) { this.opsTier(); const sql = agents.settingsSql(input, new Date().toISOString()); await this.write('agents.settings_saved', {}, e => e.conn.query(sql).then(() => undefined)); return this.agentState(); }
   /** Called by the worker every minute and right after unlock: runs a due check for a cost role, silently. Returns whether it ran. */
