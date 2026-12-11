@@ -35,3 +35,14 @@ export async function readBytesLimited(request: Request, maxBytes: number): Prom
   finally{reader.releaseLock();}
   const result=new Uint8Array(total);let offset=0;for(const chunk of chunks){result.set(chunk,offset);offset+=chunk.byteLength;}return result;
 }
+
+/**
+ * Overnight sweep (12 Dec 2026): a few GET routes change state (a licence call registers a pending device) or hand
+ * the session token to the caller's own worker. Browsers mark every request with Sec-Fetch-Site; anything but a
+ * same-origin fetch (a link from another site, a cross-site image or form) is refused. Requests without the header
+ * (non-browser clients, tests) are left to the route's own sign-in check.
+ */
+export function crossSiteFetch(headers: Headers): boolean {
+  const site = headers.get("sec-fetch-site");
+  return site !== null && site !== "same-origin";
+}

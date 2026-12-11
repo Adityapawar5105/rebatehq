@@ -11,6 +11,7 @@ import { useDrawer } from "@/components/local/drawer";
 import { Button } from "@/components/ui/ui";
 import { AppLink } from "@/components/ui/AppLink";
 import { clearOfflineCopy } from "@/components/local/OfflineMode";
+import { forgetInviteRoles } from "@/lib/invite-roles";
 import sh from "@/components/local/shell.module.css";
 import vault from "@/components/local/vault.module.css";
 
@@ -36,7 +37,7 @@ export function AccountShell({ text, nav, workspace, email, tools, footer, child
         <button type="button" ref={menu.menuRef} className={sh.menuButton} aria-label={text.menu} aria-expanded={drawer} aria-controls="account-sidebar" onClick={menu.openDrawer}><Icon name="menu"/></button>
         <div className={sh.tools}>
           {tools}
-          <form className={sh.signout} method="post" action="/api/auth/logout" onSubmit={e => { const form = e.currentTarget; e.preventDefault(); void clearOfflineCopy().finally(() => form.submit()); }}>
+          <form className={sh.signout} method="post" action="/api/auth/logout" onSubmit={e => { const form = e.currentTarget; e.preventDefault(); try { forgetInviteRoles(localStorage); } catch { /* storage blocked */ } void clearOfflineCopy().finally(() => form.submit()); }}>
             <Button type="submit" variant="ghost" size="sm" icon="logout">{text.signOut}</Button>
           </form>
         </div>

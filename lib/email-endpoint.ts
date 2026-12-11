@@ -12,5 +12,7 @@ export function resendEmailsUrl(env: Record<string, string | undefined> = proces
   const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
   if (!(url.protocol === "https:" || (url.protocol === "http:" && loopback)) || url.username || url.password || url.search || url.hash)
     throw new Error("RESEND_API_URL must be https, or http to this machine, with no credentials or query.");
-  return url.origin + url.pathname.replace(/\/+$/, "") + "/emails";
+  // A setting that already names the /emails endpoint is used as is, not sent to /emails/emails.
+  const path = url.pathname.replace(/\/+$/, "");
+  return url.origin + (path.endsWith("/emails") ? path : path + "/emails");
 }

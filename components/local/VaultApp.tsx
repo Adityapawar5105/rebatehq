@@ -50,6 +50,7 @@ import { QuoteBranding } from './QuoteBranding';
 import { AgentsInbox } from './AgentsInbox';
 import { AuditPackButton } from './Templates';
 import { OfflineCard, clearOfflineCopy, useOfflineWorker } from './OfflineMode';
+import { forgetInviteRoles } from '@/lib/invite-roles';
 import { BenchmarksView } from './BenchmarksView';
 import { CommandPalette, OPEN_PALETTE_EVENT } from "./CommandPalette";
 import { GlossaryCard } from "./Glossary";
@@ -188,7 +189,7 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
   // A failed action's red notice belongs to the page it happened on: changing page clears it.
   useEffect(() => { setError(""); }, [shown]);
   const locked = !unlocked;
-  const signOut = !lab && !demo && <form className={sh.signout} method="post" action="/api/auth/logout" onSubmit={e => { const form = e.currentTarget; e.preventDefault(); void clearOfflineCopy().finally(() => form.submit()); }}><Button type="submit" variant="ghost" size="sm" icon="logout">{t("shell.signOut")}</Button></form>;
+  const signOut = !lab && !demo && <form className={sh.signout} method="post" action="/api/auth/logout" onSubmit={e => { const form = e.currentTarget; e.preventDefault(); try { forgetInviteRoles(localStorage); } catch { /* storage blocked */ } void clearOfflineCopy().finally(() => form.submit()); }}><Button type="submit" variant="ghost" size="sm" icon="logout">{t("shell.signOut")}</Button></form>;
   const lock = () => void operation(async () => { setStatus(await client.current!.call("lock", {})); setPassphrase(""); setMessage(msg("shell.locked")); });
   // Settings links only for roles that can open Settings; every role gets the theme and language pickers in the menu.
   const accountMenuLinks: AccountMenuLink[] = [
@@ -240,7 +241,7 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
           {/* UI audit I08 and S06: Lock vault keeps one fixed place in the top bar; theme and language are in Settings, and the
               workspace menu holds the account pages and Sign out. */}
           {unlocked && !demo && <button type="button" className={sh.iconButton} disabled={busy} onClick={lock} aria-label={t("shell.lock")} title={t("shell.lock")}><Icon name="lock" size={17}/></button>}
-          <AccountMenu label={t("shell.account.menu")} workspace={workspace} email={email} links={accountMenuLinks} prefs={<><p className={sh.accountPrefsTitle}>{t("shell.account.prefs")}</p><Preferences pseudo={lab}/></>} footer={signOut || undefined}/>
+          <AccountMenu label={t("shell.account.menu")} workspace={workspace} email={email} links={accountMenuLinks} prefs={<><p className={sh.accountPrefsTitle}>{t("shell.account.prefs")}</p><Preferences pseudo={lab} demo={demo}/></>} footer={signOut || undefined}/>
         </div>
       </header>}
       {lab && <p className={sh.labNotice} role="note"><Icon name="flask" size={15}/><span>{t("shell.labNotice")}</span></p>}
@@ -346,7 +347,7 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
           {shown === "Reports" && page === "reports-benchmarks" && caps.includes("cost") && status.licence?.tier !== "starter" && client.current && <BenchmarksView client={client.current} version={`${status.lines}|${status.generation}`} busy={busy} operation={operation} pendingKey={`rebatehq.bench.withdrawPending:${scope.tenantId}:${scope.userId}`}/>}
           {shown === "Reports" && page === "reports-audit" && caps.includes("audit") && <Card headingId="audit-heading" title={t("shell.audit.heading")} description={t("shell.audit.body", { entries: Number(status.auditEntries), version: status.schemaVersion })}><Button variant="primary" icon="shield" disabled={busy} onClick={() => void operation(async () => { const result = await client.current!.call("verify", {}); if (!result.valid) throw new Error(msg("shell.audit.failed")); setMessage(msg("shell.audit.verified", { entries: Number(result.entries) })); })}>{t("shell.audit.button")}</Button> <AuditPackButton client={client.current!} busy={busy} operation={operation} setMessage={setMessage}/><p className={styles.muted}>{t("shell.audit.note")}</p><p className={styles.muted}>{t("auditpack.help")}</p></Card>}
           {/* D2 (23 Nov 2026): Settings is three sub-pages (general, security and storage, team); account pages follow in the sidebar. */}
-          {shown === "Settings" && page === "settings-general" && <Card headingId="prefs-heading" title={t("shell.prefs.heading")} description={t("shell.prefs.body")}><Preferences pseudo={lab} className={styles.row}/><AccentPicker demo={demo}/><p>{t("fx.moneyNote", {code:status.currency})}</p></Card>}
+          {shown === "Settings" && page === "settings-general" && <Card headingId="prefs-heading" title={t("shell.prefs.heading")} description={t("shell.prefs.body")}><Preferences pseudo={lab} demo={demo} className={styles.row}/><AccentPicker demo={demo}/><p>{t("fx.moneyNote", {code:status.currency})}</p></Card>}
           {shown === "Settings" && page === "settings-currency" && client.current && <CurrencySettings client={client.current} status={status} busy={busy} operation={operation} onStatus={setStatus}/>}
           {shown === "Settings" && page === "settings-backup" && client.current && caps.includes("backup") && <BackupView client={client.current} busy={busy} operation={operation} unlocked onStatus={setStatus}/>}
           {shown === "Settings" && page === "settings-passphrase" && client.current && <PassphraseCard client={client.current} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}

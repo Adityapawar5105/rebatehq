@@ -9,10 +9,11 @@ export function currentTheme(): Theme {
   const value = document.documentElement.dataset.theme;
   return isTheme(value) ? value : "system";
 }
-export function applyTheme(theme: Theme) {
+/** `save: false` (the open Playground): the page changes, no cookie is written. */
+export function applyTheme(theme: Theme, save = true) {
   const root = document.documentElement;
   if (theme === "system") delete root.dataset.theme; else root.dataset.theme = theme;
-  document.cookie = `${THEME_COOKIE}=${theme}; path=/; max-age=31536000; samesite=lax${location.protocol === "https:" ? "; secure" : ""}`;
+  if (save) document.cookie = `${THEME_COOKIE}=${theme}; path=/; max-age=31536000; samesite=lax${location.protocol === "https:" ? "; secure" : ""}`;
   window.dispatchEvent(new CustomEvent("rebatehq-theme", { detail: theme }));
 }
 

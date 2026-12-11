@@ -6,6 +6,7 @@ import { appendAudit } from "@/lib/audit";
 import { logSecurityEvent } from "@/lib/secure-logger";
 import { seeOther } from "@/lib/see-other";
 import { inviteFromNext } from "@/lib/auth-forward";
+import { readTextLimited } from "@/lib/request";
 export const runtime="nodejs";
 // Email link types Supabase may put in a token-hash link. Anything else is refused.
 const OTP_TYPES=new Set<EmailOtpType>(["email","magiclink","signup","invite"]);
@@ -35,7 +36,8 @@ export async function GET(request:Request){
 }
 /** The confirm page's button: verify the token-hash link, then continue exactly like a code link. */
 export async function POST(request:Request){
- let form:FormData;try{form=await request.formData();}catch{return fail("link");}
+ // The confirm page posts three short fields; anything over 4 KB is not that form (overnight sweep, 12 Dec 2026).
+ let form:URLSearchParams;try{form=new URLSearchParams(await readTextLimited(request,4096));}catch{return fail("link");}
  const tokenHash=form.get("token_hash"),type=form.get("type"),invite=form.get("invite");
  if(typeof tokenHash!=="string"||!tokenHash||tokenHash.length>512||typeof type!=="string"||!OTP_TYPES.has(type as EmailOtpType))return fail("link");
  const supabase=await createSupabaseServerClient();

@@ -26,15 +26,15 @@ export function AccentPicker({ className, demo = false }: { className?: string; 
   </fieldset>;
 }
 /** Shown in the header. The pseudo-locale is offered only in the local test harness. */
-export function Preferences({ pseudo = false, className }: { pseudo?: boolean; className?: string }) {
+export function Preferences({ pseudo = false, className, demo = false }: { pseudo?: boolean; className?: string; /** Open Playground: change the page, store nothing. */ demo?: boolean }) {
   const locale = useLocale(), [theme, setTheme] = useState<Theme>("system");
   useEffect(() => { setTheme(currentTheme()); restoreAccent(); }, []);
   const locales: Locale[] = pseudo ? [...LOCALES, "pseudo"] : [...LOCALES];
   return <div role="group" aria-label={t("prefs.group")} className={className} data-testid="preferences">
-    <label>{t("prefs.language")}<select value={locale} data-testid="language" onChange={e => { if (isLocale(e.target.value)) setLocale(e.target.value); }}>
+    <label>{t("prefs.language")}<select value={locale} data-testid="language" onChange={e => { if (isLocale(e.target.value)) setLocale(e.target.value, !demo); }}>
       {locales.map(l => <option key={l} value={l} lang={l === "pseudo" ? undefined : l}>{LOCALE_NAMES[l]}</option>)}
     </select></label>
-    <label>{t("prefs.theme")}<select value={theme} data-testid="theme" onChange={e => { if (isTheme(e.target.value)) { applyTheme(e.target.value); setTheme(e.target.value); } }}>
+    <label>{t("prefs.theme")}<select value={theme} data-testid="theme" onChange={e => { if (isTheme(e.target.value)) { applyTheme(e.target.value, !demo); setTheme(e.target.value); } }}>
       {THEMES.map(v => <option key={v} value={v}>{t(THEME_LABEL[v])}</option>)}
     </select></label>
   </div>;

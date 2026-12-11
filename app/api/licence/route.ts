@@ -4,9 +4,12 @@ import { errorResponse, HttpError } from '@/lib/authz';
 import { labAssertion, workspaceAssertion } from '@/lib/licence-server';
 import { msg } from "../../../lib/i18n/core";
 import { rateLimit } from '@/lib/rate-limit';
+import { crossSiteFetch } from '@/lib/request';
 export const runtime = 'nodejs';
 export async function GET(request: Request) {
   try {
+    // A cross-site link must not register a device for a signed-in visitor (overnight sweep, 12 Dec 2026).
+    if (crossSiteFetch(request.headers)) throw new HttpError(403, msg('api.licence.signInToYour'));
     const lab = process.env.VAULT_LAB_ENABLED === 'true';
     // The lab harness (/lab/vault, default off) has no sign-in, and may run without Supabase at all.
     const ctx = lab ? await getAppContext(request.headers).catch(() => null) : await getAppContext(request.headers);
