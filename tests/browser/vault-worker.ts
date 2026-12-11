@@ -416,14 +416,17 @@ async function playground() {
   const pro = { userId: "test-" + crypto.randomUUID(), tenantId: "test-" + crypto.randomUUID() };
   const proService = new VaultService(() => undefined); await proService.init(pro); await proService.create(secret, "professional");
   await proService.playgroundLoad(noop);
-  assert((await proService.sources()).length === 6, "The Professional Playground has no purchases file");
+  assert((await proService.sources()).length === 7, "The Professional Playground lacks its purchases or customer rebate file");
+  // QA 11 Dec 2026: three customer rebate programs come with the sample on Professional and Scale.
+  const programs = await rowsOf(proService, "SELECT reference FROM rebate_programs ORDER BY reference");
+  assert(JSON.stringify(programs.map(p => p.reference)) === JSON.stringify(["CR-1003-VOLUME", "CR-1016-LOYALTY", "CR-1017-GROWTH"]), `Playground rebate programs wrong: ${JSON.stringify(programs)}`);
   const claims = await rowsOf(proService, "SELECT c.reference, c.status, c.amount_claimed::VARCHAR claimed, coalesce((SELECT sum(amount_cents) FROM claim_payments p WHERE p.claim_id=c.id AND p.voided_at IS NULL),0)::VARCHAR paid FROM supplier_claims c ORDER BY c.reference");
   assert(JSON.stringify(claims) === JSON.stringify([{ reference: "HAR-2026-Q2", status: "submitted", claimed: "110000", paid: "0" }, { reference: "HAR-2026-Q3", status: "submitted", claimed: "130000", paid: "95000" }]), `Playground supplier case wrong: ${JSON.stringify(claims)}`);
   const q3 = await proService.supplierClaimBalance("playground-harborline-2026-q3");
   assert(q3.outstanding === "35000", `The Playground Q3 claim does not leave $350 owed: ${q3.outstanding}`);
   const proRemoved = await proService.playgroundRemove();
-  const left = (await rowsOf(proService, "SELECT (SELECT count(*) FROM supplier_claims)::VARCHAR c, (SELECT count(*) FROM claim_payments)::VARCHAR p, (SELECT count(*) FROM purchases)::VARCHAR u"))[0];
-  assert(proRemoved.removed === "6" && left.c === "0" && left.p === "0" && left.u === "0", `Remove sample data left supplier rows: ${JSON.stringify(left)}`);
+  const left = (await rowsOf(proService, "SELECT (SELECT count(*) FROM supplier_claims)::VARCHAR c, (SELECT count(*) FROM claim_payments)::VARCHAR p, (SELECT count(*) FROM purchases)::VARCHAR u, (SELECT count(*) FROM rebate_programs)::VARCHAR r"))[0];
+  assert(proRemoved.removed === "7" && left.c === "0" && left.p === "0" && left.u === "0" && left.r === "0", `Remove sample data left supplier rows: ${JSON.stringify(left)}`);
   assert((await proService.verify()).valid, "Audit chain invalid after the Playground supplier case");
   await proService.lock(); await reset(pro);
   return { loadMs, under10s: loadMs < 10000, leaks: out.manifest.leaks.map(l => `${l.id}:${l.lines}:${l.dollars}`), health: health.score, supplierCase: { q3Owed: q3.outstanding, claims: claims.length } };

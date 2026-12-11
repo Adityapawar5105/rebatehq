@@ -62,7 +62,7 @@ import { capUsage } from "../studio/load";
 import { fitsLicenceCapacity } from "../licence-policy";
 import { dismissSql, fixGroups, fixRows, fixSetSql, recheck, roleOf } from "../studio/fixlater";
 import { health } from "../studio/health";
-import { PLAYGROUND_PREFIX, SAMPLE_COUNTS_SQL, generatePlayground, sampleState } from "../studio/playground";
+import { PLAYGROUND_PREFIX, SAMPLE_COUNTS_SQL, generatePlayground, playgroundRebateFile, sampleState } from "../studio/playground";
 import { REMOVE_PLAYGROUND_CLAIMS_SQL, loadPlaygroundClaims, playgroundPurchasesFile } from "../studio/playground-supplier";
 import { AUTO_LOCK_MS, WARM_QUIET_MS, WARM_LATEST_MS, LOCK_WARNING_MS, LEASE_WAIT_MS, VaultError, vaultPhase, type LeaksView, type Scope, type Tier, type VaultStatus } from "./protocol";
 import { REBUILD_SQL, differencesChanged, effectiveRebuildSql, findDifferences, reconSummary, recordSql } from "../margin/aggregate";
@@ -970,7 +970,7 @@ export class VaultService {
     // walkthrough's supplier: its purchases file joins this batch, and its two claims are made after the commit.
     const supplierCase = this.tier !== "starter";
     this.studio.clear();
-    await this.studio.add([...files, ...(supplierCase ? [playgroundPurchasesFile()] : [])].map(f => new File([f.text], f.name, { type: "text/csv" })), []);
+    await this.studio.add([...files, ...(supplierCase ? [playgroundPurchasesFile(), playgroundRebateFile()] : [])].map(f => new File([f.text], f.name, { type: "text/csv" })), []);
     await this.studio.plan(engine, this.tier, new AbortController().signal, progress);
     progress(msg("vault.loadingPlaygroundRows"), "0", "1");
     await this.studio.commit(engine, true);

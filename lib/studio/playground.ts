@@ -16,6 +16,9 @@ const SEED = 20261104, SKUS = 5000, CUSTOMERS = 400, TIERS = 50, LINES = 120_000
 const CATEGORIES: Array<[string, string, number, number]> = [["Valves", "EA", 8000, 60000], ["Fittings", "EA", 300, 3000], ["Pipe", "FT", 200, 1500], ["Flanges", "EA", 2000, 15000], ["Gaskets", "EA", 100, 1500], ["Fasteners", "BX", 500, 4000], ["Pumps", "EA", 50000, 400000], ["Instrumentation", "EA", 10000, 90000]];
 /** Order quantity per line by category: [smallest, how many more at most]. */
 const QTY: Record<string, [number, number]> = { Valves: [1, 8], Fittings: [4, 40], Pipe: [20, 200], Flanges: [1, 8], Gaskets: [2, 20], Fasteners: [1, 6], Pumps: [1, 2], Instrumentation: [1, 4] };
+/** 11 Dec 2026 QA: supplier cost as a share of list, by category, so margins differ the way they do at a real distributor
+ *  (commodity pipe and pumps run thin, gaskets and fasteners rich) instead of every category landing at 18%. */
+const COST_SHARE: Record<string, [number, number]> = { Valves: [0.58, 0.14], Fittings: [0.5, 0.14], Pipe: [0.68, 0.12], Flanges: [0.58, 0.12], Gaskets: [0.4, 0.14], Fasteners: [0.44, 0.14], Pumps: [0.7, 0.1], Instrumentation: [0.54, 0.12] };
 const BRANCHES: Array<[string, string]> = [["North", "Great Lakes"], ["South", "Gulf Coast"], ["West", "Pacific"]];
 function prng(seed: number) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const money = (c: number) => `${Math.trunc(c / 100)}.${String(c % 100).padStart(2, "0")}`;
@@ -61,7 +64,7 @@ export function generatePlayground(today: Date = new Date()) {
   const r = prng(SEED), sku = (i: number) => `P-${pad(i, 5)}`, cust = (i: number) => `C-${pad(i, 4)}`;
   const products = Array.from({ length: SKUS }, (_, k) => {
     const i = k + 1, [category, uom, lo, hi] = CATEGORIES[k % CATEGORIES.length], list = Math.round(lo + r() * (hi - lo));
-    return { id: sku(i), category, uom, list, cost: Math.round(list * (0.58 + r() * 0.14)), description: NAMES[category](Math.floor(k / CATEGORIES.length)) };
+    return { id: sku(i), category, uom, list, cost: Math.round(list * (COST_SHARE[category][0] + r() * COST_SHARE[category][1])), description: NAMES[category](Math.floor(k / CATEGORIES.length)) };
   });
   // L4: twenty Valves SKUs priced on thin margin whose supplier cost rises 12% at the start of month 13 (costRise).
   const thin = new Set(products.filter((p, k) => p.category === "Valves" && k >= 1000).slice(0, 20).map(p => p.id));
@@ -69,6 +72,7 @@ export function generatePlayground(today: Date = new Date()) {
   const customers = Array.from({ length: CUSTOMERS }, (_, k) => { const i = k + 1, [branch, region] = BRANCHES[k % 3]; return { id: cust(i), name: customerName(k), tier: ((i * 7) % TIERS) + 1, branch, region, terms: i % 4 === 0 ? "Net 45" : "Net 30" }; });
   const byId = new Map(customers.map(c => [c.id, c]));
   byId.get("C-0123")!.tier = 40; // L5: assigned T40 but billed at T05
+  const GROWTH = new Set(customers.filter((c, k) => k % 7 === 4 && !["C-0007", "C-0042", "C-0123"].includes(c.id)).map(c => c.id));
   const leak = { below_floor: [0, 0], discount_outlier: [0, 0], unrecovered_freight: [0, 0], negative_margin: [0, 0], below_lower_tier: [0, 0] } as Record<PlantedLeak["type"], [number, number]>;
   const sales = ["line_id,invoice_id,product_id,customer_id,sale_date,quantity,list_amount,discount_amount,freight_amount,rebate_amount,cost_amount"];
   let invoice = 100000, left = 0, invCustomer = customers[0], invDate = "";
@@ -88,7 +92,9 @@ export function generatePlayground(today: Date = new Date()) {
     if (c.id === "C-0123") { const billed = pct(list, tierDiscountBp(5)); leak.below_lower_tier[0]++; leak.below_lower_tier[1] += billed - discount; discount = billed; }
     let freight = pct(list, 200);
     if (list < 10000) { freight = 1500; leak.unrecovered_freight[0]++; leak.unrecovered_freight[1] += freight; }
-    const rebate = c.tier <= 10 ? pct(list, 100) : 0;
+    // 11 Dec 2026 QA: about one customer in seven is on a contractor growth rebate of 6% of list. On a deep tier that
+    // eats the whole margin, so the whale curve has customers who lose money, as a real distributor's does.
+    const rebate = pct(list, (c.tier <= 10 ? 100 : 0) + (GROWTH.has(c.id) ? 600 : 0));
     const raised = thin.has(p.id) && invDate >= costRise, unitCost = raised ? Math.round(p.cost * 1.12) : p.cost, cost = unitCost * qty;
     if (raised) { const loss = cost - (list - discount - freight - rebate); if (loss > 0) { leak.negative_margin[0]++; leak.negative_margin[1] += loss; } }
     sales.push(`${line},INV-${invoice},${p.id},${c.id},${invDate},${qty},${money(list)},${money(discount)},${money(freight)},${money(rebate)},${money(cost)}`);
@@ -126,4 +132,21 @@ export function generatePlayground(today: Date = new Date()) {
     { name: `${PLAYGROUND_PREFIX}sales history ${months[0]} to ${months[23]}.csv`, text: sales.join("\n") + "\n" },
   ];
   return { files, manifest };
+}
+
+/**
+ * 11 Dec 2026 QA: three customer rebate programs for the last 12 months of the sample, so Customer rebates has
+ * something true to show. C-0017 mirrors the website's example: 2% from $250,000 and 3% from $400,000 of spend,
+ * retroactive, with the customer a little short of the second tier. None of the three is booked on invoices
+ * ("additional"), so margins and the planted leaks are unchanged. Loaded only where customer rebates exist (not Starter).
+ */
+export function playgroundRebateFile(today: Date = new Date()) {
+  const { months } = playgroundMonths(today), from = `${months[12]}-01`, last = months[23], [y, m] = last.split("-").map(Number);
+  const to = `${last}-${pad(new Date(y, m, 0).getDate(), 2)}`;
+  const row = (id: string, party: string, rate: string, threshold: string, upTo: string, mode: string) => `${id},${party},customer,${rate},${threshold},${upTo},${from},${to},${mode},additional`;
+  const text = ["program_id,party,party_type,rate_percent,threshold_amount,to_amount,period_start,period_end,calculation_mode,rebate_treatment",
+    row("CR-1017-GROWTH", "C-0017", "2", "250000.00", "400000.00", "retroactive"), row("CR-1017-GROWTH", "C-0017", "3", "400000.00", "", "retroactive"),
+    row("CR-1003-VOLUME", "C-0003", "1", "0.00", "500000.00", "incremental"), row("CR-1003-VOLUME", "C-0003", "1.5", "500000.00", "", "incremental"),
+    row("CR-1016-LOYALTY", "C-0016", "2.5", "300000.00", "", "retroactive")].join("\n") + "\n";
+  return { name: `${PLAYGROUND_PREFIX}customer rebate agreements.csv`, text };
 }
