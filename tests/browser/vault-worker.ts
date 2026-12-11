@@ -419,7 +419,7 @@ async function playground() {
   assert((await proService.sources()).length === 7, "The Professional Playground lacks its purchases or customer rebate file");
   // QA 11 Dec 2026: three customer rebate programs come with the sample on Professional and Scale.
   const programs = await rowsOf(proService, "SELECT reference FROM rebate_programs ORDER BY reference");
-  assert(JSON.stringify(programs.map(p => p.reference)) === JSON.stringify(["CR-1003-VOLUME", "CR-1016-LOYALTY", "CR-1017-GROWTH"]), `Playground rebate programs wrong: ${JSON.stringify(programs)}`);
+  assert(JSON.stringify(programs.map(p => p.reference)) === JSON.stringify(["CR-1013-GROWTH", "CR-1045-VOLUME", "CR-1064-LOYALTY"]), `Playground rebate programs wrong: ${JSON.stringify(programs)}`);
   const claims = await rowsOf(proService, "SELECT c.reference, c.status, c.amount_claimed::VARCHAR claimed, coalesce((SELECT sum(amount_cents) FROM claim_payments p WHERE p.claim_id=c.id AND p.voided_at IS NULL),0)::VARCHAR paid FROM supplier_claims c ORDER BY c.reference");
   assert(JSON.stringify(claims) === JSON.stringify([{ reference: "HAR-2026-Q2", status: "submitted", claimed: "110000", paid: "0" }, { reference: "HAR-2026-Q3", status: "submitted", claimed: "130000", paid: "95000" }]), `Playground supplier case wrong: ${JSON.stringify(claims)}`);
   const q3 = await proService.supplierClaimBalance("playground-harborline-2026-q3");
@@ -441,8 +441,9 @@ async function margin() {
   const result: Record<string, unknown> = {};
   const out = await service.playgroundLoad(noop), manifest = out.manifest;
   assert((await service.status()).schemaVersion === String(SCHEMA_VERSION), "New vaults must be at the current schema");
-  // 1. The waterfall equals the imported lines recomputed one by one with the JS engine.
-  const raw = await rowsOf(service, "SELECT invoice_id, customer_id, strftime(sale_date, '%Y-%m') AS m, list_cents::VARCHAR AS l, discount_cents::VARCHAR AS d, rebate_cents::VARCHAR AS r, freight_cents::VARCHAR AS f, cost_cents::VARCHAR AS c, line_kind AS k FROM sales_lines");
+  // 1. The waterfall equals the imported lines recomputed one by one with the JS engine. The sample has customer rebate
+  // programs booked as "additional", so the lines are read through rebate_sales (invoice rebate plus accrual), as the app does.
+  const raw = await rowsOf(service, "SELECT invoice_id, customer_id, strftime(sale_date, '%Y-%m') AS m, list_cents::VARCHAR AS l, discount_cents::VARCHAR AS d, rebate_cents::VARCHAR AS r, freight_cents::VARCHAR AS f, cost_cents::VARCHAR AS c, line_kind AS k FROM rebate_sales");
   let list = Z, discount = Z, rebate = Z, freight = Z, pocket = Z, costedPocket = Z, cost = Z, marginJs = Z;
   const byInvoice = new Map<string, bigint>(), byCm = new Map<string, bigint>();
   for (const x of raw) {
@@ -456,7 +457,7 @@ async function margin() {
   assert(w.sales.list === String(list) && w.sales.discount === String(discount) && w.sales.rebate === String(rebate) && w.sales.freight === String(freight), "Waterfall components differ from the imported lines");
   assert(w.netPocket === String(pocket) && w.costedPocket === String(costedPocket) && w.cost === String(cost) && w.margin === String(marginJs) && w.uncostedLines === "0" && w.credits.lines === "0", "Waterfall pocket/margin differ from the JS engine");
   // Per invoice and per customer x month: SQL sums from the pre-aggregate / lines equal the JS engine to the cent.
-  const sqlInvoice = await rowsOf(service, `SELECT invoice_id, sum(list_cents - discount_cents - rebate_cents - freight_cents)::VARCHAR AS p FROM sales_lines GROUP BY invoice_id`);
+  const sqlInvoice = await rowsOf(service, `SELECT invoice_id, sum(list_cents - discount_cents - rebate_cents - freight_cents)::VARCHAR AS p FROM rebate_sales GROUP BY invoice_id`);
   assert(sqlInvoice.length === byInvoice.size && sqlInvoice.every(r => byInvoice.get(String(r.invoice_id)) === n(r.p)), "Per-invoice pocket differs between SQL and JS");
   const aggCm = await rowsOf(service, `SELECT customer_id || '|' || strftime(month, '%Y-%m') AS k, (sum(list_cents) - sum(discount_cents) - sum(rebate_cents) - sum(freight_cents))::VARCHAR AS p FROM agg_cpm GROUP BY 1`);
   assert(aggCm.length === byCm.size && aggCm.every(r => byCm.get(String(r.k)) === n(r.p)), "Pre-aggregate customer x month pocket differs from the JS engine");

@@ -136,17 +136,19 @@ export function generatePlayground(today: Date = new Date()) {
 
 /**
  * 11 Dec 2026 QA: three customer rebate programs for the last 12 months of the sample, so Customer rebates has
- * something true to show. C-0017 mirrors the website's example: 2% from $250,000 and 3% from $400,000 of spend,
- * retroactive, with the customer a little short of the second tier. None of the three is booked on invoices
- * ("additional"), so margins and the planted leaks are unchanged. Loaded only where customer rebates exist (not Starter).
+ * something true to show. CR-1013-GROWTH mirrors the website's example (2% from $250,000 and 3% from $400,000 of spend,
+ * retroactive) and C-0013 has reached the second tier; C-0064 has just passed the $300,000 loyalty threshold; C-0045
+ * is about $13,000 short of its volume program's second tier. The programs are "additional" (not on invoices), so they
+ * lower these customers' pocket margin. The three customers never buy the 20 Valves SKUs whose cost rose (planted leak
+ * L4), so the planted leaks stay exactly as the manifest states. Loaded only where customer rebates exist (not Starter).
  */
 export function playgroundRebateFile(today: Date = new Date()) {
   const { months } = playgroundMonths(today), from = `${months[12]}-01`, last = months[23], [y, m] = last.split("-").map(Number);
   const to = `${last}-${pad(new Date(y, m, 0).getDate(), 2)}`;
   const row = (id: string, party: string, rate: string, threshold: string, upTo: string, mode: string) => `${id},${party},customer,${rate},${threshold},${upTo},${from},${to},${mode},additional`;
   const text = ["program_id,party,party_type,rate_percent,threshold_amount,to_amount,period_start,period_end,calculation_mode,rebate_treatment",
-    row("CR-1017-GROWTH", "C-0017", "2", "250000.00", "400000.00", "retroactive"), row("CR-1017-GROWTH", "C-0017", "3", "400000.00", "", "retroactive"),
-    row("CR-1003-VOLUME", "C-0003", "1", "0.00", "500000.00", "incremental"), row("CR-1003-VOLUME", "C-0003", "1.5", "500000.00", "", "incremental"),
-    row("CR-1016-LOYALTY", "C-0016", "2.5", "300000.00", "", "retroactive")].join("\n") + "\n";
+    row("CR-1013-GROWTH", "C-0013", "2", "250000.00", "400000.00", "retroactive"), row("CR-1013-GROWTH", "C-0013", "3", "400000.00", "", "retroactive"),
+    row("CR-1045-VOLUME", "C-0045", "1", "0.00", "300000.00", "incremental"), row("CR-1045-VOLUME", "C-0045", "1.5", "300000.00", "", "incremental"),
+    row("CR-1064-LOYALTY", "C-0064", "2.5", "300000.00", "", "retroactive")].join("\n") + "\n";
   return { name: `${PLAYGROUND_PREFIX}customer rebate agreements.csv`, text };
 }

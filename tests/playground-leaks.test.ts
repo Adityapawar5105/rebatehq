@@ -7,7 +7,7 @@ import { duckdbConnection } from './helpers/duckdb-node';
 import { schemaSql, TABLES, SCHEMA_VERSION } from '../lib/vault/schema';
 import type { Engine } from '../lib/vault/engine';
 import { findLeaks } from '../lib/margin/leaks';
-import { PLAYGROUND_REFERENCE_DATE, generatePlayground } from '../lib/studio/playground';
+import { PLAYGROUND_REFERENCE_DATE, generatePlayground, playgroundRebateFile } from '../lib/studio/playground';
 const cents = (v: string) => { const neg = v.startsWith('-'), [w, f = ''] = v.replace('-', '').split('.'); const n = BigInt(w) * BigInt(100) + BigInt((f + '00').slice(0, 2)); return neg ? -n : n; };
 const csv = (text: string) => text.trim().split(/\r?\n/).slice(1).map(l => l.split(','));
 const q = (s: string) => `'${s.replaceAll("'", "''")}'`;
@@ -30,4 +30,15 @@ test('Playground: the leak finder finds every planted leak with the manifest\'s 
   const e = { conn: { query: async (s: string) => c.query(s) } } as unknown as Engine;
   const found = (await findLeaks(e)).findings as unknown as { type: string; lines: string; cents: string }[];
   for (const l of manifest.leaks) assert.equal(found.filter(f => f.type === l.type && f.lines === String(l.lines) && f.cents === l.cents).length, 1, `planted leak ${l.id} (${l.type}) was not found as the manifest states`);
+});
+test('Playground: customer rebate programs go to customers who never buy the cost-rise SKUs, so L4 stays as stated', () => {
+  // The programs are "additional", so they add to rebate_cents in rebate_sales, which the leak finder reads. A program
+  // customer buying one of the 20 risen Valves SKUs would change planted leak L4 in the browser (not in the test above).
+  const { files } = generatePlayground(PLAYGROUND_REFERENCE_DATE), file = (p: string) => files.find(f => f.name.includes(p))!.text;
+  const seen = new Map<string, number>(); for (const r of csv(file('vendor costs'))) seen.set(r[1], (seen.get(r[1]) ?? 0) + 1);
+  const risen = new Set([...seen].filter(([, n]) => n > 1).map(([id]) => id));
+  assert.equal(risen.size, 20);
+  const parties = new Set(csv(playgroundRebateFile(PLAYGROUND_REFERENCE_DATE).text).map(r => r[1]));
+  assert.deepEqual([...parties].sort(), ['C-0013', 'C-0045', 'C-0064']);
+  assert.equal(csv(file('sales history')).filter(r => parties.has(r[3]) && risen.has(r[2])).length, 0);
 });
