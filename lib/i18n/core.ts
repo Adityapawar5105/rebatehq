@@ -102,6 +102,12 @@ export function date(locale: Locale, iso: string | null | undefined): string {
   if (Number.isNaN(when.getTime())) return iso;
   return memo(`d|${locale}|${day}`, () => new Intl.DateTimeFormat(INTL_TAG[locale], day ? { dateStyle: "medium", timeZone: "UTC" } : { dateStyle: "medium" })).format(when);
 }
+/** Team chat (11 Dec 2026): the time of day alone, for a message under a day heading. */
+export function time(locale: Locale, iso: string | null | undefined): string {
+  if (!iso) return translate(locale, "common.none");
+  const when = new Date(iso); if (Number.isNaN(when.getTime())) return iso;
+  return memo(`t|${locale}`, () => new Intl.DateTimeFormat(INTL_TAG[locale], { timeStyle: "short" })).format(when);
+}
 export function dateTime(locale: Locale, iso: string | null | undefined, utc = false): string {
   if (!iso) return translate(locale, "common.none");
   const when = new Date(iso); if (Number.isNaN(when.getTime())) return iso;

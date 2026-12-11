@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import "./theme.css";
 import "./globals.css";
 import { serverT } from "@/lib/i18n/server";
-import { THEME_COOKIE, isTheme } from "@/lib/ui/theme";
+import { ACCENT_COOKIE, THEME_COOKIE, isAccent, isTheme } from "@/lib/ui/theme";
 
 // The product typeface (UI audit visual pass, 4 Dec 2026). next/font serves it from this origin, so no request leaves
 // the app at run time and the CSP's font-src 'self' holds.
@@ -19,7 +19,8 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  const t = await serverT(), theme = (await cookies()).get(THEME_COOKIE)?.value;
-  // "system" (no attribute) follows the operating system's light or dark setting.
-  return <html lang={t.lang} className={`${sans.variable} ${serif.variable}`} data-theme={isTheme(theme) && theme !== "system" ? theme : undefined}><body>{children}</body></html>;
+  const t = await serverT(), jar = await cookies(), theme = jar.get(THEME_COOKIE)?.value, accent = jar.get(ACCENT_COOKIE)?.value;
+  // "system" (no attribute) follows the operating system's light or dark setting; "rust" (no attribute) is the brand accent.
+  return <html lang={t.lang} className={`${sans.variable} ${serif.variable}`} data-theme={isTheme(theme) && theme !== "system" ? theme : undefined}
+    data-accent={isAccent(accent) && accent !== "rust" ? accent : undefined}><body>{children}</body></html>;
 }

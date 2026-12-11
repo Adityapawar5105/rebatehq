@@ -74,8 +74,30 @@ try {
   assert.equal(await page.getByTestId("licence-status").count(), 0);
   assert.equal(await page.getByTestId("sample-banner").count(), 0, "the app's Remove sample data banner in the Playground");
   const hrefs = await page.locator("#app-sidebar a").evaluateAll(as => as.map(a => a.getAttribute("href")));
-  for (const hidden of ["#settings-backup", "#settings-passphrase", "#settings-team", "#settings-storage", "#settings-offline", "#settings-handoff", "#settings-grid", "#reports-benchmarks", "#inbox"]) assert.ok(!hrefs.includes(hidden), `${hidden} is in the Playground sidebar`);
+  for (const hidden of ["#settings-backup", "#settings-passphrase", "#settings-team", "#settings-storage", "#settings-offline", "#settings-handoff", "#settings-grid", "#reports-benchmarks", "#inbox-for-you", "#inbox-sharing"]) assert.ok(!hrefs.includes(hidden), `${hidden} is in the Playground sidebar`);
   results.checks.screen = { bar: true, price: true, tour: true, noLock: true, noSignOut: true, hiddenPages: true };
+
+  // Team chat (11 Dec 2026): the sample team with photos and roles; a message sent here stays in the tab.
+  await page.goto(origin + "/#inbox-team");
+  const team = page.getByTestId("team-conversation"); await team.waitFor({ timeout: 60000 });
+  assert.ok(await team.getByTestId("team-post").count() >= 3, "the sample team conversation is missing");
+  assert.ok(await team.locator("img").count() >= 4, "the sample teammates have no photos");
+  assert.ok((await team.innerText()).includes("Sales Rep"), "roles are not shown beside names");
+  const box = team.getByTestId("team-new").getByLabel("Write to your team", { exact: true });
+  await box.fill("Playground hello"); await box.press("Enter");
+  await team.getByTestId("team-post").filter({ hasText: "Playground hello" }).waitFor();
+  await team.getByTestId("team-open-tasks").click();
+  assert.ok(await team.getByTestId("team-task").count() >= 1, "no open tasks in the sample");
+  const shots = process.env.PLAYGROUND_SCREENSHOTS;
+  if (shots) { await team.getByRole("button", { name: /^All messages/ }).click(); await page.waitForTimeout(300); await page.screenshot({ path: shots + "/team-chat.png", fullPage: true }); }
+  // The accent colour in Settings changes the app's accent at once.
+  await page.goto(origin + "/#settings-general"); await page.getByTestId("accent-picker").waitFor();
+  await page.getByTestId("accent-picker").getByText("Blue", { exact: true }).click();
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.accent), "blue", "the accent colour did not apply");
+  if (shots) await page.screenshot({ path: shots + "/accent-blue.png", fullPage: true });
+  await page.getByTestId("accent-picker").getByText("Rust", { exact: true }).click();
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.accent), undefined);
+  results.checks.teamChat = { sample: true, photos: true, roles: true, send: true, tasks: true, accent: true };
 
   await page.goto(origin + "/#rebates-claims");
   await page.getByTestId("supplier-claims-grid").getByRole("cell", { name: "HAR-2026-Q3", exact: true }).waitFor({ timeout: 120_000 });

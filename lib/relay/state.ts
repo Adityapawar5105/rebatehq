@@ -7,7 +7,9 @@ export type Shared = {id:string;kind:RelayEvent['objectKind'];subject:ShareInput
 function reject():never{throw new RelayError('CONTENT',msg("relay.state.anInvalidSharedOperation"));}
 /** Review R2 (B3): what every applied entry up to `sequence` folded into, so those entries need not be kept. The checkpoint is
  *  local to this vault: each device folds its own verified log, and nothing here is sent or trusted from the server. */
-export type FoldBase = {sequence:string;hash:string;objects:Shared[];rejected:string[];threads:import('../sharing/threads').Thread[];hidden:string[];threadRejected:string[]};
+export type FoldBase = {sequence:string;hash:string;objects:Shared[];rejected:string[];threads:import('../sharing/threads').Thread[];hidden:string[];threadRejected:string[];
+ /** Team chat (11 Dec 2026): each member's newest profile photo (a data URL), or null once removed. */
+ profiles?:Record<string,string|null>};
 export function fold(entries:Applied[],epochs:Epoch[],base:FoldBase|null=null){
  const objects=new Map<string,Shared>((base?.objects??[]).map(o=>[o.id,structuredClone(o)])),rejected:string[]=[...(base?.rejected??[])];
  for(const {event:e,content:c} of entries){

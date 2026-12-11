@@ -218,6 +218,7 @@ const REVIEWED: Record<string, string> = {
   inboxSeen: "S5a: marks the inbox read; returns inboxState", activityFeed: "S5a: who did what and when; cost threads and cost pack receipts left out for a role without cost (tests/relay-threads.test.ts)",
   relayThreadOpen: "S5a relay: free text; a role without cost cannot open a thread on a cost object, and its device holds no cost key", relayThreadReply: "S5a relay: free text",
   relayThreadStatus: "S5a relay", relayThreadTask: "S5a relay: an assignee who can read the thread",
+  relayProfile: "team chat: this person's own profile photo (a small picture, no cost), sealed in the team conversation",
 };
 test("decision 16: no Sales Rep payload contains cost or margin", async (context) => {
   // Keep the strict value scan: a random UUID can otherwise contain the short cost sentinel.

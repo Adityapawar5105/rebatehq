@@ -45,6 +45,25 @@
 --info-bg:#222a26;--info-text:#c6cbc6;
 --chart-red:#d9806f;--chart-yellow:#d6b252;--chart-green:#68ad85;--chart-teal:#c87a4a;--chart-track:#2a322e;
 --shadow-color:#00000066;--backdrop:#000000b3;--toast-bg:#e9e5da;--toast-text:#0e1311}}
+/* Accent colour (team chat, 11 Dec 2026): a few preset accents over the light and dark themes, chosen in Settings and kept
+   in a cookie like the theme. "rust" (no data-accent attribute) is the brand default above. High contrast keeps its own
+   accent. tests/theme.test.ts checks every accent against the same WCAG pairs as its theme. */
+:root[data-accent="blue"]:is(:not([data-theme]),[data-theme="light"]){--accent:#2f5f8f;--accent-hover:#264e76;--link:#2a5580;--accent-surface:#e1e9f1;--selected:#d3dfeb;--on-selected:#0f1f2e;--focus-ring:#2f5f8f26}
+:root[data-accent="green"]:is(:not([data-theme]),[data-theme="light"]){--accent:#336b3f;--accent-hover:#2a5a34;--link:#2e5f38;--accent-surface:#dfeadf;--selected:#cfe0d2;--on-selected:#10241a;--focus-ring:#336b3f26}
+:root[data-accent="plum"]:is(:not([data-theme]),[data-theme="light"]){--accent:#7a4a7e;--accent-hover:#683c6c;--link:#6e3f72;--accent-surface:#eee2ee;--selected:#e3d1e4;--on-selected:#26122a;--focus-ring:#7a4a7e26}
+:root[data-accent="graphite"]:is(:not([data-theme]),[data-theme="light"]){--accent:#4a4f55;--accent-hover:#3a3e43;--link:#3f4449;--accent-surface:#e7e6e2;--selected:#d9d7d1;--on-selected:#1c1e20;--focus-ring:#4a4f5526}
+:root[data-theme="dark"][data-accent="blue"]{--accent:#6fa3d6;--accent-hover:#8ab6e0;--link:#8ab6e0;--accent-surface:#1b2633;--selected:#24384d;--on-selected:#f1ece1;--focus-ring:#6fa3d640}
+:root[data-theme="dark"][data-accent="green"]{--accent:#6dbb8c;--accent-hover:#88caa2;--link:#88caa2;--accent-surface:#17291f;--selected:#21402e;--on-selected:#f1ece1;--focus-ring:#6dbb8c40}
+:root[data-theme="dark"][data-accent="plum"]{--accent:#c08ac4;--accent-hover:#d0a3d3;--link:#d0a3d3;--accent-surface:#2a1d2b;--selected:#432c45;--on-selected:#f1ece1;--focus-ring:#c08ac440}
+:root[data-theme="dark"][data-accent="graphite"]{--accent:#b3b8bd;--accent-hover:#c8ccd0;--link:#c8ccd0;--accent-surface:#23272a;--selected:#363b3f;--on-selected:#f1ece1;--focus-ring:#b3b8bd40}
+@media (prefers-color-scheme:dark){
+:root:not([data-theme])[data-accent="blue"]{--accent:#6fa3d6;--accent-hover:#8ab6e0;--link:#8ab6e0;--accent-surface:#1b2633;--selected:#24384d;--on-selected:#f1ece1;--focus-ring:#6fa3d640}
+:root:not([data-theme])[data-accent="green"]{--accent:#6dbb8c;--accent-hover:#88caa2;--link:#88caa2;--accent-surface:#17291f;--selected:#21402e;--on-selected:#f1ece1;--focus-ring:#6dbb8c40}
+:root:not([data-theme])[data-accent="plum"]{--accent:#c08ac4;--accent-hover:#d0a3d3;--link:#d0a3d3;--accent-surface:#2a1d2b;--selected:#432c45;--on-selected:#f1ece1;--focus-ring:#c08ac440}
+:root:not([data-theme])[data-accent="graphite"]{--accent:#b3b8bd;--accent-hover:#c8ccd0;--link:#c8ccd0;--accent-surface:#23272a;--selected:#363b3f;--on-selected:#f1ece1;--focus-ring:#b3b8bd40}
+}
+/* The swatch shown for each accent in Settings (components/Preferences.module.css). */
+[data-swatch="rust"]{--swatch:#9c5a33}[data-swatch="blue"]{--swatch:#2f5f8f}[data-swatch="green"]{--swatch:#336b3f}[data-swatch="plum"]{--swatch:#7a4a7e}[data-swatch="graphite"]{--swatch:#4a4f55}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 
 /* Design scale (chunk 7V): the same in every theme. Colours stay in the theme blocks above. */
