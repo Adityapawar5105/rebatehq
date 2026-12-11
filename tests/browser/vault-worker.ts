@@ -395,7 +395,7 @@ async function playground() {
   assert(out.status.lines === "120000" && out.status.products === "5000" && out.status.customers === "400", `Playground counts wrong: ${out.status.lines}/${out.status.products}/${out.status.customers}`);
   assert(out.manifest.leaks.length === 5 && (await service.sources()).length === 5, "Playground manifest or sources wrong");
   const sums = (await rowsOf(service, "SELECT (SELECT count(*) FROM vendor_costs)::VARCHAR AS v, (SELECT count(*) FROM price_matrix)::VARCHAR AS p, (SELECT count(*) FROM rejected_rows)::VARCHAR AS r, (SELECT count(DISTINCT tier) FROM customers)::VARCHAR AS tiers"))[0];
-  assert(sums.v === "5020" && sums.p === "200" && sums.r === "0" && sums.tiers === "50", `Playground tables wrong: ${JSON.stringify(sums)}`);
+  assert(sums.v === "5020" && sums.p === "200" && sums.r === "36" && sums.tiers === "50", `Playground tables wrong: ${JSON.stringify(sums)}`);
   // Planted leak L3 is recomputed from the vault: flat $15.00 freight on lines under $100 list.
   const l3 = (await rowsOf(service, "SELECT count(*)::VARCHAR AS n, sum(freight_cents)::VARCHAR AS c FROM sales_lines WHERE list_cents < 10000"))[0];
   const m3 = out.manifest.leaks.find(l => l.type === "unrecovered_freight")!;

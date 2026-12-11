@@ -77,7 +77,7 @@ export function generatePlayground(today: Date = new Date()) {
     left--;
     const p = products[Math.floor(r() * SKUS)], c = invCustomer;
     // 11 Dec 2026 QA: quantities by category, so a line looks like a real order (a pump or two, not forty) and the
-    // distributor sells about $70 million a year. One random draw per line, as before.
+    // distributor sells about $50 million a year. One random draw per line, as before.
     const [qtyMin, qtySpan] = QTY[p.category], qty = qtyMin + Math.floor(r() * qtySpan);
     const list = p.list * qty, tierBp = tierDiscountBp(c.tier);
     let discount = pct(list, tierBp);
@@ -92,6 +92,18 @@ export function generatePlayground(today: Date = new Date()) {
     const raised = thin.has(p.id) && invDate >= costRise, unitCost = raised ? Math.round(p.cost * 1.12) : p.cost, cost = unitCost * qty;
     if (raised) { const loss = cost - (list - discount - freight - rebate); if (loss > 0) { leak.negative_margin[0]++; leak.negative_margin[1] += loss; } }
     sales.push(`${line},INV-${invoice},${p.id},${c.id},${invDate},${qty},${money(list)},${money(discount)},${money(freight)},${money(rebate)},${money(cost)}`);
+  }
+  // 11 Dec 2026 QA: a real export is never perfectly clean, so the sample brings work for Fix Later. 30 returns (negative
+  // quantity and amounts, loadable as credits) and 6 lines with a day that does not exist wait there after the import.
+  // They use their own random stream after the 120,000 lines, so the loaded lines and the planted leaks are unchanged.
+  const x = prng(SEED + 1), recent = months.slice(-3), thirty = [...months].reverse().find(m => ["04", "06", "09", "11"].includes(m.slice(5)))!;
+  for (let k = 0; k < 36; k++) {
+    const p = products[Math.floor(x() * SKUS)], c = customers[Math.floor(x() * x() * CUSTOMERS)], qty = QTY[p.category][0] + Math.floor(x() * 2);
+    const list = p.list * qty, discount = pct(list, tierDiscountBp(c.tier)), cost = p.cost * qty, day = pad(1 + Math.floor(x() * 28), 2);
+    const neg = (cents: number) => cents ? `-${money(cents)}` : "0.00";
+    sales.push(k < 30
+      ? `${LINES + 1 + k},CR-${pad(5001 + k, 5)},${p.id},${c.id},${recent[k % 3]}-${day},-${qty},${neg(list)},${neg(discount)},0.00,0.00,${neg(cost)}`
+      : `${LINES + 1 + k},INV-${invoice + 1 + k},${p.id},${c.id},${thirty}-31,${qty},${money(list)},${money(discount)},${money(pct(list, 200))},0.00,${money(cost)}`);
   }
   const items = ["product_id,description,category,uom,current_cost,list_price", ...products.map(p => `${p.id},${p.description},${p.category},${p.uom},${money(p.cost)},${money(p.list)}`)];
   const custs = ["customer_id,name,tier,branch,region,payment_terms", ...customers.map(c => `${c.id},${c.name},T${pad(c.tier, 2)},${c.branch},${c.region},${c.terms}`)];

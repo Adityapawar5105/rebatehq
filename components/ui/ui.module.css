@@ -19,7 +19,7 @@
 @keyframes spin{to{transform:rotate(360deg)}}
 
 /* Cards and page structure */
-.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);box-shadow:var(--shadow-1);padding:var(--space-5);margin:0 0 var(--space-5);min-width:0;overflow-wrap:anywhere}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);box-shadow:var(--shadow-1);padding:var(--space-5);margin:0 0 var(--space-5);min-width:0;overflow-wrap:anywhere;scroll-margin-top:calc(var(--header-h) + var(--space-4))}
 .cardHead{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--space-4);margin-bottom:var(--space-4);flex-wrap:wrap}
 .cardHead:last-child{margin-bottom:0}
 .cardHead h2{margin:0;font-size:var(--fs-lg);line-height:var(--lh-tight);color:var(--heading);font-weight:600;letter-spacing:-.01em}
