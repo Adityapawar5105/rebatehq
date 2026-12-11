@@ -27,9 +27,11 @@ export function currentAccent(): Accent {
   const value = document.documentElement.dataset.accent;
   return isAccent(value) ? value : "rust";
 }
-export function applyAccent(accent: Accent) {
+/** `save: false` (the open Playground, which promises no cookie and nothing kept): the page changes, nothing is stored. */
+export function applyAccent(accent: Accent, save = true) {
   const root = document.documentElement;
   if (accent === "rust") delete root.dataset.accent; else root.dataset.accent = accent;
+  if (!save) return;
   document.cookie = `${ACCENT_COOKIE}=${accent}; path=/; max-age=31536000; samesite=lax${location.protocol === "https:" ? "; secure" : ""}`;
   try { localStorage.setItem(ACCENT_COOKIE, accent); } catch { /* storage may be blocked; the cookie still holds it */ }
 }

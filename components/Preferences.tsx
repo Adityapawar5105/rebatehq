@@ -9,16 +9,16 @@ const THEME_LABEL: Record<Theme, MessageKey> = { system: "prefs.theme.system", l
 const ACCENT_LABEL: Record<Accent, MessageKey> = { rust: "prefs.accent.rust", blue: "prefs.accent.blue", green: "prefs.accent.green", plum: "prefs.accent.plum", graphite: "prefs.accent.graphite" };
 /** Settings › General: the accent colour as a row of swatches (a radio group), applied at once across the app. Each swatch
  *  shows its own colour through a data attribute styled in app/theme.css, so no colour is written here. */
-export function AccentPicker({ className }: { className?: string }) {
+export function AccentPicker({ className, demo = false }: { className?: string; demo?: boolean }) {
   const [accent, setAccent] = useState<Accent>("rust");
-  useEffect(() => { restoreAccent(); setAccent(currentAccent()); }, []);
+  useEffect(() => { if (!demo) restoreAccent(); setAccent(currentAccent()); }, [demo]);
   return <fieldset className={[styles.accent, className].filter(Boolean).join(" ")} data-testid="accent-picker">
     <legend>{t("prefs.accent")}</legend>
-    <p className={styles.hint}>{t("prefs.accent.hint")}</p>
+    <p className={styles.hint}>{t(demo ? "prefs.accent.hintDemo" : "prefs.accent.hint")}</p>
     <div className={styles.swatches}>
       {ACCENTS.map(a => <label key={a} className={styles.swatch} data-swatch={a}>
         <input type="radio" name="accent" value={a} checked={accent === a} data-testid={`accent-${a}`}
-          onChange={() => { applyAccent(a); setAccent(a); }}/>
+          onChange={() => { applyAccent(a, !demo); setAccent(a); }}/>
         <span className={styles.dot} aria-hidden="true"/>
         <span>{t(ACCENT_LABEL[a])}</span>
       </label>)}

@@ -250,7 +250,9 @@ export function TeamConversation({ client, userId, demo = false }: { client: Vau
   const open = posts.filter(p => p.task && !p.task.done);
   const shown = filter === "tasks" ? open : posts;
   const me = person(userId), focus = selected ? person(selected) : null;
-  const ctx = { userId, people: data.people, mentionable, person, photo, busy, actions, run };
+  // The Playground sends nothing, so it says so instead of "sent".
+  const sent = demo ? msg("inbox.demoSent") : msg("thread.sent");
+  const ctx = { userId, people: data.people, mentionable, person, photo, busy, actions, run, sent };
 
   return <div className={styles.chat} data-testid="team-conversation">
     <section className={styles.chatMain} aria-labelledby="team-chat-title">
@@ -281,7 +283,7 @@ export function TeamConversation({ client, userId, demo = false }: { client: Vau
         </ol>
       </div>
       <MentionComposer chat api={composer} people={mentionable} me={userId} label={t("inbox.newPost")} submitLabel={t("thread.send")} busy={busy} testId="team-new"
-        onSend={(text, mentions) => run(() => actions.post(text, mentions), msg("thread.sent"))}/>
+        onSend={(text, mentions) => run(() => actions.post(text, mentions), sent)}/>
     </section>
     <aside className={styles.chatSide} aria-label={t("inbox.members")}>
       <section className={styles.sideCard} data-testid="team-profile" aria-labelledby="team-me-heading">
@@ -315,7 +317,7 @@ export function TeamConversation({ client, userId, demo = false }: { client: Vau
           {members.map(m => <li key={m.userId}>
             <button type="button" className={styles.memberBtn} aria-pressed={selected === m.userId} onClick={() => setSelected(s => s === m.userId ? null : m.userId)}>
               <Avatar id={m.userId} name={m.name} photo={photo(m.userId)} size="sm"/>
-              <span className={styles.memberText}><span className={styles.memberName} translate="no">{m.name}{m.userId === userId && <> {t("inbox.youTag")}</>}</span>
+              <span className={styles.memberText}><span className={styles.memberName} translate="no">{m.name}{m.userId === userId && m.name !== t("inbox.you") && <> {t("inbox.youTag")}</>}</span>
                 {roleText(m.role) && <span className={styles.memberRole}>{roleText(m.role)}</span>}</span>
             </button>
           </li>)}
@@ -325,8 +327,8 @@ export function TeamConversation({ client, userId, demo = false }: { client: Vau
   </div>;
 }
 
-type PostCtx = { userId: string; people: Person[]; mentionable: Person[]; person: (id: string) => Person; photo: (id: string) => string | null; busy: boolean; actions: Actions; run: (work: () => Promise<void>, done: string) => Promise<boolean> };
-function TeamPost({ post, userId, people, mentionable, person, photo, busy, actions, run }: { post: Thread } & PostCtx) {
+type PostCtx = { userId: string; people: Person[]; mentionable: Person[]; person: (id: string) => Person; photo: (id: string) => string | null; busy: boolean; actions: Actions; run: (work: () => Promise<void>, done: string) => Promise<boolean>; sent: string };
+function TeamPost({ post, userId, people, mentionable, person, photo, busy, actions, run, sent }: { post: Thread } & PostCtx) {
   const [replying, setReplying] = useState(false), [tasking, setTasking] = useState(false);
   const [assignee, setAssignee] = useState(post.task?.assignee ?? ""), [due, setDue] = useState(post.task?.due ?? "");
   const [first, ...replies] = post.messages, task = post.task;
@@ -350,7 +352,7 @@ function TeamPost({ post, userId, people, mentionable, person, photo, busy, acti
       {replies.length > 0 && <ol className={styles.chatReplies} aria-label={t("inbox.replies", { count: replies.length })}>{replies.map(m => <li key={m.id}>{line(m, true)}</li>)}</ol>}
       {replying
         ? <MentionComposer people={mentionable} me={userId} label={t("thread.reply")} submitLabel={t("thread.send")} busy={busy} rows={2} testId="team-reply"
-            onSend={async (text, mentions) => { const ok = await run(() => actions.reply(post.id, text, mentions), msg("thread.sent")); if (ok) setReplying(false); return ok; }}/>
+            onSend={async (text, mentions) => { const ok = await run(() => actions.reply(post.id, text, mentions), sent); if (ok) setReplying(false); return ok; }}/>
         : <div className={styles.msgActions}>
             <Button size="sm" variant="ghost" data-testid="team-reply-open" onClick={() => setReplying(true)}>{t("thread.reply")}</Button>
             <Button size="sm" variant="ghost" data-testid="team-task-open" onClick={() => setTasking(v => !v)}>{t(task ? "thread.editTask" : "thread.makeTask")}</Button>
