@@ -3843,6 +3843,7 @@ export const fr: Catalog = {
   "demo.meta.description": "Essayez RebateHQ sur un distributeur fictif de vannes et de tuyauterie. Sans connexion. Rien n'est enregistré ni envoyé.",
   "demo.workspace": "Distributeur de vannes et tuyauterie (fictif)",
   "demo.who": "RebateHQ Playground",
+  "demo.loading.title": "Ouverture du Playground",
   "demo.loading": "Chargement du distributeur d'exemple : 120 000 lignes de facture, créées dans cet onglet du navigateur. Cela prend quelques secondes.",
   "demo.bar.title": "Données d'exemple : un distributeur fictif de vannes et de tuyauterie",
   "demo.bar.body": "Vous voyez l'offre Scale ({price} par mois, facturation annuelle ; prix catalogue, les conditions du pilote sont à part). Les badges indiquent l'offre requise pour chaque page.",

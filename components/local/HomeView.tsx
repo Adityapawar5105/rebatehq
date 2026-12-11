@@ -152,10 +152,11 @@ export function HomeView({ client, userId, version, busy, operation, refresh, on
           {!dataHub && <StatTile icon="alert" tone={home.margin.uncostedLines === "0" ? undefined : "warn"} label={t("home.linesWithoutCost")} value={fmt.int(home.margin.uncostedLines)}/>}
         </>}
         {home.openFixLater !== undefined && !dataHub && <StatTile icon="inbox" tone={home.openFixLater === "0" ? undefined : "warn"} label={t("home.rejectedRowsInFix")} value={fmt.int(home.openFixLater)}/>}
-        {home.previews !== undefined && <StatTile icon="tag" label={t("home.pricePreviewsAwaitingApproval")} value={fmt.int(home.previews)}/>}
-        {home.rules !== undefined && <StatTile icon="sparkle" label={t("home.pricingRules")} value={fmt.int(home.rules)}/>}
-        {home.openRecon !== undefined && !dataHub && <StatTile icon="report" label={t("home.openReconciliationDifferences")} value={fmt.int(home.openRecon)}/>}
-        <StatTile icon="shield" label={<Term id="guardrail">{t("home.priceGuardrailsFloorsAnd")}</Term>} value={fmt.int(home.guardrails)}/>
+        {/* 11 Dec 2026 QA: counts that are zero say nothing on Home, so these four tiles show only once there is something to count. */}
+        {home.previews !== undefined && home.previews !== "0" && <StatTile icon="tag" label={t("home.pricePreviewsAwaitingApproval")} value={fmt.int(home.previews)}/>}
+        {home.rules !== undefined && home.rules !== "0" && <StatTile icon="sparkle" label={t("home.pricingRules")} value={fmt.int(home.rules)}/>}
+        {home.openRecon !== undefined && home.openRecon !== "0" && !dataHub && <StatTile icon="report" label={t("home.openReconciliationDifferences")} value={fmt.int(home.openRecon)}/>}
+        {home.guardrails !== "0" && <StatTile icon="shield" label={<Term id="guardrail">{t("home.priceGuardrailsFloorsAnd")}</Term>} value={fmt.int(home.guardrails)}/>}
       </Grid>
       {!has("cost") && <p className={styles.muted}>{t("home.costAndMarginAre")}</p>}
     </Card>

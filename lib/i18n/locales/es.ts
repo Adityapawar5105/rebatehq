@@ -3843,6 +3843,7 @@ export const es: Catalog = {
   "demo.meta.description": "Pruebe RebateHQ con un distribuidor ficticio de válvulas y tuberías. Sin iniciar sesión. No se guarda ni se envía nada.",
   "demo.workspace": "Distribuidor de válvulas y tuberías (ficticio)",
   "demo.who": "RebateHQ Playground",
+  "demo.loading.title": "Abriendo el Playground",
   "demo.loading": "Cargando el distribuidor de ejemplo: 120.000 líneas de factura, generadas en esta pestaña del navegador. Tarda unos segundos.",
   "demo.bar.title": "Datos de ejemplo: un distribuidor ficticio de válvulas y tuberías",
   "demo.bar.body": "Está viendo el plan Scale ({price} al mes, facturación anual; precio de lista, las condiciones del piloto son aparte). Las insignias indican qué plan necesita cada página.",

@@ -3920,6 +3920,7 @@ export const en = {
   "demo.meta.description": "Try RebateHQ on a fictional valve and pipe distributor. No sign-in. Nothing is saved or sent.",
   "demo.workspace": "Valve & Pipe Distributor (fictional)",
   "demo.who": "RebateHQ Playground",
+  "demo.loading.title": "Opening the Playground",
   "demo.loading": "Loading the sample distributor: 120,000 invoice lines, built in this browser tab. This takes a few seconds.",
   "demo.bar.title": "Sample data: a fictional valve and pipe distributor",
   "demo.bar.body": "You are seeing the Scale plan ({price} a month, billed annually; list price, pilot terms are separate). Badges show which plan each page needs.",

@@ -39,7 +39,7 @@ body{font-family:var(--font-sans);font-size:var(--fs-md);line-height:var(--lh-bo
 .top-nav-link.active{background:var(--accent-surface)!important;color:var(--link)!important}
 .app-content{max-width:var(--content-max);padding:var(--space-6)}
 .app-card{border-radius:var(--radius-lg);padding:var(--space-6);box-shadow:var(--shadow-1);margin:0 0 var(--space-5)}
-.app-card h1{font-size:var(--fs-3xl);letter-spacing:-.02em;line-height:var(--lh-tight);color:var(--heading);margin:var(--space-4) 0 var(--space-2)}
+.app-card h1{font-family:var(--font-display);font-weight:500;font-size:var(--fs-3xl);letter-spacing:-.02em;line-height:var(--lh-tight);color:var(--heading);margin:var(--space-4) 0 var(--space-2)}
 .app-card h2{font-size:var(--fs-lg);color:var(--heading)}
 .app-card .brand{margin-bottom:var(--space-2)}
 .app-form{gap:var(--space-4)}

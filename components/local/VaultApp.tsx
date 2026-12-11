@@ -16,7 +16,7 @@ import { Button, ButtonLink, Card, Field, PassphraseInput, Grid, Notice, PageHea
 import { SideNav, type SideNavItem } from "./SideNav";
 import { useDrawer } from "./drawer";
 import { MOVED, SECTION_HASH, SUBPAGE_EVENT, pageOfHash, planOfPage, primarySection, sectionOfHash, sectionPages } from "./subtabs";
-import { DemoBar, DemoTour, PlanBadge } from "./Playground";
+import { DemoBar, DemoLoading, DemoTour, PlanBadge } from "./Playground";
 import type { AccountLink } from "@/lib/account-nav";
 import { GridTotalsProvider } from "@/components/ui/DataGrid";
 import type { GridType } from "@/lib/grid/core";
@@ -267,7 +267,7 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
         {/* 11 Dec 2026 QA: while the Playground builds its sample, the bar names no CSV file and offers no Cancel import. */}
         {progress && <div className={sh.progress}><label htmlFor="vault-progress">{demo && !unlocked ? t("demo.building") : say(progress.stage)}</label><progress id="vault-progress" value={Number(progress.done)} max={Math.max(1, Number(progress.total))}/>{!(demo && !unlocked) && progress.kind !== "save" && <Button size="sm" onClick={() => void client.current!.call("cancel", {})}>{t(progress.kind === "sim" ? "sim.cancel" : progress.kind === "check" ? "cadence.cancel" : "shell.cancelImport")}</Button>}</div>}
         {dead ? <section className={ui.card} role="alert" data-testid="worker-failed"><h2>{t("shell.workerFailed.title")}</h2><p>{t("shell.workerFailed.body")}</p><Button variant="primary" onClick={() => location.reload()}>{t("shell.workerFailed.reload")}</Button></section>
-          : !status ? <section className={ui.card} aria-busy="true" data-testid={demo ? "demo-loading" : undefined}>{t(demo ? "demo.loading" : "shell.startingWorker")}</section> : !unlocked ? <div className={sh.auth}>
+          : !status ? demo ? <DemoLoading/> : <section className={ui.card} aria-busy="true">{t("shell.startingWorker")}</section> : !unlocked ? <div className={sh.auth}>
           <section className={`${ui.card} ${sh.authCard}`} aria-labelledby="auth-heading">
             <p className={sh.authBrand}><span className={sh.mark} aria-hidden="true">{t("shell.brandMark")}</span><span>{t("app.name")}</span></p>
             <span className={sh.authIcon}><Icon name="lock" size={24}/></span>

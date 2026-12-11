@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { fmt, t } from "@/lib/i18n";
 import { LIST_PRICE_MONTHLY_USD } from "@/lib/plans";
-import { Badge, Button, ButtonLink, Card, Notice } from "@/components/ui/ui";
+import { Badge, Button, ButtonLink, Card } from "@/components/ui/ui";
 import { scrollToHeading } from "./scroll";
 import styles from "./vault.module.css";
 
@@ -14,11 +14,25 @@ export const PILOT_URL = "https://app.rebatehq.app/walkthrough#pilot-request";
 /** A whole-dollar list price in the reader's language ($1,999 / 1 999 $US), from the shared currency formatter. */
 const price = (n: number) => fmt.currency(String(n * 100), "USD").replace(/[.,]00(?=\D*$)/, "");
 
-/** "Sample data · shown on Scale at its list price · closing the tab clears everything", with Request a pilot. */
+/** "Sample data · shown on Scale at its list price · closing the tab clears everything", with Request a pilot.
+ *  11 Dec 2026 QA: one slim strip above the page instead of a full notice card, so the page's own number leads. */
 export function DemoBar() {
-  return <Notice tone="info" data-testid="demo-bar" title={t("demo.bar.title")} actions={<ButtonLink size="sm" variant="primary" href={PILOT_URL} target="_blank" rel="noopener noreferrer" data-testid="demo-pilot">{t("demo.bar.pilot")}</ButtonLink>}>
-    {t("demo.bar.body", { price: price(LIST_PRICE_MONTHLY_USD.scale) })}{" "}<span data-testid="demo-clears">{t("demo.bar.clears")}</span>
-  </Notice>;
+  return <div role="note" className={styles.demoBar} data-testid="demo-bar">
+    <span className={styles.demoBarText}><strong>{t("demo.bar.title")}</strong>{" "}
+      <span className={styles.demoBarMuted}>{t("demo.bar.body", { price: price(LIST_PRICE_MONTHLY_USD.scale) })}{" "}<span data-testid="demo-clears">{t("demo.bar.clears")}</span></span></span>
+    <ButtonLink size="sm" variant="primary" href={PILOT_URL} target="_blank" rel="noopener noreferrer" data-testid="demo-pilot">{t("demo.bar.pilot")}</ButtonLink>
+  </div>;
+}
+
+/** 11 Dec 2026 QA: the first screen of the Playground, while the worker builds the sample, carries the brand and says
+ *  what is happening, instead of one plain sentence in an empty card. */
+export function DemoLoading() {
+  return <section className={styles.demoLoading} aria-busy="true" data-testid="demo-loading">
+    <p className={styles.demoLoadingBrand}><span aria-hidden="true">{t("shell.brandMark")}</span>{t("app.name")}</p>
+    <h1>{t("demo.loading.title")}</h1>
+    <p>{t("demo.loading")}</p>
+    <div className={styles.demoLoadingBar} aria-hidden="true"><span/></div>
+  </section>;
 }
 
 /** Which plan a Playground page needs; nothing on pages every plan has. */
