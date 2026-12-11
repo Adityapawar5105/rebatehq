@@ -18,7 +18,7 @@ const price = (n: number) => fmt.currency(String(n * 100), "USD").replace(/[.,]0
 export function DemoBar({ own = false }: { own?: boolean }) {
   return <div role="note" className={styles.demoBar} data-testid="demo-bar">
     <span className={styles.demoBarText}><strong>{t(own ? "demo.bar.ownTitle" : "demo.bar.title")}</strong>{" "}
-      <span className={styles.demoBarMuted}>{t("demo.bar.body", { price: price(LIST_PRICE_MONTHLY_USD.scale) })}{" "}<span data-testid="demo-clears">{t("demo.bar.clears")}</span></span></span>
+      <span className={styles.demoBarMuted}>{!own && <>{t("demo.bar.body", { price: price(LIST_PRICE_MONTHLY_USD.scale) })}{" "}</>}<span data-testid="demo-clears">{t("demo.bar.clears")}</span></span></span>
     {!own && <ButtonLink size="sm" variant="ghost" icon="upload" href="#data-hub-import" data-testid="demo-own">{t("demo.bar.own")}</ButtonLink>}
     <ButtonLink size="sm" variant="primary" href={PILOT_URL} target="_blank" rel="noopener noreferrer" data-testid="demo-pilot">{t("demo.bar.pilot")}</ButtonLink>
   </div>;
