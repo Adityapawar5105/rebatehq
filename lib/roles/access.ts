@@ -107,7 +107,7 @@ export const ACTIONS: Record<Action, { cap: Cap | null; mode: Mode }> = {
   serviceFlag:w("pricing"),
   marginBridge:r("cost"),priceOpsState:r("pricing"),priceExceptions:r("cost"),priceExpiry:r("cost"),pricePlan:w("pricing"),priceRollback:w("pricing"),priceLetter:w("pricing"),quoteOutcome:w("quote"),winLoss:r("quote"),auditPack:w("audit"),templateVendors:r("cost"),negotiationSheet:w("cost"),rebateAgreement:w("rebateManage"),
   relayView:w("collaborate"),relayRegister:w("collaborate"),relayJoin:w("collaborate"),relayRotate:w("collaborate"),relaySync:w("collaborate"),relayShare:w("collaborate"),relayRequest:w("collaborate"),relayDecide:w("collaborate"),relayComment:w("collaborate"),relayRetry:w("collaborate"),relayDiscard:w("collaborate"),
-  capacityUpgrade:w("roles"), licenceSet:r(null), init:r(null), create:w(null), unlock:r(null), vaultReset:always(null), passphraseChange:w(null), lock:r(null), touch:r(null), cancel:r(null), save:r(null), storage:r(null),
+  capacityUpgrade:w("roles"), licenceSet:r(null), init:r(null), demoStart:r(null), create:w(null), unlock:r(null), vaultReset:always(null), passphraseChange:w(null), lock:r(null), touch:r(null), cancel:r(null), save:r(null), storage:r(null),
   status:r(null), search:r("view"), home:r("view"), checklist:r("view"), checklistMark:w("roles"), roleList:r("view"),
   // Previewing a role can only remove capabilities (see accessFor), so anyone may use it, which also lets an Owner leave a preview.
   roleSet:w("roles"), roleRemove:w("roles"), rolePreview:r("view"),

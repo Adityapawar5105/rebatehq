@@ -4,6 +4,9 @@
 // written hex-encoded (ASCIIHexDecode then DCTDecode), so the file stays ASCII too.
 export type Color = [number, number, number];
 export type JpegInfo = { width: number; height: number; colors: 1 | 3 };
+let watermark: string | null = null;
+/** Open Playground (blueprint item 44): a demo worker sets this, and every page of every PDF it makes carries the line. */
+export function setPdfWatermark(text: string | null) { watermark = text; }
 export class Pdf {
   private pages: string[][] = [];
   private images: { data: Uint8Array; info: JpegInfo }[] = [];
@@ -143,6 +146,10 @@ export class Pdf {
   /** The finished file. `meta` adds the document's author and subject to its properties. */
   bytes(title: string, meta: { author?: string; subject?: string } = {}): Uint8Array {
     if (!this.pages.length) this.page();
+    if (watermark) {
+      const mark = Pdf.esc(watermark), size = 9, x = Math.max(12, (this.width - Pdf.widthOf(watermark, size)) / 2);
+      for (const ops of this.pages) ops.push(`q BT 0.780 0.160 0.160 rg /F2 ${size} Tf ${x.toFixed(2)} ${(this.height - 14).toFixed(2)} Td (${mark}) Tj ET Q`, `q BT 0.780 0.160 0.160 rg /F2 ${size} Tf ${x.toFixed(2)} 10.00 Td (${mark}) Tj ET Q`);
+    }
     const objects: string[] = [], n = this.pages.length;
     // 1 catalog, 2 pages, 3 F1, 4 F2, 5 info, then (page, content) pairs, images, the outline, then link annotations
     const first = 6 + n * 2, hex = (d: Uint8Array) => { let s = ""; for (let i = 0; i < d.length; i++) { s += d[i].toString(16).padStart(2, "0"); if (i % 64 === 63) s += "\n"; } return s + ">"; };

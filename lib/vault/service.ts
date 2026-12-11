@@ -98,6 +98,8 @@ import { holders, inboxFor, visibleTo, TargetSchema, TARGET_PACK, TEAM_PACK, typ
 import { COST_PACKS, type AnyPack as SharedPack } from "../sharing/catalog";
 import { GridSchema, type Grid } from "../relay/protocol";
 import { checkGrid, gridBody, gridPublisher } from "../relay/crypto";
+import { DEMO_BLOCKED, DEMO_SCOPE, demoClaims, demoOriginAllowed, demoStorage } from "./demo";
+import { setPdfWatermark } from "../margin/pdf";
 export class VaultService {
   /** v2.6 gap 2: whether this device already has a relay identity, read from the vault only (no network request).
    *  Roadmap 8.4: also whether a send is waiting and when the inbox last synced, so the sharing card can show its status
@@ -210,7 +212,7 @@ export class VaultService {
   private stopBell() { this.bell?.door.stop(); this.bell = null; this.bellToken = null; }
   /** Returns true when the sync applied newer shared data or changed what the inbox shows, so the page refreshes. */
   async relayBackground(ring = false): Promise<boolean> {
-    if (!this.engine || !this.licence.claims || !this.licence.writable || this.licence.tier === "starter") { this.stopBell(); return false; }
+    if (!this.engine || this.demo || !this.licence.claims || !this.licence.writable || this.licence.tier === "starter") { this.stopBell(); return false; }
     const state = await this.relayStateRead();
     if (!state.epochs.length || !state.identity) { this.stopBell(); return false; }
     // With the doorbell joined, a slow safety poll is enough; without it, every minute.
@@ -558,6 +560,26 @@ export class VaultService {
   // Starting again on this device deletes only local files: it never needs a licence (audit B-3).
   /** 9.3: the licence rule comes from ACTIONS (vaultReset is marked "always": a forgotten passphrase needs no licence). */
   licenceGuard(action:Action) { this.licence.guard(action); }
+  /** Open Playground (blueprint item 44): true in a demo worker, where nothing is saved or sent. */
+  demo = false;
+  /** Refuses, in a demo worker, every command the Playground does not allow (lib/vault/demo.ts). */
+  demoGuard(action:Action) {
+    if (this.demo && DEMO_BLOCKED.has(action)) throw new VaultError("DEMO", msg("demo.blocked"));
+    if (action === "demoStart" && (this.demo || this.storage || this.engine)) throw new VaultError("STATE", msg("vault.workspaceIsAlreadySelected"));
+  }
+  /**
+   * Starts the open Playground: only on an allow-listed origin, with the fixed Playground scope, the built-in demo
+   * entitlement and storage that keeps nothing. The vault is set up in memory and the sample distributor is loaded through
+   * the normal import path. There is no passphrase: the in-memory vault is never encrypted because it is never saved.
+   */
+  async demoStart(progress: Progress, origin: string = typeof self !== "undefined" && self.location ? self.location.origin : "") {
+    if (!demoOriginAllowed(origin)) throw new VaultError("DEMO", msg("demo.notHere"));
+    this.demo = true; this.identity = { ...DEMO_SCOPE }; this.storage = demoStorage(); this.licence.demo(demoClaims());
+    setPdfWatermark(msg("demo.pdfWatermark"));
+    await this.create("", "scale", msg("demo.ownerName"));
+    (this.storage as unknown as { markReady: () => void }).markReady();
+    return (await this.playgroundLoad(progress)).status;
+  }
   /** Team sharing S3: on a receiving seat, refuse a write to data the publisher shares through the relay. The publisher is
    *  authoritative, so a local edit would be replaced at the next publish (lib/sharing/governed.ts classifies every write). */
   async sharedGuard(action:Action, data?:unknown) {
@@ -606,7 +628,7 @@ export class VaultService {
     this.identity = { ...scope }; this.storage = await VaultStorage.open(scope); return this.status();
   }
   private async lease() {
-    if (this.releaseLease) return;
+    if (this.releaseLease || this.demo) return; // Each Playground tab has its own in-memory vault: nothing to share a lease over.
     // Wait briefly instead of failing at once: right after a tab is closed or
     // crashes, the browser may not yet have released that tab's lease.
     const signal = AbortSignal.timeout(this.leaseWaitMs);
@@ -623,7 +645,7 @@ export class VaultService {
     if (this.timer) clearTimeout(this.timer);
     if (this.warnTimer) clearTimeout(this.warnTimer);
     this.warnTimer = null;
-    if (this.engine) {
+    if (this.engine && !this.demo) { // The Playground never locks: there is nothing to unlock it with.
       this.timer = setTimeout(this.onIdle, this.idleMs);
       // A minute's warning before the idle lock, so nobody loses unsaved mapping by surprise (audit B-8).
       if (this.onWarn && this.idleMs > LOCK_WARNING_MS) this.warnTimer = setTimeout(this.onWarn, this.idleMs - LOCK_WARNING_MS);
@@ -646,7 +668,7 @@ export class VaultService {
     const owner = ownerName === undefined ? undefined : pricing.label(ownerName);
     await this.lease();
     try {
-      this.key = await deriveKey(passphrase); passphrase = "";
+      this.key = this.demo ? null : await deriveKey(passphrase); passphrase = "";
       this.engine = await openMemory(); this.vaultTier = tier; this.tier = tier;
       await this.engine.conn.query(`BEGIN; ${V1_SQL} INSERT INTO vault_meta VALUES(1,1,${sqlText(tier)},${sqlText(this.storage.scope)},${sqlText(GENESIS)},0)`);
       await appendAudit(this.engine, "vault.created", { schema_version: "1" });
@@ -761,6 +783,7 @@ export class VaultService {
   private requireEngine() { if (!this.engine) throw new VaultError("LOCKED", msg("vault.unlockYourVaultFirst")); return this.engine; }
   async save() {
     const engine = this.requireEngine();
+    if (this.demo) { this.dirty = false; return this.status(); } // Open Playground: nothing is ever saved.
     if (!this.dirty) return this.status();
     const bytes = await snapshotBytes(engine, snapshotTimeout(this.snapshotSize));
     if (bytes.byteLength > MAX_VAULT_BYTES) {
@@ -823,7 +846,7 @@ export class VaultService {
   async folderPickup() { const scope = this.storage.scope, c = await pickupConfig(scope), d = await importFolder(scope); return { ...c, name: d?.name ?? null, permission: d ? await readPermission(d) : null }; }
   async folderPickupSet(every: unknown, auto: unknown) { const scope = this.storage.scope, v = checkPickupSettings(every, auto); await storePickupConfig(scope, { ...await pickupConfig(scope), ...v }); return this.folderPickup(); }
   async folderPickupDue(): Promise<PickupResult | null> {
-    if (!this.engine || this.dirty) return null;
+    if (!this.engine || this.dirty || this.demo) return null;
     const scope = this.storage.scope, c = await pickupConfig(scope);
     if (!pickupDue(c, Date.now())) return null;
     const d = await importFolder(scope);
@@ -1628,7 +1651,7 @@ export class VaultService {
     catch(error){await storeBackupConfig(this.storage.scope,{...c,error:true});throw error;}
     return this.backupStatus();
   }
-  async backupDue(){if(!this.engine||this.dirty)return;const c=await backupConfig(this.storage.scope);if(c.directory&&(!c.last||Date.now()-Date.parse(c.last)>=c.hours*3600000))await this.backupNow();}
+  async backupDue(){if(!this.engine||this.dirty||this.demo)return;const c=await backupConfig(this.storage.scope);if(c.directory&&(!c.last||Date.now()-Date.parse(c.last)>=c.hours*3600000))await this.backupNow();}
   async backupExport(){if(this.licence.writable)await this.pricingWrite('backup.file_export',async()=>{});const h=await this.storage.readHead();const blob=await this.storage.file(h!.current);
     // UI audit L03 (4 Dec 2026): a downloaded encrypted backup counts as a backup for the reminder and Home's recovery check.
     const c=await backupConfig(this.storage.scope);await storeBackupConfig(this.storage.scope,{...c,last:new Date().toISOString()});return {name:'rebatehq-vault.enc',blob};}
@@ -1708,7 +1731,7 @@ export class VaultService {
   }
   async status(): Promise<VaultStatus> {
     const base: VaultStatus = { phase: "none", licence:this.licence.view(), state: this.engine ? "unlocked" : "locked", exists: await this.storage.exists(), dirty: this.dirty,
-      writable: !!this.engine && readyToWrite(this.engine), preparing: this.engine?.warm === "copying", recovered: this.recovered, lines: "0", products: "0", customers: "0", auditEntries: "0", currency: "USD", schemaVersion: "0", generation: this.generation, tier: this.tier, lastSaved: this.lastSaved };
+      writable: !!this.engine && readyToWrite(this.engine), preparing: this.engine?.warm === "copying", recovered: this.recovered, lines: "0", products: "0", customers: "0", auditEntries: "0", currency: "USD", schemaVersion: "0", generation: this.generation, tier: this.tier, lastSaved: this.lastSaved, ...(this.demo ? { demo: true as const } : {}) };
     base.phase = vaultPhase(base); // 9.2: one value beside the flags, from the same facts
     if (!this.engine) return base;
     const data = (await this.engine.conn.query(`SELECT (SELECT count(*) FROM sales_lines)::VARCHAR AS lines,(SELECT count(*) FROM products)::VARCHAR AS products,(SELECT count(*) FROM customers)::VARCHAR AS customers,audit_count::VARCHAR AS entries,schema_version::VARCHAR AS version FROM vault_meta WHERE id=1`)).toArray()[0];

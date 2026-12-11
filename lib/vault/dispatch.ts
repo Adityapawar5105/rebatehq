@@ -9,6 +9,7 @@ import { msg } from "../i18n/core";
 export type Hooks = { signal: () => AbortSignal; progress: (stage: string, done: string, total: string, kind?: import("../studio/studio").ProgressKind) => void; unlocked?: () => void };
 export async function dispatch(service: VaultService, request: Request, hooks: Hooks): Promise<unknown> {
   if (!(request.action in ACTION_CAP)) throw new VaultError("PROTOCOL", msg("vault.dispatch.unsupportedLocalCommand2"));
+  service.demoGuard(request.action); // Open Playground: refused before any role check or query (lib/vault/demo.ts)
   await service.guard(ACTION_CAP[request.action], request.action);
   service.licenceGuard(request.action);
   await service.sharedGuard(request.action, (request as { data?: unknown }).data);
@@ -157,6 +158,7 @@ export async function dispatch(service: VaultService, request: Request, hooks: H
     case "capacityUpgrade": return service.capacityUpgrade();
     case "licenceSet": return service.licenceSet(request.data.envelope,request.data.device,request.data.offline,request.data.problem??"");
     case "init": return service.init(request.data.scope);
+    case "demoStart": return service.demoStart(progress);
     case "create": {
       // A vault always starts with a named Pricing Owner; the worker refuses to create one without.
       if (typeof request.data.ownerName !== "string" || !request.data.ownerName.trim()) throw new VaultError("OWNER", msg("vault.dispatch.nameThePricingOwner"));

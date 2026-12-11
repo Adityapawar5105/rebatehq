@@ -28,9 +28,14 @@ export class VaultLicence {
   private skew = 0;
   private clockOff = false;
   private highWater = 0;
+  /** Open Playground (blueprint item 44): the built-in demo entitlement is held, and no signed licence can replace it. */
+  demoMode = false;
   constructor(private key: string) {}
   now() { return Date.now() + this.skew; }
+  /** Holds the demo entitlement (Scale, this tab only). Only the demo worker calls this, after its origin check. */
+  demo(claims: LicenceClaims) { this.demoMode = true; this.claims = claims; this.offline = false; this.problem = 'noReply'; this.highWater = claims.issued; }
   async set(envelope: LicenceEnvelope | null, scope: Scope, device: string, offline: boolean, problem: LicenceProblem | '' = '') {
+    if (this.demoMode) throw new VaultError('DEMO', msg("demo.blocked"));
     if (!envelope) { this.claims = null; this.offline = offline; this.problem = problem || 'noReply'; return; }
     let c: LicenceClaims;
     try { c = await verifyLicence(envelope,this.key,{userId:scope.userId,workspaceId:scope.tenantId},device); }
