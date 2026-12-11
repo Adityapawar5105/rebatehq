@@ -14,6 +14,8 @@ export type PlantedLeak = { id: string; type: "below_floor" | "discount_outlier"
 export type PlaygroundManifest = { seed: number; skus: number; customers: number; tiers: number; lines: number; months: string; costRise: string; leaks: PlantedLeak[] };
 const SEED = 20261104, SKUS = 5000, CUSTOMERS = 400, TIERS = 50, LINES = 120_000;
 const CATEGORIES: Array<[string, string, number, number]> = [["Valves", "EA", 8000, 60000], ["Fittings", "EA", 300, 3000], ["Pipe", "FT", 200, 1500], ["Flanges", "EA", 2000, 15000], ["Gaskets", "EA", 100, 1500], ["Fasteners", "BX", 500, 4000], ["Pumps", "EA", 50000, 400000], ["Instrumentation", "EA", 10000, 90000]];
+/** Order quantity per line by category: [smallest, how many more at most]. */
+const QTY: Record<string, [number, number]> = { Valves: [1, 8], Fittings: [4, 40], Pipe: [20, 200], Flanges: [1, 8], Gaskets: [2, 20], Fasteners: [1, 6], Pumps: [1, 2], Instrumentation: [1, 4] };
 const BRANCHES: Array<[string, string]> = [["North", "Great Lakes"], ["South", "Gulf Coast"], ["West", "Pacific"]];
 function prng(seed: number) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const money = (c: number) => `${Math.trunc(c / 100)}.${String(c % 100).padStart(2, "0")}`;
@@ -74,7 +76,9 @@ export function generatePlayground(today: Date = new Date()) {
     if (left === 0) { invoice++; left = 1 + Math.floor(r() * 7); invCustomer = customers[Math.floor(r() * r() * CUSTOMERS)]; const month = months[Math.floor(line / LINES * 24)]; invDate = `${month}-${pad(1 + Math.floor(r() * 28), 2)}`; }
     left--;
     const p = products[Math.floor(r() * SKUS)], c = invCustomer;
-    const qty = p.uom === "FT" ? 10 + Math.floor(r() * 390) : 1 + Math.floor(r() * 40);
+    // 11 Dec 2026 QA: quantities by category, so a line looks like a real order (a pump or two, not forty) and the
+    // distributor sells about $70 million a year. One random draw per line, as before.
+    const [qtyMin, qtySpan] = QTY[p.category], qty = qtyMin + Math.floor(r() * qtySpan);
     const list = p.list * qty, tierBp = tierDiscountBp(c.tier);
     let discount = pct(list, tierBp);
     if (c.id === "C-0007" && p.category === "Valves") { const extra = pct(list, 1800); discount += extra; leak.below_floor[0]++; leak.below_floor[1] += extra; }

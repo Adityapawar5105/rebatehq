@@ -12,40 +12,40 @@
       "type": "below_floor",
       "description": "C-0007 gets an extra 18 points of discount on every Valves line, below its tier floor.",
       "lines": 166,
-      "cents": "23021196",
-      "dollars": "230211.96"
+      "cents": "5048818",
+      "dollars": "50488.18"
     },
     {
       "id": "L2",
       "type": "discount_outlier",
       "description": "C-0042 is discounted 32% on everything: far above its tier's peers and deeper than any tier's schedule.",
       "lines": 598,
-      "cents": "123320176",
-      "dollars": "1233201.76"
+      "cents": "15009848",
+      "dollars": "150098.48"
     },
     {
       "id": "L3",
       "type": "unrecovered_freight",
       "description": "Lines under $100 list carry a flat $15.00 freight that is never billed back.",
-      "lines": 11954,
-      "cents": "17931000",
-      "dollars": "179310.00"
+      "lines": 23890,
+      "cents": "35835000",
+      "dollars": "358350.00"
     },
     {
       "id": "L4",
       "type": "negative_margin",
       "description": "Twenty thin-margin Valves SKUs keep their price after a 12% supplier cost rise on 2025-11-01.",
       "lines": 159,
-      "cents": "10824379",
-      "dollars": "108243.79"
+      "cents": "2349427",
+      "dollars": "23494.27"
     },
     {
       "id": "L5",
       "type": "below_lower_tier",
       "description": "C-0123 is assigned tier T40 but billed at the T05 discount.",
       "lines": 337,
-      "cents": "64972728",
-      "dollars": "649727.28"
+      "cents": "6811638",
+      "dollars": "68116.38"
     }
   ]
 }
