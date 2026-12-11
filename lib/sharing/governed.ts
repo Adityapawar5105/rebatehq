@@ -21,6 +21,7 @@ export const GOVERNED: Readonly<Partial<Record<Action, readonly PackId[] | "impo
   studioPlan: "import", studioCommit: "import",
   fixRecheck: "import",                           // reloads rows of one earlier file: decided by that file's kind (review R1)
   playgroundLoad: "any",                          // loads sample items, customers and prices
+  demoClear: "any",                               // empties a Playground tab before the owner's own file
   shareImport: "any",                             // an S1 hand-off file would replace relay copies
   backupReplace: "any",                           // a restored vault replaces every table, shared rows included (a publisher may; a receiving seat may not)
 };
@@ -48,7 +49,7 @@ export const NOT_GOVERNED: Readonly<Partial<Record<Action, string>>> = {
   ruleSave: "a draft that needs approval", ruleSimulate: "a preview", priceExport: "export files and receipts",
   exportLayoutSave: "export layouts", exportLayoutDelete: "export layouts", backupRestore: "whole-vault recovery; newer publishes apply again",
   studioAdd: "staging only", studioUpdate: "staging only", studioDrop: "staging only", studioClear: "staging only",
-  recipeSave: "import recipes", recipeApply: "staging only", sourceRemove: "removes only rows its own file supplied",
+  recipeSave: "import recipes", recipeImport: "import recipes", recipeApply: "staging only", sourceRemove: "removes only rows its own file supplied",
   fixSet: "staging only", fixDismiss: "staging only", playgroundRemove: "removes only sample files",
   creditsLoad: "credit notes", leakReport: "a generated file", reconAccept: "reconciliation", reconRebuild: "reconciliation",
   quoteCreate: "quotes", quoteLines: "quotes", quoteSubmit: "quotes", quoteWithdraw: "quotes", quoteCopy: "quotes", quoteRevise: "quotes",

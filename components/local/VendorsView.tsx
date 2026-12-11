@@ -70,7 +70,7 @@ function PriceReview({ client, version, canImport }: { client: VaultClient; vers
           { id: "change", name: t("vendor.change"), type: "money", num: true, value: x => x.change },
           { id: "change_pct", name: t("vendor.changePct"), type: "percent", num: true, value: x => x.change_pct },
           { id: "status", name: t("vendor.status"), value: x => x.status, label: statusText, cell: x => <span className={styles.pill} data-status={x.status}>{statusText(x.status)}</span> },
-          { id: "volume", name: t("vendor.volume"), type: "decimal", num: true, value: x => x.volume },
+          { id: "volume", name: t("vendor.volume"), type: "decimal", num: true, value: x => x.volume, cell: x => x.volume === null ? t("common.unknown") : fmt.decimal(x.volume.includes(".") ? x.volume.replace(/0+$/, "").replace(/\.$/, "") : x.volume) },
           { id: "margin_impact", name: t("vendor.marginImpact"), type: "money", num: true, value: x => x.margin_impact },
           { id: "open_quotes", name: t("vendor.openQuotes"), type: "int", num: true, value: x => x.open_quotes },
           { id: "rules", name: t("vendor.rulesHit"), value: x => x.rules || null, cell: x => x.rules ? <span translate="no">{x.rules}</span> : "" },
@@ -167,6 +167,30 @@ const shift = (month: string, by: number) => { const [y, m] = month.split("-").m
 
 /** Historical scenario simulator (7E-2, Scale only): replays past months with price and cost changes in the worker. */
 /** The historical scenario simulator (7E-2). A Pricing page since UI audit S08 (4 Dec 2026); VaultApp renders it. */
+/** 11 Dec 2026 QA: the simulator's results as a picture. One bar per row, from zero: right for margin gained, left for
+ *  margin lost, the eight largest changes among the rows listed below it. The grid under it is the table view. */
+function SimChart({ rows, dimLabel }: { rows: Results["simRows"]["rows"]; dimLabel: string }) {
+  const bars = rows.map(x => ({ key: x.key || t("sim.none"), cents: Number(x.margin_change ?? "0") })).filter(b => b.cents !== 0)
+    .sort((a, b) => Math.abs(b.cents) - Math.abs(a.cents)).slice(0, 8);
+  if (!bars.length) return null;
+  const max = Math.max(...bars.map(b => Math.abs(b.cents))), neg = bars.some(b => b.cents < 0), pos = bars.some(b => b.cents > 0);
+  const W = 640, label = 150, value = 96, row = 28, plot = W - label - value * (neg && pos ? 2 : 1), zero = label + (neg ? (pos ? value + plot / 2 : value + plot) : 0);
+  const span = neg && pos ? plot / 2 : plot, H = bars.length * row + 8;
+  return <figure className={styles.simChart} data-testid="sim-chart">
+    <figcaption className={styles.small}><strong>{t("sim.chart.title", { dim: dimLabel })}</strong> {t("sim.chart.note")}</figcaption>
+    <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={t("sim.chart.title", { dim: dimLabel })}>
+      <line x1={zero} x2={zero} y1={0} y2={H} className={styles.simAxis}/>
+      {bars.map((b, i) => { const w = Math.max(2, Math.abs(b.cents) / max * span), y = 4 + i * row, x = b.cents < 0 ? zero - w : zero, text = fmt.currency(String(b.cents));
+        return <g key={b.key + i} data-testid="sim-bar">
+          <title>{`${b.key}: ${text}`}</title>
+          <text x={label - 8} y={y + row / 2} dominantBaseline="middle" textAnchor="end" className={styles.simLabel}>{b.key.length > 20 ? b.key.slice(0, 19) + "…" : b.key}</text>
+          <rect x={x} y={y + 5} width={w} height={row - 12} rx={3} className={b.cents < 0 ? styles.simLoss : styles.simGain}/>
+          <text x={b.cents < 0 ? x - 6 : x + w + 6} y={y + row / 2} dominantBaseline="middle" textAnchor={b.cents < 0 ? "end" : "start"} className={styles.simValue}>{text}</text>
+        </g>; })}
+    </svg>
+  </figure>;
+}
+
 export function Simulator({ client, version, operation }: { client: VaultClient; version: string; operation: (work: () => Promise<void>) => Promise<void> }) {
   const [options, setOptions] = useState<Results["simOptions"] | null>(null), [error, setError] = useState(""), [from, setFrom] = useState(""), [to, setTo] = useState("");
   const [changes, setChanges] = useState<Change[]>([{ kind: "price", scope: "all", value: "", pct: "2" }]), [run, setRun] = useState<Results["simRun"] | null>(null), [dim, setDim] = useState<Dim>("category"), [running, setRunning] = useState(false);
@@ -235,6 +259,7 @@ export function Simulator({ client, version, operation }: { client: VaultClient;
     {r && <Card title={t("sim.breakdown")} data-testid="sim-breakdown" aria-busy={rows.busy} actions={<select aria-label={t("sim.breakdownBy")} value={dim} onChange={e => setDim(e.target.value as Dim)} data-testid="sim-dim">{DIMS.map(d => <option key={d.id} value={d.id}>{t(d.label)}</option>)}</select>}>
       {rows.error && <Notice tone="warn" role="alert">{rows.error}</Notice>}
       {!rows.view ? !rows.error && <Skeleton/> : <>
+        <SimChart rows={rows.view.rows} dimLabel={t(DIMS.find(d => d.id === dim)!.label).toLowerCase()}/>
         <DataGrid label={t("sim.breakdown")} testId="sim-grid" rows={rows.view.rows} rowKey={x => x.key} remote={{ query: rows.gq, onQuery: rows.query, meta: rows.view.grid, fetch: g => client.call("simRows", { dim, offset: 0, grid: g }).then(v => v.grid) }} columns={[
           { id: "key", name: t(DIMS.find(d => d.id === dim)!.label), value: x => x.key, cell: x => <span className={styles.wrap} translate="no">{x.key || t("sim.none")}{x.label ? ` · ${x.label}` : ""}</span> },
           { id: "lines", name: t("sim.lines"), type: "int", num: true, value: x => x.lines },

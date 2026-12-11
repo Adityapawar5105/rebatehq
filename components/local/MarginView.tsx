@@ -72,7 +72,7 @@ function WaterfallView({ client, busy, operation, setMessage, onStatus, status, 
       {list && <StatTile icon="tag" label={<Term id="listPrice">{t("margin.col.list")}</Term>} value={$(list.cents)}/>}
       <StatTile icon="coins" label={<Term id="netPocket">{t("margin.col.netPocket")}</Term>} value={$(w.netPocket)}/>
       <StatTile icon="trend" tone={w.margin.startsWith("-") ? "bad" : "ok"} label={<Term id="pocketMargin">{t("margin.col.margin")}</Term>} value={$(w.margin)} hint={fmt.percent(w.rate)}/>
-      {leaks && <StatTile icon="alert" tone={leaks.result.findings.length ? "warn" : "ok"} label={<Term id="leak">{t("margin.leaks")}</Term>} value={$(leaks.result.dedupedCents)} hint={t(leaks.sample ? "margin.acrossFindingsSample" : "margin.acrossFindings", { count: leaks.result.findings.length })}/>}
+      {leaks && <StatTile icon="alert" tone={leaks.result.findings.length ? "warn" : "ok"} label={<Term id="leak">{t("margin.leaksAllSales")}</Term>} value={$(leaks.result.dedupedCents)} hint={t(leaks.sample ? "margin.acrossFindingsSample" : "margin.acrossFindings", { count: leaks.result.findings.length })}/>}
     </Grid>}
     <Card headingId="waterfall-heading" title={<Term id="waterfall">{t("margin.waterfall")}</Term>} description={t("margin.waterfallIntro")}>
       {filters.by.length > 0 && <div className={ui.row} role="group" aria-label={t("margin.activeFilters")}>{filters.by.map(x => <button key={x.dim} className={ui.chip} aria-label={t("margin.removeFilter", { dim: dimName(x.dim), value: x.value })} onClick={() => setFilters(f => ({ ...f, by: f.by.filter(y => y.dim !== x.dim) }))}>{t("margin.filterChip", { dim: dimName(x.dim), value: x.value })} <span aria-hidden="true">✕</span></button>)}<Button size="sm" variant="ghost" onClick={() => setFilters(NONE)}>{t("margin.clearFilters")}</Button></div>}
@@ -113,13 +113,13 @@ function DrillGrid({ d, gq, setGq, client, dim, filters, sort, open, addFilter }
     remote={{ query: gq, onQuery: setGq, meta: d.grid, fetch: q => client.call("marginDrill", { dim, filters, sort, grid: q }).then(x => x.grid!) }} columns={[
       { id: "key", name: dimName(d.dim), value: r => r.key, cell: r => <span className={styles.wrap} translate="no">{nameOf(r)}</span> },
       { id: "lines", name: t("margin.col.lines"), type: "int", num: true, value: r => r.lines },
+      { id: "margin", name: t("margin.col.margin"), header: <Term id="pocketMargin">{t("margin.col.margin")}</Term>, type: "money", num: true, value: r => r.margin, ...math("margin", t("margin.col.margin"), r => r.margin) },
+      { id: "rate_value", name: t("margin.col.rate"), type: "percent", num: true, value: r => r.rateValue ?? null, cell: r => fmt.percent(r.rate) },
       { id: "list", name: t("margin.col.list"), header: <Term id="listPrice">{t("margin.col.list")}</Term>, type: "money", num: true, value: r => r.list, ...math("list", t("margin.col.list"), r => r.list) },
       { id: "discount", name: t("margin.col.discounts"), header: <Term id="discount">{t("margin.col.discounts")}</Term>, type: "money", num: true, value: r => r.discount, ...math("discount", t("margin.col.discounts"), r => r.discount) },
       { id: "credits", name: t("margin.col.credits"), header: <Term id="returnsCredits">{t("margin.col.credits")}</Term>, type: "money", num: true, value: r => r.credits, ...math("credits", t("margin.returnsAndCredits"), r => r.credits) },
       { id: "pocket", name: t("margin.col.netPocket"), header: <Term id="netPocket">{t("margin.col.netPocket")}</Term>, type: "money", num: true, value: r => r.pocket, ...math("netPocket", t("margin.col.netPocket"), r => r.pocket) },
       { id: "cost", name: t("margin.col.cost"), header: <Term id="cost">{t("margin.col.cost")}</Term>, type: "money", num: true, value: r => r.cost, ...math("cost", t("margin.col.cost"), r => r.cost) },
-      { id: "margin", name: t("margin.col.margin"), header: <Term id="pocketMargin">{t("margin.col.margin")}</Term>, type: "money", num: true, value: r => r.margin, ...math("margin", t("margin.col.margin"), r => r.margin) },
-      { id: "rate_value", name: t("margin.col.rate"), type: "percent", num: true, value: r => r.rateValue ?? null, cell: r => fmt.percent(r.rate) },
       { id: "uncosted", name: t("margin.col.noCost"), type: "int", num: true, value: r => r.uncostedLines },
       { id: "actions", name: t("margin.col.actions"), cell: r => <Button size="sm" variant="ghost" icon="chevronRight" aria-label={t("margin.drillInto", { dim: dimName(d.dim), key: r.key })} onClick={() => addFilter(d.dim, r.key)}>{t("margin.drillIn")}</Button> },
     ]}/>;
@@ -134,7 +134,7 @@ function WhaleCard({ whale, open }: { whale: Whale | null; open: (m: Metric, t: 
   const peak = pts.reduce((m, p) => p.y > m.y ? p : m, pts[0] ?? { x: 0, y: 0 });
   const grid = [0, 25, 50, 75, 100].filter(v => v <= top && v >= bottom);
   return <Card headingId="whale-heading" title={<Term id="whaleCurve">{t("margin.whale")}</Term>}>
-    <p className={styles.small}>{t("margin.whaleSummary", { peakAt: Number(whale.peakAt), count: Number(whale.customers), peakPct: fmt.percent(whale.peakPct), losers: Number(whale.losers), loserMargin: $(whale.loserMargin) })}{" "}<button className={ui.numLink} aria-label={t("margin.mathForTotal")} onClick={() => open("margin", t("margin.pocketMargin"))}>{$(whale.totalMargin)}</button>{t("roles.sentenceEnd")}{whale.uncostedCustomers !== "0" ? " " + t("margin.whaleUncosted", { count: Number(whale.uncostedCustomers) }) : ""}</p>
+    <p className={styles.small}>{t("margin.whaleSummary", { peakAt: Number(whale.peakAt), count: Number(whale.customers), peakPct: fmt.percent(whale.peakPct) })}{whale.losers !== "0" ? " " + t("margin.whaleLosing", { losers: Number(whale.losers), loserMargin: $(whale.loserMargin.replace(/^-/, "")) }) : ""}{" "}{t("margin.whaleTotal")}{" "}<button className={ui.numLink} aria-label={t("margin.mathForTotal")} onClick={() => open("margin", t("margin.pocketMargin"))}>{$(whale.totalMargin)}</button>{t("roles.sentenceEnd")}{whale.uncostedCustomers !== "0" ? " " + t("margin.whaleUncosted", { count: Number(whale.uncostedCustomers) }) : ""}</p>
     <svg className={ui.chart} viewBox={`-48 -12 ${Wd + 64} ${H + 44}`} role="img" aria-label={t("margin.whaleChart", { peakPct: fmt.percent(whale.peakPct), count: Number(whale.peakAt) })}>
       {grid.map(v => <g key={v}><line x1={0} x2={Wd} y1={y(v)} y2={y(v)} className={v === 0 ? ui.axis : ui.gridLine}/><text x={-8} y={y(v) + 4} textAnchor="end" className={ui.tick}>{fmt.percent(v)}</text></g>)}
       <path d={area} className={ui.area}/>
@@ -204,14 +204,16 @@ function MathRows({ leak, lines, list, meta, gq, setGq, fetch }: { leak: boolean
     { id: "product_id", name: t("margin.product"), value: r => r.product, cell: r => <span translate="no">{r.product}</span> },
     { id: "customer_id", name: t("margin.customer"), value: r => r.customer, cell: r => <span translate="no">{r.customer}</span> },
     money("list", t("margin.list")), money("discount", t("margin.discount")), money("freight", t("margin.freight")), money("cost", t("margin.cost")), money("pocket", t("margin.pocket")),
-    leak ? { id: "leak", name: t("margin.leak"), type: "money", num: true, value: r => "leak" in r ? r.leak : null, cell: r => "leak" in r ? $(r.leak) : null }
-      : { id: "contribution", name: t("margin.contributes"), type: "money", num: true, value: r => lines ? null : (r as MathPanel["rows"][number]).contribution, cell: r => lines ? t("margin.lineCount", { count: 1 }) : $((r as MathPanel["rows"][number]).contribution) },
+    leak ? { id: "leak", name: t("margin.leak"), type: "money", num: true, pin: "end" as const, value: r => "leak" in r ? r.leak : null, cell: r => "leak" in r ? $(r.leak) : null }
+      : { id: "contribution", name: t("margin.contributes"), type: "money", num: true, pin: "end" as const, value: r => lines ? null : (r as MathPanel["rows"][number]).contribution, cell: r => lines ? t("margin.lineCount", { count: 1 }) : $((r as MathPanel["rows"][number]).contribution) },
   ]}/>;
 }
-function MathView({ client, target, onClose }: { client: VaultClient; target: NonNullable<MathTarget>; onClose: () => void }) {
-  const [gq, setGq] = useState<GridQuery>({}), [panel, setPanel] = useState<MathPanel | null>(null), [rows, setRows] = useState<{ rows: LeakRow[]; count: string; sum: string; engineAgrees: boolean; grid?: import("@/lib/grid/core").GridMeta } | null>(null), [offset, setOffset] = useState(0), [error, setError] = useState("");
+/** 11 Dec 2026 QA: a leak's invoice lines open biggest loss first. */
+const firstSort = (target: NonNullable<MathTarget>): GridQuery => "leak" in target ? { sort: { col: "leak", dir: "desc" } } : {};
+export function MathView({ client, target, onClose }: { client: VaultClient; target: NonNullable<MathTarget>; onClose: () => void }) {
+  const [gq, setGq] = useState<GridQuery>(() => firstSort(target)), [panel, setPanel] = useState<MathPanel | null>(null), [rows, setRows] = useState<{ rows: LeakRow[]; count: string; sum: string; engineAgrees: boolean; grid?: import("@/lib/grid/core").GridMeta } | null>(null), [offset, setOffset] = useState(0), [error, setError] = useState("");
   const leak = "leak" in target ? target.leak : null;
-  useEffect(() => { setGq({}); setOffset(0); }, [target]);
+  useEffect(() => { setGq(firstSort(target)); setOffset(0); }, [target]);
   useEffect(() => { let on = true; setError("");
     const work = "leak" in target ? client.call("leakRows", { id: target.leak.id, offset, grid: gq }).then(r => { if (on) setRows(r); }) : client.call("marginMath", { metric: target.metric, filters: target.filters, offset, grid: gq }).then(p => { if (on) setPanel(p); });
     work.catch(e => { if (on) setError(e instanceof Error && e.message ? e.message : msg("margin.couldNotLoadThe")); }); return () => { on = false; }; }, [client, target, offset, leak, gq]);

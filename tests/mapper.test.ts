@@ -82,7 +82,8 @@ test("Playground is deterministic and its planted-leak manifest is committed", (
   assert.deepEqual(a.manifest, b.manifest);
   assert.equal(a.files[4].text, b.files[4].text);
   assert.deepEqual(a.manifest, JSON.parse(readFileSync("tests/fixtures/playground-manifest.json", "utf8")));
-  assert.equal(a.files[4].text.trim().split("\n").length - 1, 120000);
+  // 120,000 lines load; 36 more (30 returns, 6 impossible dates) wait in Fix Later (QA 11 Dec 2026).
+  assert.equal(a.files[4].text.trim().split("\n").length - 1, 120036);
   assert.equal(a.files[0].text.trim().split("\n").length - 1, 5000);
   assert.equal(a.manifest.leaks.length, 5);
   for (const l of a.manifest.leaks) assert.ok(l.lines > 0 && BigInt(l.cents) > BigInt(0), l.id);

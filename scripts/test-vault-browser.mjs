@@ -862,7 +862,7 @@ assert.ok(d.suggestedFilename().endsWith('.'+format)&&bytes.length>100,'Empty cl
  // Deliberately expire transient activation: asynchronous export work must not auto-download.
  await page.evaluate(()=>{const original=Worker.prototype.postMessage;Worker.prototype.postMessage=function(message,...args){if(message.action==='supplierClaimExport')setTimeout(()=>original.call(this,message,...args),6500);else original.call(this,message,...args);};});
  await checkDownload('Prepare claim CSV','csv');await claim.getByText('Recorded claimed amount: CA$590.00',{exact:false}).waitFor();await checkDownload('Prepare claim XLSX','xlsx');
- for(const [name,status] of [['Mark submitted','Submitted by operator'],['Mark approved','Approved by supplier']]){
+ for(const [name,status] of [['Mark submitted','Sent to the supplier'],['Mark approved','Approved by supplier']]){
    await claim.getByRole('button',{name,exact:true}).click();
    await page.getByTestId('supplier-claims-grid').getByRole('cell',{name:status,exact:true}).waitFor();
  }
@@ -1144,9 +1144,9 @@ try {
   await page.getByRole("checkbox", { name: /Load the 20 valid rows/ }).check();
   await page.getByRole("button", { name: "Confirm and import locally" }).click();
   await page.locator('[data-testid="line-count"][data-value="100038"]').waitFor({ timeout: 120000 });
-  await openSub("data-hub-fix"); await page.getByLabel("New customer_id for all rows in this group").fill("CASH-SALE");
-  await page.getByRole("button", { name: "Set customer_id for all rows" }).click(); await page.getByRole("status").filter({ hasText: /Re-check the group/ }).waitFor();
-  await page.getByRole("button", { name: "Re-check and load customer_id rows" }).click();
+  await openSub("data-hub-fix"); await page.getByLabel("New customer id for all rows in this group").fill("CASH-SALE");
+  await page.getByRole("button", { name: "Set customer id for all rows" }).click(); await page.getByRole("status").filter({ hasText: /Re-check the group/ }).waitFor();
+  await page.getByRole("button", { name: "Re-check and load customer id rows" }).click();
   await page.locator('[data-testid="line-count"][data-value="100040"]').waitFor({ timeout: 60000 });
   // UI audit I03 (30 Nov 2026): the score is "Import data quality", and pricing problems have their own group.
   await page.getByRole("heading", { name: /^Import data quality: \d+%$/ }).waitFor(); await page.getByTestId("pricing-flags").waitFor();
@@ -1322,7 +1322,7 @@ try {
   const linesTotal=drillGrid.getByTestId('grid-total-lines');await linesTotal.waitFor();assert.equal(await linesTotal.getAttribute('data-sum'),oneLines,'Totals of all matching rows differ from the row');assert.equal(await linesTotal.getAttribute('data-count'),'1');
   await drillGrid.getByRole('button',{name:'Clear filters',exact:true}).click();await drillGrid.getByTestId('grid-count').waitFor({state:'detached'});
   await until(async()=>(await drillGrid.locator('tbody tr').count())>=3,'Drill-down did not reload every group after clearing the filter');const picks=drillGrid.getByTestId('grid-select');await picks.nth(0).click();await drillGrid.getByTestId('grid-status').filter({hasText:'1 row selected'}).waitFor();await picks.nth(2).click({modifiers:['Shift']});
-  const pocketCells=(await gridColumn(drillGrid,7)).slice(0,3).map(centsOf),pocketTotal=drillGrid.getByTestId('grid-total-pocket');
+  const pocketCells=(await gridColumn(drillGrid,9)).slice(0,3).map(centsOf),pocketTotal=drillGrid.getByTestId('grid-total-pocket');
   await until(async()=>(await pocketTotal.getAttribute('data-count'))==='3','Shift-click did not select a range of three rows');
   // UI audit S05: the row checkboxes are one Tab stop; the arrow keys move between them. Density is one switch for every grid.
   assert.equal(await drillGrid.locator('input[data-testid="grid-select"][tabindex="0"]').count(),1,'More than one row checkbox is in the Tab order');

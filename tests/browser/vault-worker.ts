@@ -285,7 +285,7 @@ async function studio() {
   const roles = Object.fromEntries(state.files.map(f => [f.kind, f.role]));
   assert(roles.xls === "item_master" && roles.ods === "customer_list" && roles.xlsb === "vendor_cost" && roles.json === "price_list" && roles.xml === "rebate_agreement", `Role detection wrong: ${JSON.stringify(roles)}`);
   report = (await service.studioPlan(signal(), noop)).report!;
-  assert(report.loaded === "9" && report.rejected === "2" && report.warnings.some(w => /Confirm the calculation mode/.test(w)), `Mixed batch report wrong: ${report.loaded}/${report.rejected}`);
+  assert(report.loaded === "9" && report.rejected === "2" && report.warnings.some(w => /Check the calculation mode/.test(w)), `Mixed batch report wrong: ${report.loaded}/${report.rejected}`);
   out = await service.studioCommit(true, noop);
   assert((await service.rebateState()).programs.length===0&&(await service.fixGroups()).some(g=>g.role==='rebate_agreement'&&g.code==='calculation_mode:invalid'),'Old six-column terms must stay in Fix Later, not activate with guessed treatment');
   const p1 = (await rowsOf(service, "SELECT description, uom, current_cost::VARCHAR AS cost, list_price::VARCHAR AS price, source_id IS NOT NULL AS owned FROM products WHERE product_id='P-1'"))[0];
@@ -395,7 +395,7 @@ async function playground() {
   assert(out.status.lines === "120000" && out.status.products === "5000" && out.status.customers === "400", `Playground counts wrong: ${out.status.lines}/${out.status.products}/${out.status.customers}`);
   assert(out.manifest.leaks.length === 5 && (await service.sources()).length === 5, "Playground manifest or sources wrong");
   const sums = (await rowsOf(service, "SELECT (SELECT count(*) FROM vendor_costs)::VARCHAR AS v, (SELECT count(*) FROM price_matrix)::VARCHAR AS p, (SELECT count(*) FROM rejected_rows)::VARCHAR AS r, (SELECT count(DISTINCT tier) FROM customers)::VARCHAR AS tiers"))[0];
-  assert(sums.v === "5020" && sums.p === "200" && sums.r === "0" && sums.tiers === "50", `Playground tables wrong: ${JSON.stringify(sums)}`);
+  assert(sums.v === "5020" && sums.p === "200" && sums.r === "36" && sums.tiers === "50", `Playground tables wrong: ${JSON.stringify(sums)}`);
   // Planted leak L3 is recomputed from the vault: flat $15.00 freight on lines under $100 list.
   const l3 = (await rowsOf(service, "SELECT count(*)::VARCHAR AS n, sum(freight_cents)::VARCHAR AS c FROM sales_lines WHERE list_cents < 10000"))[0];
   const m3 = out.manifest.leaks.find(l => l.type === "unrecovered_freight")!;
@@ -416,14 +416,17 @@ async function playground() {
   const pro = { userId: "test-" + crypto.randomUUID(), tenantId: "test-" + crypto.randomUUID() };
   const proService = new VaultService(() => undefined); await proService.init(pro); await proService.create(secret, "professional");
   await proService.playgroundLoad(noop);
-  assert((await proService.sources()).length === 6, "The Professional Playground has no purchases file");
+  assert((await proService.sources()).length === 7, "The Professional Playground lacks its purchases or customer rebate file");
+  // QA 11 Dec 2026: three customer rebate programs come with the sample on Professional and Scale.
+  const programs = await rowsOf(proService, "SELECT reference FROM rebate_programs ORDER BY reference");
+  assert(JSON.stringify(programs.map(p => p.reference)) === JSON.stringify(["CR-1013-GROWTH", "CR-1045-VOLUME", "CR-1064-LOYALTY"]), `Playground rebate programs wrong: ${JSON.stringify(programs)}`);
   const claims = await rowsOf(proService, "SELECT c.reference, c.status, c.amount_claimed::VARCHAR claimed, coalesce((SELECT sum(amount_cents) FROM claim_payments p WHERE p.claim_id=c.id AND p.voided_at IS NULL),0)::VARCHAR paid FROM supplier_claims c ORDER BY c.reference");
   assert(JSON.stringify(claims) === JSON.stringify([{ reference: "HAR-2026-Q2", status: "submitted", claimed: "110000", paid: "0" }, { reference: "HAR-2026-Q3", status: "submitted", claimed: "130000", paid: "95000" }]), `Playground supplier case wrong: ${JSON.stringify(claims)}`);
   const q3 = await proService.supplierClaimBalance("playground-harborline-2026-q3");
   assert(q3.outstanding === "35000", `The Playground Q3 claim does not leave $350 owed: ${q3.outstanding}`);
   const proRemoved = await proService.playgroundRemove();
-  const left = (await rowsOf(proService, "SELECT (SELECT count(*) FROM supplier_claims)::VARCHAR c, (SELECT count(*) FROM claim_payments)::VARCHAR p, (SELECT count(*) FROM purchases)::VARCHAR u"))[0];
-  assert(proRemoved.removed === "6" && left.c === "0" && left.p === "0" && left.u === "0", `Remove sample data left supplier rows: ${JSON.stringify(left)}`);
+  const left = (await rowsOf(proService, "SELECT (SELECT count(*) FROM supplier_claims)::VARCHAR c, (SELECT count(*) FROM claim_payments)::VARCHAR p, (SELECT count(*) FROM purchases)::VARCHAR u, (SELECT count(*) FROM rebate_programs)::VARCHAR r"))[0];
+  assert(proRemoved.removed === "7" && left.c === "0" && left.p === "0" && left.u === "0" && left.r === "0", `Remove sample data left supplier rows: ${JSON.stringify(left)}`);
   assert((await proService.verify()).valid, "Audit chain invalid after the Playground supplier case");
   await proService.lock(); await reset(pro);
   return { loadMs, under10s: loadMs < 10000, leaks: out.manifest.leaks.map(l => `${l.id}:${l.lines}:${l.dollars}`), health: health.score, supplierCase: { q3Owed: q3.outstanding, claims: claims.length } };
@@ -438,8 +441,9 @@ async function margin() {
   const result: Record<string, unknown> = {};
   const out = await service.playgroundLoad(noop), manifest = out.manifest;
   assert((await service.status()).schemaVersion === String(SCHEMA_VERSION), "New vaults must be at the current schema");
-  // 1. The waterfall equals the imported lines recomputed one by one with the JS engine.
-  const raw = await rowsOf(service, "SELECT invoice_id, customer_id, strftime(sale_date, '%Y-%m') AS m, list_cents::VARCHAR AS l, discount_cents::VARCHAR AS d, rebate_cents::VARCHAR AS r, freight_cents::VARCHAR AS f, cost_cents::VARCHAR AS c, line_kind AS k FROM sales_lines");
+  // 1. The waterfall equals the imported lines recomputed one by one with the JS engine. The sample has customer rebate
+  // programs booked as "additional", so the lines are read through rebate_sales (invoice rebate plus accrual), as the app does.
+  const raw = await rowsOf(service, "SELECT invoice_id, customer_id, strftime(sale_date, '%Y-%m') AS m, list_cents::VARCHAR AS l, discount_cents::VARCHAR AS d, rebate_cents::VARCHAR AS r, freight_cents::VARCHAR AS f, cost_cents::VARCHAR AS c, line_kind AS k FROM rebate_sales");
   let list = Z, discount = Z, rebate = Z, freight = Z, pocket = Z, costedPocket = Z, cost = Z, marginJs = Z;
   const byInvoice = new Map<string, bigint>(), byCm = new Map<string, bigint>();
   for (const x of raw) {
@@ -453,7 +457,7 @@ async function margin() {
   assert(w.sales.list === String(list) && w.sales.discount === String(discount) && w.sales.rebate === String(rebate) && w.sales.freight === String(freight), "Waterfall components differ from the imported lines");
   assert(w.netPocket === String(pocket) && w.costedPocket === String(costedPocket) && w.cost === String(cost) && w.margin === String(marginJs) && w.uncostedLines === "0" && w.credits.lines === "0", "Waterfall pocket/margin differ from the JS engine");
   // Per invoice and per customer x month: SQL sums from the pre-aggregate / lines equal the JS engine to the cent.
-  const sqlInvoice = await rowsOf(service, `SELECT invoice_id, sum(list_cents - discount_cents - rebate_cents - freight_cents)::VARCHAR AS p FROM sales_lines GROUP BY invoice_id`);
+  const sqlInvoice = await rowsOf(service, `SELECT invoice_id, sum(list_cents - discount_cents - rebate_cents - freight_cents)::VARCHAR AS p FROM rebate_sales GROUP BY invoice_id`);
   assert(sqlInvoice.length === byInvoice.size && sqlInvoice.every(r => byInvoice.get(String(r.invoice_id)) === n(r.p)), "Per-invoice pocket differs between SQL and JS");
   const aggCm = await rowsOf(service, `SELECT customer_id || '|' || strftime(month, '%Y-%m') AS k, (sum(list_cents) - sum(discount_cents) - sum(rebate_cents) - sum(freight_cents))::VARCHAR AS p FROM agg_cpm GROUP BY 1`);
   assert(aggCm.length === byCm.size && aggCm.every(r => byCm.get(String(r.k)) === n(r.p)), "Pre-aggregate customer x month pocket differs from the JS engine");
@@ -775,7 +779,7 @@ async function pricingFlow() {
   const playground=await service.playgroundLoad(()=>undefined),found=await service.leaks();
   for(const leak of playground.manifest.leaks)assert(found.result.findings.filter(f=>f.type===leak.type&&f.lines===String(leak.lines)&&f.cents===leak.cents).length===1,'Playground leak changed before guardrails');
   await service.pricingOwner('Synthetic Pricing Owner',scope.userId,7);
-  const rule={name:'Valves cost pass-through',category:'Valves',vendor:'Valves Mills',threshold:'5',increase:'4.5'};
+  const rule={name:'Valves cost pass-through',category:'Valves',vendor:'Keystone Valve Works',threshold:'5',increase:'4.5'};
   const saved=await service.ruleSave(rule),beforePrices=String((await service.engine!.conn.query('SELECT sum(price)::VARCHAR AS n FROM price_matrix')).toArray()[0].n);
   let sim=await service.ruleSimulate(saved.id);assert(BigInt(sim.count)>BigInt(0),'No affected SKU/tier pairs');
   assert(String((await service.engine!.conn.query('SELECT sum(price)::VARCHAR AS n FROM price_matrix')).toArray()[0].n)===beforePrices,'Simulation changed live prices');
@@ -920,7 +924,7 @@ INSERT INTO sales_lines(source_id,line_id,product_id,customer_id,sale_date,quant
   // Rules, checklist progress and ROI.
   const roiAtStart=await call(service,'home');assert(roiAtStart.roi&&roiAtStart.roi.findings==='0','Sample findings were counted in the ROI total');
   await call(service,'leaks');const home=await call(service,'home');assert(home.roi.sampleFindings!=='0'&&home.roi.findings==='0'&&home.margin,'Home lacks the ROI tracker or counts sample findings');
-  await call(service,'ruleSave',{input:{name:'Valves cost pass-through',category:'Valves',vendor:'Valves Mills',threshold:'5',increase:'4.5'}});
+  await call(service,'ruleSave',{input:{name:'Valves cost pass-through',category:'Valves',vendor:'Keystone Valve Works',threshold:'5',increase:'4.5'}});
   list=await call(service,'checklist');assert(list.steps.find((s:{step:string})=>s.step==='rule').done&&!list.steps.find((s:{step:string})=>s.step==='import').done,'Checklist did not follow the vault');
   // People: a second person gets a role; self-edits are refused; Owner stays.
   await call(service,'roleSet',{userId:'colleague-1',name:'Sam Sales',role:'sales_rep'});

@@ -147,9 +147,10 @@ const asciiJson = (value: unknown) => JSON.stringify(value).replace(/[\u007f-￿
  * It reads as English (so logs, exports and unit tests stay language-neutral English) and
  * carries the key invisibly, so the UI shows it in the chosen language with say().
  */
+// A bigint count travels as a number when it fits, so say() formats it ("120,000", not "120000"). 11 Dec 2026 QA.
 export function msg(key: MessageKey, params: Params = {}): string {
   const plain: Record<string, string | number> = {};
-  for (const [k, v] of Object.entries(params)) if (v !== null && v !== undefined) plain[k] = typeof v === "bigint" ? v.toString() : v;
+  for (const [k, v] of Object.entries(params)) if (v !== null && v !== undefined) plain[k] = typeof v !== "bigint" ? v : Number.isSafeInteger(Number(v)) ? Number(v) : v.toString();
   return plainText(translate("en", key, params)) + REF + hide(asciiJson([key, plain])) + REF;
 }
 const TIER_KEY: Record<string, MessageKey> = { starter: "tier.starter", professional: "tier.professional", scale: "tier.scale" };

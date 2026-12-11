@@ -65,7 +65,7 @@ export function AgentsInbox({ client, version, canPrice, busy, operation }: { cl
         </Grid>
         <Button type="submit" variant="primary" disabled={busy} data-testid="agents-settings-save">{t("agents.save")}</Button>
       </form>}
-      {page.grid.total === "0" ? <EmptyState icon="checkCircle" title={t("agents.empty")}/> : <>
+      {page.grid.total === "0" ? state.last ? <EmptyState icon="checkCircle" title={t("agents.empty")}/> : <EmptyState icon="search" title={t("agents.notRun")}/> : <>
         <DataGrid label={t("agents.inbox")} testId="agents-inbox" rows={page.rows} rowKey={r => r.key} rowProps={r => ({ "data-rule": r.rule, "data-status": r.status })}
           remote={{ query, onQuery: q => { setQuery(q); void operation(() => load(q)); }, meta: page.grid, fetch: g => client.call("agentRows", { offset: 0, grid: g }).then(v => v.grid) }} columns={[
           { id: "rule", name: t("agents.rule"), value: r => r.rule, label: v => RULE[v as Rule] ? t(RULE[v as Rule]) : v, cell: r => t(RULE[r.rule]) },

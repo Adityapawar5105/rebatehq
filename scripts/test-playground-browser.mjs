@@ -3,7 +3,9 @@
 //   - the page and its worker talk only to the Playground's own origin, and set no cookie;
 //   - the sample distributor loads with no sign-in or passphrase, and the planted leaks match the manifest to the cent;
 //   - the screen: the sample bar with the list price, the tour, plan badges, HAR-2026-Q3 with $350.00 owed, and no
-//     sign-out, lock, backup, passphrase, team, storage, offline, import or benchmark pages;
+//     sign-out, lock, backup, passphrase, team, storage, offline or benchmark pages;
+//   - the owner's own file (Phase 2): a small invoice export is read in the tab, its definite losses match the file to
+//     the cent, and the drop zone's privacy sentence holds (the network check below covers this step too);
 //   - blocked commands are refused by the worker itself, and demo mode cannot start on an origin off the allow-list;
 //   - after the tab closes, the origin holds no OPFS files and no IndexedDB database.
 // The build must allow http://try.localhost:<port>: PLAYGROUND_EXTRA_ORIGINS=http://try.localhost:3200 node scripts/build-playground.mjs
@@ -36,6 +38,8 @@ try {
   const page = await context.newPage();
   page.on("worker", w => w.on("console", () => undefined));
   const errors = []; page.on("pageerror", e => errors.push(String(e)));
+  // 11 Dec 2026 QA: the console's errors and warnings are written to the report, so they can be read and fixed.
+  const consoleLines = []; page.on("console", m => { if (m.type() === "error" || m.type() === "warning") consoleLines.push(`${m.type()}: ${m.text().slice(0, 300)}`); });
 
   // ---- Open with no sign-in, time to the first number.
   const t0 = Date.now();
@@ -59,12 +63,18 @@ try {
   assert.match(await bar.innerText(), /Closing this tab clears everything/);
   assert.equal(await bar.getByTestId("demo-pilot").getAttribute("href"), "https://app.rebatehq.app/walkthrough#pilot-request");
   assert.equal(await page.getByTestId("demo-tour").locator("li").count(), 5);
+  // The tour shrinks to one line so it stops covering wide tables, and grows back on the same step.
+  await page.getByTestId("demo-tour-shrink").click();
+  assert.equal(await page.getByTestId("demo-tour").locator("li").count(), 0, "the shrunk tour still lists its steps");
+  assert.match(await page.getByTestId("demo-tour").innerText(), /Step 1 of 5/i);
+  await page.getByTestId("demo-tour-expand").click();
+  assert.equal(await page.getByTestId("demo-tour").locator("li").count(), 5);
   assert.equal(await page.getByRole("button", { name: "Lock vault" }).count(), 0, "a lock button in the Playground");
   assert.equal(await page.getByRole("button", { name: "Sign out" }).count(), 0, "a sign-out button in the Playground");
   assert.equal(await page.getByTestId("licence-status").count(), 0);
   assert.equal(await page.getByTestId("sample-banner").count(), 0, "the app's Remove sample data banner in the Playground");
   const hrefs = await page.locator("#app-sidebar a").evaluateAll(as => as.map(a => a.getAttribute("href")));
-  for (const hidden of ["#settings-backup", "#settings-passphrase", "#settings-team", "#settings-storage", "#settings-offline", "#settings-handoff", "#settings-grid", "#data-hub-import", "#reports-benchmarks", "#inbox"]) assert.ok(!hrefs.includes(hidden), `${hidden} is in the Playground sidebar`);
+  for (const hidden of ["#settings-backup", "#settings-passphrase", "#settings-team", "#settings-storage", "#settings-offline", "#settings-handoff", "#settings-grid", "#reports-benchmarks", "#inbox"]) assert.ok(!hrefs.includes(hidden), `${hidden} is in the Playground sidebar`);
   results.checks.screen = { bar: true, price: true, tour: true, noLock: true, noSignOut: true, hiddenPages: true };
 
   await page.goto(origin + "/#rebates-claims");
@@ -98,12 +108,37 @@ try {
   assert.equal(worker.again, "STATE", "a second demoStart was not refused");
   results.checks.worker = { plantedLeaks: manifest.leaks.length, refused: Object.keys(worker.refused).length, secondStartRefused: true };
 
+  // ---- Phase 2: the owner's own invoice file, read in this tab. Ten lines; two are sold below cost ($30.00 and
+  // $12.50 under) and one has $40.00 of freight on a $100.00 line, which is not billed back.
+  const ownCsv = ["Invoice Date,Invoice Number,Line,Customer Number,Item Number,Quantity,Extended Price,Extended Cost,Freight",
+    ...Array.from({ length: 7 }, (_, i) => `2026-10-${String(i + 1).padStart(2, "0")},20${i},1,C10${i % 3},ITEM-${i},2,200.00,150.00,0`),
+    "2026-10-20,300,1,C100,ITEM-8,1,100.00,130.00,0", "2026-10-21,301,1,C101,ITEM-9,5,50.00,62.50,0", "2026-11-02,302,1,C102,ITEM-7,1,100.00,60.00,40.00"].join("\n");
+  await page.goto(origin + "/#data-hub-import");
+  assert.match(await page.getByTestId("own-privacy").innerText(), /Your file is read by this browser tab\. RebateHQ's servers never receive it\./);
+  await page.getByTestId("own-pick").setInputFiles({ name: "invoice-lines.csv", mimeType: "text/csv", buffer: Buffer.from(ownCsv) });
+  await page.getByTestId("own-results").waitFor({ timeout: 120_000 });
+  assert.match(await page.getByTestId("own-scope").innerText(), /Checked 10 invoice lines dated .*2026 to .*2026\./);
+  const definite = await page.getByTestId("own-definite-list").innerText();
+  assert.match(definite, /\$42\.50/, "the two below-cost lines ($30.00 + $12.50) are not a definite loss: " + definite);
+  assert.match(definite, /\$40\.00/, "the unbilled freight is not a definite loss: " + definite);
+  assert.match(await page.getByTestId("demo-bar").innerText(), /Your own file, checked in this tab/);
+  assert.equal(await page.getByTestId("demo-tour").count(), 0, "the sample tour still shows over the owner's own file");
+  // Phase 3: the column recipe file holds header names and field choices only, made in this tab.
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId("own-recipe-save").click()]);
+  assert.equal(download.suggestedFilename(), "rebatehq-column-recipe.json");
+  const recipeText = readFileSync(await download.path(), "utf8"), recipe = JSON.parse(recipeText);
+  assert.equal(recipe.format, "rebatehq-column-recipe");
+  assert.deepEqual(recipe.headers, ownCsv.split("\n")[0].split(","));
+  for (const value of ["ITEM-8", "C100", "130.00", "62.50", "invoice-lines"]) assert.equal(recipeText.includes(value), false, `the recipe file carries ${value}`);
+  results.checks.ownFile = { lines: 10, belowCost: "$42.50", freight: "$40.00", privacyNote: true, recipeFile: "headers and field choices only" };
+
   // ---- Network and cookies: nothing but this origin, no cookie.
   const foreign = requests.filter(u => !own(u));
   assert.deepEqual(foreign, [], "requests left the Playground's origin");
   assert.equal((await context.cookies()).length, 0, "the Playground set a cookie");
   results.measurements.requests = requests.length;
   results.checks.privacy = { ownOriginOnly: true, cookies: 0 };
+  results.console = consoleLines;
   assert.deepEqual(errors, [], "page errors");
 
   // ---- After the tab closes: nothing left on the origin.

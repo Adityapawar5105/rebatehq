@@ -19,15 +19,15 @@
 @keyframes spin{to{transform:rotate(360deg)}}
 
 /* Cards and page structure */
-.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);box-shadow:var(--shadow-1);padding:var(--space-5);margin:0 0 var(--space-5);min-width:0;overflow-wrap:anywhere}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);box-shadow:var(--shadow-1);padding:var(--space-5);margin:0 0 var(--space-5);min-width:0;overflow-wrap:anywhere;scroll-margin-top:calc(var(--header-h) + var(--space-4))}
 .cardHead{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--space-4);margin-bottom:var(--space-4);flex-wrap:wrap}
 .cardHead:last-child{margin-bottom:0}
-.cardHead h2{margin:0;font-size:var(--fs-lg);line-height:var(--lh-tight);color:var(--heading);font-weight:600;letter-spacing:-.01em}
+.cardHead h2{margin:0;font-family:var(--font-display);font-size:calc(var(--fs-lg) + 3px);line-height:var(--lh-tight);color:var(--heading);font-weight:500;letter-spacing:-.005em}
 .cardDesc{margin:var(--space-1) 0 0;color:var(--text-muted);font-size:var(--fs-sm)}
 .cardActions{display:flex;gap:var(--space-2);flex-wrap:wrap;align-items:center}
 .flat{box-shadow:none;background:var(--surface-2)}
 .pageHeader{display:flex;align-items:flex-end;justify-content:space-between;gap:var(--space-4);flex-wrap:wrap;margin:0 0 var(--space-5)}
-.pageHeader h1{margin:0;font-size:var(--fs-3xl);line-height:var(--lh-tight);letter-spacing:-.025em;color:var(--heading);font-weight:600}
+.pageHeader h1{margin:0;font-family:var(--font-display);font-size:calc(var(--fs-3xl) + 4px);line-height:var(--lh-tight);letter-spacing:-.015em;color:var(--heading);font-weight:500}
 .eyebrow{display:block;margin-bottom:var(--space-1);font-size:var(--fs-sm);font-weight:500;color:var(--text-muted)} /* sentence case, no tracking (23 Nov 2026, V3) */
 .pageDesc{margin:var(--space-2) 0 0;color:var(--text-muted);max-width:70ch}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(var(--grid-min,220px),100%),1fr));gap:var(--space-4)}
@@ -41,7 +41,7 @@
 .statIcon{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:var(--radius-sm);background:var(--accent-surface);color:var(--link)}
 .stat{container-type:inline-size}
 /* Large amounts shrink to fit their tile instead of breaking mid-number. */
-.statValue{font-size:min(var(--fs-2xl),calc((100cqi - 8px) / (var(--len,8) * .62)));font-weight:600;letter-spacing:-.02em;color:var(--heading);font-variant-numeric:tabular-nums;line-height:1.1;white-space:nowrap}
+.statValue{font-family:var(--font-display);font-size:min(var(--fs-2xl),calc((100cqi - 8px) / (var(--len,8) * .62)));font-weight:600;letter-spacing:-.02em;color:var(--heading);font-variant-numeric:tabular-nums;line-height:1.1;white-space:nowrap}
 .statHint{font-size:var(--fs-xs);color:var(--text-muted)}
 .stat[data-tone=ok] .statIcon{background:var(--ok-bg);color:var(--ok-text)}
 .stat[data-tone=warn] .statIcon{background:var(--warn-bg);color:var(--warn-text)}
@@ -174,7 +174,7 @@
 .chart{display:block;width:100%;max-width:720px;height:auto;margin:var(--space-3) 0 var(--space-4);overflow:visible}
 .chart .gridLine{stroke:var(--border-subtle);stroke-dasharray:3 4}
 .chart .axis{stroke:var(--border-strong)}
-.chart .tick{fill:var(--text-muted);font-size:11px}
+.chart .tick{fill:var(--text-muted);font-size:var(--fs-xs)}
 .chart .area{fill:var(--accent-surface)}
 .chart .line{fill:none;stroke:var(--accent);stroke-width:2.5;stroke-linejoin:round}
 .chart .peak{fill:var(--surface);stroke:var(--accent);stroke-width:2.5}
@@ -197,7 +197,7 @@
 .gridMore{display:inline-block;position:relative}.gridMore>summary{cursor:pointer;color:var(--link);text-decoration:underline;text-underline-offset:3px}
 .gridMoreTable{position:absolute;z-index:5;margin-top:var(--space-1);background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-md);box-shadow:var(--shadow-2,var(--shadow-1));border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap}
 .gridMoreTable th,.gridMoreTable td{padding:var(--space-1) var(--space-2);border-bottom:1px solid var(--border-subtle);text-align:right}.gridMoreTable th[scope=row],.gridMoreTable thead th:first-child{text-align:left}
-.thInner{display:inline-flex;align-items:center;gap:var(--space-1)}
+.thInner{display:inline-flex;align-items:center;gap:var(--space-1);white-space:nowrap}
 .sortBtn{display:inline-flex;align-items:center;gap:var(--space-1);padding:0;border:0;background:none;font:inherit;color:inherit;cursor:pointer;min-height:28px}
 .sortBtn:hover{color:var(--heading)}
 .iconBtn{display:inline-grid;place-items:center;width:28px;height:28px;padding:0;border:1px solid transparent;border-radius:var(--radius-sm);background:none;color:var(--text-muted);cursor:pointer}
@@ -219,6 +219,12 @@
 .table tbody tr:hover .stickyCol{background:var(--surface-2)}
 .table tbody tr[data-selected=yes] .stickyCol{background:var(--accent-surface)}
 .tableWrap[data-scrolled=yes] .stickyEdge{box-shadow:8px 0 8px -8px var(--shadow-color)}
+/* 11 Dec 2026 QA: a pinned money column stays at the right edge, so the amount is always in view. */
+.table .stickyEnd{position:sticky;right:0;z-index:1;background:var(--surface);box-shadow:-8px 0 8px -8px var(--shadow-color)}
+.table th.stickyEnd{z-index:3;background:var(--surface-2)}
+.table tbody tr:hover .stickyEnd{background:var(--surface-2)}
+.table tbody tr[data-selected=yes] .stickyEnd{background:var(--accent-surface)}
+@media(max-width:600px){.table .stickyEnd{position:static;box-shadow:none}}
 @media(max-width:600px){.table .stickyCol{position:static}.tableWrap[data-scrolled=yes] .stickyEdge{box-shadow:none}}
 .gridEmpty{text-align:center;color:var(--text-muted)}
 /* UI audit S05 (30 Nov 2026): filter chips, the density switch and compact rows. */
@@ -246,7 +252,7 @@
 .srOnly{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 
 @media(max-width:900px){.split{grid-template-columns:1fr}}
-@media(max-width:600px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-3)}.stat[data-wide]{grid-column:1/-1}.statValue{font-size:min(var(--fs-xl),calc((100cqi - 8px) / (var(--len,8) * .62)))}.card{padding:var(--space-4);border-radius:var(--radius-md)}.pageHeader h1{font-size:var(--fs-2xl)}.step{grid-template-columns:28px minmax(0,1fr)}.stepActions{grid-column:2;justify-content:flex-start}.stat{padding:var(--space-3) var(--space-4)}}
+@media(max-width:600px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-3)}.stat[data-wide]{grid-column:1/-1}.stat[data-wide] .statValue{font-size:min(calc(var(--fs-3xl) + 12px),calc((100cqi - 8px) / (var(--len,8) * .58)))}.statValue{font-size:min(var(--fs-xl),calc((100cqi - 8px) / (var(--len,8) * .62)))}.card{padding:var(--space-4);border-radius:var(--radius-md)}.pageHeader h1{font-size:var(--fs-2xl)}.step{grid-template-columns:28px minmax(0,1fr)}.stepActions{grid-column:2;justify-content:flex-start}.stat{padding:var(--space-3) var(--space-4)}}
 @media (forced-colors:active){.btn,.card,.stat,.badge,.notice,.tableWrap,.stepMark,.meterTrack{border:1px solid CanvasText}.meterFill{background:Highlight;forced-color-adjust:none}}
 @media(max-width:600px){.grid.cardRow{grid-template-columns:1fr}.actionRow .btn{white-space:normal}}
 .check{display:flex;flex-direction:column;gap:2px;margin:var(--space-2) 0}.checkLabel{display:inline-flex;align-items:center;gap:var(--space-2);font-weight:600;cursor:pointer}.checkLabel input{width:18px;height:18px;margin:0;flex:none}

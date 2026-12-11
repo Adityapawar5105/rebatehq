@@ -56,13 +56,14 @@ import { appendAudit, verifyAudit, GENESIS } from "./audit";
 import { V1_SQL, SCHEMA_VERSION, upgradeSql } from "./schema";
 import { sqlText } from "../spike/exact";
 import { Studio, listSources, loadRecipes, recipeSql, removeSource, type Progress } from "../studio/studio";
+import { parseRecipeFile, recipeFileText } from "../studio/recipe-file";
 import type { Role, Settings, SettingsPatch } from "../studio/formats";
 import type { ErpProfile, FieldSource } from "../studio/mapper";
 import { capUsage } from "../studio/load";
 import { fitsLicenceCapacity } from "../licence-policy";
 import { dismissSql, fixGroups, fixRows, fixSetSql, recheck, roleOf } from "../studio/fixlater";
 import { health } from "../studio/health";
-import { PLAYGROUND_PREFIX, SAMPLE_COUNTS_SQL, generatePlayground, sampleState } from "../studio/playground";
+import { PLAYGROUND_PREFIX, SAMPLE_COUNTS_SQL, generatePlayground, playgroundRebateFile, sampleState } from "../studio/playground";
 import { REMOVE_PLAYGROUND_CLAIMS_SQL, loadPlaygroundClaims, playgroundPurchasesFile } from "../studio/playground-supplier";
 import { AUTO_LOCK_MS, WARM_QUIET_MS, WARM_LATEST_MS, LOCK_WARNING_MS, LEASE_WAIT_MS, VaultError, vaultPhase, type LeaksView, type Scope, type Tier, type VaultStatus } from "./protocol";
 import { REBUILD_SQL, differencesChanged, effectiveRebuildSql, findDifferences, reconSummary, recordSql } from "../margin/aggregate";
@@ -98,7 +99,7 @@ import { holders, inboxFor, visibleTo, TargetSchema, TARGET_PACK, TEAM_PACK, typ
 import { COST_PACKS, type AnyPack as SharedPack } from "../sharing/catalog";
 import { GridSchema, type Grid } from "../relay/protocol";
 import { checkGrid, gridBody, gridPublisher } from "../relay/crypto";
-import { DEMO_BLOCKED, DEMO_SCOPE, demoClaims, demoOriginAllowed, demoStorage } from "./demo";
+import { DEMO_BLOCKED, DEMO_SCOPE, demoClaims, demoOriginAllowed, demoStorage, splitAudit, type DemoAudit } from "./demo";
 import { setPdfWatermark } from "../margin/pdf";
 export class VaultService {
   /** v2.6 gap 2: whether this device already has a relay identity, read from the vault only (no network request).
@@ -665,7 +666,9 @@ export class VaultService {
     this.licence.assert(); tier=this.licence.effective(tier);
     if (this.engine || await this.storage.exists()) throw new VaultError("EXISTS", msg("vault.aVaultAlreadyExists"));
     if (!["starter", "professional", "scale"].includes(tier)) throw new VaultError("TIER", msg("vault.chooseASupportedPlan"));
-    const owner = ownerName === undefined ? undefined : pricing.label(ownerName);
+    // 11 Dec 2026 QA: a name is stored as plain text. A message reference (the Playground owner) used to be stored with its
+    // hidden key, which showed as stray characters wherever the name is printed as is, such as "Recorded by".
+    const owner = ownerName === undefined ? undefined : pricing.label(plainText(ownerName));
     await this.lease();
     try {
       this.key = this.demo ? null : await deriveKey(passphrase); passphrase = "";
@@ -922,6 +925,22 @@ export class VaultService {
     catch (error) { await engine.conn.query("ROLLBACK"); throw error; }
     this.dirty = true; await this.save(); return this.studioState();
   }
+  /** Playground phase 3: the column recipe as a small file (header names and field choices only). */
+  async recipeExport(id: string, name: string) {
+    this.requireEngine();
+    const { recipe, headers } = this.studio.recipeExport(id, name);
+    return { text: recipeFileText(recipe, headers) };
+  }
+  /** Loads a recipe file kept from the Playground, so the first real import matches its columns. */
+  async recipeImport(text: string) {
+    const recipe = parseRecipeFile(text);
+    if (!recipe) throw new VaultError("RECIPE", msg("import.recipeFileInvalid"));
+    const engine = await this.writable();
+    await engine.conn.query("BEGIN");
+    try { await engine.conn.query(recipeSql(recipe)); await appendAudit(engine, "recipe.imported", { name: recipe.name, profile: recipe.profile }); await engine.conn.query("COMMIT"); }
+    catch (error) { await engine.conn.query("ROLLBACK"); throw error; }
+    this.dirty = true; await this.save(); return this.studioState();
+  }
   async recipeApply(id: string, recipeId: string) {
     const recipe = (await this.recipes()).find(r => r.id === recipeId);
     if (!recipe) throw new VaultError("RECIPE", msg("vault.thatRecipeNoLonger"));
@@ -968,7 +987,7 @@ export class VaultService {
     // walkthrough's supplier: its purchases file joins this batch, and its two claims are made after the commit.
     const supplierCase = this.tier !== "starter";
     this.studio.clear();
-    await this.studio.add([...files, ...(supplierCase ? [playgroundPurchasesFile()] : [])].map(f => new File([f.text], f.name, { type: "text/csv" })), []);
+    await this.studio.add([...files, ...(supplierCase ? [playgroundPurchasesFile(), playgroundRebateFile()] : [])].map(f => new File([f.text], f.name, { type: "text/csv" })), []);
     await this.studio.plan(engine, this.tier, new AbortController().signal, progress);
     progress(msg("vault.loadingPlaygroundRows"), "0", "1");
     await this.studio.commit(engine, true);
@@ -981,6 +1000,29 @@ export class VaultService {
     for (const s of sources) await removeSource(engine, s.id);
     if (sources.length) { this.dirty = true; await engine.conn.query(REMOVE_SAMPLE_SQL + REMOVE_PLAYGROUND_CLAIMS_SQL); await this.derived(engine); await this.save(); }
     return { status: await this.status(), removed: String(sources.length) };
+  }
+  /**
+   * Playground Phase 2 (blueprint item 44 (4)): before the owner's own invoice file is loaded, every file in this tab's
+   * in-memory vault is taken out, the sample included, so what follows comes from their file alone. The staged file in
+   * the Studio is kept. Demo workers only: a real vault never runs this.
+   */
+  async demoClear() {
+    if (!this.demo) throw new VaultError("DEMO", msg("demo.onlyPlayground"));
+    const engine = await this.writable(), sources = await listSources(engine);
+    for (const s of sources) await removeSource(engine, s.id);
+    await engine.conn.query(REMOVE_SAMPLE_SQL + REMOVE_PLAYGROUND_CLAIMS_SQL);
+    this.dirty = true; await this.derived(engine); await this.save();
+    return { status: await this.status(), removed: String(sources.length) };
+  }
+  /** What the owner's own file shows: its dates, its lines, and the finder's findings split into definite losses and
+   *  worth reviewing (lib/vault/demo.ts). Demo workers only. */
+  async demoAudit(): Promise<DemoAudit> {
+    if (!this.demo) throw new VaultError("DEMO", msg("demo.onlyPlayground"));
+    const result = await this.leakResult(), engine = this.requireEngine();
+    const row = (await engine.conn.query("SELECT min(sale_date)::VARCHAR AS a, max(sale_date)::VARCHAR AS b FROM sales_lines WHERE line_kind='sale'")).toArray()[0] ?? {};
+    const split = splitAudit(result.findings);
+    this.touch();
+    return { from: row.a == null ? null : String(row.a), to: row.b == null ? null : String(row.b), lines: result.checked.saleLines, uncosted: result.checked.uncostedLines, untiered: result.checked.untieredLines, ...split, dedupedCents: result.dedupedCents };
   }
   // ---- Margin intelligence (chunk 4D) -------------------------------------------------
   private dataVersion = 0;

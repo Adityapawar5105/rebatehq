@@ -9,8 +9,9 @@ import sh from "./shell.module.css";
 
 export type AccountMenuLink = { href: string; label: string; icon: IconName; note?: string };
 
-/** Up to two initials from the workspace name, for the button. */
-export const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map(w => w[0] ?? "").join("").toLocaleUpperCase() || "?";
+/** Up to two initials from the workspace name, for the button. Words without a letter or digit ("&", "-") are
+ *  skipped, so "Valve & Pipe Distributor" shows "VP", not "V&". */
+export const initials = (name: string) => name.trim().split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).slice(0, 2).map(w => w.match(/[\p{L}\p{N}]/u)![0]).join("").toLocaleUpperCase() || "?";
 
 export function AccountMenu({ label, workspace, email, links, prefs, footer }: { label: string; workspace: string; email: string; links: AccountMenuLink[]; /** The theme and language pickers, under their heading. */ prefs?: ReactNode; footer?: ReactNode }) {
   const [open, setOpen] = useState(false), id = useId(), button = useRef<HTMLButtonElement>(null), box = useRef<HTMLDivElement>(null);

@@ -100,7 +100,7 @@ function reasonText(r: Reason) {
 }
 const BASIS: Record<Basis, MessageKey> = { history: "guidance.basis.history", similar: "guidance.basis.similar", target: "guidance.basis.target", book: "guidance.basis.book", none: "guidance.basis.none" };
 
-export function QuotesView({ client, userId, caps, tier, busy, operation, relayEnabled = false }: { client: VaultClient; userId: string; caps: Cap[]; tier: string | undefined; busy: boolean; operation: Op; relayEnabled?: boolean }) {
+export function QuotesView({ client, userId, caps, tier, busy, operation, relayEnabled = false, example }: { client: VaultClient; userId: string; caps: Cap[]; tier: string | undefined; busy: boolean; operation: Op; relayEnabled?: boolean; /** The Playground opens Price Check already run on one sample item and customer (QA 11 Dec 2026: the page was empty). */ example?: { productId: string; customerId: string } }) {
   // Sharing works only when the server has the relay on and this role may collaborate; otherwise no one else can see a quote.
   const canApprove = caps.includes("quoteApprove"), seesCost = caps.includes("cost"), canShare = caps.includes("collaborate") && relayEnabled;
   const tabs: Tab[] = ["check", "new", ...(canApprove ? ["inbox" as const] : []), "history", "winloss"];
@@ -125,7 +125,8 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
     if (now.startsWith("quotes") && pageOfHash(now, tabs.map(x => ({ hash: "quotes-" + x }))) !== "quotes-" + tab) markSubPage("quotes-" + tab);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
-  const [check, setCheck] = useState({ productId: "", customerId: "", quantity: "1" }), [point, setPoint] = useState<PricePoint | null>(null);
+  const [check, setCheck] = useState({ productId: example?.productId ?? "", customerId: example?.customerId ?? "", quantity: "1" }), [point, setPoint] = useState<PricePoint | null>(null);
+  useEffect(() => { if (example) void operation(async () => { setPoint(await client.call("priceCheck", { productId: example.productId, customerId: example.customerId, quantity: "1" })); }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [customer, setCustomer] = useState(""), [quote, setQuote] = useState<QuoteView | null>(null), [lines, setLines] = useState<{ productId: string; quantity: string; price: string }[]>([]);
   const [add, setAdd] = useState({ productId: "", quantity: "1" }), [reason, setReason] = useState(""), [decisionNote, setDecisionNote] = useState("");
   const [list, setList] = useState<QuoteSummary[]>([]), [confirmNew, setConfirmNew] = useState(false);
@@ -174,6 +175,7 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
     <div>
 
     {tab === "check" && <Card title={t("quotes.check.heading")} headingId="price-check-heading" description={t("quotes.check.body")}>
+      {example && <p className={styles.muted} data-testid="price-check-example">{t("demo.priceCheckExample")}</p>}
       <form className={styles.quoteForm} onSubmit={e => { e.preventDefault(); void operation(async () => { setPoint(await client.call("priceCheck", { productId: check.productId.trim(), customerId: check.customerId.trim() || null, quantity: check.quantity.trim() || "1" })); }); }}>
         <Lookup client={client} kind="product" label={t("quotes.sku")} value={check.productId} onChange={v => setCheck(c => ({ ...c, productId: v }))} testId="check-sku"/>
         <Lookup client={client} kind="customer" label={t("quotes.customer")} value={check.customerId} onChange={v => setCheck(c => ({ ...c, customerId: v }))} testId="check-customer"/>

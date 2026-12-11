@@ -427,6 +427,11 @@ export class Studio {
     const {sourceCurrency: _currency, fxRate: _fx, ...portable} = entry.settings;
     return { name: label, profile: fingerprint(entry.kind, this.headers(entry)), settings: { ...portable, kind: entry.kind, role: entry.role, erp: entry.erp, mapping: this.mappingOf(entry) } };
   }
+  /** Playground phase 3: the recipe plus the header names it was made from, for a recipe file the owner keeps. */
+  recipeExport(fileId: string, name: string) {
+    const recipe = this.recipeFor(fileId, name);
+    return { recipe, headers: this.headers(this.get(fileId)) };
+  }
   apply(fileId: string, recipe: Recipe) {
     const entry = this.get(fileId);
     if (this.matchRecipe(entry, [recipe])?.id !== recipe.id) throw new StudioError(msg("import.thisRecipeSHeaders"));
@@ -701,17 +706,24 @@ export async function loadRecipes(engine: Engine): Promise<Recipe[]> {
   const rows = (await engine.conn.query("SELECT id, name, profile, settings FROM converter_recipes ORDER BY name LIMIT 200")).toArray();
   return rows.flatMap(r => {
     try {
-      const s = JSON.parse(String(r.settings));
-      const valid = DELIMITERS.includes(s.delimiter) && DATE_FORMATS.includes(s.dateFormat) && ["dot", "comma"].includes(s.decimal) && [1, 2, 3].includes(s.headerDepth) && Number.isInteger(s.headerRow) && kindOf("x." + s.kind) === s.kind && (s.role === null || ROLES.includes(s.role));
-      // Mappings are re-checked against the file when applied; keep only well-formed sources here.
-      const sourceOk = (x: FieldSource) => x && ["column", "unit", "percent", "fraction", "zero", "none", "generate", "header", "item_cost"].includes(x.kind) && (!("index" in x) || Number.isInteger(x.index));
-      if (s.mapping && (typeof s.mapping !== "object" || !Object.values(s.mapping as Record<string, FieldSource>).every(sourceOk))) delete s.mapping;
-      if (s.erp && !PROFILE_IDS.includes(s.erp)) delete s.erp;
-      if (s.layout !== undefined && !["delimited", "fixed"].includes(s.layout)) return [];
-      if (s.boundaries !== undefined) { try { checkBoundaries(s.boundaries); } catch { return []; } }
-      return valid ? [{ id: String(r.id), name: String(r.name), profile: String(r.profile), settings: s }] : [];
+      const s = recipeSettings(JSON.parse(String(r.settings)));
+      return s ? [{ id: String(r.id), name: String(r.name), profile: String(r.profile), settings: s }] : [];
     } catch { return []; }
   });
+}
+/** A stored or imported recipe's settings, cleaned: null when they cannot be used. Mappings are re-checked against the
+ *  file when applied, so only well-formed sources are kept here. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function recipeSettings(s: any): Recipe["settings"] | null {
+  if (!s || typeof s !== "object" || Array.isArray(s)) return null;
+  const valid = DELIMITERS.includes(s.delimiter) && DATE_FORMATS.includes(s.dateFormat) && ["dot", "comma"].includes(s.decimal) && [1, 2, 3].includes(s.headerDepth) && Number.isInteger(s.headerRow) && s.headerRow >= 0 && kindOf("x." + s.kind) === s.kind && (s.role === null || ROLES.includes(s.role)) && (s.sheet === null || s.sheet === undefined || typeof s.sheet === "string") && ["utf-8", "utf-16le", "utf-16be", "windows-1252"].includes(s.encoding);
+  if (!valid) return null;
+  const sourceOk = (x: FieldSource) => x && typeof x === "object" && ["column", "unit", "percent", "fraction", "zero", "none", "generate", "header", "item_cost"].includes(x.kind) && (!("index" in x) || (Number.isInteger(x.index) && x.index >= 0)) && (!("lineNo" in x) || x.lineNo === null || Number.isInteger(x.lineNo));
+  if (s.mapping && (typeof s.mapping !== "object" || Array.isArray(s.mapping) || !Object.values(s.mapping as Record<string, FieldSource>).every(sourceOk))) delete s.mapping;
+  if (s.erp && !PROFILE_IDS.includes(s.erp)) delete s.erp;
+  if (s.layout !== undefined && !["delimited", "fixed"].includes(s.layout)) return null;
+  if (s.boundaries !== undefined) { try { checkBoundaries(s.boundaries); } catch { return null; } }
+  return s;
 }
 export function recipeSql(recipe: Omit<Recipe, "id">) {
   const now = new Date().toISOString();

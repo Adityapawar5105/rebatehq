@@ -4,6 +4,7 @@ import type { VaultStatus } from "@/lib/vault/protocol";
 import { CURRENCIES } from '@/lib/vault/currency';
 import { DATE_FORMATS, ROLES, ROLE_LABELS, kindOf, type Role, type Settings, type SettingsPatch } from "@/lib/studio/formats";
 import { parseBoundaries } from "@/lib/studio/layout";
+import { RECIPE_FILE_MAX_BYTES } from "@/lib/studio/recipe-file";
 import { FolderReimport } from "./FolderReimport";
 import type { FileView, SourceView, StudioState } from "@/lib/studio/studio";
 import type { ErpProfile, FieldSource } from "@/lib/studio/mapper";
@@ -45,6 +46,7 @@ const RECON_LEVEL: Record<ReconSummary["open"][number]["level"], MessageKey> = {
 // The Playground's planted leaks are fixed test data (tests/fixtures/playground-manifest.json); only their display text is translated.
 const PLANTED: Record<string, MessageKey> = { L1: "studio.planted.L1", L2: "studio.planted.L2", L3: "studio.planted.L3", L4: "studio.planted.L4", L5: "studio.planted.L5" };
 const statusText = (f: FileView) => f.loadable ? t("studio.readyToLoad") : f.role && !f.missing.length ? t("studio.convertOnly") : t("studio.needsAttention");
+const plain = (field: string | null) => (field ?? "").replace(/_/g, " ");
 
 export function ImportStudio({ part = "import", client, status, caps = [], busy, operation, onStatus, setMessage }: Props & { part?: "import" | "fix" }) {
   const [studio, setStudio] = useState<StudioState | null>(null), [sources, setSources] = useState<SourceView[]>([]);
@@ -127,6 +129,11 @@ export function ImportStudio({ part = "import", client, status, caps = [], busy,
       {status.sample === "empty" && !files.length && <p className={styles.small} data-testid="studio-try-playground">{t("studio.noFileHandy")}{" "}
         <UiButton size="sm" variant="ghost" disabled={busy || !!playLock} title={playLock ?? undefined} onClick={() => void operation(async () => { const out = await client.call("playgroundLoad", {}); onStatus(out.status); await refreshSources(); bump(); setMessage(msg("studio.playgroundLoadedInvoiceLines", { lines: out.manifest.lines, count: out.manifest.leaks.length })); })}>{t("home.start.sampleButton")}</UiButton></p>}
       <FolderReimport client={client} busy={busy} operation={operation} setMessage={setMessage} onAdded={next => { setStudio(next); setAck(false); setOpen(next.files.at(-1)?.id ?? null); }}/>
+      {!status.demo && <p className={styles.small} data-testid="studio-recipe-load">{t("studio.recipeFile.prompt")}{" "}
+        <FilePick icon="upload" label={t("studio.recipeFile.load")} data-testid="studio-recipe-file" accept=".json,application/json" disabled={busy} onChange={event => { const picked = event.target.files?.[0]; event.target.value = ""; if (!picked) return; void operation(async () => {
+          if (picked.size > RECIPE_FILE_MAX_BYTES) throw new Error(msg("import.recipeFileInvalid"));
+          setStudio(await client.call("recipeImport", { text: await picked.text() })); setMessage(msg("studio.recipeFile.loaded"));
+        }); }}/></p>}
     </Card>
     {files.length > 0 && <Card headingId="batch-heading" title={t("studio.filesInThisBatch")}>
       {files.some(f => f.replaces) && <Notice tone="warn">{t("studio.thisBatchReplacesAn")}</Notice>}
@@ -202,7 +209,7 @@ export function ImportStudio({ part = "import", client, status, caps = [], busy,
   </>}
   </>;
 }
-type Patch = { erp?: ErpProfile; field?: { name: string; source: FieldSource }; confirmed?: boolean; range?: { from: string | null; to: string | null } };
+export type Patch = { erp?: ErpProfile; field?: { name: string; source: FieldSource }; confirmed?: boolean; range?: { from: string | null; to: string | null } };
 const sourceValue = (s: FieldSource) => s.kind === "column" || s.kind === "unit" || s.kind === "percent" || s.kind === "fraction" ? `${s.kind}:${s.index}` : s.kind === "generate" ? `generate:${s.lineNo ?? ""}` : s.kind;
 function parseSource(v: string): FieldSource {
   const [kind, rest] = v.split(":");
@@ -211,7 +218,7 @@ function parseSource(v: string): FieldSource {
   return { kind: kind as "zero" | "none" | "header" | "item_cost" };
 }
 /** Column mapping: one source per canonical field, with confidence and the reason it was suggested. */
-function MappingEditor({ file, busy, patch }: { file: FileView; busy: boolean; patch: (data: Patch) => Promise<void> }) {
+export function MappingEditor({ file, busy, patch }: { file: FileView; busy: boolean; patch: (data: Patch) => Promise<void> }) {
   // Show the tick at once; the worker's reply (file.confirmed) wins once it arrives, e.g. after a failed save.
   const [confirmed, setConfirmed] = useState(file.confirmed);
   useEffect(() => { setConfirmed(file.confirmed); }, [file.confirmed, file.id]);
@@ -327,11 +334,11 @@ function FixLater({ client, busy, operation, onStatus, setMessage, version, bump
       { id: "rows", name: t("studio.rows"), type: "int", value: g => String(g.count) },
       { id: "actions", name: t("studio.actions"), cell: g => <div className={styles.row}>
           <UiButton size="sm" variant="ghost" aria-expanded={open === key(g)} onClick={() => void operation(() => show(g))}>{open === key(g) ? t("studio.hideRows") : t("studio.showRows")}</UiButton>
-          {g.fixable && g.field && <><input aria-label={t("studio.newForAllRows", { field: g.field })} placeholder={t("studio.new", { field: g.field })} style={{ width: 160 }} value={value[key(g)] ?? ""} onChange={e => setValue({ ...value, [key(g)]: e.target.value })}/>
-            <UiButton size="sm" variant="ghost" aria-label={t("studio.setForAllRows", { field: g.field })} disabled={busy || !(value[key(g)] ?? "").trim()} onClick={() => void operation(async () => { setGroups(await client.call("fixSet", { sourceId: g.sourceId, code: g.code, field: g.field!, value: value[key(g)] })); setMessage(msg("studio.setOnRowsRe", { field: g.field, count: Number(g.count) })); })}>{t("studio.setForAll")}</UiButton></>}
-          {g.fixable && <UiButton size="sm" variant="ghost" aria-label={g.code === "duplicate_row" ? t("studio.loadDuplicateRowsOf", { sourceName: g.sourceName }) : t("studio.reCheckAndLoad2", { value: g.field ?? g.code })} disabled={busy} onClick={() => void operation(async () => { const out = await client.call("fixRecheck", { sourceId: g.sourceId, code: g.code }); onStatus(out.status); setGroups(out.groups); setOpen(null); await onSources(); bump(); setMessage(msg("studio.reCheckedRowsLoaded", { loaded: Number(out.loaded), still: Number(out.stillRejected) })); })}>{g.code === "duplicate_row" ? t("studio.loadAnyway") : t("studio.reCheckAndLoad")}</UiButton>}
+          {g.fixable && g.field && <><input aria-label={t("studio.newForAllRows", { field: plain(g.field) })} placeholder={t("studio.new", { field: plain(g.field) })} style={{ width: 160 }} value={value[key(g)] ?? ""} onChange={e => setValue({ ...value, [key(g)]: e.target.value })}/>
+            <UiButton size="sm" variant="ghost" aria-label={t("studio.setForAllRows", { field: plain(g.field) })} disabled={busy || !(value[key(g)] ?? "").trim()} onClick={() => void operation(async () => { setGroups(await client.call("fixSet", { sourceId: g.sourceId, code: g.code, field: g.field!, value: value[key(g)] })); setMessage(msg("studio.setOnRowsRe", { field: plain(g.field), count: Number(g.count) })); })}>{t("studio.setForAll")}</UiButton></>}
+          {g.fixable && <UiButton size="sm" variant="ghost" aria-label={g.code === "duplicate_row" ? t("studio.loadDuplicateRowsOf", { sourceName: g.sourceName }) : t("studio.reCheckAndLoad2", { value: plain(g.field ?? g.code) })} disabled={busy} onClick={() => void operation(async () => { const out = await client.call("fixRecheck", { sourceId: g.sourceId, code: g.code }); onStatus(out.status); setGroups(out.groups); setOpen(null); await onSources(); bump(); setMessage(msg("studio.reCheckedRowsLoaded", { loaded: Number(out.loaded), still: Number(out.stillRejected) })); })}>{g.code === "duplicate_row" ? t("studio.loadAnyway") : t("studio.reCheckAndLoad")}</UiButton>}
           {g.credits && <UiButton size="sm" variant="ghost" aria-label={t("studio.loadNegativeQuantityRows", { sourceName: g.sourceName })} disabled={busy} onClick={() => void operation(async () => { const out = await client.call("creditsLoad", { sourceId: g.sourceId }); onStatus(out.status); setGroups(out.groups); setOpen(null); await onSources(); bump(); setMessage(msg("studio.loadedReturnsCreditsAs", { loaded: Number(out.loaded), still: Number(out.stillRejected) })); })}>{t("studio.loadAsReturnsAnd")}</UiButton>}
-          <UiButton size="sm" variant="ghost" aria-label={t("studio.dismissRows", { value: g.field ?? g.code })} disabled={busy} onClick={() => void operation(async () => { const out = await client.call("fixDismiss", { sourceId: g.sourceId, code: g.code }); onStatus(out.status); setGroups(out.groups); setOpen(null); bump(); setMessage(msg("studio.dismissedRowsTheyWill", { count: Number(g.count) })); })}>{t("studio.dismissAll")}</UiButton>
+          <UiButton size="sm" variant="ghost" aria-label={t("studio.dismissRows", { value: plain(g.field ?? g.code) })} disabled={busy} onClick={() => void operation(async () => { const out = await client.call("fixDismiss", { sourceId: g.sourceId, code: g.code }); onStatus(out.status); setGroups(out.groups); setOpen(null); bump(); setMessage(msg("studio.dismissedRowsTheyWill", { count: Number(g.count) })); })}>{t("studio.dismissAll")}</UiButton>
         </div> },
     ]}/>
     {open && rows.length > 0 && <DataGrid label={t("studio.rejectedRows")} testId="fix-rows" rows={rows} rowKey={r => String(r.sourceRow)} columns={[

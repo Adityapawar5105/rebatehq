@@ -50,6 +50,11 @@
 .workspace{display:flex;flex-direction:column;padding:0 var(--space-2);min-width:0}
 .workspace strong{font-size:var(--fs-sm);color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .workspace span{font-size:var(--fs-xs);color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.privacy{padding:0 var(--space-2);font-size:var(--fs-xs);color:var(--text-muted)}
+.privacy summary{display:flex;align-items:center;gap:var(--space-2);min-height:32px;font-weight:600;cursor:pointer;list-style:none}
+.privacy summary::-webkit-details-marker{display:none}
+.privacy summary:hover{color:var(--text)}
+.privacy p{margin:0 0 var(--space-2);line-height:1.45}
 .collapse{display:flex;align-items:center;gap:var(--space-3);min-height:36px;padding:0 var(--space-3);border:0;border-radius:var(--radius-md);background:none;color:var(--text-muted);font:inherit;font-size:var(--fs-xs);font-weight:600;cursor:pointer;text-align:left}
 .collapse:hover{background:var(--surface);color:var(--text)}
 .frame[data-nav=collapsed] .label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}

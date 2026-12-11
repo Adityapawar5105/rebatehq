@@ -140,10 +140,12 @@ export function HomeView({ client, userId, version, busy, operation, refresh, on
       <Button variant="primary" disabled={busy || !owner.trim()} onClick={() => void operation(async () => { await client.call("pricingOwner", { name: owner, userId, backupDays: 7 }); setOwner(""); await load(); await refresh(); })}>{t("home.nameMeAsPricing")}</Button>
     </Notice>}
     {sample === "empty" && has("data") && dataHub && <StartCard busy={busy || !!playLock} onPlayground={() => void operation(async () => { await client.call("playgroundLoad", {}); await refresh(); })}/>}
+    {/* 11 Dec 2026 QA: the 90-day cash leak is Home's one headline number, so it comes before the work lists. */}
+    {has('cost')&&<HomeMonitor client={client} version={version} sample={sample}/>}
+    {/* The supplier pointer is the second stop, so it sits under the leak headline, not above it (11 Dec preview check). */}
     {supplierExample && (sample === "only" || sample === "mixed") && <SupplierExampleCard/>}
     {work ? <WorkTabs key={version} drafts={work.drafts} action={work.action}/> : <Card aria-busy="true"><Skeleton lines={3}/></Card>}
     {afterWork}
-    {has('cost')&&<HomeMonitor client={client} version={version} sample={sample}/>}
     <Card headingId="role-view-heading" title={t("home.whatMattersForYour")} data-testid="role-view">
       <Grid min={190}>
         {home.margin && <>
@@ -152,14 +154,16 @@ export function HomeView({ client, userId, version, busy, operation, refresh, on
           {!dataHub && <StatTile icon="alert" tone={home.margin.uncostedLines === "0" ? undefined : "warn"} label={t("home.linesWithoutCost")} value={fmt.int(home.margin.uncostedLines)}/>}
         </>}
         {home.openFixLater !== undefined && !dataHub && <StatTile icon="inbox" tone={home.openFixLater === "0" ? undefined : "warn"} label={t("home.rejectedRowsInFix")} value={fmt.int(home.openFixLater)}/>}
-        {home.previews !== undefined && <StatTile icon="tag" label={t("home.pricePreviewsAwaitingApproval")} value={fmt.int(home.previews)}/>}
-        {home.rules !== undefined && <StatTile icon="sparkle" label={t("home.pricingRules")} value={fmt.int(home.rules)}/>}
-        {home.openRecon !== undefined && !dataHub && <StatTile icon="report" label={t("home.openReconciliationDifferences")} value={fmt.int(home.openRecon)}/>}
-        <StatTile icon="shield" label={<Term id="guardrail">{t("home.priceGuardrailsFloorsAnd")}</Term>} value={fmt.int(home.guardrails)}/>
+        {/* 11 Dec 2026 QA: counts that are zero say nothing on Home, so these four tiles show only once there is something to count. */}
+        {home.previews !== undefined && home.previews !== "0" && <StatTile icon="tag" label={t("home.pricePreviewsAwaitingApproval")} value={fmt.int(home.previews)}/>}
+        {home.rules !== undefined && home.rules !== "0" && <StatTile icon="sparkle" label={t("home.pricingRules")} value={fmt.int(home.rules)}/>}
+        {home.openRecon !== undefined && home.openRecon !== "0" && !dataHub && <StatTile icon="report" label={t("home.openReconciliationDifferences")} value={fmt.int(home.openRecon)}/>}
+        {home.guardrails !== "0" && <StatTile icon="shield" label={<Term id="guardrail">{t("home.priceGuardrailsFloorsAnd")}</Term>} value={fmt.int(home.guardrails)}/>}
       </Grid>
       {!has("cost") && <p className={styles.muted}>{t("home.costAndMarginAre")}</p>}
     </Card>
-    {home.roi && <Card headingId="roi-heading" title={<Term id="roi">{t("home.roiTracker")}</Term>} description={t("home.aRunningTotalOf")} actions={<ButtonLink href="#reports-roi" icon="report">{t("home.openRecovery")}</ButtonLink>}>
+    {/* A recovery total from your own data is always $0.00 in the sample, so the sample does not show it. */}
+    {home.roi && !(sample === "only" && home.roi.identifiedCents === "0") && <Card headingId="roi-heading" title={<Term id="roi">{t("home.roiTracker")}</Term>} description={t("home.aRunningTotalOf")} actions={<ButtonLink href="#reports-roi" icon="report">{t("home.openRecovery")}</ButtonLink>}>
       <StatTile icon="coins" tone="ok" label={t("home.leakDollarsFoundSo")} value={money(home.roi.identifiedCents)} valueProps={{ "data-testid": "roi-total" }}
         hint={t(home.roi.since ? "home.acrossFindingsSince" : "home.acrossFindings", { count: Number(home.roi.findings), since: fmt.date(home.roi.since?.slice(0, 10)) })}/>
       {home.roi.sampleFindings !== "0" && <p className={styles.small}>{t("home.playgroundSampleFindingsAre", { sampleCents: money(home.roi.sampleCents) })}</p>}

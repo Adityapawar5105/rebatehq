@@ -182,6 +182,8 @@ export async function dispatch(service: VaultService, request: Request, hooks: H
     case "studioZip": return service.studioZip(hooks.signal());
     case "recipeSave": return service.recipeSave(request.data.id, request.data.name);
     case "recipeApply": return service.recipeApply(request.data.id, request.data.recipeId);
+    case "recipeExport": return service.recipeExport(request.data.id, request.data.name);
+    case "recipeImport": return service.recipeImport(request.data.text);
     case "sources": return service.sources();
     case "sourceRemove": return service.sourceRemove(request.data.id);
     case "fixGroups": return service.fixGroups();
@@ -192,6 +194,8 @@ export async function dispatch(service: VaultService, request: Request, hooks: H
     case "health": return service.health();
     case "playgroundLoad": return service.playgroundLoad(progress);
     case "playgroundRemove": return service.playgroundRemove();
+    case "demoClear": return service.demoClear();
+    case "demoAudit": return service.demoAudit();
     case "creditsLoad": return service.creditsLoad(request.data.sourceId);
     case "marginWaterfall": return service.marginWaterfall(request.data.filters);
     case "marginDrill": return service.marginDrill(request.data.dim, request.data.filters, request.data.sort, request.data.grid);
