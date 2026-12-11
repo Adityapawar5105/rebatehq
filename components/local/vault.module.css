@@ -115,6 +115,7 @@
 .demoLoadingBrand span{display:grid;place-items:center;width:28px;height:28px;border-radius:var(--radius-md);background:var(--accent);color:var(--on-accent);font-family:var(--font-display);font-size:var(--fs-lg)}
 .demoLoadingBar{height:3px;margin:var(--space-6) auto 0;max-width:280px;background:var(--chart-track);overflow:hidden;border-radius:var(--radius-pill)}
 .demoLoadingBar span{display:block;width:35%;height:100%;background:var(--accent);animation:demoSlide 1.4s var(--ease) infinite}
+.demoLoadingProgress{display:block;width:100%;max-width:280px;height:6px;margin:var(--space-6) auto 0;accent-color:var(--accent)}
 @keyframes demoSlide{from{transform:translateX(-100%)}to{transform:translateX(290%)}}
 /* 11 Dec 2026 QA: the Playground tour is a small panel in the corner of every page, with Back and Next. */
 .tourPanel{position:fixed;right:var(--space-5);bottom:var(--space-5);z-index:40;width:min(360px,calc(100vw - 2 * var(--space-4)));display:grid;gap:var(--space-2);padding:var(--space-4);border:1px solid var(--border);border-top:3px solid var(--accent);border-radius:var(--radius-lg);background:var(--surface);box-shadow:var(--shadow-3)}

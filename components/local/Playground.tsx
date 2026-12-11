@@ -25,12 +25,14 @@ export function DemoBar() {
 
 /** 11 Dec 2026 QA: the first screen of the Playground, while the worker builds the sample, carries the brand and says
  *  what is happening, instead of one plain sentence in an empty card. */
-export function DemoLoading() {
+/** The one loading screen while the sample is built: the worker's progress shows here, not in a second toast. */
+export function DemoLoading({ progress }: { progress?: { done: string; total: string } | null }) {
   return <section className={styles.demoLoading} aria-busy="true" data-testid="demo-loading">
     <p className={styles.demoLoadingBrand}><span aria-hidden="true">{t("shell.brandMark")}</span>{t("app.name")}</p>
     <h1>{t("demo.loading.title")}</h1>
-    <p>{t("demo.loading")}</p>
-    <div className={styles.demoLoadingBar} aria-hidden="true"><span/></div>
+    <p>{progress ? t("demo.building") : t("demo.loading")}</p>
+    {progress ? <progress className={styles.demoLoadingProgress} aria-label={t("demo.loading.title")} value={Number(progress.done)} max={Math.max(1, Number(progress.total))}/>
+      : <div className={styles.demoLoadingBar} aria-hidden="true"><span/></div>}
   </section>;
 }
 
