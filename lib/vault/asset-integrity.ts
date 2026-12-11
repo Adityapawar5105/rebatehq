@@ -12,15 +12,26 @@ export async function verifyAsset(bytes: ArrayBuffer, pin: AssetPin) {
   const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   if ("sha256-" + btoa(String.fromCharCode(...hash)) !== pin.integrity) throw new Error(msg("vault.assets.localEngineAssetIntegrity"));
 }
+declare const __ENGINE_GZIP__: boolean | undefined;
+/** Open Playground build: .wasm engine files are served gzipped (the static host's 25 MiB file limit). */
+const engineGzip = typeof __ENGINE_GZIP__ !== "undefined" && __ENGINE_GZIP__;
+/** Unzips gzip bytes; bytes the host already decoded (Content-Encoding) are returned as they are. */
+export async function gunzipIfNeeded(bytes: ArrayBuffer): Promise<ArrayBuffer> {
+  const head = new Uint8Array(bytes, 0, Math.min(2, bytes.byteLength));
+  if (head[0] !== 0x1f || head[1] !== 0x8b) return bytes;
+  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+}
 export async function verifiedAssetUrl(name: string): Promise<string> {
   const pin = pins[name];
   if (!pin || !/^[a-z0-9.-]+\.(?:wasm|js)$/.test(name)) throw new Error(msg("vault.assets.missingLocalEngineAsset"));
-  const response = await fetch(new URL("/spike/" + name, self.location.origin), {
-    integrity: pin.integrity, credentials: "omit", redirect: "error",
-    referrerPolicy: "no-referrer", signal: AbortSignal.timeout(30_000),
+  const zipped = engineGzip && name.endsWith(".wasm");
+  // A zipped file has no pin of its own: the unzipped bytes are checked against the engine's pin below.
+  const response = await fetch(new URL("/spike/" + name + (zipped ? ".gz" : ""), self.location.origin), {
+    ...(zipped ? {} : { integrity: pin.integrity }), credentials: "omit", redirect: "error",
+    referrerPolicy: "no-referrer", signal: AbortSignal.timeout(zipped ? 60_000 : 30_000),
   });
   if (!response.ok) throw new Error(msg("vault.assets.localEngineAssetUnavailable"));
-  const bytes = await response.arrayBuffer();
+  const bytes = zipped ? await gunzipIfNeeded(await response.arrayBuffer()) : await response.arrayBuffer();
   await verifyAsset(bytes, pin); // Also checks size; tests exercise this without native Fetch SRI.
   return URL.createObjectURL(new Blob([bytes], { type: name.endsWith(".wasm") ? "application/wasm" : "text/javascript" }));
 }

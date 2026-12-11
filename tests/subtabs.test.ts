@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { MOVED, SUBTABS, matches, pageOfAnchor, pageOfHash, primarySection, sectionOfHash, sectionPages, visibleSubTabs } from "../components/local/subtabs";
+import { DEMO_HIDDEN, MOVED, SUBTABS, matches, pageOfAnchor, pageOfHash, planOfPage, primarySection, sectionOfHash, sectionPages, visibleSubTabs } from "../components/local/subtabs";
 import { capsFor } from "../lib/roles/access";
 import { en } from "../lib/i18n/locales/en";
 
@@ -59,7 +59,22 @@ test("the palette matches every typed word and opens a sub-tab even when its has
   const src = readFileSync("components/local/CommandPalette.tsx", "utf8");
   assert.match(src, /matches\(i\.group === "tab"/);
   assert.match(src, /window\.dispatchEvent\(new HashChangeEvent\("hashchange"\)\)/);
-  assert.match(src, /visibleSubTabs\(sections, \{ caps, tier \}\)/);
+  assert.match(src, /visibleSubTabs\(sections, \{ caps, tier, demo \}\)/);
+});
+
+test("the open Playground hides its refused pages, and plan badges follow the sidebar's own rules (blueprint item 44)", () => {
+  const owner = capsFor("owner", true), sections = ["Home", "Inbox", "Data Hub", "Margin", "Pricing", "Quotes", "Rebates & Contracts", "Vendors", "Reports", "Settings"] as const;
+  const shown = visibleSubTabs(sections, { caps: owner, tier: "scale", demo: true }).map(s => s.id);
+  for (const id of DEMO_HIDDEN) assert.ok(!shown.includes(id), `${id} shows in the Playground`);
+  for (const anchor of ["studio", "playground", "sources"]) assert.ok(!shown.includes(anchor), `${anchor} (on the hidden import page) shows in the Playground`);
+  for (const kept of ["claims", "sim", "leak", "settings-general", "data-fix"]) assert.ok(shown.includes(kept), `${kept} is missing from the Playground`);
+  assert.deepEqual(sectionPages("Settings", { caps: owner, tier: "scale", demo: true }).map(p => p.hash), ["settings-general", "settings-currency", "settings-branding", "settings-glossary"]);
+  // The app itself is unchanged.
+  assert.ok(visibleSubTabs(sections, { caps: owner, tier: "scale" }).some(s => s.id === "settings-backup"));
+  assert.equal(planOfPage("rebates-claims", owner), "professional");
+  assert.equal(planOfPage("pricing-simulator", owner), "scale");
+  assert.equal(planOfPage("margin-waterfall", owner), null);
+  assert.equal(planOfPage("margin-bridge", owner), "professional");
 });
 
 test("every hash in the app and the browser gate resolves to its section and sub-page (23 Nov 2026)", () => {

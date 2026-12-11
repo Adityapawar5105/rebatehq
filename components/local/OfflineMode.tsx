@@ -12,9 +12,10 @@ export const OFFLINE_CACHE = "rebatehq-shell-v1";
 type State = "unsupported" | "off" | "installing" | "ready";
 
 /** Register once per page load; production only (development builds change on every edit). */
-export function useOfflineWorker() {
+/** `enabled` is false in the open Playground, which keeps no offline copy (blueprint item 44). */
+export function useOfflineWorker(enabled = true) {
   useEffect(() => {
-    if (process.env.NODE_ENV !== "production" || !("serviceWorker" in navigator)) return;
+    if (!enabled || process.env.NODE_ENV !== "production" || !("serviceWorker" in navigator)) return;
     void navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => undefined);
   }, []);
 }

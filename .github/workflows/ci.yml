@@ -378,16 +378,51 @@ jobs:
       - name: Stop local Supabase services
         if: always()
         run: pnpm exec supabase stop --no-backup
+  # Open Playground (blueprint section 22, item 44): the static build for try.rebatehq.app and its browser gate (tryUi)
+  # in Chromium and Firefox. It needs no database or server: the page talks only to its own origin, which the gate checks.
+  playground:
+    name: Playground static build and tryUi gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+        with:
+          version: 10
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24.22.1
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build the static Playground (allowing the gate's local origin)
+        env:
+          PLAYGROUND_EXTRA_ORIGINS: "http://try.localhost:3200"
+        run: node scripts/build-playground.mjs
+      - name: Install Playwright Chromium (bounded, retried)
+        timeout-minutes: 15
+        shell: bash
+        run: bash scripts/ci-install-browser.sh chromium
+      - name: Required Playground gate in Chromium
+        timeout-minutes: 10
+        run: node scripts/test-playground-browser.mjs --browser=chromium
+      - name: Install Playwright Firefox (bounded, retried)
+        timeout-minutes: 15
+        shell: bash
+        run: bash scripts/ci-install-browser.sh firefox
+      - name: Required Playground gate in Firefox
+        timeout-minutes: 10
+        run: node scripts/test-playground-browser.mjs --browser=firefox
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [unit, chromium, firefox]
+    needs: [unit, chromium, firefox, playground]
     if: always()
     steps:
       - name: Every job passed
         shell: bash
         run: |
-          echo "unit=${{ needs.unit.result }} chromium=${{ needs.chromium.result }} firefox=${{ needs.firefox.result }}"
+          echo "unit=${{ needs.unit.result }} chromium=${{ needs.chromium.result }} firefox=${{ needs.firefox.result }} playground=${{ needs.playground.result }}"
           test "${{ needs.unit.result }}" = success
           test "${{ needs.chromium.result }}" = success
           test "${{ needs.firefox.result }}" = success
+          test "${{ needs.playground.result }}" = success

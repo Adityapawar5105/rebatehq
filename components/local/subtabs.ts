@@ -7,7 +7,15 @@ import type { Cap } from "@/lib/roles/access";
 import type { Tier } from "@/lib/vault/protocol";
 import type { Section } from "./VaultApp";
 
-export type SubTabContext = { caps: readonly Cap[]; tier: Tier | undefined };
+/** `demo`: the open Playground (blueprint item 44), which hides the pages it cannot do (DEMO_HIDDEN). */
+export type SubTabContext = { caps: readonly Cap[]; tier: Tier | undefined; demo?: boolean };
+/**
+ * Pages the open Playground leaves out: importing files (Phase 2 brings its own audit), the inbox and sharing, team and
+ * roles, backups, the passphrase, storage, the offline copy and benchmarks. The worker refuses their commands as well.
+ */
+export const DEMO_HIDDEN: ReadonlySet<string> = new Set(["inbox-for-you", "inbox-team", "inbox-sharing", "data-import", "settings-passphrase", "settings-backup", "settings-storage", "settings-offline", "settings-team", "settings-handoff", "settings-grid", "bench"]);
+const hiddenInDemo = (s: SubTab) => DEMO_HIDDEN.has(s.id) || (!!s.page && SUBTABS.some(t => t.hash === s.page && DEMO_HIDDEN.has(t.id)));
+const shownIn = (s: SubTab, c: SubTabContext) => !(c.demo && hiddenInDemo(s)) && (!s.show || s.show(c));
 /** `nav: false` keeps an entry out of the sidebar (palette only); `testId` is the sidebar link's test id; `group` starts a
  *  labelled group of sub-pages in the sidebar (UI audit S08: Vendors keeps supplier cost and inventory apart). */
 export type SubTab = { id: string; section: Section; label: MessageKey; show?: (c: SubTabContext) => boolean; testId?: string; nav?: false; group?: MessageKey }
@@ -106,13 +114,26 @@ export const matches = (text: string, query: string) => { const hay = text.toLoc
 
 /** The sub-tabs and sections this role can open, in registry order. */
 export function visibleSubTabs(sections: readonly Section[], ctx: SubTabContext) {
-  return SUBTABS.filter(s => sections.includes(s.section) && (!s.show || s.show(ctx)));
+  return SUBTABS.filter(s => sections.includes(s.section) && shownIn(s, ctx));
+}
+
+/**
+ * The plan a page needs, for the Playground's plan badges: "professional" when Starter does not have it, "scale" when only
+ * Scale does, null on every plan. Read from the same rules as the sidebar (an Owner's capabilities), plus the simulator,
+ * which its view limits to Scale.
+ */
+export function planOfPage(hash: string, caps: readonly Cap[]): "professional" | "scale" | null {
+  if (hash === "pricing-simulator") return "scale";
+  const tab = SUBTABS.find(s => s.hash === hash);
+  if (!tab?.show) return null;
+  const on = (tier: Tier) => tab.show!({ caps, tier });
+  return on("starter") ? null : on("professional") ? "professional" : on("scale") ? "scale" : null;
 }
 
 export type NavPage = SubTab & { hash: string };
 /** The sidebar's sub-pages for one section, in order. A section with a single page shows no sub-list. */
 export function sectionPages(section: Section, ctx: SubTabContext): NavPage[] {
-  return SUBTABS.filter((s): s is NavPage => s.section === section && !!s.hash && s.nav !== false && (!s.show || s.show(ctx)));
+  return SUBTABS.filter((s): s is NavPage => s.section === section && !!s.hash && s.nav !== false && shownIn(s, ctx));
 }
 
 const SECTIONS = Object.keys(SECTION_HASH) as Section[];

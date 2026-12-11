@@ -24,11 +24,11 @@ function closeCurrent() { if (!current) return; current.unwatch(); current.clien
 
 /** The running client for this person and workspace, rebound to the caller, or a new one. A client for another person, or a
  *  worker that has stopped, is closed first. */
-export function acquireVaultClient(scope: Scope, onEvent: Handler, onFailed?: () => void): VaultClient {
-  const key = keyOf(scope);
+export function acquireVaultClient(scope: Scope, onEvent: Handler, onFailed?: () => void, options: { demo?: boolean } = {}): VaultClient {
+  const key = keyOf(scope) + (options.demo ? ":demo" : "");
   if (current && (current.key !== key || current.client.failed)) closeCurrent();
   if (current) { current.client.rebind(onEvent, onFailed); return current.client; }
-  const client = new VaultClient(scope, onEvent, onFailed);
+  const client = new VaultClient(scope, onEvent, onFailed, options);
   current = { key, client, unwatch: lockOnPageHide(client) };
   return client;
 }

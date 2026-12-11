@@ -2,12 +2,17 @@ import {build} from "esbuild";
 import {createRequire} from "node:module";
 import {mkdir,copyFile,writeFile,readFile,rm} from "node:fs/promises";
 import {createHash} from "node:crypto";
+import {gzipSync} from "node:zlib";
 import path from "node:path";
 import {licenceKeyForWorker} from "./lab-env.mjs";
 const require=createRequire(import.meta.url);
 const root=path.resolve(import.meta.dirname,"..");
 const dist=path.dirname(require.resolve("@duckdb/duckdb-wasm"));
-const output=path.join(root,"public","spike");
+// Open Playground (scripts/build-playground.mjs): SPIKE_OUTPUT writes the engine files elsewhere than public/spike, and
+// ENGINE_GZIP=1 ships the DuckDB engine gzipped. The static host refuses files over 25 MiB and the engine is about 33 MiB;
+// the worker unzips it and checks the unzipped bytes against the same pin.
+const output=process.env.SPIKE_OUTPUT?path.resolve(process.env.SPIKE_OUTPUT):path.join(root,"public","spike");
+const engineGzip=process.env.ENGINE_GZIP==="1";
 // QA 10 Dec 2026 (RHQ-01): the key can live in .env.local, which a package script does not see; see scripts/lab-env.mjs.
 const licence=licenceKeyForWorker(root);
 // Open Playground (blueprint item 44): origins where the worker may start demo mode. The app's own origin is never one.
@@ -38,8 +43,13 @@ for(const name of Object.keys(files))pins[name]={integrity:"sha256-"+Buffer.from
 await rm(path.join(output,"chunks"),{recursive:true,force:true});
 for(const [entry,out] of [["lib/vault/worker.ts","vault-worker.js"]]){ // the spike lab worker went with the lab (13.4)
  const split=out==="vault-worker.js";
- await build({entryPoints:split?{"vault-worker":path.join(root,entry)}:[path.join(root,entry)],...(split?{outdir:output,splitting:true,entryNames:"[name]",chunkNames:"chunks/[name]-[hash]"}:{outfile:path.join(output,out)}),bundle:true,format:"esm",platform:"browser",target:"es2022",minify:true,legalComments:"eof",banner:{js:silence},define:{__DUCKDB_ASSET_PINS__:JSON.stringify(pins),__PLAYGROUND_ORIGINS__:JSON.stringify(playgroundOrigins),"process.env.NODE_ENV":'"production"',"process.env.NEXT_PUBLIC_LICENCE_VERIFY_KEY":JSON.stringify(licence.key)}});
+ await build({entryPoints:split?{"vault-worker":path.join(root,entry)}:[path.join(root,entry)],...(split?{outdir:output,splitting:true,entryNames:"[name]",chunkNames:"chunks/[name]-[hash]"}:{outfile:path.join(output,out)}),bundle:true,format:"esm",platform:"browser",target:"es2022",minify:true,legalComments:"eof",banner:{js:silence},define:{__ENGINE_GZIP__:JSON.stringify(engineGzip),__DUCKDB_ASSET_PINS__:JSON.stringify(pins),__PLAYGROUND_ORIGINS__:JSON.stringify(playgroundOrigins),"process.env.NODE_ENV":'"production"',"process.env.NEXT_PUBLIC_LICENCE_VERIFY_KEY":JSON.stringify(licence.key)}});
 }
 await writeFile(path.join(output,"assets.json"),JSON.stringify({duckdbWasm:"1.32.0",files,pins},null,2)+"\n");
+if(engineGzip){
+ // Only duckdb-eh.wasm is loaded (lib/vault/engine.ts); it ships as duckdb-eh.wasm.gz and the unused builds are dropped.
+ await writeFile(path.join(output,"duckdb-eh.wasm.gz"),gzipSync(await readFile(path.join(output,"duckdb-eh.wasm")),{level:9}));
+ for(const name of ["duckdb-eh.wasm","duckdb-mvp.wasm","duckdb-coi.wasm"])await rm(path.join(output,name),{force:true});
+}
 console.log("Licence verification key for the worker: "+(licence.key?"from "+licence.source:"not set")+".");
 console.log("Built local workers with embedded integrity pins for seven DuckDB assets, the RAM wrapper and the Parquet extension (no CDN).");

@@ -6,7 +6,7 @@ const root = path.join(__dirname, '..');
 
 // The product is RebateHQ. The old name may stay only where it is history or a deliberate legacy bridge.
 const OLD_NAME = /margin-?desk/i;
-const SKIP_DIRS = new Set(['node_modules', '.next', '.git', 'test-results', 'public', 'vault-evidence', '.claude']);
+const SKIP_DIRS = new Set(['node_modules', '.next', '.git', 'test-results', 'public', 'vault-evidence', '.claude', '.next-playground', '.playground-spike', 'out-playground']); // the last three: Playground build output
 const TEXT = /\.(md|ts|tsx|js|mjs|json|html|css|yml|yaml|toml|sql|txt|example)$/i;
 
 // Whole files that legitimately mention the old name.
