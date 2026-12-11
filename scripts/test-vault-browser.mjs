@@ -1144,9 +1144,9 @@ try {
   await page.getByRole("checkbox", { name: /Load the 20 valid rows/ }).check();
   await page.getByRole("button", { name: "Confirm and import locally" }).click();
   await page.locator('[data-testid="line-count"][data-value="100038"]').waitFor({ timeout: 120000 });
-  await openSub("data-hub-fix"); await page.getByLabel("New customer_id for all rows in this group").fill("CASH-SALE");
-  await page.getByRole("button", { name: "Set customer_id for all rows" }).click(); await page.getByRole("status").filter({ hasText: /Re-check the group/ }).waitFor();
-  await page.getByRole("button", { name: "Re-check and load customer_id rows" }).click();
+  await openSub("data-hub-fix"); await page.getByLabel("New customer id for all rows in this group").fill("CASH-SALE");
+  await page.getByRole("button", { name: "Set customer id for all rows" }).click(); await page.getByRole("status").filter({ hasText: /Re-check the group/ }).waitFor();
+  await page.getByRole("button", { name: "Re-check and load customer id rows" }).click();
   await page.locator('[data-testid="line-count"][data-value="100040"]').waitFor({ timeout: 60000 });
   // UI audit I03 (30 Nov 2026): the score is "Import data quality", and pricing problems have their own group.
   await page.getByRole("heading", { name: /^Import data quality: \d+%$/ }).waitFor(); await page.getByTestId("pricing-flags").waitFor();

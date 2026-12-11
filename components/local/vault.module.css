@@ -118,12 +118,12 @@
 .demoLoadingProgress{display:block;width:100%;max-width:280px;height:6px;margin:var(--space-6) auto 0;accent-color:var(--accent)}
 @keyframes demoSlide{from{transform:translateX(-100%)}to{transform:translateX(290%)}}
 /* 11 Dec 2026 QA: the Playground tour is a small panel in the corner of every page, with Back and Next. */
-.tourPanel{position:fixed;right:var(--space-5);bottom:var(--space-5);z-index:40;width:min(360px,calc(100vw - 2 * var(--space-4)));display:grid;gap:var(--space-2);padding:var(--space-4);border:1px solid var(--border);border-top:3px solid var(--accent);border-radius:var(--radius-lg);background:var(--surface);box-shadow:var(--shadow-3)}
-.tourHead{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
+.tourPanel{position:fixed;right:var(--space-5);bottom:var(--space-5);z-index:40;width:min(400px,calc(100vw - 2 * var(--space-4)));display:grid;gap:var(--space-2);padding:var(--space-4);border:1px solid var(--border);border-top:3px solid var(--accent);border-radius:var(--radius-lg);background:var(--surface);box-shadow:var(--shadow-3)}
+.tourHead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-2)}
 .tourActions{display:flex;gap:var(--space-1)}
 .tourSmall{display:flex;align-items:center;gap:var(--space-3);width:auto;padding:var(--space-2) var(--space-3)}
 .tourSmall h2{margin:0;font-family:var(--font-display);font-size:var(--fs-md);font-weight:500}
-.tourHead h2{margin:0;font-family:var(--font-display);font-size:var(--fs-lg);font-weight:500}
+.tourHead h2{margin:0;white-space:nowrap;font-family:var(--font-display);font-size:var(--fs-lg);font-weight:500}
 .tourCount{margin:0;color:var(--text-muted);font-size:var(--fs-xs);letter-spacing:.06em;text-transform:uppercase}
 .tourTitle{margin:0;font-size:var(--fs-md);font-weight:600;display:flex;flex-wrap:wrap;gap:var(--space-1) var(--space-2);align-items:center}
 .tourBody{margin:0;color:var(--text-muted);font-size:var(--fs-sm);line-height:1.5}
