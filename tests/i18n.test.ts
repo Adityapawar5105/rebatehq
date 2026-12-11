@@ -181,3 +181,11 @@ test("8.17: storage sizes read in kB, MB or GB with the locale's unit names, nev
   assert.match(bytes("es", 1.2e9), /^1[.,]2\s?GB$/, "Latin-American Spanish uses the locale separator");
   assert.equal(bytes("en", -1), "0 kB");
 });
+
+test("11 Dec 2026 QA: a bigint count in a worker message is shown with thousands separators", () => {
+  const ref = msg("health.ofInvoiceLines", { value: BigInt(120000), lines: BigInt(120000) });
+  assert.equal(say("en", ref), "120,000 of 120,000 invoice lines");
+  assert.equal(say("es", ref).includes("120000"), false);
+  // Beyond the safe integer range it still travels exactly, as digits.
+  assert.match(say("en", msg("health.ofInvoiceLines", { value: BigInt("9007199254740993"), lines: BigInt(1) })), /9007199254740993/);
+});

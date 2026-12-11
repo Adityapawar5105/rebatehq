@@ -54,9 +54,10 @@ function CustomerRebatesView({client,caps,tier,busy,version,operation,refresh}:{
 }
 
 type RebateProps=Parameters<typeof CustomerRebatesView>[0];
-export function RebatesView(props:RebateProps){
+/** demo: the open Playground has no import, so the claims page does not offer one (11 Dec 2026 QA). */
+export function RebatesView({demo=false,...props}:RebateProps&{demo?:boolean}){
  const [tab,setTab]=useState('customer');
  useEffect(()=>{const change=()=>{const v=location.hash.replace('#rebates-','');setTab(['claims','purchases','supplier'].includes(v)?v:'customer');};change();window.addEventListener('hashchange',change);return()=>window.removeEventListener('hashchange',change);},[]);
  const cost=props.caps.includes('cost'),active=cost?tab:'customer';
- return <>{active==='customer'||props.tier==='starter'?<CustomerRebatesView {...props}/>:<SupplierClaimsView key={active} {...props} tab={active as 'claims'|'purchases'|'supplier'} manage={props.caps.includes('rebateManage')} data={props.caps.includes('data')}/>}{cost&&props.tier!=='starter'&&<FinanceExport client={props.client} busy={props.busy} operation={props.operation}/>}</>;
+ return <>{active==='customer'||props.tier==='starter'?<CustomerRebatesView {...props}/>:<SupplierClaimsView key={active} {...props} tab={active as 'claims'|'purchases'|'supplier'} manage={props.caps.includes('rebateManage')} data={props.caps.includes('data')&&!demo}/>}{cost&&props.tier!=='starter'&&<FinanceExport client={props.client} busy={props.busy} operation={props.operation}/>}</>;
 }

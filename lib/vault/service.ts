@@ -665,7 +665,9 @@ export class VaultService {
     this.licence.assert(); tier=this.licence.effective(tier);
     if (this.engine || await this.storage.exists()) throw new VaultError("EXISTS", msg("vault.aVaultAlreadyExists"));
     if (!["starter", "professional", "scale"].includes(tier)) throw new VaultError("TIER", msg("vault.chooseASupportedPlan"));
-    const owner = ownerName === undefined ? undefined : pricing.label(ownerName);
+    // 11 Dec 2026 QA: a name is stored as plain text. A message reference (the Playground owner) used to be stored with its
+    // hidden key, which showed as stray characters wherever the name is printed as is, such as "Recorded by".
+    const owner = ownerName === undefined ? undefined : pricing.label(plainText(ownerName));
     await this.lease();
     try {
       this.key = this.demo ? null : await deriveKey(passphrase); passphrase = "";

@@ -33,7 +33,7 @@ export function HomeMonitor({client,version,sample}:{client:VaultClient;version:
  const checked=(id:string)=>view&&<p className={ui.cardDesc} data-testid={id}>{t('monitor.homeChecked',{date:fmt.dateTime(view.checkedAt)})}</p>;
  return <>
  <Grid min={300} className={ui.cardRow}>
- <Card title={t('monitor.cashLeak')} description={t('monitor.windowHelp')} data-testid="cash-leak" aria-busy={busy} actions={sampled?<Badge tone="info" data-testid="cash-leak-sample">{t('monitor.sampleBadge')}</Badge>:undefined}>
+ <Card headingId="cash-leak-heading" title={t('monitor.cashLeak')} description={t('monitor.windowHelp')} data-testid="cash-leak" aria-busy={busy} actions={sampled?<Badge tone="info" data-testid="cash-leak-sample">{t('monitor.sampleBadge')}</Badge>:undefined}>
   {error&&<Notice tone="warn" role="alert">{error}</Notice>}
   {!view?!error&&<Skeleton/>:<><StatTile wide icon="coins" tone="warn" label={t('monitor.window',{from:fmt.date(view.health.window.from),to:fmt.date(view.health.window.to)})} value={money(view.leaks.dedupedCents)} valueProps={{'data-testid':'cash-leak-value'}}/>{checked('cash-leak-checked')}
   <div className={ui.actionRow}><Button disabled={busy} onClick={()=>setMath('leak')}>{t('monitor.showMath')}</Button><ButtonLink variant="ghost" href="#margin" icon="chart">{t('home.openMargin')}</ButtonLink></div></>}

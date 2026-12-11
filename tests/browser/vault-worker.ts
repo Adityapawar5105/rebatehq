@@ -775,7 +775,7 @@ async function pricingFlow() {
   const playground=await service.playgroundLoad(()=>undefined),found=await service.leaks();
   for(const leak of playground.manifest.leaks)assert(found.result.findings.filter(f=>f.type===leak.type&&f.lines===String(leak.lines)&&f.cents===leak.cents).length===1,'Playground leak changed before guardrails');
   await service.pricingOwner('Synthetic Pricing Owner',scope.userId,7);
-  const rule={name:'Valves cost pass-through',category:'Valves',vendor:'Valves Mills',threshold:'5',increase:'4.5'};
+  const rule={name:'Valves cost pass-through',category:'Valves',vendor:'Keystone Valve Works',threshold:'5',increase:'4.5'};
   const saved=await service.ruleSave(rule),beforePrices=String((await service.engine!.conn.query('SELECT sum(price)::VARCHAR AS n FROM price_matrix')).toArray()[0].n);
   let sim=await service.ruleSimulate(saved.id);assert(BigInt(sim.count)>BigInt(0),'No affected SKU/tier pairs');
   assert(String((await service.engine!.conn.query('SELECT sum(price)::VARCHAR AS n FROM price_matrix')).toArray()[0].n)===beforePrices,'Simulation changed live prices');
@@ -920,7 +920,7 @@ INSERT INTO sales_lines(source_id,line_id,product_id,customer_id,sale_date,quant
   // Rules, checklist progress and ROI.
   const roiAtStart=await call(service,'home');assert(roiAtStart.roi&&roiAtStart.roi.findings==='0','Sample findings were counted in the ROI total');
   await call(service,'leaks');const home=await call(service,'home');assert(home.roi.sampleFindings!=='0'&&home.roi.findings==='0'&&home.margin,'Home lacks the ROI tracker or counts sample findings');
-  await call(service,'ruleSave',{input:{name:'Valves cost pass-through',category:'Valves',vendor:'Valves Mills',threshold:'5',increase:'4.5'}});
+  await call(service,'ruleSave',{input:{name:'Valves cost pass-through',category:'Valves',vendor:'Keystone Valve Works',threshold:'5',increase:'4.5'}});
   list=await call(service,'checklist');assert(list.steps.find((s:{step:string})=>s.step==='rule').done&&!list.steps.find((s:{step:string})=>s.step==='import').done,'Checklist did not follow the vault');
   // People: a second person gets a role; self-edits are refused; Owner stays.
   await call(service,'roleSet',{userId:'colleague-1',name:'Sam Sales',role:'sales_rep'});

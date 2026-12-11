@@ -34,17 +34,37 @@ export function playgroundMonths(today: Date = new Date()) {
   const lastDay = (k: number) => { const n = first + k; return `${ym(k)}-${pad(new Date(Math.floor(n / 12), (n % 12) + 1, 0).getDate(), 2)}`; };
   return { months: Array.from({ length: 24 }, (_, k) => ym(k)), costRise: `${ym(12)}-01`, vendorFrom: `${ym(0)}-01`, contractFrom: `${ym(2)}-01`, contractTo: lastDay(25) };
 }
+// 11 Dec 2026 QA: realistic names instead of "Valve unit 00001", "Customer 0001 Supply" and "Valves Mills". Picked by
+// index arithmetic, not by the seeded random sequence, so every row, amount and planted leak is unchanged. No commas or
+// quote marks: the files are plain CSV.
+const PICK = <T>(list: readonly T[], n: number) => list[((n % list.length) + list.length) % list.length];
+const SIZES = ["1/2 in", "3/4 in", "1 in", "1-1/4 in", "1-1/2 in", "2 in", "2-1/2 in", "3 in", "4 in", "6 in", "8 in"];
+const NAMES: Record<string, (i: number) => string> = {
+  Valves: i => `${PICK(SIZES, i)} ${PICK(["bronze", "brass", "carbon steel", "316 stainless", "ductile iron", "PVC"], i * 7)} ${PICK(["ball valve", "gate valve", "globe valve", "swing check valve", "butterfly valve"], i * 3)} - ${PICK(["threaded", "flanged", "socket weld", "lug style", "grooved"], i * 5)}`,
+  Fittings: i => `${PICK(SIZES, i)} ${PICK(["black iron", "galvanized", "copper", "304 stainless", "PVC Sch 80", "forged steel"], i * 7)} ${PICK(["90-degree elbow", "45-degree elbow", "tee", "coupling", "union", "reducer", "cap", "nipple"], i * 3)}`,
+  Pipe: i => `${PICK(SIZES, i)} ${PICK(["carbon steel", "304 stainless", "copper type L", "PVC", "CPVC", "ductile iron"], i * 7)} pipe - ${PICK(["Schedule 40", "Schedule 80", "21 ft random length", "plain end", "threaded and coupled"], i * 3)}`,
+  Flanges: i => `${PICK(SIZES, i)} ${PICK(["Class 150", "Class 300", "Class 600"], i * 7)} ${PICK(["weld neck", "slip-on", "blind", "threaded", "socket weld", "lap joint"], i * 3)} flange - ${PICK(["A105 carbon", "316 stainless", "304 stainless"], i * 5)}`,
+  Gaskets: i => `${PICK(SIZES, i)} ${PICK(["spiral wound", "PTFE envelope", "EPDM full face", "graphite ring", "neoprene ring", "non-asbestos sheet"], i * 7)} gasket - ${PICK(["Class 150", "Class 300", "Class 600"], i * 3)}`,
+  Fasteners: i => `${PICK(["1/2-13", "5/8-11", "3/4-10", "7/8-9", "1-8"], i)} x ${PICK(["3 in", "4 in", "5 in", "6 in"], i * 7)} ${PICK(["B7 stud bolt", "hex bolt", "heavy hex nut", "U-bolt", "anchor bolt"], i * 3)} - box of ${PICK(["25", "50", "100"], i * 5)}`,
+  Pumps: i => `${PICK(["1/2", "3/4", "1", "1-1/2", "2", "3", "5", "7-1/2", "10"], i)} HP ${PICK(["end suction centrifugal", "close coupled", "inline circulator", "submersible sump", "vertical multistage", "diaphragm"], i * 7)} pump`,
+  Instrumentation: i => `${PICK(["pressure gauge", "pressure transmitter", "bimetal thermometer", "temperature transmitter", "magnetic flow meter", "level switch", "pressure switch"], i)} ${PICK(["0-100 psi", "0-300 psi", "0-1000 psi", "0-250 F", "4-20 mA", "2 in line size", "NEMA 4X"], i * 3)}`,
+};
+const VENDORS: Record<string, string> = { Valves: "Keystone Valve Works", Fittings: "Summit Fittings Co", Pipe: "Great Lakes Pipe & Tube", Flanges: "Ironbridge Flange", Gaskets: "Sealtek Gasket", Fasteners: "Anchor Bolt & Nut", Pumps: "Crestline Pumps", Instrumentation: "Northgate Instruments" };
+const PLACES = ["Ridgeline", "Bayside", "Tri-County", "Keystone", "Lakeshore", "Ironwood", "Summit", "Riverbend", "Granite State", "Prairie", "Cascade", "Harbor Point", "Blue Ridge", "Redstone", "Clearwater", "Pinecrest", "Sterling", "Northfield", "Gulfport", "Copper Canyon", "Eastgate", "Westfield", "Oakmont", "Silver Creek", "Highland", "Bluewater", "Maple Grove", "Stonebridge", "Union", "Liberty", "Pioneer", "Heritage", "Frontier", "Sandhill", "Timberline", "Riverside", "Brookside", "Fairview", "Crescent", "Delta", "Coastal", "Midland", "Capital City", "Great Plains", "Valley", "Twin Rivers", "Hillcrest", "Ashford", "Cedar Point", "Lone Star"];
+const TRADES = ["Mechanical", "Plumbing & Heating", "Utilities", "Fire Protection", "Industrial Services", "Water Works", "HVAC", "Process Systems"];
+/** Customer k (0-based) of 400: every PLACES x TRADES pair once. */
+const customerName = (k: number) => `${PLACES[k % PLACES.length]} ${TRADES[(Math.floor(k / PLACES.length) + (k % PLACES.length) * 3) % TRADES.length]}`;
 export function generatePlayground(today: Date = new Date()) {
   const { months, costRise, vendorFrom, contractFrom, contractTo } = playgroundMonths(today);
   const r = prng(SEED), sku = (i: number) => `P-${pad(i, 5)}`, cust = (i: number) => `C-${pad(i, 4)}`;
   const products = Array.from({ length: SKUS }, (_, k) => {
     const i = k + 1, [category, uom, lo, hi] = CATEGORIES[k % CATEGORIES.length], list = Math.round(lo + r() * (hi - lo));
-    return { id: sku(i), category, uom, list, cost: Math.round(list * (0.58 + r() * 0.14)), description: `${category.replace(/s$/, "")} ${uom === "FT" ? "run" : "unit"} ${pad(i, 5)}` };
+    return { id: sku(i), category, uom, list, cost: Math.round(list * (0.58 + r() * 0.14)), description: NAMES[category](Math.floor(k / CATEGORIES.length)) };
   });
   // L4: twenty Valves SKUs priced on thin margin whose supplier cost rises 12% at the start of month 13 (costRise).
   const thin = new Set(products.filter((p, k) => p.category === "Valves" && k >= 1000).slice(0, 20).map(p => p.id));
   for (const p of products) if (thin.has(p.id)) p.cost = Math.round(p.list * (1 - tierDiscountBp(25) / 10000) * 0.92);
-  const customers = Array.from({ length: CUSTOMERS }, (_, k) => { const i = k + 1, [branch, region] = BRANCHES[k % 3]; return { id: cust(i), tier: ((i * 7) % TIERS) + 1, branch, region, terms: i % 4 === 0 ? "Net 45" : "Net 30" }; });
+  const customers = Array.from({ length: CUSTOMERS }, (_, k) => { const i = k + 1, [branch, region] = BRANCHES[k % 3]; return { id: cust(i), name: customerName(k), tier: ((i * 7) % TIERS) + 1, branch, region, terms: i % 4 === 0 ? "Net 45" : "Net 30" }; });
   const byId = new Map(customers.map(c => [c.id, c]));
   byId.get("C-0123")!.tier = 40; // L5: assigned T40 but billed at T05
   const leak = { below_floor: [0, 0], discount_outlier: [0, 0], unrecovered_freight: [0, 0], negative_margin: [0, 0], below_lower_tier: [0, 0] } as Record<PlantedLeak["type"], [number, number]>;
@@ -70,8 +90,8 @@ export function generatePlayground(today: Date = new Date()) {
     sales.push(`${line},INV-${invoice},${p.id},${c.id},${invDate},${qty},${money(list)},${money(discount)},${money(freight)},${money(rebate)},${money(cost)}`);
   }
   const items = ["product_id,description,category,uom,current_cost,list_price", ...products.map(p => `${p.id},${p.description},${p.category},${p.uom},${money(p.cost)},${money(p.list)}`)];
-  const custs = ["customer_id,name,tier,branch,region,payment_terms", ...customers.map(c => `${c.id},Customer ${c.id.slice(2)} Supply,T${pad(c.tier, 2)},${c.branch},${c.region},${c.terms}`)];
-  const vendors = ["vendor,product_id,cost,effective_date", ...products.map(p => `${p.category} Mills,${p.id},${money(p.cost)},${vendorFrom}`), ...products.filter(p => thin.has(p.id)).map(p => `${p.category} Mills,${p.id},${money(Math.round(p.cost * 1.12))},${costRise}`)];
+  const custs = ["customer_id,name,tier,branch,region,payment_terms", ...customers.map(c => `${c.id},${c.name},T${pad(c.tier, 2)},${c.branch},${c.region},${c.terms}`)];
+  const vendors = ["vendor,product_id,cost,effective_date", ...products.map(p => `${VENDORS[p.category]},${p.id},${money(p.cost)},${vendorFrom}`), ...products.filter(p => thin.has(p.id)).map(p => `${VENDORS[p.category]},${p.id},${money(Math.round(p.cost * 1.12))},${costRise}`)];
   const prices = ["product_id,customer_id,tier,price,valid_from,valid_to", ...products.slice(0, 200).map((p, k) => `${p.id},${cust(k + 1)},,${money(p.list - pct(p.list, tierDiscountBp(byId.get(cust(k + 1))!.tier) + 200))},${contractFrom},${contractTo}`)];
   const describe: Record<PlantedLeak["type"], string> = {
     below_floor: "C-0007 gets an extra 18 points of discount on every Valves line, below its tier floor.",

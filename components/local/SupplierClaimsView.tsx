@@ -28,6 +28,9 @@ export function SupplierClaimsView({client,tab,manage,data,busy,version,operatio
  // Pre-pilot audit (5 Dec 2026): someone reconciling a credit starts with the claims, payments and export; the long terms
  // form opens only on Add claim (or Edit draft), right under the claims, with its Save kept in view.
  const [adding,setAdding]=useState(false),formRef=useRef<HTMLDivElement>(null);
+ // 11 Dec 2026 QA: the review panel opens below the table, so bring it into view when a claim is opened for review.
+ const reviewId=preview?.claim.id;
+ useEffect(()=>{if(reviewId)document.querySelector<HTMLElement>('[data-testid="supplier-review"]')?.scrollIntoView({block:'start'});},[reviewId]);
  useEffect(()=>{if(!adding)return;const el=formRef.current;el?.scrollIntoView({block:'start'});el?.querySelector<HTMLInputElement>('input')?.focus({preventScroll:true});},[adding,form.id]);
  const closeForm=()=>{setAdding(false);setForm(fresh());};
  // Revoke on a new URL only: marking the file downloaded replaces the object, and revoking then cancels the download.
