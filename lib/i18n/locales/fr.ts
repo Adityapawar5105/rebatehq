@@ -798,6 +798,8 @@ export const fr: Catalog = {
   "sim.m.margin": "Marge",
   "sim.m.rate": "Marge %",
   "sim.breakdown": "Ventilation",
+  "sim.chart.title": "Variation de marge par {dim}.",
+  "sim.chart.note": "Les huit plus fortes variations parmi les lignes ci-dessous ; les barres à droite gagnent de la marge, celles à gauche en perdent.",
   "sim.breakdownBy": "Ventiler par",
   "sim.dim.category": "Catégorie",
   "sim.dim.product": "Article",

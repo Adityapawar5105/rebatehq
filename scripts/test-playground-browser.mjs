@@ -38,6 +38,8 @@ try {
   const page = await context.newPage();
   page.on("worker", w => w.on("console", () => undefined));
   const errors = []; page.on("pageerror", e => errors.push(String(e)));
+  // 11 Dec 2026 QA: the console's errors and warnings are written to the report, so they can be read and fixed.
+  const consoleLines = []; page.on("console", m => { if (m.type() === "error" || m.type() === "warning") consoleLines.push(`${m.type()}: ${m.text().slice(0, 300)}`); });
 
   // ---- Open with no sign-in, time to the first number.
   const t0 = Date.now();
@@ -130,6 +132,7 @@ try {
   assert.equal((await context.cookies()).length, 0, "the Playground set a cookie");
   results.measurements.requests = requests.length;
   results.checks.privacy = { ownOriginOnly: true, cookies: 0 };
+  results.console = consoleLines;
   assert.deepEqual(errors, [], "page errors");
 
   // ---- After the tab closes: nothing left on the origin.

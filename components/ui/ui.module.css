@@ -219,6 +219,12 @@
 .table tbody tr:hover .stickyCol{background:var(--surface-2)}
 .table tbody tr[data-selected=yes] .stickyCol{background:var(--accent-surface)}
 .tableWrap[data-scrolled=yes] .stickyEdge{box-shadow:8px 0 8px -8px var(--shadow-color)}
+/* 11 Dec 2026 QA: a pinned money column stays at the right edge, so the amount is always in view. */
+.table .stickyEnd{position:sticky;right:0;z-index:1;background:var(--surface);box-shadow:-8px 0 8px -8px var(--shadow-color)}
+.table th.stickyEnd{z-index:3;background:var(--surface-2)}
+.table tbody tr:hover .stickyEnd{background:var(--surface-2)}
+.table tbody tr[data-selected=yes] .stickyEnd{background:var(--accent-surface)}
+@media(max-width:600px){.table .stickyEnd{position:static;box-shadow:none}}
 @media(max-width:600px){.table .stickyCol{position:static}.tableWrap[data-scrolled=yes] .stickyEdge{box-shadow:none}}
 .gridEmpty{text-align:center;color:var(--text-muted)}
 /* UI audit S05 (30 Nov 2026): filter chips, the density switch and compact rows. */

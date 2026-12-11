@@ -31,6 +31,8 @@ export type GridColumn<R> = {
   className?: string;
   sort?: boolean;
   filter?: boolean;
+  /** 11 Dec 2026 QA: the money column stays in view at the right edge while a wide grid scrolls sideways. One per grid. */
+  pin?: "end";
 };
 export type RemoteGrid = {
   query: GridQuery;
@@ -207,7 +209,7 @@ export function DataGrid<R>({ label, columns, rows, rowKey, remote, footer, sele
         <tbody>
           {visible.map((r, i) => { const key = visibleKeys[i], on = all || picked.has(key); return <tr key={key} data-selected={on ? "yes" : undefined} {...(rowProps?.(r) ?? {})}>
             {selectable && <td className={cx(s.selCol, stick)}><input type="checkbox" aria-label={rowName(r, i)} aria-describedby={i === tabRow && visible.length > 1 ? keysHint : undefined} tabIndex={i === tabRow ? 0 : -1} checked={on} onChange={() => undefined} onClick={e => toggle(i, e.shiftKey)} onKeyDown={e => moveRow(e, i)} onFocus={() => setFocusRow(i)} data-testid="grid-select"/></td>}
-            {columns.map((c, ci) => <td key={c.id} className={cx(c.num && s.num, c.className, ci === 0 && stick, ci === 0 && stickyFirst && s.stickyEdge)}>{c.cell ? c.cell(r) : c.value ? cellText(c.type ?? "text", c.value(r)) : null}</td>)}
+            {columns.map((c, ci) => <td key={c.id} className={cx(c.num && s.num, c.className, ci === 0 && stick, ci === 0 && stickyFirst && s.stickyEdge, c.pin === "end" && s.stickyEnd)}>{c.cell ? c.cell(r) : c.value ? cellText(c.type ?? "text", c.value(r)) : null}</td>)}
           </tr>; })}
           {/* An empty table and a table filtered to nothing say different things; the filtered one offers to clear. */}
           {!visible.length && <tr><td colSpan={cols} className={s.gridEmpty} data-testid={filtered ? "grid-no-matches" : "grid-empty"}>{filtered ? <>{t("grid.noMatches")}{" "}<button type="button" className={s.chip} onClick={() => setQuery({ ...query, filters: [] })}>{t("grid.clearFilters")}</button></> : t("grid.noRows")}</td></tr>}
@@ -242,7 +244,7 @@ function HeaderCell<R>({ col, query, setQuery, open, setOpen, distinct, sticky }
   const filterBtn = useRef<HTMLButtonElement>(null);
   const cycle = () => setQuery({ ...query, sort: dir === null ? { col: col.id, dir: "asc" } : dir === "asc" ? { col: col.id, dir: "desc" } : null });
   const sortLabel = t(dir === "asc" ? "grid.sortedAsc" : dir === "desc" ? "grid.sortedDesc" : "grid.sortBy", { name: col.name });
-  return <th scope="col" aria-label={col.name} className={cx(col.num && s.num, sticky && s.stickyCol, sticky && s.stickyEdge)} aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : undefined}>
+  return <th scope="col" aria-label={col.name} className={cx(col.num && s.num, sticky && s.stickyCol, sticky && s.stickyEdge, col.pin === "end" && s.stickyEnd)} aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : undefined}>
     <span className={s.thInner}>
       {sortable && !col.header ? <button type="button" className={s.sortBtn} onClick={cycle} aria-label={sortLabel} data-testid={`grid-sort-${col.id}`}>{col.name}<Icon name={dir === "desc" ? "sortDown" : dir === "asc" ? "sortUp" : "sort"} size={14}/></button>
         : <>{col.header ?? col.name}{sortable && <button type="button" className={s.iconBtn} onClick={cycle} aria-label={sortLabel} data-testid={`grid-sort-${col.id}`}><Icon name={dir === "desc" ? "sortDown" : dir === "asc" ? "sortUp" : "sort"} size={14}/></button>}</>}

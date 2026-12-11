@@ -140,3 +140,12 @@
 @media (prefers-reduced-motion:reduce){:global([data-tour-target]){animation:none}}
 .tour{display:grid;gap:var(--space-3);margin:0;padding-left:1.25rem}
 .tour li p{margin:var(--space-1) 0 0}
+
+/* 11 Dec 2026 QA: the simulator's margin-change chart. Theme tokens only; text keeps the text inks. */
+.simChart{margin:0 0 var(--space-4)}
+.simChart svg{display:block;max-width:100%;height:auto;margin-top:var(--space-2)}
+.simAxis{stroke:var(--border);stroke-width:1}
+.simGain{fill:var(--chart-green)}
+.simLoss{fill:var(--chart-red)}
+.simLabel,.simValue{fill:var(--text);font-size:12px;font-variant-numeric:tabular-nums}
+.simLabel{fill:var(--text-muted)}

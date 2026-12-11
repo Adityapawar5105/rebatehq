@@ -2116,6 +2116,8 @@ const patches = {
   "sim.m.margin": "Margin",
   "sim.m.rate": "Margin %",
   "sim.breakdown": "Breakdown",
+  "sim.chart.title": "Margin change by {dim}.",
+  "sim.chart.note": "The eight largest changes among the rows listed below; bars to the right gain margin, bars to the left lose it.",
   "sim.breakdownBy": "Break down by",
   "sim.dim.category": "Category",
   "sim.dim.product": "SKU",
