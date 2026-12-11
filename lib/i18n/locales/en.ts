@@ -3961,6 +3961,7 @@ export const en = {
   "own.recipe.title": "Keep your column choices for the pilot.",
   "own.recipe.body": "The recipe file holds your column names and the choices made here, nothing from the rows. Load it in your pilot and your first import matches these columns.",
   "own.recipe.save": "Save the column recipe",
+  "own.failed": "{reason} Your file was not loaded. Reload the page to bring the sample back.",
   "studio.recipeFile.prompt": "Kept a column recipe from the Playground?",
   "studio.recipeFile.load": "Load a recipe file",
   "studio.recipeFile.loaded": "Recipe loaded. Files with the same columns now match it.",

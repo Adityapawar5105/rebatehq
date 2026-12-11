@@ -3884,6 +3884,7 @@ export const fr: Catalog = {
   "own.recipe.title": "Gardez vos choix de colonnes pour le pilote.",
   "own.recipe.body": "Le fichier de recette contient les noms de vos colonnes et les choix faits ici, rien des lignes. Chargez-le dans votre pilote et votre première importation reconnaîtra ces colonnes.",
   "own.recipe.save": "Enregistrer la recette de colonnes",
+  "own.failed": "{reason} Votre fichier n’a pas été chargé. Rechargez la page pour retrouver les données d’exemple.",
   "studio.recipeFile.prompt": "Vous avez gardé une recette de colonnes du Playground ?",
   "studio.recipeFile.load": "Charger un fichier de recette",
   "studio.recipeFile.loaded": "Recette chargée. Les fichiers avec les mêmes colonnes la reconnaissent désormais.",

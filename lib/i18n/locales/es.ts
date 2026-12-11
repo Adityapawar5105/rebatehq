@@ -3884,6 +3884,7 @@ export const es: Catalog = {
   "own.recipe.title": "Guarde sus elecciones de columnas para el piloto.",
   "own.recipe.body": "El archivo de receta contiene los nombres de sus columnas y las elecciones hechas aquí, nada de las filas. Cárguelo en su piloto y su primera importación reconocerá estas columnas.",
   "own.recipe.save": "Guardar la receta de columnas",
+  "own.failed": "{reason} Tu archivo no se cargó. Recarga la página para recuperar los datos de ejemplo.",
   "studio.recipeFile.prompt": "¿Guardó una receta de columnas del Playground?",
   "studio.recipeFile.load": "Cargar un archivo de receta",
   "studio.recipeFile.loaded": "Receta cargada. Los archivos con las mismas columnas ya la reconocen.",

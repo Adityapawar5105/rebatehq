@@ -58,8 +58,10 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
     // Phase 3: keep the column choices (header names and field choices only) before the batch is loaded and cleared.
     keptRecipe = await client.call("recipeExport", { id: f.id, name: msg("own.recipe.name") }).then(r => r.text, () => null);
     await client.call("demoClear", {});
-    await client.call("studioPlan", {});
-    const done = await client.call("studioCommit", { acknowledge: true });
+    // Phase 4: once the sample is out, a failed load would leave an empty tab with no way back but a reload, so say so.
+    let done;
+    try { await client.call("studioPlan", {}); done = await client.call("studioCommit", { acknowledge: true }); }
+    catch (e) { throw new Error(msg("own.failed", { reason: e instanceof Error && e.message ? e.message : msg("common.operationFailed") })); }
     onStatus(done.status);
     setAudit(await client.call("demoAudit", {})); setStage("pick"); setFile(null);
   }

@@ -78,7 +78,9 @@ Each run in Chromium and Firefox checks the following.
 ## Not verified, or left for later
 
 - **The website button** (next to Request a pilot on rebatehq.app) is in the separate, private `rebatehq-site` repository and is not done here.
-- **Phase 2** (the owner's own export, leak audit), **Phase 3** (pilot hand-off, recipe file) and **Phase 4** (hardening) are not started.
+- **Phase 2** (the owner's own export, leak audit) is done on `claude/rebatehq-launch-ready-wqkljm`: a file is checked in the tab after the sample is taken out, definite losses are kept apart from findings worth reviewing, and every amount opens its invoice lines. Checked on a preview with a 1,143-line export: the freight leak's evidence rows summed exactly to its total.
+- **Phase 3** (recipe file) is done on the same branch: after a check the owner can save a column recipe file (header names and column choices only, no row values or file name) and load it in the signed-in app's Import Studio. The Playground never loads one. The pilot hand-off is the existing Request a pilot link.
+- **Phase 4** (hardening), first pass on the same branch: a load that fails after the sample was taken out now says that the file was not loaded and that a reload brings the sample back; the tour can shrink to one line so it stops covering wide tables; the tryUi gate records console errors. Firefox reports a CSP-blocked `eval` from the DuckDB-Wasm worker (blocked, harmless, not ours to change) and a WebAssembly `try` deprecation warning. Chromium reports none.
 - **Not tested here:**
   - Safari, phones and low-memory devices.
   - Timings on other hardware.
