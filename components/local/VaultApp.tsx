@@ -68,11 +68,12 @@ export const SECTION_LABEL: Record<Section, MessageKey> = { Home: "shell.section
 const SECTION_DESC: Record<Section, MessageKey> = { Home: "shell.desc.home", Inbox: "inbox.desc", "Data Hub": "shell.desc.dataHub", Margin: "shell.desc.margin", Pricing: "shell.desc.pricing", Quotes: "shell.desc.quotes", "Rebates & Contracts": "rebate.description", Vendors: "vendor.description", Reports: "shell.desc.reports", Settings: "shell.desc.settings" };
 /** Pages whose own description says more than the section's (UI audit S01, S06 and S08, 4 Dec 2026). */
 const PAGE_DESC: Record<string, MessageKey> = {
-  "settings-general": "pagedesc.settingsGeneral", "settings-currency": "pagedesc.settingsGeneral", "settings-branding": "pagedesc.settingsGeneral", "settings-glossary": "pagedesc.settingsGeneral",
+  "settings-general": "pagedesc.settingsGeneral", "settings-currency": "pagedesc.settingsGeneral", "settings-branding": "pagedesc.settingsGeneral", "settings-glossary": "glossary.intro",
   "settings-passphrase": "pagedesc.settingsSecurity", "settings-backup": "pagedesc.settingsSecurity", "settings-storage": "pagedesc.settingsSecurity", "settings-offline": "pagedesc.settingsSecurity",
   "settings-team": "pagedesc.settingsTeam", "settings-handoff": "pagedesc.settingsTeam", "settings-grid": "pagedesc.settingsTeam",
   "reports-review": "pagedesc.reportsReview", "reports-leak": "pagedesc.reportsLeak", "reports-roi": "pagedesc.reportsRoi", "reports-scorecard": "pagedesc.reportsScorecard",
   "inbox-for-you": "pagedesc.inboxForYou", "inbox-team": "pagedesc.inboxTeam", "inbox-sharing": "pagedesc.inboxSharing",
+  "margin-health": "monitor.homeHealthHelp", "margin-bridge": "ops.bridgeIntro", "vendors-dead": "dead.intro",
   "reports-audit": "pagedesc.reportsAudit", "reports-benchmarks": "pagedesc.reportsBench", "pricing-simulator": "pagedesc.pricingSimulator",
 };
 const SECTION_ICON: Record<Section, IconName> = { Home: "home", Inbox: "message", "Data Hub": "database", Margin: "chart", Pricing: "tag", Quotes: "quote", "Rebates & Contracts": "coins", Vendors: "inbox", Reports: "report", Settings: "settings" };
@@ -176,6 +177,8 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
   const pages = pagesOf(shown), page = pageOfHash(hash, pages.filter(p => p.hash)) ?? "", pageInfo = pages.length > 1 ? pages.find(p => p.hash === page) : undefined;
   const sideItems: SideNavItem[] = navItems.map(item => ({ href: `#${SECTION_HASH[item]}`, label: t(SECTION_LABEL[item]), icon: SECTION_ICON[item], current: shown === item, badge: item === "Inbox" && inboxUnread > 0 ? { count: inboxUnread, label: t("inbox.unreadLabel", { count: inboxUnread }) } : undefined,
     children: pagesOf(item).map(p => ({ href: p.href, label: p.label, testId: p.testId, note: p.note, group: p.group, current: shown === item && !!p.hash && p.hash === page })) }));
+  // Overnight sweep: a status line such as "Audit chain verified" belongs to the page it came from, so it clears when another page opens.
+  const shownPage = useRef(""); useEffect(() => { const key = `${shown}|${page}`; if (unlocked && shownPage.current && shownPage.current !== key) setMessage(""); shownPage.current = key; }, [shown, page, unlocked]);
   // UI audit S11 (30 Nov 2026): the browser tab and history name the page, not just the product.
   const pageTitle = !unlocked ? "" : pageInfo ? pageInfo.label : t(SECTION_LABEL[shown]);
   useEffect(() => { document.title = pageTitle ? `${pageTitle} · ${t("app.name")}` : t("app.name"); }, [pageTitle]);

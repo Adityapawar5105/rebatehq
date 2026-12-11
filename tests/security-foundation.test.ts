@@ -39,6 +39,7 @@ test("retired business APIs hold no database code; rep-accessible APIs still gua
 
 test("CSV exports neutralize spreadsheet formula prefixes",()=>{
   for(const payload of ["=1+1","+CMD()","-2+3","@SUM(A1)","\tformula","\rformula","   =1+1"])assert.equal(csvSafeCell(payload).startsWith("'"),true,payload);
+  for(const n of ["-12.50","-7"])assert.equal(csvSafeCell(n),n);
   assert.match(csvDocument(["cell"],[["=1+1"]]),/"'=1\+1"/);
 });
 

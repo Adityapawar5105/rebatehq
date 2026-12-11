@@ -11,7 +11,7 @@ import { minorUnits } from "@/lib/spike/exact";
 import { basisPointsDecimal } from "@/lib/margin/decimal";
 import { fmt, msg, say, t, type MessageKey } from "@/lib/i18n";
 import { Button, Card, EmptyState, Field, Grid, Notice, Skeleton, StatTile } from "@/components/ui/ui";
-import { DataGrid } from "@/components/ui/DataGrid";
+import { DataGrid, showValue } from "@/components/ui/DataGrid";
 import styles from "./vault.module.css";
 
 const RULE: Record<Rule, MessageKey> = { leak: "agents.rule.leak", below_floor: "agents.rule.belowFloor", contract_expiry: "agents.rule.expiry", cost_rise: "agents.rule.costRise", customer_health: "agents.rule.health", index_trigger: "agents.rule.index" };
@@ -70,7 +70,7 @@ export function AgentsInbox({ client, version, canPrice, busy, operation }: { cl
           remote={{ query, onQuery: q => { setQuery(q); void operation(() => load(q)); }, meta: page.grid, fetch: g => client.call("agentRows", { offset: 0, grid: g }).then(v => v.grid) }} columns={[
           { id: "rule", name: t("agents.rule"), value: r => r.rule, label: v => RULE[v as Rule] ? t(RULE[v as Rule]) : v, cell: r => t(RULE[r.rule]) },
           { id: "subject", name: t("agents.subject"), value: r => r.subject, cell: r => <span className={styles.wrap}><strong translate="no">{r.subject}</strong><br/><span className={styles.small}>{what(r)}</span></span> },
-          { id: "amount", name: t("agents.amount"), type: "money", num: true, value: r => r.amount },
+          { id: "amount", name: t("agents.amount"), type: "money", num: true, value: r => r.amount, cell: r => r.amount === null ? <span title={t("agents.noAmount")} aria-label={t("agents.noAmount")}>—</span> : showValue("money", r.amount) },
           { id: "first_seen", name: t("agents.firstSeen"), type: "date", value: r => r.first_seen, cell: r => fmt.dateTime(r.first_seen) },
           { id: "last_seen", name: t("agents.lastSeen"), type: "date", value: r => r.last_seen, cell: r => fmt.dateTime(r.last_seen) },
           { id: "status", name: t("agents.statusCol"), value: r => r.status, label: v => STATUS[v] ? t(STATUS[v]) : v, cell: r => <span className={styles.pill} data-status={r.status}>{t(STATUS[r.status])}</span> },
