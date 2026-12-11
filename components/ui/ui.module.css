@@ -174,7 +174,7 @@
 .chart{display:block;width:100%;max-width:720px;height:auto;margin:var(--space-3) 0 var(--space-4);overflow:visible}
 .chart .gridLine{stroke:var(--border-subtle);stroke-dasharray:3 4}
 .chart .axis{stroke:var(--border-strong)}
-.chart .tick{fill:var(--text-muted);font-size:11px}
+.chart .tick{fill:var(--text-muted);font-size:var(--fs-xs)}
 .chart .area{fill:var(--accent-surface)}
 .chart .line{fill:none;stroke:var(--accent);stroke-width:2.5;stroke-linejoin:round}
 .chart .peak{fill:var(--surface);stroke:var(--accent);stroke-width:2.5}
