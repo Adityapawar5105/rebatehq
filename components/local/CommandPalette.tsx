@@ -87,8 +87,8 @@ export function CommandPalette({ client, caps, tier, sections, go, commands, sto
     if (home) list.push({ id: "cmd:glossary", group: "command", label: t("palette.glossary"), run: () => { go(home); close(); setTimeout(() => { const g = document.getElementById("glossary") as HTMLDetailsElement | null; if (g) { g.open = true; g.scrollIntoView(); g.querySelector("summary")?.focus(); } }, 50); } });
     if (commands.save) list.push({ id: "cmd:save", group: "command", label: t("shell.retrySave"), run: () => { commands.save!(); close(); } });
     if (commands.lock) list.push({ id: "cmd:lock", group: "command", label: t("shell.lock"), run: () => { commands.lock!(); close(); } });
-    for (const l of LOCALES) list.push({ id: "lang:" + l, group: "command", label: t("palette.language", { language: LOCALE_NAMES[l as Locale] }), run: () => { setLocale(l); close(); } });
-    for (const th of THEMES) list.push({ id: "theme:" + th, group: "command", label: t("palette.theme", { theme: t(THEME_KEY[th as Theme]) }), run: () => { applyTheme(th); close(); } });
+    for (const l of LOCALES) list.push({ id: "lang:" + l, group: "command", label: t("palette.language", { language: LOCALE_NAMES[l as Locale] }), run: () => { setLocale(l, !demo); close(); } });
+    for (const th of THEMES) list.push({ id: "theme:" + th, group: "command", label: t("palette.theme", { theme: t(THEME_KEY[th as Theme]) }), run: () => { applyTheme(th, !demo); close(); } });
     const lookup = (h: SearchHit): Item => ({ id: `${h.kind}:${h.id}`, group: h.kind, label: h.id, detail: [h.label, h.detail, h.note ? t("notes.paletteNote", { text: h.note }) : ""].filter(Boolean).join(" · "), run: () => {
       if (caps.includes("cost") && sections.includes("Margin")) { go("Margin"); close(); window.dispatchEvent(new CustomEvent(MARGIN_FILTER_EVENT, { detail: { dim: h.kind, value: h.id } })); }
       // A Sales Rep (quotes, no cost) goes to Price Check with the SKU or customer filled in.

@@ -31,3 +31,12 @@ export function readInviteRoles(store: Store, tenantId: string): Record<string, 
 export function rememberInviteRole(store: Store, tenantId: string, email: string, role: InviteRole) {
   try { store.setItem(key(tenantId), JSON.stringify({ ...readInviteRoles(store, tenantId), [email.trim().toLowerCase()]: role })); } catch { /* a suggestion only */ }
 }
+
+/** Signing out forgets every remembered suggestion on this browser, since they hold colleagues' email addresses. */
+export function forgetInviteRoles(store: Pick<Storage, "length" | "key" | "removeItem">) {
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < store.length; i++) { const k = store.key(i); if (k?.startsWith("rebatehq.inviteRoles.")) keys.push(k); }
+    for (const k of keys) store.removeItem(k);
+  } catch { /* storage blocked: nothing was kept */ }
+}

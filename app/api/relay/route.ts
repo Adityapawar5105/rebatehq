@@ -1,6 +1,6 @@
 import {getAppContext,databaseContext} from '@/lib/context';
 import {withDatabase} from '@/lib/db';
-import {readJsonLimited} from '@/lib/request';
+import {readJsonLimited,crossSiteFetch} from '@/lib/request';
 import {errorResponse,HttpError} from '@/lib/authz';
 import {relayDirectory,relayPage,relayPackPage,relayPost,type RelayActor} from '@/lib/relay/store';
 import {RelayError,PostSchema} from '@/lib/relay/protocol';
@@ -34,6 +34,8 @@ export async function GET(request:Request){try{
  if(!/^(0|[1-9][0-9]{0,8})$/.test(after)||!/^(0|[1-9][0-9]{0,5})$/.test(epochAfter)||BigInt(epochAfter)>BigInt(100000)||(mode==='packs')!==u.searchParams.has('pack')||(mode==='token'&&[...u.searchParams.keys()].some(k=>k!=='device'&&k!=='mode')))throw new HttpError(400,msg("api.relay.invalidSharingCursor"));
  // Team sharing S3: Storage checks the person's own token against the relay_storage_allowed rule; the token is short-lived,
  // goes only to this person's worker and is never stored.
+ // The session token goes only to this site's own worker fetch, never to a cross-site request (overnight sweep, 12 Dec 2026).
+ if(mode==='token'&&crossSiteFetch(request.headers))throw new HttpError(403,msg("api.relay.invalidSharingRequest"));
  if(mode==='token'){const {data}=await (await createSupabaseServerClient()).auth.getSession();const s=data.session;
   if(!s||s.user.id!==ctx.userId)throw new HttpError(401,msg("api.relay.signInToYour2"));
   return json({url:process.env.NEXT_PUBLIC_SUPABASE_URL,apikey:process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,token:s.access_token,expiresAt:new Date((s.expires_at??0)*1000).toISOString()});}

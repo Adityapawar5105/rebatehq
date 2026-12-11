@@ -45,9 +45,20 @@ const b64 = (v: Uint8Array) => btoa(String.fromCharCode(...v));
 const unb64 = (v: string) => Uint8Array.from(atob(v), c => c.charCodeAt(0));
 function iv(prefix: Uint8Array, index: number) { const out = new Uint8Array(12); out.set(prefix); new DataView(out.buffer).setUint32(8, index); return out; }
 function aad(header: Uint8Array, index: number) { const out = new Uint8Array(header.length + 4); out.set(header); new DataView(out.buffer).setUint32(header.length, index); return out; }
-async function pipe(bytes: Uint8Array, stream: CompressionStream | DecompressionStream) {
+async function pipe(bytes: Uint8Array, stream: CompressionStream) {
   const out = new Response(new Blob([buffer(bytes)]).stream().pipeThrough(stream));
   return new Uint8Array(await out.arrayBuffer());
+}
+/** Inflate with a ceiling, so a small file that expands to gigabytes stops early instead of filling memory. */
+async function inflateCapped(bytes: Uint8Array, limit: number) {
+  const reader = new Blob([buffer(bytes)]).stream().pipeThrough(new DecompressionStream("gzip")).getReader(), parts: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read(); if (done) break;
+    total += value.length; if (total > limit) { await reader.cancel(); throw new Error("size"); }
+    parts.push(value);
+  }
+  const out = new Uint8Array(total); let at = 0; for (const p of parts) { out.set(p, at); at += p.length; p.fill(0); } return out;
 }
 
 /** Encrypt a payload (already scanned pack by pack) into a hand-off file. */
@@ -92,8 +103,7 @@ export async function openHandoff(file: Blob, code: string, tenant: string): Pro
   } catch { plain.fill(0); throw new VaultError("SHARE", msg("share.err.wrongCode")); }
   let payload: Payload;
   try {
-    const json = await pipe(plain, new DecompressionStream("gzip"));
-    if (json.length > 4 * HANDOFF_MAX_BYTES) throw new Error("size");
+    const json = await inflateCapped(plain, 4 * HANDOFF_MAX_BYTES);
     payload = PayloadSchema.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(json)));
   } catch { throw new VaultError("SHARE", msg("share.err.damaged")); } finally { plain.fill(0); }
   if (payload.tenant !== tenant) throw new VaultError("SHARE", msg("share.err.otherWorkspace"));
