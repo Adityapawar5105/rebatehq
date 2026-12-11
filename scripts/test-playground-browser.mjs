@@ -107,7 +107,7 @@ try {
     "2026-10-20,300,1,C100,ITEM-8,1,100.00,130.00,0", "2026-10-21,301,1,C101,ITEM-9,5,50.00,62.50,0", "2026-11-02,302,1,C102,ITEM-7,1,100.00,60.00,40.00"].join("\n");
   await page.goto(origin + "/#data-hub-import");
   assert.match(await page.getByTestId("own-privacy").innerText(), /Your file is read by this browser tab\. RebateHQ's servers never receive it\./);
-  await page.getByTestId("own-pick").locator("input[type=file]").setInputFiles({ name: "invoice-lines.csv", mimeType: "text/csv", buffer: Buffer.from(ownCsv) });
+  await page.getByTestId("own-pick").setInputFiles({ name: "invoice-lines.csv", mimeType: "text/csv", buffer: Buffer.from(ownCsv) });
   await page.getByTestId("own-results").waitFor({ timeout: 120_000 });
   assert.match(await page.getByTestId("own-scope").innerText(), /Checked 10 invoice lines dated .*2026 to .*2026\./);
   const definite = await page.getByTestId("own-definite-list").innerText();
