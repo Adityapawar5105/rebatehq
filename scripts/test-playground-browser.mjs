@@ -63,6 +63,12 @@ try {
   assert.match(await bar.innerText(), /Closing this tab clears everything/);
   assert.equal(await bar.getByTestId("demo-pilot").getAttribute("href"), "https://app.rebatehq.app/walkthrough#pilot-request");
   assert.equal(await page.getByTestId("demo-tour").locator("li").count(), 5);
+  // The tour shrinks to one line so it stops covering wide tables, and grows back on the same step.
+  await page.getByTestId("demo-tour-shrink").click();
+  assert.equal(await page.getByTestId("demo-tour").locator("li").count(), 0, "the shrunk tour still lists its steps");
+  assert.match(await page.getByTestId("demo-tour").innerText(), /Step 1 of 5/);
+  await page.getByTestId("demo-tour-expand").click();
+  assert.equal(await page.getByTestId("demo-tour").locator("li").count(), 5);
   assert.equal(await page.getByRole("button", { name: "Lock vault" }).count(), 0, "a lock button in the Playground");
   assert.equal(await page.getByRole("button", { name: "Sign out" }).count(), 0, "a sign-out button in the Playground");
   assert.equal(await page.getByTestId("licence-status").count(), 0);

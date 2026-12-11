@@ -3908,6 +3908,8 @@ export const es: Catalog = {
   "demo.plan.scale": "Solo Scale ({scale} al mes)",
   "demo.tour.heading": "Cinco cosas que mirar",
   "demo.tour.hide": "Ocultar el recorrido",
+  "demo.tour.shrink": "Minimizar",
+  "demo.tour.expand": "Mostrar el recorrido",
   "demo.tour.count": "Paso {step} de {total}",
   "demo.tour.back": "Atrás",
   "demo.tour.next": "Siguiente",

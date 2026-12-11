@@ -53,7 +53,7 @@ const STEPS: Step[] = [
   { href: "#pricing-simulator", target: '[data-testid="sim"]', title: "demo.tour.sim.title", body: "demo.tour.sim.body", plan: "scale" },
 ];
 // The tour's place lives in memory only, like everything in the Playground: a reload or a closed tab starts it again.
-const tour = { step: 0, open: true };
+const tour = { step: 0, open: true, small: false };
 /** Open the step's page, wait for its target to mount (up to five seconds), bring it to the middle of the screen and
  *  outline it until the next step. */
 function show(step: Step, navigate = true) {
@@ -72,7 +72,7 @@ function show(step: Step, navigate = true) {
 /** Five steps through the sample, each naming the plan it needs: a small panel that stays in the corner on every page,
  *  with Back and Next. The numbered list stays, so any step can be opened directly. Hidden for this tab once closed. */
 export function DemoTour() {
-  const [step, setStep] = useState(tour.step), [open, setOpen] = useState(tour.open);
+  const [step, setStep] = useState(tour.step), [open, setOpen] = useState(tour.open), [small, setSmall] = useState(tour.small);
   // 11 Dec preview check: step 1 was never outlined because nothing ran until Next. On mount, outline the current step's
   // target when its page is already open; the html flag gives the page room to scroll above the panel.
   useEffect(() => {
@@ -85,10 +85,21 @@ export function DemoTour() {
   const go = (i: number) => { tour.step = i; setStep(i); show(STEPS[i]); };
   const hide = () => { tour.open = false; setOpen(false); document.querySelectorAll("[data-tour-target]").forEach(el => el.removeAttribute("data-tour-target")); };
   const s = STEPS[step], last = step === STEPS.length - 1;
+  // 11 Dec preview check: the open panel covered the right-hand columns of wide tables (a leak's amount column), so it
+  // can shrink to one line and grow back, in memory like the rest of the tour.
+  const shrink = (value: boolean) => { tour.small = value; setSmall(value); };
+  if (small) return <aside className={`${styles.tourPanel} ${styles.tourSmall}`} aria-labelledby="demo-tour-heading" data-testid="demo-tour" data-small="">
+    <h2 id="demo-tour-heading">{t("demo.tour.heading")}</h2>
+    <span className={styles.tourCount}>{t("demo.tour.count", { step: step + 1, total: STEPS.length })}</span>
+    <Button size="sm" variant="ghost" data-testid="demo-tour-expand" onClick={() => shrink(false)}>{t("demo.tour.expand")}</Button>
+  </aside>;
   return <aside className={styles.tourPanel} aria-labelledby="demo-tour-heading" data-testid="demo-tour">
     <div className={styles.tourHead}>
       <h2 id="demo-tour-heading">{t("demo.tour.heading")}</h2>
-      <Button size="sm" variant="ghost" onClick={hide}>{t("demo.tour.hide")}</Button>
+      <span className={styles.tourActions}>
+        <Button size="sm" variant="ghost" data-testid="demo-tour-shrink" onClick={() => shrink(true)}>{t("demo.tour.shrink")}</Button>
+        <Button size="sm" variant="ghost" onClick={hide}>{t("demo.tour.hide")}</Button>
+      </span>
     </div>
     <p className={styles.tourCount} aria-live="polite">{t("demo.tour.count", { step: step + 1, total: STEPS.length })}</p>
     <h3 className={styles.tourTitle}>{t(s.title)} <PlanBadge plan={s.plan}/></h3>

@@ -3985,6 +3985,8 @@ export const en = {
   "demo.plan.scale": "Scale only ({scale} a month)",
   "demo.tour.heading": "Five things to look at",
   "demo.tour.hide": "Hide the tour",
+  "demo.tour.shrink": "Minimize",
+  "demo.tour.expand": "Show the tour",
   "demo.tour.count": "Step {step} of {total}",
   "demo.tour.back": "Back",
   "demo.tour.next": "Next",
