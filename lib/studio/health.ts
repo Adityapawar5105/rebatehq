@@ -4,7 +4,12 @@ import type { Engine } from "../vault/engine";
 import { msg } from "../i18n/core";
 export type HealthComponent = { key: string; label: string; score: number | null; detail: string; step: string };
 export type Health = { score: number | null; formula: string; components: HealthComponent[]; linesBelowCost: string; openFixLater: string };
-const pct = (num: bigint, den: bigint) => den === BigInt(0) ? null : Math.round(Number(num * BigInt(1000) / den) / 10);
+// 100 means nothing is left to fix, so a part short of the whole never rounds up to it.
+const pct = (num: bigint, den: bigint) => {
+  if (den === BigInt(0)) return null;
+  const r = Math.round(Number(num * BigInt(1000) / den) / 10);
+  return r === 100 && num < den ? 99 : r;
+};
 export async function health(engine: Engine): Promise<Health> {
   const f = (await engine.conn.query(`WITH u AS (SELECT product_id, list_cents::DOUBLE / quantity::DOUBLE AS unit FROM sales_lines WHERE quantity > 0),
 m AS (SELECT product_id, median(unit) AS med FROM u GROUP BY product_id HAVING count(*) >= 5)
