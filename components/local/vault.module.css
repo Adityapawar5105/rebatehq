@@ -125,10 +125,15 @@
 .tourBody{margin:0;color:var(--text-muted);font-size:var(--fs-sm);line-height:1.5}
 .tourNav{display:flex;justify-content:space-between;gap:var(--space-2)}
 .tourSteps{display:flex;gap:var(--space-1);margin:0;padding:0;list-style:none}
-.tourSteps a{display:grid;place-items:center;width:28px;height:28px;border:1px solid var(--border);border-radius:var(--radius-pill);color:var(--text);font-size:var(--fs-xs);text-decoration:none}
+.tourSteps a{position:relative;box-sizing:border-box;flex:none;display:grid;place-items:center;width:28px;height:28px;padding:0;line-height:1;border:1px solid var(--border);border-radius:var(--radius-pill);color:var(--text);font-size:var(--fs-xs);text-decoration:none}
 .tourSteps li[data-current] a{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .tourStepName{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 :global([data-tour-target]){outline:3px solid var(--accent);outline-offset:4px;border-radius:var(--radius-md);animation:tourPulse 1.6s ease-out 2}
+:global([data-tour-target]){scroll-margin-top:96px}
+/* A table row can't carry an outline in every browser, so the row's cells take the accent tint instead. */
+:global(tr[data-tour-target]){outline:none;animation:none}
+:global(tr[data-tour-target]>td){background:var(--accent-surface);box-shadow:inset 0 2px 0 var(--accent),inset 0 -2px 0 var(--accent)}
+:global(html[data-tour-open] #local-content){padding-bottom:calc(var(--space-6) * 6)}
 @keyframes tourPulse{0%{outline-offset:12px}100%{outline-offset:4px}}
 @media (max-width:640px){.tourPanel{right:var(--space-2);left:var(--space-2);bottom:var(--space-2);width:auto;padding:var(--space-3)}.tourBody{display:none}}
 @media (prefers-reduced-motion:reduce){:global([data-tour-target]){animation:none}}

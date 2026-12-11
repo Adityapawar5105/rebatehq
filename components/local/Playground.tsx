@@ -2,7 +2,7 @@
 // The open Playground's own pieces (blueprint section 22, item 44): the bar every screen shows, the plan badge on
 // Professional and Scale pages, and the five-step tour on Home. Nothing here is stored: the tour's state lives in memory,
 // so closing the tab forgets it with everything else.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { fmt, t } from "@/lib/i18n";
 import { LIST_PRICE_MONTHLY_USD } from "@/lib/plans";
 import { Badge, Button, ButtonLink } from "@/components/ui/ui";
@@ -53,13 +53,14 @@ const STEPS: Step[] = [
 const tour = { step: 0, open: true };
 /** Open the step's page, wait for its target to mount (up to five seconds), bring it to the middle of the screen and
  *  outline it until the next step. */
-function show(step: Step) {
-  if (location.hash !== step.href) location.hash = step.href;
+function show(step: Step, navigate = true) {
+  if (navigate && location.hash !== step.href) location.hash = step.href;
   document.querySelectorAll("[data-tour-target]").forEach(el => el.removeAttribute("data-tour-target"));
   let tries = 50;
   const find = () => {
     const el = document.querySelector<HTMLElement>(step.target);
-    if (el) { el.setAttribute("data-tour-target", ""); el.scrollIntoView({ block: "center", behavior: "smooth" }); }
+    // "start" (with the target's scroll margin) keeps it in the top half, clear of the panel in the bottom corner.
+    if (el) { el.setAttribute("data-tour-target", ""); el.scrollIntoView({ block: "start", behavior: "smooth" }); }
     else if (tries-- > 0) setTimeout(find, 100);
   };
   find();
@@ -69,6 +70,14 @@ function show(step: Step) {
  *  with Back and Next. The numbered list stays, so any step can be opened directly. Hidden for this tab once closed. */
 export function DemoTour() {
   const [step, setStep] = useState(tour.step), [open, setOpen] = useState(tour.open);
+  // 11 Dec preview check: step 1 was never outlined because nothing ran until Next. On mount, outline the current step's
+  // target when its page is already open; the html flag gives the page room to scroll above the panel.
+  useEffect(() => {
+    if (!open) return;
+    document.documentElement.setAttribute("data-tour-open", "");
+    if (location.hash === STEPS[tour.step].href || (!location.hash && tour.step === 0)) show(STEPS[tour.step], false);
+    return () => document.documentElement.removeAttribute("data-tour-open");
+  }, [open]);
   if (!open) return null;
   const go = (i: number) => { tour.step = i; setStep(i); show(STEPS[i]); };
   const hide = () => { tour.open = false; setOpen(false); document.querySelectorAll("[data-tour-target]").forEach(el => el.removeAttribute("data-tour-target")); };
