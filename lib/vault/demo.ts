@@ -50,7 +50,7 @@ export const DEMO_BLOCKED: ReadonlySet<Action> = new Set<Action>([
   // Sharing, the relay and the hand-off file.
   "shareExport", "shareImportPreview", "shareImport", "shareGridSave", "shareGridDiscard", "sharePublish",
   "relayView", "relayRegister", "relayJoin", "relayRotate", "relaySync", "relayShare", "relayRequest", "relayDecide",
-  "relayComment", "relayRetry", "relayDiscard", "relayThreadOpen", "relayThreadReply", "relayThreadStatus",
+  "relayComment", "relayRetry", "relayDiscard", "relayThreadOpen", "relayThreadReply", "relayThreadStatus", "relayThreadTask", "relayProfile",
   "quoteShare", "quoteRelaySync",
   // Anonymous benchmarks (they send bands to the server).
   "benchPreview", "benchMapSave", "benchShared", "benchFiguresSave", "benchWithdrawn",

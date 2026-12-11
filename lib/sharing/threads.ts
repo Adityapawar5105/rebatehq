@@ -34,6 +34,10 @@ export const TARGET_TYPES = Object.keys(TARGET_PACK) as TargetType[];
 /** Every thread event uses this outer kind (the 7A relay allows three); the real target is inside the sealed body. */
 export const THREAD_OBJECT_KIND: RelayEvent["objectKind"] = "price_change";
 export const THREAD_TEXT_MAX = 2000;
+/** Team chat (11 Dec 2026): a profile photo is a small JPEG, PNG or WebP data URL (the app resizes it to 96 by 96 pixels),
+ *  so it fits one sealed thread body (8,000 bytes before encryption). */
+export const PHOTO_MAX = 7000;
+export const PhotoSchema = z.string().max(PHOTO_MAX).regex(/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/);
 
 const uuid = z.string().uuid().transform(s => s.toLowerCase());
 const day = z.string().regex(/^\d{4}-\d\d-\d\d$/).refine(s => Number.isFinite(Date.parse(s + "T00:00:00Z")) && new Date(s + "T00:00:00Z").toISOString().slice(0, 10) === s);
@@ -47,6 +51,9 @@ export const ThreadBodySchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("reply"), text }).strict(),
   z.object({ kind: z.literal("status"), resolved: z.boolean() }).strict(),
   z.object({ kind: z.literal("task"), task: TaskSchema }).strict(),
+  // Team chat (11 Dec 2026): a member's profile photo (or null to remove it), sent in the team conversation so every
+  // member sees it. It opens no thread; the newest one from each person wins.
+  z.object({ kind: z.literal("profile"), photo: PhotoSchema.nullable() }).strict(),
 ]);
 export type ThreadBody = z.infer<typeof ThreadBodySchema>;
 /** How a device holds a thread event's sealed body: read, not openable here (no key for that pack), or authentic but bad. */
@@ -71,8 +78,9 @@ const deviceHolds = (epoch: Epoch, pack: string, deviceId: string) => epoch.v ==
 
 /** Fold every thread event in log order. An event that breaks a rule is listed in `rejected` and changes nothing, so one
  *  member can never poison the log; events this device cannot open are skipped (their threads are not shown here). */
-export function foldThreads(entries: Entry[], epochs: Epoch[], base: { threads: Thread[]; hidden: string[]; threadRejected: string[] } | null = null) {
+export function foldThreads(entries: Entry[], epochs: Epoch[], base: { threads: Thread[]; hidden: string[]; threadRejected: string[]; profiles?: Record<string, string | null> } | null = null) {
   const threads = new Map<string, Thread>((base?.threads ?? []).map(t => [t.id, structuredClone(t)])), rejected: string[] = [...(base?.threadRejected ?? [])], hidden = new Set<string>(base?.hidden ?? []);
+  const profiles: Record<string, string | null> = { ...(base?.profiles ?? {}) };
   for (const { event: e, content: c, sealed } of entries) {
     if (!c || c.kind !== "thread") continue;
     const epoch = epochs.find(p => p.id === e.epochId), pack = c.pack as ThreadPack;
@@ -83,6 +91,12 @@ export function foldThreads(entries: Entry[], epochs: Epoch[], base: { threads: 
     if (!sealed || sealed.state === "nokey") { hidden.add(e.objectId); continue; }
     if (sealed.state === "bad") { bad(); continue; }
     const b = sealed.body, t = threads.get(e.objectId);
+    if (b.kind === "profile") {
+      // Only in the team conversation, and never on a thread's id: a photo is about its sender and nothing else.
+      if (pack !== TEAM_PACK || t || e.mentions.length) { bad(); continue; }
+      profiles[e.senderUser] = b.photo;
+      continue;
+    }
     if (b.kind === "open") {
       if (t || hidden.has(e.objectId) || TARGET_PACK[b.target.type] !== pack || (b.task?.assignee && !allowed.has(b.task.assignee))) { bad(); continue; }
       threads.set(e.objectId, { id: e.objectId, pack, target: b.target, author: e.senderUser, createdAt: e.createdAt, updatedAt: e.createdAt, sequence: e.sequence, resolved: false, task: b.task,
@@ -100,7 +114,7 @@ export function foldThreads(entries: Entry[], epochs: Epoch[], base: { threads: 
     t.events.push({ id: e.id, author: e.senderUser, at: e.createdAt, sequence: e.sequence, kind: b.kind === "reply" ? "reply" : b.kind === "status" ? (b.resolved ? "resolved" : "reopened") : "task" });
     t.updatedAt = e.createdAt; t.sequence = e.sequence;
   }
-  return { threads: [...threads.values()].sort((a, b) => BigInt(a.sequence) > BigInt(b.sequence) ? -1 : 1), rejected, hidden: [...hidden] };
+  return { threads: [...threads.values()].sort((a, b) => BigInt(a.sequence) > BigInt(b.sequence) ? -1 : 1), rejected, hidden: [...hidden], profiles };
 }
 
 export type InboxItem = { thread: string; kind: "mention" | "task" | "reply"; sequence: string; at: string; from: string; text: string; target: Target; pack: ThreadPack };

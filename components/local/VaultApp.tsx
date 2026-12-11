@@ -8,7 +8,7 @@ import { acquireVaultClient, releaseVaultClient } from "@/lib/vault/shared-clien
 import { AppLink } from "@/components/ui/AppLink";
 import type { Scope, StorageStatus, Tier, VaultStatus } from "@/lib/vault/protocol";
 import { fmt, msg, say, t, useLocale, setWorkspaceCurrency, type MessageKey } from "@/lib/i18n";
-import { Preferences } from "@/components/Preferences";
+import { AccentPicker, Preferences } from "@/components/Preferences";
 import { AccountMenu, type AccountMenuLink } from "./AccountMenu";
 import { OnboardingSteps, RecoveryCheck } from "./Onboarding";
 import { Icon, type IconName } from "@/components/ui/Icon";
@@ -158,8 +158,9 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
   // Team sharing S5b: who may discuss shared data (Discuss buttons): sharing on (or the lab), the collaborate capability,
   // Professional or Scale. Before this device joins, the dialog says how to join.
   const discussAs = (relayEnabled || lab) && caps.includes("collaborate") && status?.licence?.tier !== "starter" && !!status?.licence?.tier ? scope.userId : null;
-  // Inbox (8 Dec 2026): the section is there only where Discuss works; elsewhere #inbox falls back to Home.
-  const visible = (access?.sections ?? [...sections]).filter(s => s !== "Inbox" || !!discussAs), shown: Section = visible.includes(section) ? section : "Home";
+  // Inbox (8 Dec 2026): the section is there only where Discuss works; elsewhere #inbox falls back to Home. The open
+  // Playground shows its Team page with a sample team (team chat, 11 Dec 2026); nothing there reaches the relay.
+  const visible = (access?.sections ?? [...sections]).filter(s => s !== "Inbox" || !!discussAs || demo), shown: Section = visible.includes(section) ? section : "Home";
   const inboxUnread = useInboxUnread(client.current, unlocked && !!discussAs);
   const primary = unlocked ? primarySection(caps) : null;
   const navItems = sections.filter(item => !unlocked || visible.includes(item)).sort((a, b) => (a === "Home" ? -2 : a === primary ? -1 : 0) - (b === "Home" ? -2 : b === primary ? -1 : 0));
@@ -315,7 +316,7 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
           {shown === "Home" && client.current && discussAs && <InboxHomeCard client={client.current}/>}
           {/* Inbox (8 Dec 2026): For you, the team conversation, and sharing (device keys, approvals, shared references). */}
           {shown === "Inbox" && client.current && page === "inbox-for-you" && <Card headingId="inbox-for-you-heading" title={t("thread.inbox")} actions={<InboxSyncButton client={client.current}/>}><ThreadsInbox client={client.current} userId={scope.userId} heading={false}/></Card>}
-          {shown === "Inbox" && client.current && page === "inbox-team" && <Card headingId="inbox-team-heading" title={t("inbox.teamTitle")} actions={<InboxSyncButton client={client.current}/>}><TeamConversation client={client.current} userId={scope.userId}/></Card>}
+          {shown === "Inbox" && client.current && page === "inbox-team" && <Card headingId="inbox-team-heading" title={t("inbox.teamTitle")} actions={demo ? undefined : <InboxSyncButton client={client.current}/>}><TeamConversation client={client.current} userId={scope.userId} demo={demo}/></Card>}
           {shown === "Inbox" && client.current && page === "inbox-sharing" && <RelayPanel client={client.current} userId={scope.userId} tenantId={scope.tenantId} relayEnabled={relayEnabled} onChange={async()=>setStatus(await client.current!.call('status',{}))}/>}
           {/* D1 (23 Nov 2026): Data Hub's sections are split over four sub-pages picked in the sidebar. */}
           {client.current && SHARED_SECTIONS[shown] && <SharedBanner client={client.current} packs={SHARED_SECTIONS[shown]!} version={`${status.lines}|${status.generation}`}/>}
@@ -345,7 +346,7 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
           {shown === "Reports" && page === "reports-benchmarks" && caps.includes("cost") && status.licence?.tier !== "starter" && client.current && <BenchmarksView client={client.current} version={`${status.lines}|${status.generation}`} busy={busy} operation={operation} pendingKey={`rebatehq.bench.withdrawPending:${scope.tenantId}:${scope.userId}`}/>}
           {shown === "Reports" && page === "reports-audit" && caps.includes("audit") && <Card headingId="audit-heading" title={t("shell.audit.heading")} description={t("shell.audit.body", { entries: Number(status.auditEntries), version: status.schemaVersion })}><Button variant="primary" icon="shield" disabled={busy} onClick={() => void operation(async () => { const result = await client.current!.call("verify", {}); if (!result.valid) throw new Error(msg("shell.audit.failed")); setMessage(msg("shell.audit.verified", { entries: Number(result.entries) })); })}>{t("shell.audit.button")}</Button> <AuditPackButton client={client.current!} busy={busy} operation={operation} setMessage={setMessage}/><p className={styles.muted}>{t("shell.audit.note")}</p><p className={styles.muted}>{t("auditpack.help")}</p></Card>}
           {/* D2 (23 Nov 2026): Settings is three sub-pages (general, security and storage, team); account pages follow in the sidebar. */}
-          {shown === "Settings" && page === "settings-general" && <Card headingId="prefs-heading" title={t("shell.prefs.heading")} description={t("shell.prefs.body")}><Preferences pseudo={lab} className={styles.row}/><p>{t("fx.moneyNote", {code:status.currency})}</p></Card>}
+          {shown === "Settings" && page === "settings-general" && <Card headingId="prefs-heading" title={t("shell.prefs.heading")} description={t("shell.prefs.body")}><Preferences pseudo={lab} className={styles.row}/><AccentPicker/><p>{t("fx.moneyNote", {code:status.currency})}</p></Card>}
           {shown === "Settings" && page === "settings-currency" && client.current && <CurrencySettings client={client.current} status={status} busy={busy} operation={operation} onStatus={setStatus}/>}
           {shown === "Settings" && page === "settings-backup" && client.current && caps.includes("backup") && <BackupView client={client.current} busy={busy} operation={operation} unlocked onStatus={setStatus}/>}
           {shown === "Settings" && page === "settings-passphrase" && client.current && <PassphraseCard client={client.current} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}

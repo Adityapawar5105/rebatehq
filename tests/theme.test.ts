@@ -48,6 +48,25 @@ test("7U: every theme passes WCAG contrast (AA; AAA text in high contrast)", () 
   assert.deepEqual(failures, []);
 });
 
+test("accent colours: every preset passes the same WCAG pairs over light and dark, and system dark equals dark", () => {
+  const tokens = (body: string) => Object.fromEntries([...body.matchAll(/--([a-z0-9-]+):\s*(#[0-9a-f]{6,8})/gi)].map(m => [m[1], m[2].toLowerCase()]));
+  const find = (re: RegExp) => Object.fromEntries([...css.matchAll(re)].map(m => [m[1], tokens(m[2])]));
+  const light = find(/:root\[data-accent="(\w+)"\]:is\(:not\(\[data-theme\]\),\[data-theme="light"\]\)\{([^}]*)\}/g);
+  const dark = find(/:root\[data-theme="dark"\]\[data-accent="(\w+)"\]\{([^}]*)\}/g);
+  const systemDark = find(/:root:not\(\[data-theme\]\)\[data-accent="(\w+)"\]\{([^}]*)\}/g);
+  const names = Object.keys(light).sort();
+  assert.ok(names.length >= 4, "expected at least four accents besides the default");
+  assert.deepEqual(Object.keys(dark).sort(), names); assert.deepEqual(systemDark, dark, "the system dark accents must equal the dark ones");
+  const failures: string[] = [];
+  for (const [theme, accents] of [["light", light], ["dark", dark]] as const) for (const [name, over] of Object.entries(accents)) {
+    for (const k of Object.keys(over)) assert.ok(k in THEMES[theme], `${name}: --${k} is not a theme token`);
+    const all = { ...THEMES[theme], ...over };
+    for (const [fg, bg] of TEXT) { const r = contrast(all[fg], all[bg]); if (r < 4.5) failures.push(`${theme} ${name}: --${fg} on --${bg} is ${r.toFixed(2)}:1`); }
+    for (const [fg, bg] of UI) { const r = contrast(all[fg], all[bg]); if (r < 3) failures.push(`${theme} ${name}: --${fg} against --${bg} is ${r.toFixed(2)}:1`); }
+  }
+  assert.deepEqual(failures, []);
+});
+
 test("7U: colours come only from theme tokens", () => {
   const walk = (dir: string): string[] => readdirSync(dir).flatMap(n => { const p = path.join(dir, n); return statSync(p).isDirectory() ? walk(p) : [p]; });
   const files = [...walk("app"), ...walk("components")].map(f => f.split(path.sep).join("/"))

@@ -170,6 +170,26 @@ test("Inbox team conversation: every member reads it, a rep included; mentions r
   } finally { await db.close(); }
 });
 
+test("Team chat profile photos: every member sees the newest photo, sealed in the team conversation; nothing else accepts one", async () => {
+  const db = await testDatabase();
+  try {
+    const { owner, manager, rep, client } = await team(db);
+    const M = manager.actor.userId;
+    const photo = "data:image/jpeg;base64," + btoa("PHOTO-PRIVATE");
+    await client(manager).profile(photo);
+    for (const who of [owner, rep]) await client(who).sync();
+    for (const who of [owner, manager, rep]) assert.equal(client(who).threads().profiles[M], photo, "every member sees the photo, a rep included");
+    assert.equal(client(owner).threads().threads.length, 0, "a photo opens no thread");
+    await client(manager).profile(null);
+    await client(rep).sync();
+    assert.equal(client(rep).threads().profiles[M], null, "the newest photo wins, and it can be removed");
+    assert.deepEqual(client(rep).threads().rejected, []);
+    await assert.rejects(client(manager).profile("https://example.com/me.png"), "only a small image data URL is a photo");
+    const stored = JSON.stringify((await db.query("SELECT * FROM public.relay_event")).rows);
+    assert.ok(!stored.includes(btoa("PHOTO-PRIVATE")), "the photo reached the server unsealed");
+  } finally { await db.close(); }
+});
+
 test("S5a vault reads: thread list by object, inbox with unread and tasks, activity feed; a role without cost never sees a cost thread", async () => {
   const db = await testDatabase(), tag = Date.now().toString(36);
   const repVault = await vault("rv_" + tag), ownerVault = await vault("ov_" + tag);
@@ -214,7 +234,7 @@ test("S5a vault reads: thread list by object, inbox with unread and tasks, activ
 
 test("S5a commands are classified: reads are local, writes are relay state and never governed", () => {
   for (const a of ["threadList", "inboxState", "activityFeed"] as const) assert.deepEqual(ACTIONS[a], { cap: "collaborate", mode: "read" });
-  for (const a of ["inboxSeen", "relayThreadOpen", "relayThreadReply", "relayThreadStatus", "relayThreadTask"] as const) {
+  for (const a of ["inboxSeen", "relayThreadOpen", "relayThreadReply", "relayThreadStatus", "relayThreadTask", "relayProfile"] as const) {
     assert.deepEqual(ACTIONS[a], { cap: "collaborate", mode: "write" });
     assert.ok(a in NOT_GOVERNED && !(a in GOVERNED), `${a}: a read-only seat can still discuss shared data`);
   }

@@ -202,7 +202,7 @@ export class RelaySession{
   if(s.entries.length>RELAY_TAIL.max){
    const cut=s.entries.length-RELAY_TAIL.keep,older=s.entries.slice(0,cut),last=older.at(-1)!.event,epochs=s.epochs.map(e=>e.epoch);
    const objects=fold(older,epochs,s.base??null),threads=foldThreads(older,epochs,s.base??null);
-   s.base=trimBase({sequence:last.sequence,hash:last.hash,objects:objects.objects,rejected:objects.rejected.slice(-1000),threads:threads.threads,hidden:threads.hidden,threadRejected:threads.rejected.slice(-1000)},RELAY_TAIL.budget);
+   s.base=trimBase({sequence:last.sequence,hash:last.hash,objects:objects.objects,rejected:objects.rejected.slice(-1000),threads:threads.threads,hidden:threads.hidden,threadRejected:threads.rejected.slice(-1000),profiles:threads.profiles},RELAY_TAIL.budget);
    s.entries=s.entries.slice(cut);
   }
  }
@@ -259,6 +259,8 @@ export class RelaySession{
  async threadOpen(target:Target,text:string,mentions:string[],task:TaskState|null){
   this.guard(TARGET_PACK[target.type]);await this.sync();return this.sealedSend(crypto.randomUUID(),TARGET_PACK[target.type],{kind:'open',target,text,task},mentions,task?.assignee?[task.assignee]:[]);
  }
+ /** Team chat (11 Dec 2026): set or remove this person's profile photo, sealed in the team conversation for every member. */
+ async profile(photo:string|null){await this.sync();return this.sealedSend(crypto.randomUUID(),TEAM_PACK,{kind:'profile',photo},[],[]);}
  async threadReply(id:string,text:string,mentions:string[]){await this.sync();const t=this.thread(id);return this.sealedSend(id,t.pack,{kind:'reply',text},mentions,[]);}
  async threadStatus(id:string,resolved:boolean){await this.sync();const t=this.thread(id);return this.sealedSend(id,t.pack,{kind:'status',resolved},[],[]);}
  async threadTask(id:string,task:TaskState){await this.sync();const t=this.thread(id);return this.sealedSend(id,t.pack,{kind:'task',task},[],task.assignee?[task.assignee]:[]);}

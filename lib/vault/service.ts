@@ -95,7 +95,7 @@ import { ROLE_IDS } from "./schema";
 import { capsFor } from "../roles/access";
 import { RECOMMENDED, packsFor, type AnyPack } from "../sharing/catalog";
 import { GOVERNED, lockedPacks } from "../sharing/governed";
-import { holders, inboxFor, visibleTo, TargetSchema, TARGET_PACK, TEAM_PACK, type TargetType } from "../sharing/threads";
+import { holders, inboxFor, visibleTo, PhotoSchema, TargetSchema, TARGET_PACK, TEAM_PACK, type TargetType } from "../sharing/threads";
 import { COST_PACKS, type AnyPack as SharedPack } from "../sharing/catalog";
 import { GridSchema, type Grid } from "../relay/protocol";
 import { checkGrid, gridBody, gridPublisher } from "../relay/crypto";
@@ -275,20 +275,22 @@ export class VaultService {
   private async threadGuard(){const cost=(await this.access()).caps.includes('cost');return (pack:SharedPack)=>cost||!COST_PACKS.includes(pack);}
   private async threadContext(){
     const state=await this.relayStateRead(),cost=(await this.access()).caps.includes('cost'),epochs=state.epochs.map(e=>e.epoch),last=epochs.at(-1)??null;
-    const threads=relayThreads(state).threads.filter(visibleTo(cost));
-    const names=new Map((await this.requireEngine().conn.query('SELECT user_id,display_name FROM role_assignments')).toArray().map(r=>[String(r.user_id),String(r.display_name)]));
-    const people=[...new Set([...(last?.members.map(m=>m.userId)??[]),...names.keys()])].sort().map(userId=>({userId,name:names.get(userId)??userId}));
+    const folded=relayThreads(state),threads=folded.threads.filter(visibleTo(cost));
+    // Team chat (11 Dec 2026): each person's vault role is shown beside their name, so read it with the name.
+    const rows=(await this.requireEngine().conn.query('SELECT user_id,display_name,role FROM role_assignments')).toArray();
+    const names=new Map(rows.map(r=>[String(r.user_id),String(r.display_name)])),roles=new Map(rows.map(r=>[String(r.user_id),String(r.role)]));
+    const people=[...new Set([...(last?.members.map(m=>m.userId)??[]),...names.keys()])].sort().map(userId=>({userId,name:names.get(userId)??userId,role:roles.get(userId)??null}));
     // Who can be mentioned or assigned on a thread about each pack: the people holding it under the latest epoch.
     const readers:Partial<Record<string,string[]>>={};
     if(last)for(const p of new Set(Object.values(TARGET_PACK)))if(cost||p===TEAM_PACK||!COST_PACKS.includes(p))readers[p]=[...holders(last,p)].sort();
     // Inbox: every member of a format 2 epoch can write in the team conversation (sealed under the epoch key).
     const held=[...Object.keys(state.epochs.at(-1)?.packs??{}),...(last?.v==="2"?[TEAM_PACK]:[])];
-    return {state,threads,people,readers,joined:!!last,held};
+    return {state,threads,people,readers,joined:!!last,held,profiles:folded.profiles};
   }
   async threadList(target:{type:TargetType;ref:string[]}|null){
     const c=await this.threadContext(),key=target?JSON.stringify([target.type,target.ref]):null;
     const threads=c.threads.filter(t=>!key||JSON.stringify([t.target.type,t.target.ref])===key);
-    return {joined:c.joined,held:c.held,people:c.people,readers:c.readers,threads:threads.slice(0,200)};
+    return {joined:c.joined,held:c.held,people:c.people,readers:c.readers,threads:threads.slice(0,200),profiles:c.profiles};
   }
   async inboxState(){
     const c=await this.threadContext(),seen=BigInt(c.state.inboxSeen??'0'),items=inboxFor(c.threads,this.identity.userId);
@@ -549,6 +551,7 @@ export class VaultService {
       case 'relayThreadReply':session.packGuard=await this.threadGuard();return session.threadReply(request.data.id,request.data.text,request.data.mentions);
       case 'relayThreadStatus':session.packGuard=await this.threadGuard();return session.threadStatus(request.data.id,request.data.resolved);
       case 'relayThreadTask':session.packGuard=await this.threadGuard();return session.threadTask(request.data.id,request.data.task);
+      case 'relayProfile':return session.profile(PhotoSchema.nullable().parse(request.data.photo));
     }
   }
   engine: Engine | null = null;

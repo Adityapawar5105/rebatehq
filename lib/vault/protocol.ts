@@ -127,7 +127,7 @@ export type Commands = {
   priceLetter:{id:string;locale:import("../i18n/core").Locale};
   relayView:Record<string,never>;relayRegister:Record<string,never>;relayJoin:{fingerprint:string};relayRotate:{confirmations:{deviceId:string;fingerprint:string}[]};relaySync:Record<string,never>;
   relayShare:{input:Omit<ShareInput,'amountMinor'>&{amount:string}};relayRequest:{id:string;approvers:string[]};relayDecide:{id:string;decision:'approve'|'reject'};relayComment:{id:string;text:string;mentions:string[]};relayRetry:Record<string,never>;relayDiscard:Record<string,never>;
-  relayThreadOpen:{target:import('../sharing/threads').Target;text:string;mentions:string[];task:import('../sharing/threads').TaskState|null};relayThreadReply:{id:string;text:string;mentions:string[]};relayThreadStatus:{id:string;resolved:boolean};relayThreadTask:{id:string;task:import('../sharing/threads').TaskState};
+  relayThreadOpen:{target:import('../sharing/threads').Target;text:string;mentions:string[];task:import('../sharing/threads').TaskState|null};relayThreadReply:{id:string;text:string;mentions:string[]};relayThreadStatus:{id:string;resolved:boolean};relayThreadTask:{id:string;task:import('../sharing/threads').TaskState};relayProfile:{photo:string|null};
   home: Record<string, never>;
   checklist: Record<string, never>;
   checklistMark: { step: Step };
@@ -295,7 +295,7 @@ export type Results = {
   pricePlan:Awaited<ReturnType<VaultService["pricePlan"]>>;
   priceRollback:Awaited<ReturnType<VaultService["priceRollback"]>>;
   priceLetter:Awaited<ReturnType<VaultService["priceLetter"]>>;
-  relayView:RelayView;relayRegister:RelayView;relayJoin:RelayView;relayRotate:RelayView;relaySync:RelayView;relayShare:RelayView;relayRequest:RelayView;relayDecide:RelayView;relayComment:RelayView;relayRetry:RelayView;relayDiscard:RelayView;relayThreadOpen:RelayView;relayThreadReply:RelayView;relayThreadStatus:RelayView;relayThreadTask:RelayView;
+  relayView:RelayView;relayRegister:RelayView;relayJoin:RelayView;relayRotate:RelayView;relaySync:RelayView;relayShare:RelayView;relayRequest:RelayView;relayDecide:RelayView;relayComment:RelayView;relayRetry:RelayView;relayDiscard:RelayView;relayThreadOpen:RelayView;relayThreadReply:RelayView;relayThreadStatus:RelayView;relayThreadTask:RelayView;relayProfile:RelayView;
   capacityUpgrade: VaultStatus;
   licenceSet: VaultStatus;
   search: SearchHit[];
