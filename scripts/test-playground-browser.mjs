@@ -43,6 +43,7 @@ try {
   assert.equal(res.status(), 200);
   for (const header of ["content-security-policy", "cross-origin-opener-policy", "x-frame-options"]) assert.ok(res.headers()[header], `missing ${header}`);
   assert.match(res.headers()["content-security-policy"], /connect-src 'self' blob:/);
+  assert.match(res.headers()["cache-control"] ?? "", /no-transform/, "without no-transform the CDN may inject its analytics beacon");
   assert.doesNotMatch(res.headers()["content-security-policy"], /'unsafe-eval'|supabase/i); // 'wasm-unsafe-eval' is needed for the engine
   await page.getByTestId("demo-loading").waitFor({ timeout: 30_000 }).catch(() => undefined);
   const leak = page.getByTestId("cash-leak-value");
