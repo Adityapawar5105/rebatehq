@@ -285,7 +285,7 @@ async function studio() {
   const roles = Object.fromEntries(state.files.map(f => [f.kind, f.role]));
   assert(roles.xls === "item_master" && roles.ods === "customer_list" && roles.xlsb === "vendor_cost" && roles.json === "price_list" && roles.xml === "rebate_agreement", `Role detection wrong: ${JSON.stringify(roles)}`);
   report = (await service.studioPlan(signal(), noop)).report!;
-  assert(report.loaded === "9" && report.rejected === "2" && report.warnings.some(w => /Confirm the calculation mode/.test(w)), `Mixed batch report wrong: ${report.loaded}/${report.rejected}`);
+  assert(report.loaded === "9" && report.rejected === "2" && report.warnings.some(w => /Check the calculation mode/.test(w)), `Mixed batch report wrong: ${report.loaded}/${report.rejected}`);
   out = await service.studioCommit(true, noop);
   assert((await service.rebateState()).programs.length===0&&(await service.fixGroups()).some(g=>g.role==='rebate_agreement'&&g.code==='calculation_mode:invalid'),'Old six-column terms must stay in Fix Later, not activate with guessed treatment');
   const p1 = (await rowsOf(service, "SELECT description, uom, current_cost::VARCHAR AS cost, list_price::VARCHAR AS price, source_id IS NOT NULL AS owned FROM products WHERE product_id='P-1'"))[0];
