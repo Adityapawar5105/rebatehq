@@ -3832,4 +3832,8 @@ export const fr: Catalog = {
   "creditReview.columnsTitle": "Comment RebateHQ a lu vos colonnes",
   "creditReview.columnRead": "{header} → {field}",
   "creditReview.changed": "La correspondance a changé ou a déjà été enregistrée. Vérifiez le relevé actualisé avant de réessayer.",
+  "demo.blocked": "Le Playground ne peut pas faire cela. Il ne garde et n'envoie rien. Dans votre propre espace de travail, cela fonctionne.",
+  "demo.notHere": "Le Playground s'ouvre uniquement sur try.rebatehq.app.",
+  "demo.pdfWatermark": "EXEMPLE - RebateHQ Playground - donnees fictives",
+  "demo.ownerName": "Responsable du Playground",
 };

@@ -20,7 +20,7 @@ export class VaultClient {
   /** Where the page receives events and a worker failure. VaultApp rebinds these when it shows an already running client again. */
   private emit: (event: Extract<Response, { event: string }>) => void;
   private fail: (() => void) | undefined;
-  constructor(scope: Scope, onEvent: (event: Extract<Response, { event: string }>) => void, onFailed?: () => void) {
+  constructor(scope: Scope, onEvent: (event: Extract<Response, { event: string }>) => void, onFailed?: () => void, options: { demo?: boolean } = {}) {
     this.emit = onEvent; this.fail = onFailed;
     this.worker = new Worker("/spike/vault-worker.js", { type: "module" });
     this.worker.onmessage = ({ data }: MessageEvent<Response>) => {
@@ -34,6 +34,8 @@ export class VaultClient {
       for (const request of this.requests.values()) request.reject(new VaultClientError("WORKER", msg("vault.client.theVaultWorkerStopped")));
       this.requests.clear(); this.fail?.();
     };
+    // Open Playground (blueprint item 44): no licence request, no device id and no timers. The worker checks its own origin.
+    if (options.demo) { this.recheckLicence = () => this.call("status", {}); this.ready = this.call("demoStart", {}); return; }
     const device=deviceId(scope);
     // Pre-pilot plan 4 (6 Dec 2026): a missed reply with nothing saved (a slow first start, a dropped connection) used to leave
     // a new device read-only until the next 5-minute check. Now it tries again after 10, 30, 60 and 120 seconds, and checks

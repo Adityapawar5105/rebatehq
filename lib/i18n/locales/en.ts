@@ -3909,4 +3909,8 @@ export const en = {
   "creditReview.columnsTitle": "How RebateHQ read your columns",
   "creditReview.columnRead": "{header} → {field}",
   "creditReview.changed": "This match changed or was already recorded. Review the updated statement before trying again.",
+  "demo.blocked": "The Playground can't do this. It keeps nothing and sends nothing. In your own workspace, this works.",
+  "demo.notHere": "The Playground opens only at try.rebatehq.app.",
+  "demo.pdfWatermark": "SAMPLE - RebateHQ Playground - fictional data",
+  "demo.ownerName": "Playground owner",
 ...supplier, ...rebate, ...monitor, ...ux, ...auth2, ...auth3, ...ux, ...fx, ...pc2, ...ops, ...common, ...shell, ...home, ...backup, ...basis, ...roles, ...cleanup, ...pricing, ...margin, ...relay, ...studio, ...domain, ...worker, ...patches, ...glossary, ...palette, ...account, ...api, ...share } as const;

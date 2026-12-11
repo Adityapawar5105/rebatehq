@@ -39,6 +39,8 @@ export type VaultStatus = {
   phase: VaultPhase;
   licence?: {writable:boolean;tier:Tier;offline:boolean;until:string|null;reason:string;problem:import("../licence-policy").LicenceProblem|""};
   state: "locked" | "unlocked"; exists: boolean; dirty: boolean; recovered: boolean;
+  /** Open Playground (blueprint item 44): this worker is in demo mode, in memory only. */
+  demo?: true;
   /** writable: the first change will not need a copy; preparing: that copy is running in the background. */
   writable: boolean; preparing: boolean;
   lines: string; products: string; customers: string; auditEntries: string;
@@ -157,6 +159,8 @@ export type Commands = {
   backupRestore: { file:Blob; passphrase:string };
   backupReplace: { file:Blob; passphrase:string };
   init: { scope: Scope };
+  /** Open Playground: start the in-memory demo vault with the sample data (allow-listed origins only). */
+  demoStart: Record<string, never>;
   /** ownerName is required: a vault always starts with a named Pricing Owner. */
   capacityUpgrade: Record<string, never>;
   licenceSet: { envelope: import("../licence-policy").LicenceEnvelope | null; device:string; offline:boolean; problem?: import("../licence-policy").LicenceProblem | "" };
@@ -309,7 +313,7 @@ export type Results = {
   backupExport: Awaited<ReturnType<VaultService['backupExport']>>;
   backupRestore: Awaited<ReturnType<VaultService['backupRestore']>>;
   backupReplace: Awaited<ReturnType<VaultService['backupReplace']>>;
-  init: VaultStatus; create: VaultStatus; unlock: VaultStatus; lock: VaultStatus; status: VaultStatus;
+  init: VaultStatus; demoStart: VaultStatus; create: VaultStatus; unlock: VaultStatus; lock: VaultStatus; status: VaultStatus;
   touch: { ok: boolean }; cancel: { ok: boolean }; save: VaultStatus;
   verify: { valid: boolean; entries: string }; storage: StorageStatus;
   studioAdd: StudioState; studioUpdate: StudioState; studioDrop: StudioState; studioClear: StudioState; studioState: StudioState;

@@ -207,7 +207,7 @@ const REVIEWED: Record<string, string> = {
   shareImport: "team sharing S1: applies a sales copy; returns shareState; scanned in tests/sharing.test.ts",
   relayLocal: "v2.6 gap 2: a yes/no for this device's local relay identity, plus (8.4) whether a send is waiting and the last sync time; read from the vault; no cost, no network",
   gridTotals: "7V-3a: totals of numbers the caller already holds; returns only sums, counts, minimum and maximum of them",
-  init: "vault bootstrap state", create: "creates an empty vault",
+  init: "vault bootstrap state", demoStart: "Open Playground: fictional sample data on allow-listed origins only, no real vault", create: "creates an empty vault",
   vaultReset: "Phase 5: deletes this device's vault files while locked; returns status (scanned)", passphraseChange: "Phase 5: re-encrypts the caller's own vault; returns status (scanned)", unlock: "returns status (scanned)", lock: "returns status", touch: "idle timer", cancel: "cancels a job", save: "returns status",
   storage: "browser storage quota", licenceSet: "licence claims", rolePreview: "returns status (scanned) and can only remove capabilities", backupRestore: "replaces the vault, returns status",
   quoteShare: "shares the quote number and price total only (no cost) through the ciphertext relay", quoteRelaySync: "returns the quote view (scanned as quoteGet)",
