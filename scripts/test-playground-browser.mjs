@@ -105,6 +105,49 @@ try {
   assert.match(await page.getByTestId("plan-badge").first().innerText(), /^Professional and Scale \(from \$999 a month\)$/);
   results.checks.supplierCase = { claim: "HAR-2026-Q3", owed: "$350.00", planBadge: true };
 
+  const tid = id => page.getByTestId(id);
+  const q3 = tid("supplier-claims-grid").getByRole("row").filter({hasText:"HAR-2026-Q3"});
+  await q3.getByRole("button",{name:"Review claim"}).click();
+  const balance = async (cents, display) => {
+    await page.locator('[data-testid="claim-balance"][data-outstanding="'+cents+'"]').waitFor();
+    await q3.getByText(display,{exact:true}).first().waitFor();
+    for (const link of ["finance-download","controller-download"]) assert.equal(await tid(link).count(),0);
+  };
+  const prepare = async () => {
+    await tid("finance-csv").click();
+    await tid("finance-download").waitFor();
+    await tid("controller-xlsx").click();
+    await tid("controller-download").waitFor();
+    assert.match(await tid("finance-rows").innerText(), /USD/);
+    assert.notEqual(await tid("finance-download").innerText(),await tid("controller-download").innerText());
+  };
+  const pay = async ref => {
+    await tid("payment-reference").fill(ref);
+    await tid("payment-amount").fill("125.35");
+    await tid("payment-record").click();
+  };
+  await balance("35000","$350.00");
+  await prepare();
+  await pay("Bank-001");
+  await balance("22465","$224.65");
+  await pay(" bank-001 ");
+  await tid("claim-payment-error").waitFor();
+  await balance("22465","$224.65");
+  await prepare();
+  assert.match(await tid("controller-ready").innerText(), /1,324\.65/);
+  const [finance] = await Promise.all([page.waitForEvent("download"),tid("finance-download").click()]);
+  assert.match(readFileSync(await finance.path(),"utf8"),/HAR-2026-Q3[^\n]*224\.65/);
+  await tid("claim-payment-void").locator("xpath=ancestor::tr").filter({hasText:"Bank-001"}).getByTestId("claim-payment-void").click();
+  await tid("claim-void-reason").selectOption("wrong_amount");
+  await tid("claim-void-do").click();
+  await balance("35000","$350.00");
+  await prepare();
+  await tid("adjust-amount").fill("350.00");
+  await tid("adjust-reason").selectOption("short_payment_accepted");
+  await tid("adjust-record").click();
+  await balance("0","$0.00");
+  results.checks.claimFreshness = true;
+
   // ---- The worker itself: planted leaks, refused commands. A fresh worker, as the page starts one.
   const worker = await page.evaluate(async ({ blocked }) => {
     const w = new Worker("/spike/vault-worker.js", { type: "module" });

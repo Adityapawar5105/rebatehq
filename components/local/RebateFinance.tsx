@@ -121,18 +121,20 @@ export function SettlementExceptions({ client, version, busy, onReview }: { clie
   </Card>;
 }
 
-export function FinanceExport({ client, busy, operation }: { client: VaultClient; busy: boolean; operation: Operation }) {
-  const [file, setFile] = useState<{ name: string; url: string; format: string; rows: string } | null>(null);
+export function FinanceExport({ client, busy, operation, revision }: { revision: string; client: VaultClient; busy: boolean; operation: Operation }) {
+  const receipt = (f: { currency: string; at: string; claims: string }) =>
+    t("finance.receipt", { currency: f.currency, at: f.at, claims: f.claims, revision });
+  const [file, setFile] = useState<{ receipt: string; name: string; url: string; format: string; rows: string } | null>(null);
   useEffect(() => () => { if (file) URL.revokeObjectURL(file.url); }, [file]);
-  const make = (format: "csv" | "xlsx") => void operation(async () => { const f = await client.call("rebateFinanceExport", { format }); setFile({ name: f.name, url: URL.createObjectURL(f.blob), format, rows: f.rows }); });
-  const [book, setBook] = useState<{ name: string; url: string; claims: string; totals: Results["rebateControllerExport"]["totals"] } | null>(null);
+  const make = (format: "csv" | "xlsx") => void operation(async () => { const f = await client.call("rebateFinanceExport", { format }); setFile({ receipt: receipt(f), name: f.name, url: URL.createObjectURL(f.blob), format, rows: f.rows }); });
+  const [book, setBook] = useState<{ receipt: string; name: string; url: string; claims: string; totals: Results["rebateControllerExport"]["totals"] } | null>(null);
   useEffect(() => () => { if (book) URL.revokeObjectURL(book.url); }, [book]);
-  const makeController = () => void operation(async () => { const f = await client.call("rebateControllerExport", {}); setBook({ name: f.name, url: URL.createObjectURL(f.blob), claims: f.claims, totals: f.totals }); });
+  const makeController = () => void operation(async () => { const f = await client.call("rebateControllerExport", {}); setBook({ receipt: receipt(f), name: f.name, url: URL.createObjectURL(f.blob), claims: f.claims, totals: f.totals }); });
   return <Card title={t("finance.heading")} description={t("finance.help")} data-testid="finance-export">
     <Button disabled={busy} onClick={() => make("csv")} data-testid="finance-csv">{t("finance.csv")}</Button>
     <Button disabled={busy} onClick={() => make("xlsx")}>{t("finance.xlsx")}</Button>
     <Button disabled={busy} onClick={makeController} data-testid="controller-xlsx">{t("controller.button")}</Button>
-    {book && <><p data-testid="controller-ready">{t("controller.ready", { claims: Number(book.claims), expected: fmt.currency(book.totals.expected), received: fmt.currency(book.totals.received), writtenOff: fmt.currency(book.totals.writtenOff), owed: fmt.currency(book.totals.owed) })}</p><ButtonLink variant="primary" href={book.url} onClick={e => { e.currentTarget.download = book.name; }} data-testid="controller-download">{t("finance.download", { format: "XLSX" })}</ButtonLink></>}
-    {file && <><p data-testid="finance-rows">{t("finance.ready", { count: Number(file.rows) })}</p><ButtonLink variant="primary" href={file.url} onClick={e => { e.currentTarget.download = file.name; }} data-testid="finance-download">{t("finance.download", { format: file.format.toUpperCase() })}</ButtonLink></>}
+    {!busy && book && <><p data-testid="controller-ready">{t("controller.ready", { claims: Number(book.claims), expected: fmt.currency(book.totals.expected), received: fmt.currency(book.totals.received), writtenOff: fmt.currency(book.totals.writtenOff), owed: fmt.currency(book.totals.owed) })} · {book.receipt}</p><ButtonLink variant="primary" href={book.url} onClick={e => { e.currentTarget.download = book.name; }} data-testid="controller-download">{t("controller.download")}</ButtonLink></>}
+    {!busy && file && <><p data-testid="finance-rows">{t("finance.ready", { count: Number(file.rows) })} · {file.receipt}</p><ButtonLink variant="primary" href={file.url} onClick={e => { e.currentTarget.download = file.name; }} data-testid="finance-download">{t("finance.download", { format: file.format.toUpperCase() })}</ButtonLink></>}
   </Card>;
 }
