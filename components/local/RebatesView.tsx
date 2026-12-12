@@ -56,8 +56,12 @@ function CustomerRebatesView({client,caps,tier,busy,version,operation,refresh}:{
 type RebateProps=Parameters<typeof CustomerRebatesView>[0];
 /** demo: the open Playground has no import, so the claims page does not offer one (11 Dec 2026 QA). */
 export function RebatesView({demo=false,...props}:RebateProps&{demo?:boolean}){
+ // A Playground write has no saved snapshot. Advance the view on every successful mutation.
+ const [revision,bump]=useState(0);
+ const version=props.version+"."+revision;
+ const view={...props,version,refresh:async()=>{bump(n=>n+1);await props.refresh();}};
  const [tab,setTab]=useState('customer');
  useEffect(()=>{const change=()=>{const v=location.hash.replace('#rebates-','');setTab(['claims','purchases','supplier'].includes(v)?v:'customer');};change();window.addEventListener('hashchange',change);return()=>window.removeEventListener('hashchange',change);},[]);
  const cost=props.caps.includes('cost'),active=cost?tab:'customer';
- return <>{active==='customer'||props.tier==='starter'?<CustomerRebatesView {...props}/>:<SupplierClaimsView key={active} {...props} tab={active as 'claims'|'purchases'|'supplier'} manage={props.caps.includes('rebateManage')} data={props.caps.includes('data')&&!demo}/>}{cost&&props.tier!=='starter'&&<FinanceExport client={props.client} busy={props.busy} operation={props.operation}/>}</>;
+ return <>{active==='customer'||props.tier==='starter'?<CustomerRebatesView {...view}/>:<SupplierClaimsView key={active} {...view} tab={active as 'claims'|'purchases'|'supplier'} manage={props.caps.includes('rebateManage')} data={props.caps.includes('data')&&!demo}/>}{cost&&props.tier!=='starter'&&<FinanceExport key={active+version} revision={version} client={props.client} busy={props.busy} operation={props.operation}/>}</>;
 }
