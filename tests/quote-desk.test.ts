@@ -154,6 +154,7 @@ test("11.4: a customer price list at quantity 1 (prices only, formula-safe) and 
     const rep = serviceFor(c, "rep"), po = serviceFor(c, "po");
     c.query("UPDATE products SET description='=HYPERLINK(\"x\")' WHERE product_id='P3'");
     const list = await call(rep, "priceList", { customerId: "C3", format: "csv" }) as { name: string; blob: Blob; rows: number }, text = await list.blob.text();
+    assert.ok(text.includes('"currency","effective_date"'));
     assert.equal(list.rows, 3); assert.match(list.name, /^rebatehq-price-list-C3-\d{4}-\d{2}-\d{2}\.csv$/);
     assert.ok(text.includes('"P1","Ball valve","Valves","EA","0012345678905","102.00","customer"'), "the customer's own price wins");
     assert.ok(text.includes('"P2","Gate valve","Valves","EA","","90.00","list"') && text.includes(`"'=HYPERLINK`), "list price fallback; a formula is neutralised");

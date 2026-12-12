@@ -48,10 +48,15 @@ export async function gridExport(e:Engine,id:string,profile:ErpProfile,format:'c
  if(profile!=='generic')fail('pc2.scopeExport');if(!['approved','exported'].includes(preview.status))fail();if(!['csv','xlsx'].includes(format))fail();
  const receipt=await exportReceipt(e,id,profile,tier),table=receiptTable(receipt);let blob:Blob;
  if(format==='xlsx'){const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet(table),'Prices');blob=new Blob([XLSX.write(book,{type:'array',bookType:'xlsx'})]);}else blob=csvBlob(table);
- return {name:`rebatehq-grid-prices.${format}`,blob,logName:'rebatehq-grid-change-log.csv',log:csvBlob([[...receipt.headers,'before','guardrail'],...(await gridData(e,id,tier)).map((r,i)=>[...table[i+1],centsText(BigInt(r.price)),r.guard])]),warning:msg('pc2.scopeNotice')};
+ const run=(await rows(e,`SELECT approved_by FROM rule_runs WHERE id=${Q(id)}`))[0];
+ const hash=await exportHash(blob),at=new Date().toISOString();
+ return {name:`rebatehq-grid-prices.${format}`,blob,logName:'rebatehq-grid-change-log.csv',log:csvBlob([[...receipt.headers,'before','guardrail','Pricing Owner','Run','exported_at','row_count','file_sha256'],...(await gridData(e,id,tier)).map((r,i)=>[...table[i+1],centsText(BigInt(r.price)),r.guard,String(run.approved_by??""),id,at,String(receipt.rows.length),hash])]),warning:msg('pc2.scopeNotice')};
+}
+async function exportHash(file:Blob){
+ return [...new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))].map(b=>b.toString(16).padStart(2,'0')).join('');
 }
 export async function receiptSql(run:string,profile:ErpProfile,file:Blob,receipt:Receipt){
- const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))].map(b=>b.toString(16).padStart(2,'0')).join('');
+ const hash=await exportHash(file);
  return `INSERT INTO price_export_receipts VALUES(${Q(crypto.randomUUID())},${Q(run)},${Q(profile)},${Q(new Date().toISOString())},${Q(hash)},${Q(JSON.stringify(receipt))});`;
 }
 export type LandedRow={product:string;scope:string;details:ExportRow;expected:string;actual:string|null;status:'applied'|'different'|'missing'|'duplicate';row:string};

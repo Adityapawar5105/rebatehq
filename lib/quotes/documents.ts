@@ -6,13 +6,15 @@
 // - The customer price list (11.4): the book price at quantity 1 for every item, as CSV or XLSX (formula-safe).
 // - The mailing list for a price-increase letter (11.4): the customers a planned increase reaches, as CSV.
 // Nothing is uploaded; every file is handed to the page to download.
+import { workspaceCurrency } from "../vault/currency";
+import { reportSheet } from "../rebate/workbook";
 import * as XLSX from "xlsx";
 import type { Engine } from "../vault/engine";
 import { sqlText as Q } from "../spike/exact";
 import { Pdf } from "../margin/pdf";
 import { Doc, BRAND, INK, MUTED } from "../pdf/document";
 import { centsText } from "../margin/decimal";
-import { csvRow, csvSafeCell } from "../csv";
+import { csvRow } from "../csv";
 import { resolvedBook } from "../pricing/book";
 import { VaultError } from "../vault/protocol";
 import { currency, date as fmtDate, decimal, integer, msg, translate, type Locale, type MessageKey, type Params } from "../i18n/core";
@@ -94,7 +96,7 @@ export function quotePdf(v: QuoteView, b: Branding | null, locale: Locale, code:
   return { name: `${v.number.replace(/[^A-Za-z0-9_-]+/g, "-")}.pdf`, bytes: doc.finish({ subject: title }) };
 }
 
-export const PRICE_LIST_HEADERS = ["product_id", "description", "category", "uom", "barcode", "unit_price", "price_basis"] as const;
+export const PRICE_LIST_HEADERS = ["product_id", "description", "category", "uom", "barcode", "unit_price", "price_basis", "currency", "effective_date"] as const;
 const PRICE_LIST_MAX = 200_000;
 /** 11.4: the book price at quantity 1 for every item, for one customer, on `asOf`. Prices only. */
 export async function priceList(e: Engine, customerId: unknown, format: unknown, asOf: string) {
@@ -108,7 +110,8 @@ export async function priceList(e: Engine, customerId: unknown, format: unknown,
  CASE WHEN book_price IS NULL THEN 'list' WHEN book_customer IS NOT NULL THEN 'customer' ELSE 'price_list' END AS basis
  FROM (${resolvedBook(input)}) WHERE coalesce(book_price, list_price) IS NOT NULL ORDER BY product_id LIMIT ${PRICE_LIST_MAX + 1}`);
   if (found.length > PRICE_LIST_MAX) bad("qdoc.listTooLong", { max: integer("en", PRICE_LIST_MAX) });
-  const table = [[...PRICE_LIST_HEADERS] as string[], ...found.map(r => [S(r.product_id), S(r.description), S(r.category), S(r.uom), S(r.barcode), centsText(BigInt(S(r.price))), S(r.basis)])];
+  const code = await workspaceCurrency(e);
+  const table = [[...PRICE_LIST_HEADERS] as string[], ...found.map(r => [S(r.product_id), S(r.description), S(r.category), S(r.uom), S(r.barcode), centsText(BigInt(S(r.price))), S(r.basis), code, asOf])];
   const safe = (customerId as string).replace(/[^A-Za-z0-9_-]+/g, "-").slice(0, 40) || "customer";
   return { name: `rebatehq-price-list-${safe}-${asOf}.${format}`, blob: fileOf(table, format as "csv" | "xlsx", "Price list"), rows: found.length };
 }
@@ -130,7 +133,7 @@ export async function mailingList(e: Engine, runId: unknown, asOf: string) {
 
 function fileOf(table: string[][], format: "csv" | "xlsx", sheet: string): Blob {
   if (format === "xlsx") {
-    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(table.map(r => r.map(csvSafeCell))), sheet);
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, reportSheet(table), sheet);
     return new Blob([XLSX.write(wb, { type: "array", bookType: "xlsx" })], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
   }
   const chunks: string[] = ["﻿"]; for (let i = 0; i < table.length; i += 2000) chunks.push(table.slice(i, i + 2000).map(csvRow).join("\r\n") + "\r\n");

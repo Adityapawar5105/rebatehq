@@ -168,8 +168,12 @@ function build(r: ReportInput, compact: boolean): { bytes: Uint8Array; pages: nu
       { label: tr("report.list"), width: 54, align: "right" as const }, { label: tr("report.leak"), width: 54, align: "right" as const }];
     for (const f of findings.slice(0, 6)) {
       const rows = (r.evidence[f.id] ?? []).slice(0, 5), formula = Doc.lines(text(f.formula), 8, W - 16), detail = Doc.lines(text(f.detail), 8, W - 16), more = Number(f.lines) > rows.length;
+      const inputs = rows.flatMap(e => Doc.lines(tr("report.evidenceInputs", {
+        row: Number(e.sourceRow), discount: $(e.discount), rebate: $(e.rebate), freight: $(e.freight),
+        cost: e.cost === null ? tr("common.notApplicable") : $(e.cost), pocket: $(e.pocket),
+      }), 7.5, W - 16));
       const cells = rows.map(e => [tr("report.row", { sourceFile: e.sourceFile, sourceRow: Number(e.sourceRow) }), e.invoice, e.product, e.customer, $(e.list), { text: $(e.leak), bold: true, color: LOSS }] as Cell[]);
-      const tableOpts = { size: 7.5, maxLines: 1, compact: true, light: true }, h = 22 + 10 + (formula.length + detail.length) * 10 + 4 + (cells.length ? Doc.tableHeight(evCols, cells, tableOpts) : 0) + (more ? 10 : 0) + 12;
+      const tableOpts = { size: 7.5, maxLines: 1, compact: true, light: true }, h = 22 + 10 + (inputs.length + 1) * 10 + (formula.length + detail.length) * 10 + 4 + (cells.length ? Doc.tableHeight(evCols, cells, tableOpts) : 0) + (more ? 10 : 0) + 12;
       doc.block(h, () => {
         let y = doc.y; evidencePage[f.id] = { page: pdf.pageIndex, y };
         pdf.rect(L, y - 6, W, 19, PANEL); pdf.rect(L, y - 6, 3, 19, BRAND);
@@ -179,6 +183,8 @@ function build(r: ReportInput, compact: boolean): { bytes: Uint8Array; pages: nu
         for (const line of detail) { pdf.text(L + 8, y, line, 8, false, MUTED); y -= 10; }
         doc.y = y - 4;
         if (cells.length) doc.table(evCols, cells, tableOpts);
+        pdf.text(L + 5, doc.y, tr("report.sampleRows", { shown: rows.length, total: Number(f.lines) }), 7.5, true, INK); doc.y -= 10;
+        for (const line of inputs) { pdf.text(L + 5, doc.y, line, 7.5, false, INK); doc.y -= 10; }
         if (more) { pdf.text(L + 5, doc.y, tr("report.moreLines", { count: Number(f.lines) - rows.length }), 7, false, MUTED); doc.y -= 10; }
         doc.y -= 12;
       });

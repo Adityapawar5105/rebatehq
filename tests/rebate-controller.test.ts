@@ -84,9 +84,14 @@ test("controller workbook: $100 expected, $60 received, $40 written off, $0 owed
     const col = (h: string) => CONTROLLER_CLAIM_HEADERS.indexOf(h);
     assert.deepEqual(["expected", "received", "written_off", "still_owed", "check_zero"].map(h => claims[1][col(h)]), [100, 60, 40, 0, 0]);
     assert.equal(claims[1][col("evidence_unchanged")], "yes");
-    assert.equal(book.Sheets.Claims.M2.f, "I2-J2-K2-L2", "the check is a formula the controller can see");
-    assert.equal(book.Sheets.Claims.I3.f, "SUM(I2:I2)");
-    assert.deepEqual(["expected", "received", "written_off", "still_owed"].map(h => claims[2][col(h)]), [100, 60, 40, 0], "cached totals");
+    assert.equal(book.Sheets.Claims.M2.f, "ROUND(I2-J2-K2-L2,2)", "the check is a formula the controller can see");
+    assert.equal(book.Sheets.Claims["!autofilter"]?.ref, "A1:U2");
+    assert.equal(book.Sheets.Claims.I5.f, "SUBTOTAL(109,I2:I2)");
+    assert.equal(book.Sheets.Claims.A4.v, "Totals");
+    assert.equal(book.Sheets.Claims.A5.v, "Filtered totals");
+    assert.equal(book.Sheets.Claims.R2.v, after.claims[0].id);
+    assert.equal(book.Sheets.Claims.I4.f, "SUM(I2:I2)");
+    assert.deepEqual(["expected", "received", "written_off", "still_owed"].map(h => claims[3][col(h)]), [100, 60, 40, 0], "cached totals");
     const diffs = table("Differences");
     assert.deepEqual(diffs[0], CONTROLLER_ENTRY_HEADERS);
     assert.deepEqual(diffs.slice(1).map(r => [r[0], r[1], r[3], r[4]]), [["NORTH-Q3", "received", 60, "CM-60"], ["NORTH-Q3", "written_off", 40, "short_payment_accepted"]]);

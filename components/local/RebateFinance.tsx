@@ -12,7 +12,7 @@ import type { ClaimStatus } from "@/lib/rebate/supplier";
 import type { Payment, PaymentMethod } from "@/lib/rebate/finance";
 import { ADJUST_REASONS, REOPEN_REASONS, VOID_REASONS, type AdjustReason, type ReopenReason, type VoidReason } from "@/lib/rebate/settlement";
 import { centsText } from "@/lib/margin/decimal";
-import { errorText, fmt, t, type MessageKey } from "@/lib/i18n";
+import { getLocale, errorText, fmt, t, type MessageKey } from "@/lib/i18n";
 import { businessToday } from "@/lib/vault/today";
 import { Button, ButtonLink, Card, DataTable, Field, Grid, Notice } from "@/components/ui/ui";
 
@@ -129,7 +129,7 @@ export function FinanceExport({ client, busy, operation, revision }: { revision:
   const make = (format: "csv" | "xlsx") => void operation(async () => { const f = await client.call("rebateFinanceExport", { format }); setFile({ receipt: receipt(f), name: f.name, url: URL.createObjectURL(f.blob), format, rows: f.rows }); });
   const [book, setBook] = useState<{ receipt: string; name: string; url: string; claims: string; totals: Results["rebateControllerExport"]["totals"] } | null>(null);
   useEffect(() => () => { if (book) URL.revokeObjectURL(book.url); }, [book]);
-  const makeController = () => void operation(async () => { const f = await client.call("rebateControllerExport", {}); setBook({ receipt: receipt(f), name: f.name, url: URL.createObjectURL(f.blob), claims: f.claims, totals: f.totals }); });
+  const makeController = () => void operation(async () => { const f = await client.call("rebateControllerExport", { locale: getLocale() }); setBook({ receipt: receipt(f), name: f.name, url: URL.createObjectURL(f.blob), claims: f.claims, totals: f.totals }); });
   return <Card title={t("finance.heading")} description={t("finance.help")} data-testid="finance-export">
     <Button disabled={busy} onClick={() => make("csv")} data-testid="finance-csv">{t("finance.csv")}</Button>
     <Button disabled={busy} onClick={() => make("xlsx")}>{t("finance.xlsx")}</Button>

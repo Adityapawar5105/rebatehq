@@ -3,12 +3,13 @@
 // Pre-pilot audit B1/B2 (5 Dec 2026): evidence settles a claim. A remittance cannot be recorded twice on one claim, a
 // retried request returns the first result, a short payment is closed only by an explicit adjustment with a reason, and
 // every view uses the one balance formula in ./settlement.
+import { decimalCell, reportSheet } from "./workbook";
 import * as XLSX from "xlsx";
 import type { Engine } from "../vault/engine";
 import { sqlText as Q, minorUnits, validDate } from "../spike/exact";
 import { rows } from "../pricing/rules";
-import { centsText } from "../margin/decimal";
-import { csvRow, csvSafeCell } from "../csv";
+import { cents, centsText, dec } from "../margin/decimal";
+import { csvRow } from "../csv";
 import { workspaceCurrency } from "../vault/currency";
 import { VaultError } from "../vault/protocol";
 import { msg } from "../i18n/core";
@@ -171,7 +172,27 @@ export async function financeRows(e: Engine, today: string, at: string) {
 export function financeFile(data: Record<string, string>[], format: "csv" | "xlsx", today: string) {
   const table = [FINANCE_HEADERS, ...data.map(r => FINANCE_HEADERS.map(k => r[k] ?? ""))];
   let blob: Blob;
-  if (format === "xlsx") { const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(table.map(r => r.map(csvSafeCell))), "Rebates"); blob = new Blob([XLSX.write(wb, { type: "array", bookType: "xlsx" })], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }); }
+  if (format === "xlsx") {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, reportSheet(table), "Rebates");
+    const controls = [["record_type", "measure", "rows", "currency", "total"]];
+    for (const [kind, keys] of [["customer_accrual", ["accrued","booked","adjustment","liability"]],
+      ["supplier_claim", ["claimed","paid","written_off","outstanding"]]] as const) {
+      const records = data.filter(r => r.record_type === kind);
+      if (!records.length) continue;
+      for (const k of keys) {
+        const sum = records.reduce((a, r) => a + cents(dec(r[k])), BigInt(0));
+        controls.push([kind, k, String(records.length), records[0].currency, centsText(sum)]);
+      }
+    }
+    const totals = reportSheet(controls);
+    controls.slice(1).forEach((r, i) => {
+      totals[`C${i + 2}`] = decimalCell(r[2], "0");
+      totals[`E${i + 2}`] = decimalCell(r[4], "0.00");
+    });
+    XLSX.utils.book_append_sheet(wb, totals, "Control totals");
+    blob = new Blob([XLSX.write(wb, { type: "array", bookType: "xlsx" })], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  }
   else blob = new Blob(["﻿" + table.map(csvRow).join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" });
   return { name: `rebatehq-rebate-finance-${today}.${format}`, blob, rows: String(data.length) };
 }

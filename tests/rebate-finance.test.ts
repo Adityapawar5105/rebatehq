@@ -145,6 +145,10 @@ test("pre-pilot audit: claims already closed are listed, never rewritten, and ca
     assert.deepEqual(csvTotals(data), [["REF-d", "paid", "10.60", "10.60", "0.00", "0.00"], ["REF-l", "paid", "10.60", "0.00", "0.00", "10.60"]], "a paid claim with nothing received still shows 10.60 owed");
     for (const r of csvTotals(data)) assert.ok(adds(r), "claimed = paid + written off + outstanding: " + r.join(","));
     const xlsx = XLSX.read(new Uint8Array(await finance.financeFile(data, "xlsx", TODAY).blob.arrayBuffer()));
+    assert.equal(xlsx.Sheets["Control totals"].E2.t, "n");
+    assert.equal(xlsx.Sheets.Rebates.P2.t, "n");
+    assert.equal(xlsx.Sheets.Rebates.L2.t, "n");
+    assert.ok(xlsx.Sheets.Rebates["!autofilter"]);
     const sheet = XLSX.utils.sheet_to_json<Record<string, string>>(xlsx.Sheets.Rebates, { raw: false });
     assert.deepEqual(sheet.map(r => [r.reference, r.claimed, r.paid, r.written_off, r.outstanding]), csvTotals(data).map(r => [r[0], r[2], r[3], r[4], r[5]]), "Excel matches CSV");
     // Correct the duplicate by voiding it; reopen the unsupported claim with a reason.
@@ -186,4 +190,16 @@ test("pre-pilot audit: write-offs are never a duplicate remittance, and the Revi
     c.query(claim("x", "cancelled", 99900));
     assert.deepEqual(await claimTotals(e), { cases: "4", unpaid: String(20000 + 85000 + 30000 + 1060), paid: "20000" });
   } finally { c.close(); }
+});
+test("finance XLSX keeps codes as text, signed cents numeric and overprecision explicit", async () => {
+  const data = [{record_type:"customer_accrual", reference:"00042", counterparty:"Café", currency:"EUR",
+    accrued:"20.00", booked:"18.00", adjustment:"-1.25", liability:"16.75"}];
+  const book = XLSX.read(await finance.financeFile(data, "xlsx", TODAY).blob.arrayBuffer());
+  assert.equal(book.Sheets.Rebates.C2.v, "00042");
+  assert.equal(book.Sheets.Rebates.D2.v, "Café");
+  assert.equal(book.Sheets.Rebates.I2.v, -1.25);
+  assert.equal(book.Sheets["Control totals"].E5.v, 16.75);
+  data[0].liability = "123456789012345.67";
+  assert.throws(() => finance.financeFile(data, "xlsx", TODAY), /precision/);
+  assert.match(await finance.financeFile(data, "csv", TODAY).blob.text(), /123456789012345\.67/);
 });

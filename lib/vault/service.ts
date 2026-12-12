@@ -4,6 +4,7 @@ import * as compliance from '../reports/scorecard';
 import {reportPdf} from '../reports/pdf';
 import * as suppliers from '../rebate/supplier';
 import * as finance from "../rebate/finance";
+import { freezeHeaders } from "../rebate/workbook";
 import * as controller from "../rebate/controller";
 import * as reconciliation from "../rebate/reconciliation";
 import * as layouts from "../pricing/layouts";
@@ -79,7 +80,7 @@ import * as setup from "../setup/checklist";
 import * as roles from "../roles/store";
 import { LOCKED_ACTIONS, isRole, type Cap, type RoleId } from "../roles/access";
 import type { Access, CleanupApplied, CleanupMergedAll, CleanupUndone, HomeData, RoleList, SearchHit } from "./protocol";
-import { isLocale, plainText } from "../i18n/core";
+import { isLocale, plainText, translate } from "../i18n/core";
 import * as quotes from "../quotes/quotes";
 import * as documents from "../quotes/documents";
 import {RelaySession,emptyRelay,relayObjects,relayThreads,type RelayState,type RelayView} from '../relay/session';
@@ -580,7 +581,7 @@ export class VaultService {
   async demoStart(progress: Progress, origin: string = typeof self !== "undefined" && self.location ? self.location.origin : "") {
     if (!demoOriginAllowed(origin)) throw new VaultError("DEMO", msg("demo.notHere"));
     this.demo = true; this.identity = { ...DEMO_SCOPE }; this.storage = demoStorage(); this.licence.demo(demoClaims());
-    setPdfWatermark(msg("demo.pdfWatermark"));
+    setPdfWatermark(plainText(msg("demo.pdfWatermark")));
     await this.create("", "scale", msg("demo.ownerName"));
     (this.storage as unknown as { markReady: () => void }).markReady();
     return (await this.playgroundLoad(progress)).status;
@@ -1022,6 +1023,7 @@ export class VaultService {
     for (const s of sources) await removeSource(engine, s.id);
     await engine.conn.query(REMOVE_SAMPLE_SQL + REMOVE_PLAYGROUND_CLAIMS_SQL);
     this.dirty = true; await this.derived(engine); await this.save();
+    setPdfWatermark(plainText(msg("demo.uploadWatermark")));
     return { status: await this.status(), removed: String(sources.length) };
   }
   /** What the owner's own file shows: its dates, its lines, and the finder's findings split into definite losses and
@@ -1073,7 +1075,7 @@ export class VaultService {
   async supplierClaimPreview(id:string){this.rebateTier();return suppliers.preview(this.requireEngine(),id);}
   async supplierClaimSave(input:suppliers.ClaimInput){this.rebateTier();const p=await suppliers.saveSql(this.requireEngine(),input,this.identity.userId);await this.write('supplier.claim_saved',{id:p.id,actor:this.identity.userId},e=>e.conn.query(p.sql).then(()=>undefined));return suppliers.preview(this.requireEngine(),p.id);}
   async supplierClaimStatus(id:string,status:suppliers.ClaimStatus){this.rebateTier();const sql=await suppliers.statusSql(this.requireEngine(),id,status);await this.write('supplier.claim_status',{id,status,actor:this.identity.userId},e=>e.conn.query(sql).then(()=>undefined));return suppliers.preview(this.requireEngine(),id);}
-  async supplierClaimExport(id:string,format:'csv'|'xlsx',fingerprint:string){this.rebateTier();if(!['csv','xlsx'].includes(format))suppliers.bad();const p=await suppliers.exportPlan(this.requireEngine(),id,fingerprint),file=claimExport(p,format);await this.write('supplier.claim_exported',{id,format,actor:this.identity.userId},async e=>{if(p.sql)await e.conn.query(p.sql);});return file;}
+  async supplierClaimExport(id:string,format:'csv'|'xlsx',fingerprint:string){this.rebateTier();if(!['csv','xlsx'].includes(format))suppliers.bad();const p=await suppliers.exportPlan(this.requireEngine(),id,fingerprint),file=await freezeHeaders(claimExport(p,format));await this.write('supplier.claim_exported',{id,format,actor:this.identity.userId},async e=>{if(p.sql)await e.conn.query(p.sql);});return file;}
   // Roadmap 15.3: payments received against supplier claims, and the accrual export for finance.
   async supplierClaimBalance(id:string){this.rebateTier();return finance.balance(this.requireEngine(),id,businessToday());}
   // Pre-pilot audit B1/B2: a retry with the same request id records nothing new; a remittance on another claim of the
@@ -1095,9 +1097,9 @@ export class VaultService {
     return this.supplierClaimBalance(p.claim);
   }
   async supplierPaymentVoid(id:string,input:{reason:import('../rebate/settlement').VoidReason;note?:string}){this.rebateTier();const p=await finance.voidSql(this.requireEngine(),id,input,this.identity.userId,new Date().toISOString(),businessToday());await this.write('supplier.payment_voided',{id,claim:p.claim,reason:p.reason,actor:this.identity.userId},e=>e.conn.query(p.sql).then(()=>undefined));return this.supplierClaimBalance(p.claim);}
-  async rebateFinanceExport(format:'csv'|'xlsx'){this.rebateTier();if(!['csv','xlsx'].includes(format))throw new VaultError('SUPPLIER',msg('payment.invalid'));const today=businessToday(),data=await finance.financeRows(this.requireEngine(),today,new Date().toISOString()),file=finance.financeFile(data,format,today);await this.write('rebate.finance_exported',{format,rows:file.rows,actor:this.identity.userId},async()=>undefined);return {...file,claims:String(data.filter(r=>r.record_type==='supplier_claim').length),currency:data[0]?.currency??await workspaceCurrency(this.requireEngine()),at:data[0]?.exported_at??new Date().toISOString()};}
+  async rebateFinanceExport(format:'csv'|'xlsx'){this.rebateTier();if(!['csv','xlsx'].includes(format))throw new VaultError('SUPPLIER',msg('payment.invalid'));const today=businessToday(),data=await finance.financeRows(this.requireEngine(),today,new Date().toISOString()),file=await freezeHeaders(finance.financeFile(data,format,today));await this.write('rebate.finance_exported',{format,rows:file.rows,actor:this.identity.userId},async()=>undefined);return {...file,claims:String(data.filter(r=>r.record_type==='supplier_claim').length),currency:data[0]?.currency??await workspaceCurrency(this.requireEngine()),at:data[0]?.exported_at??new Date().toISOString()};}
   /** Pilot plan item 3: the controller workbook, expected, received, written off and still owed per claim with the source behind each difference. */
-  async rebateControllerExport(){this.rebateTier();const today=businessToday(),data=await controller.controllerRows(this.requireEngine(),today,new Date().toISOString()),file=controller.controllerFile(data,today);await this.write('rebate.controller_exported',{claims:file.claims,actor:this.identity.userId},async()=>undefined);return {...file,at:data.exportedAt,currency:data.currency,totals:controller.controllerTotals(data)};}
+  async rebateControllerExport(locale?:unknown){this.rebateTier();const today=businessToday(),data=await controller.controllerRows(this.requireEngine(),today,new Date().toISOString()),file=await freezeHeaders(controller.controllerFile(data,today,isLocale(locale)?locale:"en"));await this.write('rebate.controller_exported',{claims:file.claims,actor:this.identity.userId},async()=>undefined);return {...file,at:data.exportedAt,currency:data.currency,totals:controller.controllerTotals(data)};}
   async rebateProgress(offset=0,grid?:unknown){this.rebateTier();return rebates.progress(this.requireEngine(),offset,grid);}
   async rebateState(){this.rebateTier();return rebates.state(this.requireEngine());}
   async rebateRows(id:string,offset=0,grid?:unknown){this.rebateTier();return rebates.evidence(this.requireEngine(),id,offset,grid);}
@@ -1443,6 +1445,7 @@ export class VaultService {
     const meta = (await engine.conn.query("SELECT count(*)::VARCHAR AS n, strftime(min(sale_date), '%Y-%m-%d') AS a, strftime(max(sale_date), '%Y-%m-%d') AS b FROM sales_lines")).toArray()[0];
     const sources = (await listSources(engine)).filter(s => s.role === "sales_history").map(s => s.name);
     const generatedAt = new Date().toISOString();
+    if (this.demo) setPdfWatermark(translate(isLocale(locale) ? locale : "en", view.sample ? "demo.pdfWatermark" : "demo.uploadWatermark"));
     const bytes = leakReport({ brand: await documents.documentBrand(engine), currency: await workspaceCurrency(engine), locale: isLocale(locale) ? locale : "en", generatedAt, sample: view.sample, lines: String(meta.n), from: meta.a === null ? null : String(meta.a), to: meta.b === null ? null : String(meta.b), sources, waterfall: await waterfall(engine), leaks: result, roi: view.roi, evidence, scope: { chosen: chosen.length, of: all.findings.length, affectedLines: totals.affectedLines } });
     const w = await this.writable();
     await w.conn.query("BEGIN");
