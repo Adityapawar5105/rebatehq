@@ -83,10 +83,10 @@ export function demoStorage(): VaultStorage {
 
 /**
  * Playground Phase 2 (blueprint item 44 (4)): what the owner's own invoice file shows. Definite losses are lines sold
- * below their cost or with freight not billed back; everything else the finder raises (price and discount differences a
+ * at a negative pocket margin; everything else the finder raises (price and discount differences a
  * contract may explain, cost-to-serve estimates) is worth reviewing. Each finding keeps its own lines on the Margin page.
  */
-export const DEFINITE_LEAKS: ReadonlySet<string> = new Set(["below_cost", "negative_margin", "unrecovered_freight"]);
+export const DEFINITE_LEAKS: ReadonlySet<string> = new Set(["below_cost", "negative_margin"]);
 export type DemoAudit = {
   /** First and last invoice date in the file, ISO; null when nothing loaded. */
   from: string | null; to: string | null;

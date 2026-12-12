@@ -4,6 +4,9 @@
 // results come from their file alone. Columns are matched automatically; the check screen appears only when a required
 // column is missing or its match is doubtful. Results separate definite losses from findings worth reviewing, and every
 // amount opens its invoice lines. Nothing is saved or sent: reloading the page brings the sample back.
+import { currencyHeader, billedHeader, isNetHeader } from "@/lib/studio/mapper";
+import { normalizeHeader } from "@/lib/studio/formats";
+import { CURRENCIES } from "@/lib/vault/currency";
 import { useEffect, useState } from "react";
 import type { VaultClient } from "@/lib/vault/client";
 import type { VaultStatus } from "@/lib/vault/protocol";
@@ -37,6 +40,7 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
   const [file, setFile] = useState<FileView | null>(null), [stage, setStage] = useState<"pick" | "check" | "big">("pick"), [audit, setAudit] = useState<DemoAudit | null>(null), [lines, setLines] = useState<Finding | null>(null), [over, setOver] = useState(false);
   // Coming back to this page after a check shows the same results, read again from the tab's vault.
   useEffect(() => { if (own && !audit) void client.call("demoAudit", {}).then(setAudit).catch(() => undefined); }, [own]);
+  const [source, setSource] = useState("USD"), [rate, setRate] = useState("1");
   const patch = (id: string) => async (data: Patch) => { const s = await client.call("studioUpdate", { id, ...data }); setFile(s.files[0] ?? null); };
 
   /** Read the file and match its columns as invoice lines. */
@@ -46,7 +50,12 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
     if (f && f.role !== "sales_history") { s = await client.call("studioUpdate", { id: f.id, role: "sales_history" }); f = s.files[0]; }
     setFile(f ?? null);
     if (!f) return;
-    if (needsCheck(f)) { setStage("check"); return; }
+    const keys = f.headers.map(normalizeHeader);
+    const at = keys.findIndex(currencyHeader);
+    const first = f.preview[0]?.cells[at]?.trim().toUpperCase();
+    const code = first && CURRENCIES.includes(first) ? first : f.settings.sourceCurrency ?? "USD";
+    setSource(code); setRate(code === f.settings.sourceCurrency ? "1" : "");
+    if (needsCheck(f) || at >= 0 || keys.some(isNetHeader) || keys.some(billedHeader)) { setStage("check"); return; }
     await check(f);
   }); };
   /** Empty the tab, load the file, and read what it shows. `from` limits a large file to its recent months. */
@@ -70,6 +79,7 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
     {lines && <MathView client={client} target={{ leak: lines }} onClose={() => setLines(null)}/>}
     <Card headingId="own-results-heading" title={t("own.result.title")} data-testid="own-results">
       <p data-testid="own-scope">{audit.from && audit.to ? t("own.result.scope", { lines: fmt.int(audit.lines), from: fmt.date(audit.from), to: fmt.date(audit.to) }) : t("own.result.empty")}</p>
+      <StatTile label={t("own.total")} value={fmt.currency(audit.dedupedCents)} valueProps={{ "data-testid": "own-total" }}/>
       <Grid min={200}>
         <StatTile label={t("own.result.definite")} value={fmt.currency(audit.definiteCents)} hint={t("own.result.definiteHint")} valueProps={{ "data-testid": "own-definite" }}/>
         <StatTile label={t("own.result.review")} value={fmt.currency(audit.reviewCents)} hint={t("own.result.reviewHint")} valueProps={{ "data-testid": "own-review" }}/>
@@ -105,9 +115,19 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
       <h3>{t("own.check.title")}</h3>
       <p>{t("own.check.body", { name: file.name })}</p>
       {file.reason && <Notice tone="warn">{say(file.reason)}</Notice>}
+      {file.headers.map(normalizeHeader).some(isNetHeader) && <Notice tone="warn">{t("own.net")}</Notice>}
+      {file.headers.map(normalizeHeader).some(billedHeader) && <Notice tone="warn">{t("own.billed")}</Notice>}
+      {file.headers.map(normalizeHeader).some(currencyHeader) && <>
+        <label>{t("fx.source")}<select disabled={busy} value={source} onChange={e => {setSource(e.target.value); setRate(e.target.value === file.settings.sourceCurrency ? "1" : "");}}>{CURRENCIES.map(c => <option key={c}>{c}</option>)}</select></label>
+        {source !== file.settings.sourceCurrency && <label>{t("fx.rate")} ({source} → {file.settings.sourceCurrency})<input disabled={busy} inputMode="decimal" value={rate} onChange={e => setRate(e.target.value)}/></label>}
+      </>}
       <MappingEditor file={file} busy={busy} patch={patch(file.id)}/>
       <div className={styles.row}>
-        <Button variant="primary" data-testid="own-check-go" disabled={busy || file.missing.length > 0} onClick={() => void operation(() => check(file))}>{t("own.check.go")}</Button>
+        <Button variant="primary" data-testid="own-check-go" disabled={busy || file.missing.length > 0} onClick={() => void operation(async () => {
+          if (!file.headers.map(normalizeHeader).some(currencyHeader)) return check(file);
+          const updated = await client.call("studioUpdate", { id: file.id, settings: { sourceCurrency: source, fxRate: rate } });
+          await check(updated.files[0]);
+        })}>{t("own.check.go")}</Button>
         <Button variant="ghost" disabled={busy} onClick={() => { setStage("pick"); setFile(null); void client.call("studioClear", {}); }}>{t("own.cancel")}</Button>
       </div>
     </div>}

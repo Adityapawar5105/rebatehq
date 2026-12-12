@@ -1,3 +1,4 @@
+import { currencyHeader, isNetHeader } from "./mapper";
 import { batchFx, workspaceCurrency } from '../vault/currency';
 import {rebuildAccruals} from '../rebate/store';
 import {hasSupplier} from '../rebate/input';
@@ -527,6 +528,11 @@ export class Studio {
         const e = load[ord], writer = new CsvWriter("internal"), role = e.role!, mapping = this.mappingOf(e), canonical = ROLE_FIELDS[role].map(f => f.name);
         progress(msg("import.convertingOf2", { name: e.file.name, value: ord + 1, length: load.length }), "0", String(e.file.size));
         const letter = (i: number) => e.grid?.keyed ? (this.headers(e)[i] ?? "") : columnLetter((e.grid?.colOffset ?? 0) + i);
+        const keys = role === "sales_history" ? this.headers(e).map(normalizeHeader) : [];
+        const currencies = keys.flatMap((key, i) => currencyHeader(key) ? [i] : []);
+        // Also protect previously saved mappings.
+        if (mapping.list_amount?.kind === "column" && isNetHeader(keys[mapping.list_amount.index]) &&
+            mapping.discount_amount && mapping.discount_amount.kind !== "zero") throw new StudioError(msg("own.net"));
         const invoiceLines = new Map<string, number>(), notes: Notes = new Map();
         writer.header(canonical);
         let nonItem = 0, outside = 0;
@@ -535,6 +541,10 @@ export class Studio {
         const normalizer: Normalizer = new Normalizer(e.settings, (cells, row) => {
           // A mapped line type skips G/L account, charge and comment lines: they are not product sales.
           if (nonItemLine(role, mapping, cells)) { nonItem++; normalizer.stats.read--; normalizer.stats.skipped++; return; }
+          for (const i of currencies) {
+            if ((cells[i] ?? "").trim().toUpperCase() !== e.settings.sourceCurrency)
+              throw new StudioError(msg("own.currencyMismatch", { currency: e.settings.sourceCurrency ?? currency, row }));
+          }
           const out = canonicalRow(role, mapping, e.settings, cells, row, invoiceLines, notes);
           // Rows outside the chosen dates are skipped; an unreadable date still goes to validation (and Fix Later).
           const day = range ? out[dateAt] : "";
