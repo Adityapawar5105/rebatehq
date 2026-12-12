@@ -1,6 +1,7 @@
 import { createPrivateKey, sign } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { AppContext } from './context';
+import { LICENCE_REASONS } from './licence-reasons';
 import { ASSERTION_SECONDS, OFFLINE_GRACE_SECONDS, type LicenceClaims, type LicenceEnvelope } from './licence-policy';
 export function signLicence(claims: LicenceClaims): LicenceEnvelope {
   const secret = process.env.LICENCE_SIGNING_KEY;
@@ -26,5 +27,5 @@ export async function workspaceAssertion(db: PoolClient, ctx: AppContext, device
   if (l?.status === 'active' && new Date(l.valid_until).getTime() > Date.now() && seat && !d) d = (await db.query("INSERT INTO licence_device(id,tenant_id,user_id) VALUES($1::uuid,$2::uuid,$3::uuid) RETURNING status,user_id",[device,ctx.tenantId,ctx.userId])).rows[0];
   const issued = Math.floor(Date.now()/1000), active = !!l && l.status === 'active' && new Date(l.valid_until).getTime() > Date.now() && !!seat && d?.status === 'active' && d.user_id === ctx.userId;
   const end = active ? Math.floor(new Date(l.valid_until).getTime()/1000) : issued + ASSERTION_SECONDS;
-  return signLicence({v:1,sub:ctx.userId,workspace:ctx.tenantId,device,tier:l?.tier ?? 'starter',state:active?'active':'readonly',issued,expires:Math.min(issued+ASSERTION_SECONDS,end),offlineUntil:Math.min(issued+OFFLINE_GRACE_SECONDS,end),reason:active?'':!l?'Ask your workspace owner to request a pilot licence.':!seat?'Ask your workspace owner for a licence seat.':d?.status!=='active'?'This device needs owner approval or has been revoked.':'Renew your workspace licence.'});
+  return signLicence({v:1,sub:ctx.userId,workspace:ctx.tenantId,device,tier:l?.tier ?? 'starter',state:active?'active':'readonly',issued,expires:Math.min(issued+ASSERTION_SECONDS,end),offlineUntil:Math.min(issued+OFFLINE_GRACE_SECONDS,end),reason:active?'':!l?LICENCE_REASONS.noLicence:!(l.status==='active'&&new Date(l.valid_until).getTime()>Date.now())?LICENCE_REASONS.renew:!seat?LICENCE_REASONS.noSeat:d?.status==='revoked'||(d&&d.user_id!==ctx.userId)?LICENCE_REASONS.deviceRevoked:LICENCE_REASONS.devicePending});
 }

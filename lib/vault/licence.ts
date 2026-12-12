@@ -2,6 +2,7 @@ import { MAX_CLOCK_SKEW_MS, licenceTimeProblem, licenceWritable, lowerTier, type
 import { licenceCheckCode, verifyLicence } from '../licence-verify';
 import { VaultError, type Action, type Scope, type Tier } from './protocol';
 import { msg } from "../i18n/core";
+import { licenceReasonCode, type LicenceReason } from "../licence-reasons";
 // Roadmap 9.3: read or write is marked beside each command's capability in lib/roles/access.ts (ACTIONS); this re-export keeps old imports working.
 export { READ_ONLY_ACTIONS } from "../roles/access";
 import { ACTIONS } from "../roles/access";
@@ -15,6 +16,15 @@ const PROBLEM_TEXT: Record<Exclude<LicenceProblem, 'readonly'>, () => string> = 
   clock: () => msg("licence.problem.clock"),
   expired: () => msg("licence.problem.expired"),
 };
+/** The server's reason in this device's language when it is one RebateHQ knows; otherwise the server's own words. */
+const REASON_TEXT: Record<LicenceReason, () => string> = {
+  noLicence: () => msg("licence.reason.noLicence"),
+  noSeat: () => msg("licence.reason.noSeat"),
+  devicePending: () => msg("licence.reason.devicePending"),
+  deviceRevoked: () => msg("licence.reason.deviceRevoked"),
+  renew: () => msg("licence.reason.renew"),
+};
+function readonlyText(reason: string | undefined) { const code = licenceReasonCode(reason); return code ? REASON_TEXT[code]() : reason || msg("licence.yourLicenceIsUnavailable"); }
 export class VaultLicence {
   claims: LicenceClaims | null = null;
   offline = false;
@@ -55,7 +65,7 @@ export class VaultLicence {
     if (this.claims.state !== 'active') return 'readonly';
     return this.clockOff ? 'clock' : licenceTimeProblem(this.claims,this.now(),this.offline) || 'expired';
   }
-  reason() { const code = this.code(); return !code ? '' : code === 'readonly' ? this.claims?.reason || msg("licence.yourLicenceIsUnavailable") : PROBLEM_TEXT[code](); }
+  reason() { const code = this.code(); return !code ? '' : code === 'readonly' ? readonlyText(this.claims?.reason) : PROBLEM_TEXT[code](); }
   assert() { if (!this.writable) throw new VaultError('LICENCE',this.reason() || msg("licence.yourLicenceIsUnavailable")); }
   guard(action:Action) { if(ACTIONS[action].mode==="write")this.assert(); }
   view() { return {writable:this.writable,tier:this.tier,offline:this.offline,until:this.claims ? String((this.offline?this.claims.offlineUntil:this.claims.expires)*1000) : null,reason:this.reason(),problem:this.code()}; }
