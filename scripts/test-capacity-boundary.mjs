@@ -7,6 +7,7 @@
 //
 //   node scripts/test-capacity-boundary.mjs <starter|professional|scale> <lines|skus> [size ...]
 //
+//   CAPACITY_DENSE=1 node scripts/test-capacity-boundary.mjs scale lines 1218750 2000000 2000001
 // Needs a running lab build (VAULT_LAB_ENABLED=true) whose worker was built with the matching public licence key,
 // and LICENCE_SIGNING_KEY in the environment: the page's licence request is answered locally with a short-lived,
 // correctly signed licence for the tier under test, so no control plane is needed. Nothing here touches real data.
@@ -28,13 +29,16 @@ assert.ok(process.env.LICENCE_SIGNING_KEY, "LICENCE_SIGNING_KEY is required (the
 const cap = caps[tier][kind === "skus" ? 0 : 1];
 const sizes = rest.length ? rest.map(Number) : [cap - 1, cap, cap + 1, Math.floor(cap * 1.25)];
 const base = process.env.CAPACITY_BASE_URL || "http://127.0.0.1:3100";
+// CAPACITY_DENSE=1 exercises the full Scale product catalogue and 50,000 customers.
+const dense = process.env.CAPACITY_DENSE === "1";
+assert.ok(!dense || (tier === "scale" && kind === "lines"), "dense profile requires scale lines");
 const fixtures = path.resolve(process.env.CAPACITY_FIXTURES || "test-results/capacity");
 const passphrase = "Capacity boundary test passphrase";
 const key = createPrivateKey({ key: Buffer.from(process.env.LICENCE_SIGNING_KEY, "base64"), format: "der", type: "pkcs8" });
 await mkdir(fixtures, { recursive: true });
 
 async function fixture(n) {
-  const file = path.join(fixtures, `${process.env.CAPACITY_PREFIX || "capacity"}-${kind}-${n}.csv`);
+  const file = path.join(fixtures, `${process.env.CAPACITY_PREFIX || (dense ? "dense" : "capacity")}-${kind}-${n}.csv`);
   try { await stat(file); return file; } catch { /* written below */ }
   const out = createWriteStream(file + ".tmp");
   out.write(kind === "skus"
@@ -44,7 +48,7 @@ async function fixture(n) {
   for (let i = 1; i <= n; i++) {
     buffer += kind === "skus"
       ? ["HX-" + i, "Industrial " + ["gasket", "ball valve", "coupling", "elbow"][i % 4] + " " + i, ["Seals", "Valves", "Fittings", "Tubing"][i % 4], "EA", (12 + i % 80) + ".25", (24 + i % 100) + ".75"].join(",") + "\n"
-      : [i, "HX-" + (i % 100 + 1), "DIST-" + (i % 200 + 1), "2026-07-" + String(i % 28 + 1).padStart(2, "0"), i % 5 + 1, (100 + i % 160) + ".00", i % 9 + ".25", "2.00", "1.25", (48 + i % 45) + ".00", "INV-" + Math.ceil(i / 5)].join(",") + "\n";
+      : [i, "HX-" + (i % (dense ? 200000 : 100) + 1), "DIST-" + (i % (dense ? 50000 : 200) + 1), "2026-07-" + String(i % 28 + 1).padStart(2, "0"), i % 5 + 1, (100 + i % 160) + ".00", i % 9 + ".25", "2.00", "1.25", (48 + i % 45) + ".00", "INV-" + Math.ceil(i / 5)].join(",") + "\n";
     if (i % 8192 === 0) { if (!out.write(buffer)) await once(out, "drain"); buffer = ""; }
   }
   out.end(buffer);
@@ -76,7 +80,7 @@ const results = [];
 for (const n of sizes) {
   const profile = await mkdtemp(path.join(tmpdir(), `capacity-${tier}-${kind}-`));
   const expectCommit = n <= cap, held = kind === "lines" ? "lines" : "products";
-  const test = { tier, kind, n, cap, expected: expectCommit ? "commit" : "refuse" };
+  const test = { tier, kind, dense, n, cap, expected: expectCommit ? "commit" : "refuse" };
   let session = await open(profile);
   try {
     let { page } = session;
@@ -121,6 +125,7 @@ for (const n of sizes) {
     await page.getByRole("button", { name: "Unlock vault", exact: true }).click();
     await ready(page);
     test.reopened = await counts(page);
+    if (dense && expectCommit) assert.equal(Number(test.reopened.products), Math.min(n, 200000));
     assert.deepEqual(test.reopened, test.after, "the reopened vault differs from the screen");
     assert.equal(Number(test.reopened[held]), expectCommit ? n : 0, `${held} after reopening`);
     test.outcome = "PASS";
@@ -135,5 +140,5 @@ for (const n of sizes) {
   results.push(test);
 }
 await mkdir("test-results", { recursive: true });
-await writeFile(`test-results/capacity-${tier}-${kind}.json`, JSON.stringify(results, null, 2));
+await writeFile(`test-results/capacity-${tier}-${kind}${dense ? "-dense" : ""}.json`, JSON.stringify(results, null, 2));
 process.exitCode = results.every(r => r.outcome === "PASS") ? 0 : 1;

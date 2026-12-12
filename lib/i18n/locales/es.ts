@@ -2419,6 +2419,8 @@ export const es: Catalog = {
   "import.andCoverOverlappingDates": "{name} y {name2} cubren fechas que se superponen ({from} a {to} y {from2} a {to2}). Compruebe que no sean las mismas facturas.",
   "import.overlapsTheDatesOf": "{name} se superpone con las fechas de {name2}, que ya está en la bóveda ({from} a {to}).",
   "import.looksIdenticalToA": "{name} parece idéntico a un archivo ya importado el {value}. Las filas duplicadas se rechazarán.",
+  "import.memoryReview": "Este lote puede superar la memoria local durante la revisión ({lines} líneas, {headers} encabezados, {rejects} rechazadas). No se importó nada. Divida por fecha de factura y conserve juntos los encabezados correspondientes.",
+  "import.memoryBudget": "Memoria local estimada superada ({lines} líneas, {products} productos, {customers} clientes, {rejects} rechazadas). No se importó nada. Elija fechas más cortas, revise y concilie las filas antes de continuar.",
   "import.thisImportExceedsYour": "Esta importación supera su límite de {tier} de {lines} líneas de factura o {products} productos (tendría {lines2} líneas y {products2} productos). Mejore la licencia de su espacio de trabajo, quite archivos o fíltrelos primero.",
   "import.reviewTheBatchAgain": "Vuelva a revisar el lote antes de importar.",
   "import.noValidRowsTo": "No hay filas válidas para cargar. Corrija los problemas indicados y vuelva a revisar.",

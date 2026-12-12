@@ -1,3 +1,4 @@
+import { ensureParquet } from '../vault/parquet-engine';
 import { convertAmountParts } from '../vault/currency';
 import {validateRebateGroups,rebateCommitSql} from '../rebate/import';
 // DuckDB side of the Import Studio: stage converted files, validate exactly, find
@@ -7,7 +8,7 @@ import {validateRebateGroups,rebateCommitSql} from '../rebate/import';
 import * as duckdb from "@duckdb/duckdb-wasm";
 import type { Engine } from "../vault/engine";
 import { sqlText } from "../spike/exact";
-import { ROLE_FIELDS, columnLetter, type Alignment, type DateFormat, type Field, type Role, type Settings } from "./formats";
+import { StudioError, ROLE_FIELDS, columnLetter, type Alignment, type DateFormat, type Field, type Role, type Settings } from "./formats";
 import { msg } from "../i18n/core";
 // Staged values are canonical (cleaned in JS: dot decimals, ISO dates), one column per
 // ROLE_FIELDS entry. `alignment` maps fields back to source columns for issue labels.
@@ -176,7 +177,10 @@ const SALES = stage("sales_history"), TY_SALES = typed("sales_history");
 /** Fix Later needs the original strings only for rejected rows. Drop the CSV handles after copying those rows. */
 export async function retainRejectedSales(engine: Engine, sources: ReadonlyMap<number, string>) {
   await createStage(engine, "sales_history");
-  const rejected = (await counts(engine, "sales_history")).filter(file => file.bad !== "0");
+  const files = await counts(engine, "sales_history");
+  const rejected = files.filter(file => file.bad !== "0");
+  const bad = rejected.reduce((n, f) => n + Number(f.bad), 0);
+  if (bad) checkStageSize(files.reduce((n, f) => n + Number(f.ok), bad), 0, false, 0, bad);
   for (const { ord } of rejected) {
     await engine.conn.query(`INSERT INTO ${SALES} SELECT s.* FROM (${sources.get(ord)}) s
  SEMI JOIN (SELECT src_row FROM ${TY_SALES} WHERE file_ord=${ord} AND err IS NOT NULL) r USING (src_row)`);
@@ -304,6 +308,42 @@ export function finishRemovalSql(source: string,purchases=false) {
 DELETE FROM products WHERE source_id IS NULL AND product_id IN (SELECT id FROM studio_affected WHERE kind='p') AND product_id NOT IN (SELECT product_id FROM sales_lines) ${purchases?'AND product_id NOT IN(SELECT product_id FROM purchases)':''};
 DELETE FROM customers WHERE source_id IS NULL AND customer_id IN (SELECT id FROM studio_affected WHERE kind='c') AND customer_id NOT IN (SELECT customer_id FROM sales_lines);
 DROP TABLE studio_affected;`;
+}
+// Conservative working-set estimates, not licence limits. Reserve headroom below 512 MB
+// for indexes, sort buffers and the transaction. Validated with the Scale boundary fixtures.
+const WORKING_BYTES = 448 * 1024 * 1024;
+export function checkStageSize(lines: number, bytes: number, joined: boolean, headers: number, rejects = 0) {
+  // Joins hold original strings, typed sales and a header lookup simultaneously.
+  const estimate = Math.max(bytes, lines * 112) + lines * (joined ? 300 : 64)
+    + headers * 256 + rejects * 768;
+  if (estimate > WORKING_BYTES) throw new StudioError(msg("import.memoryReview", { lines, headers, rejects }), "MEMORY");
+}
+export async function salesWorkload(engine: Engine, products: bigint, lines: bigint, rejected: bigint) {
+  const r = (await engine.conn.query(`SELECT count(*) AS n, count(DISTINCT customer_id) AS customers,
+    coalesce(sum(greatest(length(product_id)-12,0)+greatest(length(customer_id)-12,0)+greatest(length(invoice_id)-12,0)),0) AS wide
+    FROM ${TY_SALES} WHERE err IS NULL`)).toArray()[0];
+  const count = Number(r.n), customers = Number(r.customers);
+  const estimate = count * 140 + Number(r.wide) + (customers + Number(products)) * 512
+    + Number(rejected) * 768 + Math.max(0, Number(lines) - count) * 40;
+  return { compact: estimate >= 224 * 1024 * 1024, fits: estimate <= WORKING_BYTES, customers };
+}
+
+/** Reclaim the typed staging table before a large transaction builds its indexes.
+ * This file lives in DuckDB-Wasm's volatile filesystem. Never register a disk path.
+ * The ordered row groups let each range read only the groups it needs. */
+export async function compactSales(engine: Engine) {
+  await ensureParquet(engine);
+  const file = `stage-${crypto.randomUUID()}.parquet`;
+  const release = async () => {
+    await engine.conn.query(`DROP VIEW IF EXISTS temp.${TY_SALES}`).catch(() => undefined);
+    await engine.db.dropFile(file).catch(() => undefined);
+  };
+  try {
+    await engine.conn.query(`COPY ${TY_SALES} TO ${sqlText(file)} (FORMAT PARQUET, ROW_GROUP_SIZE 24576);
+DROP TABLE temp.${TY_SALES};
+CREATE TEMP VIEW ${TY_SALES} AS SELECT * FROM read_parquet(${sqlText(file)})`);
+    return release;
+  } catch (error) { await release(); throw error; }
 }
 type SalesRange = { file: number; first: number; last: number };
 const SALES_INSERT_ROWS = 50_000;

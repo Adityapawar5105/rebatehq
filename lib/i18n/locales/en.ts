@@ -1012,6 +1012,8 @@ const worker = {
   "import.andCoverOverlappingDates": "{name} and {name2} cover overlapping dates ({from} to {to} and {from2} to {to2}). Check that they are not the same invoices.",
   "import.overlapsTheDatesOf": "{name} overlaps the dates of {name2}, already in the vault ({from} to {to}).",
   "import.looksIdenticalToA": "{name} looks identical to a file already imported on {value}. Duplicate rows will be rejected.",
+  "import.memoryReview": "This batch may exceed local memory during review ({lines} lines, {headers} headers, {rejects} rejected). Nothing imported. Split files by invoice date and keep matching headers together.",
+  "import.memoryBudget": "Estimated local memory exceeded ({lines} lines, {products} products, {customers} customers, {rejects} rejected). Nothing imported. Select a shorter date range, review again and reconcile the row counts before continuing.",
   "import.thisImportExceedsYour": "This import exceeds your {tier} limit of {lines} invoice lines or {products} products (it would hold {lines2} lines and {products2} products). Upgrade your workspace licence, remove files or filter them first.",
   "import.reviewTheBatchAgain": "Review the batch again before importing.",
   "import.noValidRowsTo": "No valid rows to load. Fix the issues listed and review again.",
