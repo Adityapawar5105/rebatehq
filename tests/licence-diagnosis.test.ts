@@ -51,7 +51,9 @@ test('each read-only cause has its own code and message', async () => {
   const expired = new VaultLicence(key); await expired.set(envelope(claims(now() - 25 * H)), scope, 'd', true);
   assert.equal(expired.view().problem, 'expired'); assert.match(text(expired), /run out/);
   const revoked = new VaultLicence(key); await revoked.set(envelope(claims(now(), { state: 'readonly', reason: 'Ask your workspace owner for a licence seat.' })), scope, 'd', false);
-  assert.equal(revoked.view().problem, 'readonly'); assert.equal(text(revoked), 'Ask your workspace owner for a licence seat.', "the server's own reason is shown");
+  assert.equal(revoked.view().problem, 'readonly'); assert.match(text(revoked), /has not given you a licence seat yet.*Check again/, "an older server sentence still maps to the clear seat message");
+  const unknown = new VaultLicence(key); await unknown.set(envelope(claims(now(), { state: 'readonly', reason: 'Some newer server sentence.' })), scope, 'd', false);
+  assert.equal(text(unknown), 'Some newer server sentence.', "a sentence this device does not know is shown as the server wrote it");
   const ok = new VaultLicence(key); await ok.set(envelope(claims(now())), scope, 'd', false);
   assert.deepEqual([ok.view().problem, ok.view().reason], ['', '']);
 });
