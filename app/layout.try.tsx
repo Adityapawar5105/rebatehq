@@ -11,7 +11,7 @@ import { translate } from "@/lib/i18n/core";
 const sans = Instrument_Sans({ subsets: ["latin", "latin-ext"], variable: "--font-body", display: "swap" });
 const serif = Newsreader({ subsets: ["latin", "latin-ext"], variable: "--font-serif", display: "swap" });
 
-export const metadata: Metadata = { title: translate("en", "demo.meta.title"), description: translate("en", "demo.meta.description") };
+export const metadata: Metadata = { icons: { icon: "/icon.svg" }, title: translate("en", "demo.meta.title"), description: translate("en", "demo.meta.description") };
 
 export default function PlaygroundLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return <html lang="en" className={`${sans.variable} ${serif.variable}`}><body>{children}</body></html>;

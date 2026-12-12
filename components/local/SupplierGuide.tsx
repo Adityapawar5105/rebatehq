@@ -12,17 +12,17 @@ export function SupplierExampleCard() {
 }
 
 /** The three-step guide on Supplier claims while the Playground's claims are in the list. Hiding it is remembered on this device only. */
-export function SupplierGuide() {
+export function SupplierGuide({demo=false}:{demo?:boolean}) {
   const [hidden, setHidden] = useState(true);
-  useEffect(() => { try { setHidden(localStorage.getItem(GUIDE_STORAGE_KEY) === "hidden"); } catch { setHidden(false); } }, []);
+  useEffect(() => { if(demo){setHidden(false);return;} try { setHidden(localStorage.getItem(GUIDE_STORAGE_KEY) === "hidden"); } catch { setHidden(false); } }, [demo]);
   if (hidden) return null;
   const f = exampleFigures();
-  return <Card title={t("supplier.guide.title")} description={t("supplier.guide.intro")} data-testid="supplier-guide"
-    actions={<Button size="sm" variant="ghost" onClick={() => { setHidden(true); try { localStorage.setItem(GUIDE_STORAGE_KEY, "hidden"); } catch { /* storage blocked: it comes back next time */ } }}>{t("supplier.guide.hide")}</Button>}>
+  return <Card title={t("supplier.guide.title")} description={t(demo ? "supplier.guide.demoIntro" : "supplier.guide.intro")} data-testid="supplier-guide"
+    actions={<Button size="sm" variant="ghost" onClick={() => { setHidden(true); if(demo)return; try { localStorage.setItem(GUIDE_STORAGE_KEY, "hidden"); } catch { /* storage blocked: it comes back next time */ } }}>{t("supplier.guide.hide")}</Button>}>
     <ol>
       <li>{t("supplier.guide.step1", { reference: f.reference, claimed: fmt.currency(f.claimed), received: fmt.currency(f.received), credit: f.credit, owed: fmt.currency(f.owed) })}</li>
       <li>{t("supplier.guide.step2", { settle: t("payment.adjustHeading") })}</li>
-      <li>{t("supplier.guide.step3", { remove: t("shell.sample.remove") })}</li>
+      <li>{demo ? t("supplier.guide.demoReset") : t("supplier.guide.step3", { remove: t("shell.sample.remove") })}</li>
     </ol>
   </Card>;
 }

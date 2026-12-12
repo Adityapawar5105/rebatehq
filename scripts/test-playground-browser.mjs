@@ -77,6 +77,30 @@ try {
   for (const hidden of ["#settings-backup", "#settings-passphrase", "#settings-team", "#settings-storage", "#settings-offline", "#settings-handoff", "#settings-grid", "#reports-benchmarks", "#inbox-for-you", "#inbox-sharing"]) assert.ok(!hrefs.includes(hidden), `${hidden} is in the Playground sidebar`);
   results.checks.screen = { bar: true, price: true, tour: true, noLock: true, noSignOut: true, hiddenPages: true };
 
+  // The tour must leave the leak column available at desktop and zoomed viewport widths.
+  await page.getByTestId("demo-tour-next").click();
+  const amounts = page.getByTestId("leak-amount");
+  await amounts.first().waitFor({timeout: 60000});
+  assert.equal(await amounts.count(), 8, "the sample has eight finding rows");
+  for (const [width,height] of [[1366,900],[683,450]]) {
+    await page.setViewportSize({width,height});
+    for (const button of await amounts.all()) {
+      assert.ok((await button.getAttribute("aria-label")).includes(await button.innerText()));
+      await button.click({trial:true});
+    }
+    for (const button of [amounts.first(), amounts.last()]) {
+      await button.focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("dialog").waitFor();
+      await page.getByRole("dialog").getByRole("heading").first().focus();
+      await page.keyboard.press("Escape");
+      await page.getByRole("dialog").waitFor({state:"hidden"});
+      assert.ok(await button.evaluate(el => el === document.activeElement));
+    }
+  }
+  await page.setViewportSize({width:1280,height:900});
+  results.checks.accessibleAmounts = true;
+
   // Team chat (11 Dec 2026): the sample team with photos and roles; a message sent here stays in the tab.
   await page.goto(origin + "/#inbox-team");
   const team = page.getByTestId("team-conversation"); await team.waitFor({ timeout: 60000 });
@@ -103,6 +127,9 @@ try {
   await page.getByTestId("supplier-claims-grid").getByRole("cell", { name: "HAR-2026-Q3", exact: true }).waitFor({ timeout: 120_000 });
   assert.match(await page.getByTestId("supplier-guide").innerText(), /HAR-2026-Q3.*350\.00 is still owed/s);
   assert.match(await page.getByTestId("plan-badge").first().innerText(), /^Professional and Scale \(from \$999 a month\)$/);
+  const guide = await page.getByTestId("supplier-guide").innerText();
+  assert.match(guide, /Reload to reset/);
+  assert.doesNotMatch(guide, /Remove sample data/);
   results.checks.supplierCase = { claim: "HAR-2026-Q3", owed: "$350.00", planBadge: true };
 
   const tid = id => page.getByTestId(id);
@@ -225,6 +252,13 @@ try {
   await page.getByTestId("own-results").waitFor({timeout: 60000});
   assert.equal(await page.getByTestId("own-total").innerText(), "$110.00");
   assert.match(await page.getByTestId("own-fx").innerText(), /EUR.*1\.1.*USD/);
+  await checkFile(rows("Extended Price", "Freight", i => i === 0 ? "100,,0" : "100,90,0"));
+  const costs = page.getByTestId("own-uncosted");
+  assert.match(await costs.innerText(), /One line has no cost.*blank costs/s);
+  await costs.locator("summary").click();
+  assert.match(await costs.innerText(), /Row 2 .*IT0/);
+  await checkFile(rows("Extended Price", "Freight", () => "100,90,0").replace(",Extended Cost","").replaceAll(",90,0",",0"));
+  assert.match(await costs.innerText(), /10 lines have no cost.*Map or add/s);
   results.checks.invoiceBasis = true;
 
   // ---- Network and cookies: nothing but this origin, no cookie.

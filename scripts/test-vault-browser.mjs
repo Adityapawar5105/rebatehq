@@ -1172,7 +1172,7 @@ try {
   results.checks.reconciliation = { invoiceSplitsFlagged: levels.length, accepted: true };
   await page.getByRole("link", { name: "Margin", exact: true }).click();
   await page.getByTestId("wf-credits").filter({ hasText: /^-\$27\.50$/ }).waitFor({ timeout: 60000 });
-  await page.getByRole("button", { name: "Show the math for Discounts", exact: true }).click();
+  await page.getByRole("button", { name: /Show the math for Discounts$/ }).click();
   await page.getByRole("heading", { name: "Show the math: Discounts" }).waitFor();
   await page.getByText(/Recomputed by the margin engine from these inputs: same to the cent/).waitFor();
   await page.getByText(/source lines add up to it/).waitFor();

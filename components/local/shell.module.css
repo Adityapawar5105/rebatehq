@@ -176,7 +176,8 @@
   .mobileBrand{display:flex}
   .topbar{padding:var(--space-2) var(--space-4)}
   .search{min-width:0;flex:1 1 0;width:auto}
-  .search .kbd,.searchText{display:none}
+  .search .kbd{display:none}
+  .searchText{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   .tools{margin-left:0;order:2}
   /* The picker labels stay in the accessibility tree (font-size 0 keeps them readable by screen readers). */
   .prefs{flex-wrap:nowrap;width:100%}.prefs label{flex:1;min-width:0;font-size:0;gap:0}.prefs select{width:100%;font-size:var(--fs-sm)}
