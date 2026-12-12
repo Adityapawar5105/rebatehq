@@ -64,7 +64,7 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
     if (!from && BigInt(f.estimatedRows || "0") > BigInt(CAP)) { setStage("big"); return; }
     if (from) await client.call("studioUpdate", { id: f.id, range: { from, to: null } });
     // Phase 3: keep the column choices (header names and field choices only) before the batch is loaded and cleared.
-    keptRecipe = await client.call("recipeExport", { id: f.id, name: msg("own.recipe.name") }).then(r => r.text, () => null);
+    keptRecipe = await client.call("recipeExport", { id: f.id, name: t("own.recipe.name") }).then(r => r.text, () => null);
     await client.call("demoClear", {});
     // Phase 4: once the sample is out, a failed load would leave an empty tab with no way back but a reload, so say so.
     let done;
