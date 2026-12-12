@@ -22,7 +22,12 @@ export class VaultClient {
   private fail: (() => void) | undefined;
   constructor(scope: Scope, onEvent: (event: Extract<Response, { event: string }>) => void, onFailed?: () => void, options: { demo?: boolean } = {}) {
     this.emit = onEvent; this.fail = onFailed;
-    this.worker = new Worker("/spike/vault-worker.js", { type: "module" });
+    // The Playground build names its worker build in the address (scripts/build-playground.mjs), because a cache in front of
+    // try.rebatehq.app kept serving the previous /spike/vault-worker.js after a deploy (12 Dec 2026): the new page then
+    // asked the old worker for commands it did not have. The app leaves it unset, so its offline worker (public/sw.js),
+    // which never stores a query-string request, still stores the worker.
+    const workerBuild = process.env.NEXT_PUBLIC_PLAYGROUND_WORKER_BUILD;
+    this.worker = new Worker(workerBuild ? `/spike/vault-worker.js?build=${encodeURIComponent(workerBuild)}` : "/spike/vault-worker.js", { type: "module" });
     this.worker.onmessage = ({ data }: MessageEvent<Response>) => {
       if ("event" in data) { this.emit(data); return; }
       const request = this.requests.get(data.id); if (!request) return;
