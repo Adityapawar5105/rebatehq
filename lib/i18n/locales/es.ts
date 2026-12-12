@@ -3923,7 +3923,7 @@ export const es: Catalog = {
   "own.replaces": "Su archivo sustituye a la muestra en esta pestaña. Recargue la página para volver a ver la muestra.",
   "own.cancel": "Cancelar",
   "own.check.title": "Revise estas columnas",
-  "own.check.body": "Algunas columnas de {name} necesitan revisión. Elija la columna correcta para cada campo obligatorio y luego revise el archivo.",
+  "own.check.body": "Confirme la moneda de origen y las columnas de {name}. Revise los fletes superiores al 10% del precio de lista para evaluar su recuperación.",
   "own.check.go": "Revisar mi archivo",
   "own.big.title": "Este archivo es más grande de lo que revisa una pestaña",
   "own.big.body": "Tiene unas {rows} líneas, más de las {cap} que esta pestaña revisa a la vez. Elija cuántos meses recientes revisar.",

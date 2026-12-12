@@ -4000,7 +4000,7 @@ export const en = {
   "own.replaces": "Your file replaces the sample in this tab. Reload the page to see the sample again.",
   "own.cancel": "Cancel",
   "own.check.title": "Check these columns",
-  "own.check.body": "Some columns in {name} need a look. Pick the right column for each required field, then check the file.",
+  "own.check.body": "Confirm the source currency and column choices for {name}. Review freight above 10% of list price for possible recovery.",
   "own.check.go": "Check my file",
   "own.big.title": "This file is bigger than one tab checks",
   "own.big.body": "It has about {rows} lines, more than the {cap} this tab checks at once. Pick how many recent months to check.",

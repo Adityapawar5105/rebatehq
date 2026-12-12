@@ -1030,6 +1030,8 @@ export class VaultService {
     if (!this.demo) throw new VaultError("DEMO", msg("demo.onlyPlayground"));
     const result = await this.leakFor(undefined, true), engine = this.requireEngine();
     const row = (await engine.conn.query("SELECT min(sale_date)::VARCHAR AS a, max(sale_date)::VARCHAR AS b FROM sales_lines WHERE line_kind='sale'")).toArray()[0] ?? {};
+    const batch = (await engine.conn.query("SELECT source_currency, fx_rate, workspace_currency, imported_at FROM import_batches ORDER BY imported_at DESC LIMIT 1")).toArray()[0];
+    const fx = batch ? { source: String(batch.source_currency), rate: String(batch.fx_rate), workspace: String(batch.workspace_currency), at: String(batch.imported_at) } : null;
     const split = splitAudit(result.findings);
     // Use the same active evidence tables and per-line maximum as Margin.
     for (const group of ["definite", "review"] as const) {
@@ -1039,7 +1041,7 @@ export class VaultService {
       }
     }
     this.touch();
-    return { from: row.a == null ? null : String(row.a), to: row.b == null ? null : String(row.b), lines: result.checked.saleLines, uncosted: result.checked.uncostedLines, untiered: result.checked.untieredLines, ...split, dedupedCents: result.dedupedCents };
+    return { from: row.a == null ? null : String(row.a), to: row.b == null ? null : String(row.b), lines: result.checked.saleLines, uncosted: result.checked.uncostedLines, untiered: result.checked.untieredLines, ...split, fx, dedupedCents: result.dedupedCents };
   }
   // ---- Margin intelligence (chunk 4D) -------------------------------------------------
   private dataVersion = 0;

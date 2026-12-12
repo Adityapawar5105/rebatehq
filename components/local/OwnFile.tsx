@@ -1,8 +1,7 @@
 "use client";
 // Open Playground, Phase 2 (blueprint section 22, item 44 (4)): the owner checks one of their own invoice exports in this
 // tab. The file goes through the normal import path into the tab's in-memory vault, after the sample is taken out, so the
-// results come from their file alone. Columns are matched automatically; the check screen appears only when a required
-// column is missing or its match is doubtful. Results separate definite losses from findings worth reviewing, and every
+// results come from their file alone. Columns are matched automatically; the owner confirms the source currency before any check. Results separate definite losses from findings worth reviewing, and every
 // amount opens its invoice lines. Nothing is saved or sent: reloading the page brings the sample back.
 import { currencyHeader, billedHeader, isNetHeader } from "@/lib/studio/mapper";
 import { normalizeHeader } from "@/lib/studio/formats";
@@ -12,7 +11,7 @@ import type { VaultClient } from "@/lib/vault/client";
 import type { VaultStatus } from "@/lib/vault/protocol";
 import type { FileView } from "@/lib/studio/studio";
 import type { Finding } from "@/lib/margin/leaks";
-import { monthsBack, needsCheck, type DemoAudit } from "@/lib/vault/demo";
+import { monthsBack, type DemoAudit } from "@/lib/vault/demo";
 import { CAPS } from "@/lib/vault/protocol";
 import { businessToday } from "@/lib/vault/today";
 import { fmt, msg, say, t } from "@/lib/i18n";
@@ -40,6 +39,7 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
   const [file, setFile] = useState<FileView | null>(null), [stage, setStage] = useState<"pick" | "check" | "big">("pick"), [audit, setAudit] = useState<DemoAudit | null>(null), [lines, setLines] = useState<Finding | null>(null), [over, setOver] = useState(false);
   // Coming back to this page after a check shows the same results, read again from the tab's vault.
   useEffect(() => { if (own && !audit) void client.call("demoAudit", {}).then(setAudit).catch(() => undefined); }, [own]);
+  const workspace = "USD"; // The public Playground always starts in USD.
   const [source, setSource] = useState("USD"), [rate, setRate] = useState("1");
   const patch = (id: string) => async (data: Patch) => { const s = await client.call("studioUpdate", { id, ...data }); setFile(s.files[0] ?? null); };
 
@@ -55,8 +55,7 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
     const first = f.preview.find(r => r.row > f.headerRowNumber)?.cells[at]?.trim().toUpperCase();
     const code = first && CURRENCIES.includes(first) ? first : f.settings.sourceCurrency ?? "USD";
     setSource(code); setRate(code === f.settings.sourceCurrency ? "1" : "");
-    if (needsCheck(f) || at >= 0 || keys.some(isNetHeader) || keys.some(billedHeader)) { setStage("check"); return; }
-    await check(f);
+    setStage("check");
   }); };
   /** Empty the tab, load the file, and read what it shows. `from` limits a large file to its recent months. */
   async function check(f: FileView, from?: string) {
@@ -79,6 +78,7 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
     {lines && <MathView client={client} target={{ leak: lines }} onClose={() => setLines(null)}/>}
     <Card headingId="own-results-heading" title={t("own.result.title")} data-testid="own-results">
       <p data-testid="own-scope">{audit.from && audit.to ? t("own.result.scope", { lines: fmt.int(audit.lines), from: fmt.date(audit.from), to: fmt.date(audit.to) }) : t("own.result.empty")}</p>
+      {audit.fx && <p data-testid="own-fx">{t("fx.provenance", { source: audit.fx.source, rate: audit.fx.rate, workspace: audit.fx.workspace })} · {audit.fx.at}</p>}
       <StatTile label={t("own.total")} value={fmt.currency(audit.dedupedCents)} valueProps={{ "data-testid": "own-total" }}/>
       <Grid min={200}>
         <StatTile label={t("own.result.definite")} value={fmt.currency(audit.definiteCents)} hint={t("own.result.definiteHint")} valueProps={{ "data-testid": "own-definite" }}/>
@@ -117,15 +117,15 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
       {file.reason && <Notice tone="warn">{say(file.reason)}</Notice>}
       {file.headers.map(normalizeHeader).some(isNetHeader) && <Notice tone="warn">{t("own.net")}</Notice>}
       {file.headers.map(normalizeHeader).some(billedHeader) && <Notice tone="warn">{t("own.billed")}</Notice>}
-      {file.headers.map(normalizeHeader).some(currencyHeader) && <>
-        <label>{t("fx.source")}<select data-testid="own-currency" disabled={busy} value={source} onChange={e => {setSource(e.target.value); setRate(e.target.value === file.settings.sourceCurrency ? "1" : "");}}>{CURRENCIES.map(c => <option key={c}>{c}</option>)}</select></label>
-        {source !== file.settings.sourceCurrency && <label>{t("fx.rate")} ({source} → {file.settings.sourceCurrency})<input data-testid="own-rate" disabled={busy} inputMode="decimal" value={rate} onChange={e => setRate(e.target.value)}/></label>}
-      </>}
+      <>
+        <label>{t("fx.source")}<select data-testid="own-currency" disabled={busy} value={source} onChange={e => {setSource(e.target.value); setRate(e.target.value === workspace ? "1" : "");}}>{CURRENCIES.map(c => <option key={c}>{c}</option>)}</select></label>
+        {source !== workspace && <label>{t("fx.rate")} ({source} → {workspace})<input data-testid="own-rate" disabled={busy} inputMode="decimal" value={rate} onChange={e => setRate(e.target.value)}/></label>}
+      </>
       <MappingEditor file={file} busy={busy} patch={patch(file.id)}/>
       <div className={styles.row}>
         <Button variant="primary" data-testid="own-check-go" disabled={busy || file.missing.length > 0 || !rate.trim()} onClick={() => void operation(async () => {
-          if (!file.headers.map(normalizeHeader).some(currencyHeader)) return check(file);
           const updated = await client.call("studioUpdate", { id: file.id, settings: { sourceCurrency: source, fxRate: rate } });
+          setFile(updated.files[0]);
           await check(updated.files[0]);
         })}>{t("own.check.go")}</Button>
         <Button variant="ghost" disabled={busy} onClick={() => { setStage("pick"); setFile(null); void client.call("studioClear", {}); }}>{t("own.cancel")}</Button>

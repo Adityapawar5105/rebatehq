@@ -3923,7 +3923,7 @@ export const fr: Catalog = {
   "own.replaces": "Votre fichier remplace l'exemple dans cet onglet. Rechargez la page pour revoir l'exemple.",
   "own.cancel": "Annuler",
   "own.check.title": "Vérifiez ces colonnes",
-  "own.check.body": "Certaines colonnes de {name} sont à vérifier. Choisissez la bonne colonne pour chaque champ obligatoire, puis vérifiez le fichier.",
+  "own.check.body": "Confirmez la devise source et les colonnes de {name}. Vérifiez si les frais de transport dépassant 10 % du prix catalogue sont récupérables.",
   "own.check.go": "Vérifier mon fichier",
   "own.big.title": "Ce fichier dépasse ce qu'un onglet vérifie",
   "own.big.body": "Il compte environ {rows} lignes, plus que les {cap} que cet onglet vérifie à la fois. Choisissez combien de mois récents vérifier.",
