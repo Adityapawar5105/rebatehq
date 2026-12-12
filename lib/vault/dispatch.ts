@@ -79,6 +79,7 @@ export async function dispatch(service: VaultService, request: Request, hooks: H
     case "supplierClaimReopen":return service.supplierClaimReopen(request.data.id,request.data.reason);
     case "supplierSettlementExceptions":return service.supplierSettlementExceptions();
     case "rebateFinanceExport":return service.rebateFinanceExport(request.data.format);
+    case "rebateControllerExport":return service.rebateControllerExport();
     case "folderPickupSet":return service.folderPickupSet(request.data.every, request.data.auto);
     case "simRun":return service.simRun(request.data.scenario,hooks.signal(),progress);
     case "simRows":return service.simRows(request.data.dim,request.data.offset,request.data.grid);
