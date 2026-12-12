@@ -52,7 +52,7 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
     if (!f) return;
     const keys = f.headers.map(normalizeHeader);
     const at = keys.findIndex(currencyHeader);
-    const first = f.preview[0]?.cells[at]?.trim().toUpperCase();
+    const first = f.preview.find(r => r.row > f.headerRowNumber)?.cells[at]?.trim().toUpperCase();
     const code = first && CURRENCIES.includes(first) ? first : f.settings.sourceCurrency ?? "USD";
     setSource(code); setRate(code === f.settings.sourceCurrency ? "1" : "");
     if (needsCheck(f) || at >= 0 || keys.some(isNetHeader) || keys.some(billedHeader)) { setStage("check"); return; }
@@ -118,12 +118,12 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
       {file.headers.map(normalizeHeader).some(isNetHeader) && <Notice tone="warn">{t("own.net")}</Notice>}
       {file.headers.map(normalizeHeader).some(billedHeader) && <Notice tone="warn">{t("own.billed")}</Notice>}
       {file.headers.map(normalizeHeader).some(currencyHeader) && <>
-        <label>{t("fx.source")}<select disabled={busy} value={source} onChange={e => {setSource(e.target.value); setRate(e.target.value === file.settings.sourceCurrency ? "1" : "");}}>{CURRENCIES.map(c => <option key={c}>{c}</option>)}</select></label>
-        {source !== file.settings.sourceCurrency && <label>{t("fx.rate")} ({source} → {file.settings.sourceCurrency})<input disabled={busy} inputMode="decimal" value={rate} onChange={e => setRate(e.target.value)}/></label>}
+        <label>{t("fx.source")}<select data-testid="own-currency" disabled={busy} value={source} onChange={e => {setSource(e.target.value); setRate(e.target.value === file.settings.sourceCurrency ? "1" : "");}}>{CURRENCIES.map(c => <option key={c}>{c}</option>)}</select></label>
+        {source !== file.settings.sourceCurrency && <label>{t("fx.rate")} ({source} → {file.settings.sourceCurrency})<input data-testid="own-rate" disabled={busy} inputMode="decimal" value={rate} onChange={e => setRate(e.target.value)}/></label>}
       </>}
       <MappingEditor file={file} busy={busy} patch={patch(file.id)}/>
       <div className={styles.row}>
-        <Button variant="primary" data-testid="own-check-go" disabled={busy || file.missing.length > 0} onClick={() => void operation(async () => {
+        <Button variant="primary" data-testid="own-check-go" disabled={busy || file.missing.length > 0 || !rate.trim()} onClick={() => void operation(async () => {
           if (!file.headers.map(normalizeHeader).some(currencyHeader)) return check(file);
           const updated = await client.call("studioUpdate", { id: file.id, settings: { sourceCurrency: source, fxRate: rate } });
           await check(updated.files[0]);

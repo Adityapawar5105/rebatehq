@@ -171,6 +171,15 @@ try {
   assert.equal(await page.getByTestId("own-total").innerText(), "$0.00");
   await checkFile(rows("Extended Price", "Delivery Charge", () => "100,90,20"), true);
   assert.equal(await page.getByTestId("own-total").innerText(), "$0.00");
+  await page.getByRole("button", { name: "Check another file", exact: true }).click();
+  await page.getByTestId("own-pick").setInputFiles({ name: "sales.csv", mimeType: "text/csv", buffer: Buffer.from(rows("Extended Price", "Currency", () => "100,110,EUR")) });
+  await page.getByTestId("own-rate").waitFor();
+  assert.equal(await page.getByTestId("own-currency").inputValue(), "EUR");
+  assert.ok(await page.getByTestId("own-check-go").isDisabled());
+  await page.getByTestId("own-rate").fill("1.1");
+  await page.getByTestId("own-check-go").click();
+  await page.getByTestId("own-results").waitFor({timeout: 60000});
+  assert.equal(await page.getByTestId("own-total").innerText(), "$110.00");
   results.checks.invoiceBasis = true;
 
   // ---- Network and cookies: nothing but this origin, no cookie.
