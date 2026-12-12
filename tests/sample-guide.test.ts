@@ -31,7 +31,7 @@ test("Home points at the example only where Supplier claims opens, and the guide
   const app = readFileSync("components/local/VaultApp.tsx", "utf8");
   assert.match(app, /supplierExample=\{visible\.includes\("Rebates & Contracts"\) && sectionPages\("Rebates & Contracts", navCtx\)\.some\(p => p\.hash === "rebates-claims"\)\}/);
   const claims = readFileSync("components/local/SupplierClaimsView.tsx", "utf8");
-  assert.match(claims, /tab==='claims'&&example&&<SupplierGuide\/>/);
+  assert.match(claims, /tab==='claims'&&example&&<SupplierGuide demo=\{demo\}\/>/);
   // Only an unfiltered list decides whether the example is there, so filtering the grid does not hide the guide.
   assert.match(claims, /if\(!q\.filters\?\.length\)setExample\(hasExampleClaims\(v\.rows\)\)/);
 });
