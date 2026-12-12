@@ -10,7 +10,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { Settings } from "../lib/studio/formats";
 import { ROLE_FIELDS } from "../lib/studio/formats";
-import { commitSql, createStage, retainRejectedSales, salesInsertRanges, validate, type StagedFile } from "../lib/studio/load";
+import { checkStageSize, salesWorkload, commitSql, createStage, retainRejectedSales, salesInsertRanges, validate, type StagedFile } from "../lib/studio/load";
 import { schemaSql, tablesFor, SCHEMA_VERSION } from "../lib/vault/schema";
 import type { Engine } from "../lib/vault/engine";
 import { duckdbConnection, rows as q } from "./helpers/duckdb-node";
@@ -71,4 +71,24 @@ test("RHQ-02/05: the old staged path does not fit the same limit, so the test ab
     } catch (error) { failed = String((error as Error).message ?? error); try { c.query("ROLLBACK"); } catch { /* no transaction was open */ } }
     assert.match(failed, /out of memory/i, "the unsliced import must still run out of memory at this limit");
   } finally { c.query("SET memory_limit='512MB'"); c.close(); }
+});
+
+test("import review separates the licence cap from joined, wide and rejection-heavy working sets", () => {
+  assert.doesNotThrow(() => checkStageSize(2_000_000, 238_000_000, false, 0));
+  assert.doesNotThrow(() => checkStageSize(200_000, 36_000_000, true, 40_000, 100));
+  for (const [n, bytes, headers, rejected] of [[2_000_000, 410_000_000, 0, 0],
+    [1_250_000, 121_000_000, 250_000, 0], [1_000_000, 100_000_000, 0, 500_000]]) {
+    assert.throws(() => checkStageSize(n, bytes, !!headers, headers, rejected), { code: "MEMORY" });
+  }
+});
+
+test("import workload includes existing products, sales, long IDs and rejects", async () => {
+  const { c, engine } = await fresh();
+  try {
+    c.query("CREATE TEMP TABLE ty_sales_history AS SELECT '0000123456789012345' product_id, 'C1' customer_id, 'I1' invoice_id, NULL::VARCHAR err FROM range(1000)");
+    const assess = (n: number) => salesWorkload(engine, BigInt(200000), BigInt(2000000), BigInt(n));
+    assert.deepEqual(await assess(0), { customers: 1, compact: false, fits: true });
+    assert.deepEqual(await assess(100000), { customers: 1, compact: true, fits: true });
+    assert.equal((await assess(500000)).fits, false);
+  } finally { c.close(); }
 });

@@ -26,7 +26,7 @@ import { CsvWriter, Normalizer, emptyStats, headingColumns, headingLevel, stream
 /** Line types that are product lines; with a line type column mapped, other lines (G/L accounts, charges, comments) are skipped. */
 const ITEM_LINE = new Set(["item", "items", "inventory", "inventorypart", "noninventorypart", "noninventory", "product", "stock", "nonstock", "goods", "merchandise", "part", "assembly", "kit", "artikel"]);
 export const isItemLine = (value: string) => ITEM_LINE.has(normalizeHeader(value));
-import { CODES, capUsage, commitSql, counts, createStage, dropOutsideRange, fillItemCost, finishRemovalSql, issueColumn, issueMessage, joinHeaders, markUnjoined, openStageFile, removeChildrenSql, resetStage, retainRejectedSales, salesInsertRanges, salesRanges, sampleIssues, spreadFreight, stageFile, validate, type StagedFile } from "./load";
+import { CODES, capUsage, checkStageSize, salesWorkload, compactSales, commitSql, counts, createStage, dropOutsideRange, fillItemCost, finishRemovalSql, issueColumn, issueMessage, joinHeaders, markUnjoined, openStageFile, removeChildrenSql, resetStage, retainRejectedSales, salesInsertRanges, salesRanges, sampleIssues, spreadFreight, stageFile, validate, type StagedFile } from "./load";
 import { msg, tierRef } from "../i18n/core";
 
 export const MAX_TEXT_BYTES = 256 * 1024 * 1024, MAX_FILES = 64, SAMPLE_BYTES = 256 * 1024;
@@ -140,7 +140,7 @@ export class Studio {
   private entries = new Map<string, Entry>();
   private order: string[] = [];
   private report: BatchReport | null = null;
-  private staged: { files: StagedFile[]; stats: Map<number, Stats>; entries: Entry[]; replaces: string | null; roles: Set<Role> } | null = null;
+  private staged: { compact: boolean; files: StagedFile[]; stats: Map<number, Stats>; entries: Entry[]; replaces: string | null; roles: Set<Role> } | null = null;
   /** QA 30 Nov 2026: milliseconds per step of the last plan (convert, stage, validate, report), for the benchmarks. */
   timings: Record<string, number> = {};
 
@@ -516,6 +516,7 @@ export class Studio {
     const closeScans: (() => Promise<void>)[] = [];
     // Staging more data rows than the plan's line cap cannot load and can exhaust the 512 MB
     // engine budget, so the batch stops with the cap message instead (6A).
+    let salesCount = 0, salesBytes = 0, headerCount = 0;
     const rowCap = CAPS[tier].lines; let batchRows = 0;
     const tooBig = () => new StudioError(msg("import.thisBatchHasMore", { rowCap: rowCap, tier: tierRef(tier) }));
     const dateAt = ROLE_FIELDS.sales_history.findIndex(f => f.name === "sale_date");
@@ -560,6 +561,11 @@ export class Studio {
         const staged: StagedFile = { ord, role, name: e.file.name, bytes: e.file.size, fingerprint: await fileFingerprint(e.file), alignment, settings: e.settings, keyed: !!e.grid?.keyed, headers, colOffset: e.grid?.colOffset ?? 0, generatedIds: mapping.line_id?.kind === "generate" && mapping.line_id.lineNo === null,
           fromHeader: Object.entries(mapping).flatMap(([field, s]) => s.kind === "header" ? [field] : []), itemCost: mapping.cost_amount?.kind === "item_cost" };
         signal.throwIfAborted(); lap("convert");
+        if (role === "sales_history" || role === "order_header") {
+          if (role === "sales_history") { salesCount += writer.rows; salesBytes += writer.blob().size; }
+          else headerCount += writer.rows;
+          checkStageSize(salesCount, salesBytes, !!headerMapped, headerCount);
+        }
         if (role === "sales_history" && !headerMapped) {
           const source = await openStageFile(engine, staged, writer.blob());
           salesScans.set(ord, source.select);
@@ -603,6 +609,17 @@ export class Studio {
             if (cost.unknown) cleanups.get(f.ord)!.push({ field: "cost_amount", note: msg("import.leftUnknownTheItem"), count: String(cost.unknown) });
           }
           if (scans) await retainRejectedSales(engine, scans);
+          else {
+            // Header values have been applied. Only Fix Later needs original strings now.
+            await engine.conn.query("DROP TABLE IF EXISTS temp.studio_headers; DROP TABLE IF EXISTS temp.studio_unjoined");
+            const countsByFile = await counts(engine, role);
+            const bad = countsByFile.reduce((n, f) => n + Number(f.bad), 0);
+            checkStageSize(salesCount, salesBytes, true, headerCount, bad);
+            if (!bad) {
+              await engine.conn.query("DROP TABLE temp.st_sales_history");
+              await createStage(engine, role); // structural rejections may still use the empty stage
+            }
+          }
         }
       }
       lap("validate");
@@ -633,10 +650,14 @@ export class Studio {
       for (const r of (await engine.conn.query(`SELECT b.fingerprint, s.name, s.imported_at FROM import_batches b JOIN source_files s ON s.id=b.source_id WHERE b.fingerprint IN (${prints})${replaces ? ` AND s.id<>${sqlText(replaces)}` : ""}`)).toArray())
         warnings.push(msg("import.looksIdenticalToA", { name: String(r.name), value: String(r.imported_at).slice(0, 10) }));
       const usage = await capUsage(engine, roles, replaces), cap = CAPS[tier];
-      const capOk = fitsLicenceCapacity(tier,usage.products,usage.lines);
+      const licensed = fitsLicenceCapacity(tier,usage.products,usage.lines);
+      const workload = licensed && salesCount ? await salesWorkload(engine, usage.products, usage.lines, rejected) : null;
+      const capOk = licensed && (workload?.fits ?? true);
       this.report = { rebateTerms:roles.has("rebate_agreement"),skippedPages:load.some(e => e.blankPages.length > 0),files: reports.sort((a, b) => load.findIndex(e => e.id === a.id) - load.findIndex(e => e.id === b.id)), warnings, loaded: loaded.toString(), rejected: rejected.toString(), capOk,
-        capMessage: capOk ? null : msg("import.thisImportExceedsYour", { tier: tierRef(tier), lines: cap.lines, products: cap.products, lines2: usage.lines.toString(), products2: usage.products.toString() }), replaces };
-      this.staged = { files, stats, entries: load, replaces, roles }; lap("report");
+        capMessage: capOk ? null : workload ? msg("import.memoryBudget", {
+          lines: salesCount, products: String(usage.products), customers: workload.customers, rejects: String(rejected)
+        }) : msg("import.thisImportExceedsYour", { tier: tierRef(tier), lines: cap.lines, products: cap.products, lines2: usage.lines.toString(), products2: usage.products.toString() }), replaces };
+      this.staged = { compact: !!workload?.compact, files, stats, entries: load, replaces, roles }; lap("report");
       return this.report;
     } catch (error) { await resetStage(engine).catch(() => undefined); throw error; }
     finally { for (const close of closeScans) await close().catch(() => undefined); }
@@ -654,8 +675,11 @@ export class Studio {
     const now = new Date().toISOString(), sources = kept.map(() => id());
     const values = kept.map((f, i) => `(${f.ord},${sqlText(sources[i])},${sqlText(f.name)})`).join(",");
     const messages = kept.flatMap(f => CODES(f.role).map(code => `(${f.ord},${sqlText(code)},${sqlText(issueColumn(code, f))},${sqlText(issueMessage(code, f.settings))})`)).join(",");
-    await engine.conn.query("BEGIN");
+    const compact = staged.compact;
+    let release: (() => Promise<void>) | undefined;
     try {
+      if (compact) release = await compactSales(engine);
+      await engine.conn.query("BEGIN");
       if (staged.replaces) await engine.conn.query(removeChildrenSql(staged.replaces,await hasRebates(engine),await hasSupplier(engine),await hasCostIndex(engine),await hasInventory(engine),await hasBarcode(engine)));
       await engine.conn.query(`CREATE TEMP TABLE studio_files AS SELECT * FROM (VALUES ${values}) v(file_ord, source_id, name);
 CREATE TEMP TABLE studio_messages AS SELECT * FROM (VALUES ${messages}) v(file_ord, code, column_name, message)`);
@@ -679,7 +703,11 @@ INSERT INTO import_batches(id,source_id,rows_loaded,rows_rejected,imported_at,co
         await appendAudit(engine, "import.committed", { source_id: sources[i], ...(!["rebate_agreement","purchases"].includes(f.role)?{file_name:f.name}:{}), role: f.role, rows_loaded: r.rowsLoaded, rows_rejected: r.rowsRejected, ...(staged.replaces ? { replaces: staged.replaces } : {}), ...(f.fromHeader?.length && headerNames ? { header_files: headerNames } : {}), ...(f.itemCost ? { cost_source: msg("import.itemListCurrentCost") } : {}) });
       }
       await engine.conn.query("COMMIT");
-    } catch (error) { await engine.conn.query("ROLLBACK").catch(() => undefined); throw error; }
+    } catch (error) {
+      await engine.conn.query("ROLLBACK").catch(() => undefined);
+      if (compact) this.invalidate();
+      throw error;
+    } finally { await release?.(); }
     let cleanup = true;
     if (staged.replaces) {
       try { await engine.conn.query(`BEGIN; ${finishRemovalSql(staged.replaces,await hasSupplier(engine))} COMMIT`); } catch { await engine.conn.query("ROLLBACK").catch(() => undefined); cleanup = false; }

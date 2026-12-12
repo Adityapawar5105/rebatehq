@@ -2419,6 +2419,8 @@ export const fr: Catalog = {
   "import.andCoverOverlappingDates": "{name} et {name2} couvrent des dates qui se chevauchent ({from} au {to} et {from2} au {to2}). Vérifiez qu'il ne s'agit pas des mêmes factures.",
   "import.overlapsTheDatesOf": "{name} chevauche les dates de {name2}, déjà dans le coffre-fort ({from} au {to}).",
   "import.looksIdenticalToA": "{name} semble identique à un fichier déjà importé le {value}. Les lignes en double seront rejetées.",
+  "import.memoryReview": "Ce lot risque de dépasser la mémoire locale pendant la vérification ({lines} lignes, {headers} en-têtes, {rejects} rejets). Aucune importation. Séparez les fichiers par date de facture avec les en-têtes correspondants.",
+  "import.memoryBudget": "La mémoire locale estimée est dépassée ({lines} lignes, {products} produits, {customers} clients, {rejects} rejets). Aucune importation. Réduisez la période, vérifiez et rapprochez les nombres de lignes avant de continuer.",
   "import.thisImportExceedsYour": "Cette importation dépasse votre limite {tier} de {lines} lignes de facture ou {products} produits (elle contiendrait {lines2} lignes et {products2} produits). Passez à une licence supérieure, retirez des fichiers ou filtrez-les d'abord.",
   "import.reviewTheBatchAgain": "Examinez de nouveau le lot avant d'importer.",
   "import.noValidRowsTo": "Aucune ligne valide à charger. Corrigez les problèmes indiqués et examinez à nouveau.",
