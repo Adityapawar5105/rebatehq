@@ -310,7 +310,7 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
               {status.sample === "only" && visible.includes("Data Hub") && <ButtonLink size="sm" variant="primary" icon="upload" href="#data-hub">{t("shell.sample.import")}</ButtonLink>}
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => void operation(async () => { const out = await client.current!.call("playgroundRemove", {}); setStatus(out.status); setMessage(msg("studio.removedPlaygroundFilesAnd", { count: Number(out.removed) })); })}>{t("shell.sample.remove")}</Button>
             </> : undefined}>{t(status.sample === "only" ? "shell.sample.only" : "shell.sample.mixed")}</Notice>}
-            {shown === "Home" && client.current && caps.includes("backup") && status.lines !== "0" && status.sample !== "only" && <RecoveryCheck client={client.current} version={status.generation}/>}
+            {shown === "Home" && client.current && caps.includes("backup") && status.ownData && <RecoveryCheck client={client.current} version={status.generation}/>}
           </div>
           {/* 11 Dec 2026 QA: the tour panel stays on every page, so Next can lead from page to page. */}
           {demo && !ownFile && <DemoTour/>}

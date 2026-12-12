@@ -153,6 +153,7 @@ export async function dispatch(service: VaultService, request: Request, hooks: H
     case "backupConfigure": return service.backupConfigure(request.data.directory, request.data.hours);
     case "backupNow": return service.backupNow();
     case "backupExport": return service.backupExport();
+    case "backupSaved": return service.backupSaved();
     case "backupRestore": return service.backupRestore(request.data.file, request.data.passphrase);
     case "backupReplace": return service.backupReplace(request.data.file, request.data.passphrase);
     case "capacityUpgrade": return service.capacityUpgrade();

@@ -1101,6 +1101,56 @@ async function suppliersFlow(){
 }
 
 
+// Pilot plan item 1 (12 Dec 2026): a backup counts only once the person confirms the file is saved, and an encrypted
+// backup restored into a fresh browser profile gives the same supplier claim totals. The same scope is used on both
+// sides because the backup is bound to its workspace; the fresh profile has its own empty storage.
+const backupScope={userId:'synthetic-backup-user',tenantId:'synthetic-backup-workspace'};
+const backupCall=(service:VaultService,tag:string)=>async(action:string,data:Record<string,unknown>={})=>dispatch(service,{id:tag,action,data} as any,{signal:()=>new AbortController().signal,progress:()=>undefined}) as Promise<any>;
+async function claimTotals(call:(action:string,data?:Record<string,unknown>)=>Promise<any>){
+ const rows=(await call('supplierClaims')).rows.map((r:any)=>({reference:String(r.reference),status:String(r.status),claimed:String(r.amount_claimed),paid:String(r.paid),outstanding:String(r.outstanding)})).sort((a:any,b:any)=>a.reference.localeCompare(b.reference));
+ const g=await call('supplierPurchases',{grid:{totals:['amount_cents']}});
+ return {rows,purchases:String(g.grid.total),purchaseCents:String(g.grid.totals.amount_cents.sum),auditValid:(await call('verify')).valid===true};
+}
+async function backupSource(){
+ const service=new VaultService(()=>undefined);await reset(backupScope).catch(()=>undefined);await service.init(backupScope);await service.create(secret,'professional','Synthetic backup owner');
+ const call=backupCall(service,'backup-source');
+ try{
+  const csv='line_id,receipt_ref,supplier,product_id,receipt_date,quantity,purchase_amount,entry_kind,uom\n1,PO1,N,P,2026-03-31,1,30000.00,receipt,EA\n2,PO2,N,P,2026-03-31,1,400.00,return,EA\n3,PO3,S,Q,2026-03-31,2,5000.00,receipt,EA\n';
+  assert((await call('status')).ownData===false,'An empty vault counts as holding data');
+  await call('studioAdd',{files:[new File([csv],'po-receipts.csv')]});const st=await call('studioPlan');assert(st.report.rejected==='0','Synthetic receipts rejected');await call('studioCommit',{acknowledge:true});
+  // A purchase-only workspace has no invoice lines but still gets the backup reminder.
+  {const s=await call('status');assert(s.ownData===true&&String(s.lines)==='0','Purchase-only data is not counted for the backup reminder');assert((await call('backupStatus')).reminder===true,'No reminder before the first backup');}
+  const claim=async(reference:string,supplier:string)=>{const input={reference,supplier,program:'Quarterly',type:'rebate',from:'2026-01-01',to:'2026-03-31',due:'2026-04-30',mode:'retroactive',eligible:'',excluded:'',requested:'',authorization:'',tiers:[{from:'0',to:'',rate:'2'}],confirmed:true};
+   const p=await call('supplierClaimSave',{input});await call('supplierClaimExport',{id:p.claim.id,format:'csv',fingerprint:p.fingerprint});for(const status of ['submitted','approved'])await call('supplierClaimStatus',{id:p.claim.id,status});return p.claim.id as string;};
+  const north=await claim('BACKUP-NORTH','N');await claim('BACKUP-SOUTH','S');
+  await call('supplierPaymentRecord',{input:{claim:north,received:'2026-05-02',amount:'200.00',reference:'REM-1',method:'transfer'}});
+  const totals=await claimTotals(call);
+  assert(totals.rows.length===2&&totals.rows.some((r:any)=>r.paid==='20000'&&r.outstanding!=='0')&&totals.auditValid,'Backup source claims differ: '+JSON.stringify(totals));
+  // Preparing the file alone records nothing; confirming it records the backup once.
+  assert((await call('backupStatus')).last===null,'A new vault already shows a backup');
+  let refused=false;try{await call('backupSaved');}catch{refused=true;}assert(refused,'A backup was recorded with nothing prepared');
+  const file=await call('backupExport');assert((await call('backupStatus')).last===null,'Preparing a download recorded a backup');
+  const saved=await call('backupSaved');assert(typeof saved.last==='string'&&saved.reminder===false,'Confirming the saved file did not record the backup');
+  refused=false;try{await call('backupSaved');}catch{refused=true;}assert(refused,'One prepared file was recorded twice');
+  const bytes=new Uint8Array(await file.blob.arrayBuffer());let binary='';for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));
+  return {totals,backup:btoa(binary),size:bytes.length,purchaseOnlyReminder:true,preparedNotRecorded:true,confirmedRecorded:true};
+ }finally{await service.lock();await reset(backupScope);}
+}
+async function backupRestoreFresh(backup:string){
+ const service=new VaultService(()=>undefined);await service.init(backupScope);
+ assert(!(await service.status()).exists,'The fresh profile already has a vault');
+ const call=backupCall(service,'backup-restore');
+ try{
+  const bytes=Uint8Array.from(atob(backup),c=>c.charCodeAt(0));
+  let refused=false;try{await service.backupRestore(new Blob([bytes]),'not-the-passphrase');}catch{refused=true;}assert(refused,'A wrong passphrase restored the backup');
+  await service.backupRestore(new Blob([bytes]),secret);
+  const totals=await claimTotals(call);
+  await service.lock();await call('unlock',{passphrase:secret});const again=await claimTotals(call);
+  assert(JSON.stringify(again)===JSON.stringify(totals),'Restored totals changed after unlock');
+  return {totals,wrongPassphraseRefused:true,survivesUnlock:true};
+ }finally{await service.lock();await reset(backupScope);}
+}
+
 // 7F-2: Phase 2 converters and folder re-import in the real worker: DuckDB writes a Parquet fixture after loading the
 // pinned, same-origin Parquet extension; pdf.js reads a PDF; a print report goes through the fixed-width reader.
 async function convertersFlow(){
@@ -1189,7 +1239,7 @@ self.onmessage = async event => {
       assert(!opened, "Tampered engine asset was executed");
       self.postMessage({ result: { tamperedAssetRejected: true } }); return;
     }
-    const result = action === "converters" ? await convertersFlow() : action === "reports" ? await reportsFlow() : action === "suppliers" ? await suppliersFlow() : action === "rebates" ? await rebatesFlow() : action === "monitor" ? await monitorFlow() : action === "currency" ? await currencyFlow() : action === "pricingTools" ? await pricingToolsFlow() : action === "pricingOps" ? await pricingOpsFlow() : action === "phase5aBenchmark" ? await phase5aBenchmark() : action === "phase5a" ? await phase5a() : action === "pricing" ? await pricingFlow() : action === "legacyStorage" ? await legacyStorage() : action === "pricingBenchmark" ? await pricingBenchmark() : action === "fixture" ? await fixture() : action === "v1" ? await testFixture(event.data.bytes) : action === "seed" ? await seed(event.data.rows) : action === "firstChange" ? await firstChange(event.data.rows) : action === "integrity" ? await integrity() : action === "studio" ? await studio() : action === "mapper" ? await mapper() : action === "playground" ? await playground() : action === "margin" ? await margin() : action === "marginBenchmark" ? await marginBenchmark(event.data.rows) : action === "phase14Benchmark" ? await phase14Benchmark(event.data.rows) : action === "studioBenchmark" ? await studioBenchmark(event.data.rows) : action === "warmup" ? await warmup() : action === "cipherOnly" ? await cipherOnly() : await storageStatus();
+    const result = action === "backupSource" ? await backupSource() : action === "backupRestoreFresh" ? await backupRestoreFresh(event.data.backup) : action === "converters" ? await convertersFlow() : action === "reports" ? await reportsFlow() : action === "suppliers" ? await suppliersFlow() : action === "rebates" ? await rebatesFlow() : action === "monitor" ? await monitorFlow() : action === "currency" ? await currencyFlow() : action === "pricingTools" ? await pricingToolsFlow() : action === "pricingOps" ? await pricingOpsFlow() : action === "phase5aBenchmark" ? await phase5aBenchmark() : action === "phase5a" ? await phase5a() : action === "pricing" ? await pricingFlow() : action === "legacyStorage" ? await legacyStorage() : action === "pricingBenchmark" ? await pricingBenchmark() : action === "fixture" ? await fixture() : action === "v1" ? await testFixture(event.data.bytes) : action === "seed" ? await seed(event.data.rows) : action === "firstChange" ? await firstChange(event.data.rows) : action === "integrity" ? await integrity() : action === "studio" ? await studio() : action === "mapper" ? await mapper() : action === "playground" ? await playground() : action === "margin" ? await margin() : action === "marginBenchmark" ? await marginBenchmark(event.data.rows) : action === "phase14Benchmark" ? await phase14Benchmark(event.data.rows) : action === "studioBenchmark" ? await studioBenchmark(event.data.rows) : action === "warmup" ? await warmup() : action === "cipherOnly" ? await cipherOnly() : await storageStatus();
     self.postMessage({ result });
   } catch (e) { self.postMessage({ error: e instanceof Error ? e.message : "test worker failed" }); }
 };

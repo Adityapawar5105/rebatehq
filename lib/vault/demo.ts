@@ -42,7 +42,7 @@ export const DEMO_BLOCKED: ReadonlySet<Action> = new Set<Action>([
   // A saved vault: never created, opened, reset or re-keyed in the Playground.
   "init", "create", "unlock", "vaultReset", "passphraseChange", "capacityUpgrade", "licenceSet",
   // Backups and restores.
-  "backupStatus", "backupConfigure", "backupNow", "backupExport", "backupRestore", "backupReplace",
+  "backupStatus", "backupConfigure", "backupNow", "backupExport", "backupSaved", "backupRestore", "backupReplace",
   // The import folder and its scheduled pickup.
   "folderGet", "folderSet", "studioFolder", "folderPickup", "folderPickupSet",
   // Exports meant for the ERP (a 20-row watermarked preview is shown instead).

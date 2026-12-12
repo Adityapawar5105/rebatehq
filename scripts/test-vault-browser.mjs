@@ -1029,6 +1029,15 @@ try {
   results.checks.monitor = await worker("monitor");
   results.checks.rebates = await worker("rebates",{},180000);
   results.checks.suppliers = await worker("suppliers",{},180000);
+  // Pilot plan item 1: an encrypted backup made in this profile restores into a fresh, empty profile with the same claim totals.
+  { const src=await worker("backupSource",{},180000);
+    const savedContext=context,savedPage=page,active=dataPlaneActive;
+    context=await browserType.launchPersistentContext(await mkdtemp(path.join(os.tmpdir(),'rebatehq-fresh-restore-')),browserOptions);await configureContext();page=await openPage();
+    try{ dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);
+      const restored=await worker("backupRestoreFresh",{backup:src.backup},180000);
+      assert.deepEqual(restored.totals,src.totals,'Restored claim totals differ from the backed-up vault');
+      results.checks.freshProfileRestore={size:src.size,claims:src.totals.rows.length,totalsMatch:true,purchaseOnlyReminder:src.purchaseOnlyReminder,preparedNotRecorded:src.preparedNotRecorded,confirmedRecorded:src.confirmedRecorded,wrongPassphraseRefused:restored.wrongPassphraseRefused,survivesUnlock:restored.survivesUnlock};
+    }finally{await context.close();context=savedContext;page=savedPage;dataPlaneActive=active;} }
   results.checks.reports = await worker("reports",{},180000);
   { const r=await worker("converters",{},240000); parquetFixture=Buffer.from(r.parquetBytes,'base64'); delete r.parquetBytes; results.checks.converters=r; }
   results.checks.warmup = await worker("warmup");
@@ -1254,6 +1263,8 @@ try {
   for(const d of outputs){const bytes=await readFile(await d.path());assert.ok(bytes.includes(Buffer.from('104.50')),'Export omitted approved cents');}
   page.off('download',capture);
   await openSub('settings-backup');const encrypted=page.waitForEvent('download');await page.getByRole('button',{name:'Download encrypted backup',exact:true}).click();const enc=await encrypted;assert.ok((await readFile(await enc.path())).subarray(0,8).toString()==='MDVAULT1','Backup export is not encrypted');
+  // Pilot plan item 1: the download alone records no backup date; the person confirms the file is saved.
+  await page.getByTestId('backup-saved-pending').waitFor();await page.getByTestId('backup-saved-confirm').click();await page.getByRole('status').filter({hasText:'Backup recorded.'}).waitFor();assert.equal(await page.getByTestId('backup-saved-pending').count(),0,'The backup confirmation stayed after it was confirmed');results.checks.backupConfirmUi=true;
   if(!auth){await openSub('settings-storage');await page.getByRole('button',{name:'Use licensed capacity',exact:true}).click();await page.getByRole('status').filter({hasText:'Licensed capacity applied'}).waitFor();results.checks.licensedCapacityUpgrade=true;}
   // 10 Dec 2026 team test: Settings can restore a backup into the unlocked vault, behind a safety copy, the backup's passphrase and a typed word.
   {

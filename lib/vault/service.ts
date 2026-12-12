@@ -611,6 +611,12 @@ export class VaultService {
   private lastSaved: string | null = null;
   private dirty = false;
   private recovered = false;
+  /**
+   * Pilot plan item 1 (12 Dec 2026): when an encrypted download was last prepared. Preparing a download is not a backup:
+   * the browser cannot say whether the file was saved, so the backup date is recorded only when the person confirms it
+   * (backupSaved), and it is the time the file was made, not the time of the confirmation.
+   */
+  private preparedBackup: string | null = null;
   /** Bytes of the last snapshot read or written (review flaw 11). */
   private snapshotSize = 0;
   /** Review flaw 16: an import committed but its totals rebuild failed twice; the next change rebuilds them. */
@@ -1688,7 +1694,7 @@ export class VaultService {
     await this.pricingWrite('pricing.exported',async e=>{await e.conn.query(`UPDATE rule_runs SET status='exported' WHERE id=${sqlText(id)};${receiptSql}`);});
     return {...file,logName:'rebatehq-change-log.csv',log:market.csvBlob(market.receiptTable(receipt)),warning:msg('layout.unverified',{name:l.name})};
   }
-  async backupStatus(){const c=await backupConfig(this.storage.scope);const settings=this.engine?(await this.pricingState()).owner:null;return {configured:!!c.directory,hours:c.hours,last:c.last,error:c.error,reminder:!c.last||Date.now()-Date.parse(c.last)>(settings?.backupDays??7)*86400000};}
+  async backupStatus(){const c=await backupConfig(this.storage.scope);const settings=this.engine?(await this.pricingState()).owner:null;const days=settings?.backupDays??7;return {configured:!!c.directory,hours:c.hours,last:c.last,error:c.error,days,reminder:!c.last||Date.now()-Date.parse(c.last)>days*86400000};}
   async backupConfigure(directory:FileSystemDirectoryHandle|null,hours:number){this.requireEngine();if(!Number.isInteger(hours)||hours<1||hours>168)throw new VaultError('BACKUP',msg("vault.chooseABackupInterval"));const old=await backupConfig(this.storage.scope);await storeBackupConfig(this.storage.scope,{...old,directory,hours});return this.backupStatus();}
   async backupNow(){
     const c=await backupConfig(this.storage.scope);if(!c.directory)throw new VaultError('BACKUP',msg("vault.chooseABackupFolder"));
@@ -1697,9 +1703,16 @@ export class VaultService {
     return this.backupStatus();
   }
   async backupDue(){if(!this.engine||this.dirty||this.demo)return;const c=await backupConfig(this.storage.scope);if(c.directory&&(!c.last||Date.now()-Date.parse(c.last)>=c.hours*3600000))await this.backupNow();}
-  async backupExport(){if(this.licence.writable)await this.pricingWrite('backup.file_export',async()=>{});const h=await this.storage.readHead();const blob=await this.storage.file(h!.current);
-    // UI audit L03 (4 Dec 2026): a downloaded encrypted backup counts as a backup for the reminder and Home's recovery check.
-    const c=await backupConfig(this.storage.scope);await storeBackupConfig(this.storage.scope,{...c,last:new Date().toISOString()});return {name:'rebatehq-vault.enc',blob};}
+  async backupExport(){if(this.licence.writable)await this.pricingWrite('backup.file_export',async()=>{});
+    // The file is the saved snapshot, so anything not yet saved is saved first and is in it.
+    if(this.engine&&this.dirty)await this.save();
+    const h=await this.storage.readHead();const blob=await this.storage.file(h!.current);
+    // UI audit L03 (4 Dec 2026) counted a downloaded backup for the reminder the moment it was prepared, before anything was
+    // saved. Pilot plan item 1 (12 Dec 2026): it counts once the person confirms the file is saved (backupSaved).
+    this.preparedBackup=new Date().toISOString();return {name:'rebatehq-vault.enc',blob};}
+  /** The person confirms the prepared download is saved: the backup date becomes the time that file was made. */
+  async backupSaved(){const at=this.preparedBackup;if(!at)throw new VaultError('BACKUP',msg('vault.backup.nothingPrepared'));this.preparedBackup=null;
+    const c=await backupConfig(this.storage.scope);await storeBackupConfig(this.storage.scope,{...c,last:at});return this.backupStatus();}
   async backupRestore(file:Blob,passphrase:string){
     if(this.engine||await this.storage.exists())throw new VaultError('BACKUP',msg("vault.restoreIntoAnEmpty"));
     if(file.size>600*1024*1024)throw new VaultError('BACKUP',msg("vault.thisBackupExceedsThe"));
@@ -1783,7 +1796,10 @@ export class VaultService {
     // A role without cost access never has cost or margin selected: the query itself leaves them out.
     const access = await this.access(), cost = access.caps.includes("cost");
     const files = (await this.engine.conn.query(SAMPLE_COUNTS_SQL)).toArray()[0], sample = sampleState(Number(files.sample), Number(files.real));
+    // A vault from before supplier claims (schema 16) has no such table until it is upgraded; it then has no claims.
+    const claims = await this.engine.conn.query("SELECT count(*)::VARCHAR AS n FROM supplier_claims").then(r => Number(r.toArray()[0].n), () => 0);
+    const ownData = sample !== "only" && (Number(files.real) > 0 || claims > 0 || String(data.lines) !== "0");
     const totals = (await this.engine.conn.query(`SELECT coalesce(sum(list_cents),0)::VARCHAR AS list,coalesce(sum(discount_cents),0)::VARCHAR AS discounts,coalesce(sum(freight_cents),0)::VARCHAR AS freight,coalesce(sum(rebate_cents),0)::VARCHAR AS rebates,coalesce(sum(list_cents-discount_cents-freight_cents-rebate_cents),0)::VARCHAR AS pocket${cost ? `,coalesce(sum(cost_cents),0)::VARCHAR AS cost,coalesce(sum(list_cents-discount_cents-freight_cents-rebate_cents-cost_cents),0)::VARCHAR AS margin` : ""} FROM ${await salesInput(this.engine)}`)).toArray()[0];
-    return { ...base, size: vaultSize(this.snapshotSize), currency: await workspaceCurrency(this.requireEngine()), lines: String(data.lines), products: String(data.products), customers: String(data.customers), auditEntries: String(data.entries), schemaVersion: String(data.version), sample, totals: { cost: null, margin: null, ...totals } as VaultStatus["totals"], access };
+    return { ...base, size: vaultSize(this.snapshotSize), currency: await workspaceCurrency(this.requireEngine()), lines: String(data.lines), products: String(data.products), customers: String(data.customers), auditEntries: String(data.entries), schemaVersion: String(data.version), sample, ownData, totals: { cost: null, margin: null, ...totals } as VaultStatus["totals"], access };
   }
 }
