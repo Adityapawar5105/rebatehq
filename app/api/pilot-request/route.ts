@@ -28,7 +28,7 @@ export async function POST(request: Request) {
     const response = await fetch(resendEmailsUrl(), {
       method: "POST",
       headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify(pilotEmail(parsed.request, process.env.EMAIL_FROM, to)),
+      body: JSON.stringify(pilotEmail(parsed.request, process.env.EMAIL_FROM, to, parsed.ref)),
       signal: AbortSignal.timeout(10_000),
     });
     return back(response.ok ? "sent" : "unavailable");

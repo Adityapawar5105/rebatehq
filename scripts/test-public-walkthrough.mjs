@@ -10,7 +10,7 @@ try {
     const res = await page.goto(base + path);
     assert.equal(res.status(), 200);
     assert.match(await page.locator("h1").innerText(), /supplier credits/);
-    await page.getByRole("link", { name: "See the sample review" }).click();
+    await page.getByRole("link", { name: "See a supplier claim checked" }).click();
     await page.getByText("Check the credit statement", { exact: false }).click();
     await page.getByText("Compare the totals", { exact: false }).click();
     assert.equal(await page.getByText("$32,500.00 × 4% = $1,300.00 expected. Subtract $950.00 received and $350.00 remains to review.").isVisible(), true);
@@ -22,7 +22,12 @@ try {
     // Open Playground (blueprint item 44): the link opens try.rebatehq.app, with no sign-in.
     assert.equal(await page.getByRole("link", { name: "Open the Playground" }).getAttribute("href"), "https://try.rebatehq.app/#rebates-claims");
     // Pre-pilot readiness phase 1: the pilot request form replaces the mailto link as the main call to action.
-    assert.equal(await page.getByRole("link", { name: "Request a pilot" }).getAttribute("href"), "#pilot-request");
+    // Pilot plan item 5 (12 Dec 2026): the pitch has one path, the supplier claim checked first and then a guided pilot, from
+    // the top of the page and again at the end of the review.
+    const pilotLinks = page.getByRole("link", { name: "Request a guided pilot" });
+    assert.equal(await pilotLinks.count(), 2);
+    for (const link of await pilotLinks.all()) assert.equal(await link.getAttribute("href"), "#pilot-request");
+    assert.equal(await page.getByTestId("walk-review-next").isVisible(), true);
     const request = page.getByTestId("pilot-request");
     assert.equal(await request.locator("form").getAttribute("action"), "/api/pilot-request");
     assert.equal(await request.locator("form").getAttribute("method"), "post");
@@ -33,7 +38,14 @@ try {
     for (const label of ["Your name", "Work email", "Company"]) assert.equal(await request.getByLabel(label).isVisible(), true);
     assert.equal(await page.getByRole("link", { name: "Email us instead" }).getAttribute("href"), "mailto:support@rebatehq.app");
     assert.equal(await page.getByText("Ask about a pilot").count(), 0);
+    // A plain visit carries no link tag; a pitch or test link's tag rides along in a hidden field, and a malformed one is dropped.
+    assert.equal(await request.locator('input[name="ref"]').count(), 0);
     if (width === 1440) {
+      await page.goto(base + "/walkthrough?ref=pitch-test_1");
+      assert.equal(await page.getByTestId("pilot-request").locator('input[name="ref"]').getAttribute("value"), "pitch-test_1");
+      await page.goto(base + "/walkthrough?ref=" + encodeURIComponent("bad tag<x>"));
+      assert.equal(await page.getByTestId("pilot-request").locator('input[name="ref"]').count(), 0);
+      await page.goto(base + path);
       await request.getByLabel("Your name").fill("Test Visitor");
       await request.getByLabel("Work email").fill("visitor@example.com");
       await request.getByLabel("Company").fill("Example Supply");

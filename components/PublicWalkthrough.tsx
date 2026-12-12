@@ -2,14 +2,17 @@ import Link from "next/link";
 import { currency } from "@/lib/i18n/core";
 import { serverT } from "@/lib/i18n/server";
 import { sample, spend, expected, credited, gap } from "@/lib/rebate/public-sample.mjs";
-import { PILOT_HONEYPOT, pilotState } from "@/lib/pilot-request";
+import { PILOT_HONEYPOT, PILOT_REF, pilotRef, pilotState } from "@/lib/pilot-request";
 import { PLAYGROUND_URL } from "@/lib/vault/demo";
 import styles from "./public-walkthrough.module.css";
 
 export async function PublicWalkthrough({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
   const t = await serverT();
   // The request form answers through the address (?pilot=sent), so the page needs no script to show the result.
-  const state = pilotState((await searchParams)?.pilot);
+  const params = await searchParams;
+  const state = pilotState(params?.pilot);
+  // A pitch link can carry a tag (?ref=pitch-acme, or ?ref=test for a test request); it rides along in the form to support.
+  const ref = pilotRef(params?.ref);
   const answers = { sent: t("walk.pilotSent"), invalid: t("walk.pilotInvalid"), busy: t("walk.pilotBusy"), unavailable: t("walk.pilotUnavailable") };
   const usd = (cents: number) => currency(t.locale, BigInt(cents), "USD");
   const stats = [
@@ -29,8 +32,9 @@ export async function PublicWalkthrough({ searchParams }: { searchParams?: Promi
           <h1>{t("walk.title")}</h1>
           <p className={styles.lede}>{t("walk.lede")}</p>
           <div className={styles.actions}>
-            <a className={styles.primary} href="#pilot-request">{t("walk.pilotCta")}</a>
-            <a className={styles.secondary} href="#sample-review">{t("walk.start")}</a>
+            {/* The pitch's one path: the supplier claim checked first, then a guided pilot. */}
+            <a className={styles.primary} href="#sample-review">{t("walk.start")}</a>
+            <a className={styles.secondary} href="#pilot-request">{t("walk.pilotCta")}</a>
             <a className={styles.secondary} href="/samples/rebatehq-sample-review.xlsx" download>{t("walk.download")}</a>
           </div>
           <p className={styles.note}>{t("walk.noAccount")}</p>
@@ -59,6 +63,10 @@ export async function PublicWalkthrough({ searchParams }: { searchParams?: Promi
           <p>{t("walk.math", { spend: usd(spend), rate: sample.ratePct, expected: usd(expected), paid: usd(credited), gap: usd(gap) })}</p>
           <p>{t("walk.next")}</p>
         </details>
+        <div className={styles.reviewNext} data-testid="walk-review-next">
+          <p>{t("walk.reviewNext")}</p>
+          <a className={styles.primary} href="#pilot-request">{t("walk.pilotCta")}</a>
+        </div>
       </section>
       <section className={styles.try} aria-labelledby="try-heading" data-testid="walk-try">
         <h2 id="try-heading">{t("walk.tryTitle")}</h2>
@@ -80,6 +88,7 @@ export async function PublicWalkthrough({ searchParams }: { searchParams?: Promi
           <label>{t("walk.pilotErp")}<input name="erp" maxLength={120}/></label>
           <label>{t("walk.pilotVolume")}<input name="volume" maxLength={80}/></label>
           <label className={styles.wide}>{t("walk.pilotNote")}<textarea name="note" rows={4} maxLength={2000}/></label>
+          {ref && <input type="hidden" name={PILOT_REF} value={ref}/>}
           <div className={styles.trap} aria-hidden="true"><input name={PILOT_HONEYPOT} tabIndex={-1} autoComplete="off" defaultValue=""/></div>
           <p className={`${styles.note} ${styles.wide}`}>{t("walk.pilotPrivacy")}</p>
           <div className={styles.wide}><button className={styles.primary} type="submit">{t("walk.pilotSend")}</button></div>

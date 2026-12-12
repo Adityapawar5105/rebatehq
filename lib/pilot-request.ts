@@ -28,7 +28,16 @@ const CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
 const LINE_BREAK = /[\r\n\u2028\u2029]/;
 const ADDRESS = /^[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
 
-export type PilotParse = { ok: true; request: PilotRequest } | { ok: false; reason: "invalid" } | { ok: false; reason: "bot" };
+/**
+ * An optional tag from the link that brought the visitor, such as /walkthrough?ref=pitch-acme or ?ref=test, so support can
+ * tell a direct pitch or a test request from the rest. Only letters, digits, "-" and "_" up to 40 characters are kept; anything
+ * else is dropped rather than refused, so a mangled link never stops a real request.
+ */
+export const PILOT_REF = "ref";
+const REF = /^[A-Za-z0-9_-]{1,40}$/;
+export const pilotRef = (value: string | string[] | null | undefined): string => (typeof value === "string" && REF.test(value.trim()) ? value.trim() : "");
+
+export type PilotParse = { ok: true; request: PilotRequest; ref: string } | { ok: false; reason: "invalid" } | { ok: false; reason: "bot" };
 
 /** Reads the posted form. A filled honeypot is reported as "bot" so the caller can answer as if it had worked. */
 export function parsePilotForm(form: URLSearchParams): PilotParse {
@@ -43,7 +52,7 @@ export function parsePilotForm(form: URLSearchParams): PilotParse {
     request[field] = raw;
   }
   if (!ADDRESS.test(request.email)) return { ok: false, reason: "invalid" };
-  return { ok: true, request };
+  return { ok: true, request, ref: pilotRef(form.get(PILOT_REF)) };
 }
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -51,16 +60,18 @@ const escapeHtml = (value: string) => value.replace(/[&<>"']/g, c => ({ "&": "&a
 const LABELS: Record<PilotField, string> = { name: "Name", email: "Work email", company: "Company", role: "Role", erp: "ERP or accounting system", volume: "Roughly how many invoice lines a year", note: "Note" };
 
 /**
- * The email to support. The subject is fixed text, so nothing the visitor typed can reach a header; the visitor's address is
- * only the reply-to, and it has already passed the address check above.
+ * The email to support. The subject is fixed text plus, at most, the link's tag, which pilotRef has limited to letters, digits,
+ * "-" and "_", so nothing else the visitor typed can reach a header; the visitor's address is only the reply-to, and it has
+ * already passed the address check above.
  */
-export function pilotEmail(request: PilotRequest, from: string, to: string) {
+export function pilotEmail(request: PilotRequest, from: string, to: string, ref = "") {
+  const tag = pilotRef(ref);
   const rows = PILOT_FIELDS.filter(f => request[f]);
   return {
     from, to: [to], reply_to: request.email,
-    subject: "RebateHQ pilot request",
-    text: rows.map(f => `${LABELS[f]}: ${request[f]}`).join("\n"),
-    html: "<p>A pilot request from the public walkthrough.</p><table>" + rows.map(f => `<tr><th align="left">${escapeHtml(LABELS[f])}</th><td style="white-space:pre-wrap">${escapeHtml(request[f])}</td></tr>`).join("") + "</table>",
+    subject: tag ? `RebateHQ pilot request [${tag}]` : "RebateHQ pilot request",
+    text: rows.map(f => `${LABELS[f]}: ${request[f]}`).join("\n") + (tag ? `\nLink tag: ${tag}` : ""),
+    html: "<p>A pilot request from the public walkthrough.</p><table>" + rows.map(f => `<tr><th align="left">${escapeHtml(LABELS[f])}</th><td style="white-space:pre-wrap">${escapeHtml(request[f])}</td></tr>`).join("") + (tag ? `<tr><th align="left">Link tag</th><td>${escapeHtml(tag)}</td></tr>` : "") + "</table>",
   };
 }
 
