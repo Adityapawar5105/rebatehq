@@ -4,6 +4,7 @@ import * as compliance from '../reports/scorecard';
 import {reportPdf} from '../reports/pdf';
 import * as suppliers from '../rebate/supplier';
 import * as finance from "../rebate/finance";
+import * as controller from "../rebate/controller";
 import * as reconciliation from "../rebate/reconciliation";
 import * as layouts from "../pricing/layouts";
 import * as simRuns from "../vendor/sim-runs";
@@ -1086,6 +1087,8 @@ export class VaultService {
   }
   async supplierPaymentVoid(id:string,input:{reason:import('../rebate/settlement').VoidReason;note?:string}){this.rebateTier();const p=await finance.voidSql(this.requireEngine(),id,input,this.identity.userId,new Date().toISOString(),businessToday());await this.write('supplier.payment_voided',{id,claim:p.claim,reason:p.reason,actor:this.identity.userId},e=>e.conn.query(p.sql).then(()=>undefined));return this.supplierClaimBalance(p.claim);}
   async rebateFinanceExport(format:'csv'|'xlsx'){this.rebateTier();if(!['csv','xlsx'].includes(format))throw new VaultError('SUPPLIER',msg('payment.invalid'));const today=businessToday(),data=await finance.financeRows(this.requireEngine(),today,new Date().toISOString()),file=finance.financeFile(data,format,today);await this.write('rebate.finance_exported',{format,rows:file.rows,actor:this.identity.userId},async()=>undefined);return file;}
+  /** Pilot plan item 3: the controller workbook, expected, received, written off and still owed per claim with the source behind each difference. */
+  async rebateControllerExport(){this.rebateTier();const today=businessToday(),data=await controller.controllerRows(this.requireEngine(),today,new Date().toISOString()),file=controller.controllerFile(data,today);await this.write('rebate.controller_exported',{claims:file.claims,actor:this.identity.userId},async()=>undefined);return {...file,totals:controller.controllerTotals(data)};}
   async rebateProgress(offset=0,grid?:unknown){this.rebateTier();return rebates.progress(this.requireEngine(),offset,grid);}
   async rebateState(){this.rebateTier();return rebates.state(this.requireEngine());}
   async rebateRows(id:string,offset=0,grid?:unknown){this.rebateTier();return rebates.evidence(this.requireEngine(),id,offset,grid);}
