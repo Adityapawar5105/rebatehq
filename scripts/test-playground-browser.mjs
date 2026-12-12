@@ -138,11 +138,13 @@ try {
   await page.goto(origin + "/#data-hub-import");
   assert.match(await page.getByTestId("own-privacy").innerText(), /Your file is read by this browser tab\. RebateHQ's servers never receive it\./);
   await page.getByTestId("own-pick").setInputFiles({ name: "invoice-lines.csv", mimeType: "text/csv", buffer: Buffer.from(ownCsv) });
+  await page.getByTestId("own-check-go").click();
   await page.getByTestId("own-results").waitFor({ timeout: 120_000 });
   assert.match(await page.getByTestId("own-scope").innerText(), /Checked 10 invoice lines dated .*2026 to .*2026\./);
   const definite = await page.getByTestId("own-definite-list").innerText();
   assert.match(definite, /\$42\.50/, "the two below-cost lines ($30.00 + $12.50) are not a definite loss: " + definite);
-  assert.match(definite, /\$40\.00/, "the unbilled freight is not a definite loss: " + definite);
+  assert.match(await page.getByTestId("own-review-list").innerText(), /\$40\.00/);
+  assert.equal(await page.getByTestId("own-total").innerText(), "$82.50");
   assert.match(await page.getByTestId("demo-bar").innerText(), /Your own file, checked in this tab/);
   assert.equal(await page.getByTestId("demo-tour").count(), 0, "the sample tour still shows over the owner's own file");
   // Phase 3: the column recipe file holds header names and field choices only, made in this tab.
@@ -153,6 +155,34 @@ try {
   assert.deepEqual(recipe.headers, ownCsv.split("\n")[0].split(","));
   for (const value of ["ITEM-8", "C100", "130.00", "62.50", "invoice-lines"]) assert.equal(recipeText.includes(value), false, `the recipe file carries ${value}`);
   results.checks.ownFile = { lines: 10, belowCost: "$42.50", freight: "$40.00", privacyNote: true, recipeFile: "headers and field choices only" };
+
+  // Regression cases from the December audit. The same loss must not grow when two rules match.
+  const checkFile = async (csv) => {
+    await page.getByRole("button", {name: "Check another file", exact: true}).click();
+    await page.getByTestId("own-pick").setInputFiles({ name: "invoice-lines.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+    await page.getByTestId("own-check-go").click();
+    await page.getByTestId("own-results").waitFor({timeout: 60000});
+  };
+  const rows = (column, extra, values) => ["Invoice Date,Invoice Number,Line,Customer Number,Item Number,Quantity," + column + ",Extended Cost," + extra,
+    ...Array.from({length: 10}, (_, i) => "2026-10-11,00" + i + ",1,C" + i + ",IT" + i + ",1," + values(i))].join("\n");
+  await checkFile(rows("Extended Price", "Freight", i => i === 9 ? "100,110,40" : "200,150,0"));
+  assert.equal(await page.getByTestId("own-total").innerText(), "$50.00");
+  assert.equal(await page.getByTestId("own-definite").innerText(), "$50.00");
+  await checkFile(rows("Net Amount", "Discount Amount", () => "90,85,10"));
+  assert.equal(await page.getByTestId("own-total").innerText(), "$0.00");
+  await checkFile(rows("Extended Price", "Delivery Charge", () => "100,90,20"));
+  assert.equal(await page.getByTestId("own-total").innerText(), "$0.00");
+  await page.getByRole("button", { name: "Check another file", exact: true }).click();
+  await page.getByTestId("own-pick").setInputFiles({ name: "sales.csv", mimeType: "text/csv", buffer: Buffer.from(rows("Extended Price", "Currency", () => "100,110,EUR")) });
+  await page.getByTestId("own-rate").waitFor();
+  assert.equal(await page.getByTestId("own-currency").inputValue(), "EUR");
+  assert.ok(await page.getByTestId("own-check-go").isDisabled());
+  await page.getByTestId("own-rate").fill("1.1");
+  await page.getByTestId("own-check-go").click();
+  await page.getByTestId("own-results").waitFor({timeout: 60000});
+  assert.equal(await page.getByTestId("own-total").innerText(), "$110.00");
+  assert.match(await page.getByTestId("own-fx").innerText(), /EUR.*1\.1.*USD/);
+  results.checks.invoiceBasis = true;
 
   // ---- Network and cookies: nothing but this origin, no cookie.
   const foreign = requests.filter(u => !own(u));

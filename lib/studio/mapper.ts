@@ -181,6 +181,9 @@ function candidates(role: Role, headers: string[], profile: ErpProfile) {
   }
   return out;
 }
+export const isNetHeader = (key: string) => /^(netamount|netsales|netsalesamount|netrevenue|netextendedprice)$/.test(key);
+export const billedHeader = (key: string) => /^(deliverycharge|shippingcharge|freightcharge|freightbilled|shippingbilled)$/.test(key);
+export const currencyHeader = (key: string) => /^(currency|currencycode|curr|ccy|invoicecurrency|transactioncurrency|salescurrency)$/.test(key);
 /** Suggest a mapping: best candidates assigned greedily, one column per field. */
 export function suggestMapping(role: Role, headers: string[], profile: ErpProfile = detectProfile(headers)): MappedField[] {
   const fields = ROLE_FIELDS[role], alt = ALTERNATIVES[role] ?? {};
@@ -197,6 +200,13 @@ export function suggestMapping(role: Role, headers: string[], profile: ErpProfil
     const at = keys.findIndex(k => CUSTOMER_NAME.includes(k));
     if (at >= 0) result.set("customer_id", { field: "customer_id", source: { kind: "column", index: at }, confidence: 0.7, reason: msg("mapper.theCustomerNameIs") });
   }
+  // A net price already includes the discount. Never deduct it a second time.
+  const amount = result.get("list_amount")?.source;
+  if (role === "sales_history" && amount?.kind === "column" && isNetHeader(keys[amount.index]))
+    result.set("discount_amount", { field: "discount_amount", source: { kind: "zero" }, confidence: 1, reason: msg("own.net") });
+  const freight = result.get("freight_amount")?.source;
+  if (role === "sales_history" && freight?.kind === "column" && billedHeader(keys[freight.index]))
+    result.set("freight_amount", { field: "freight_amount", source: { kind: "zero" }, confidence: 1, reason: msg("own.billed") });
   const lineNo = keys.findIndex((k, i) => !used.has(i) && ([...LINE_NO, ...PROFILES[profile].lineNo]).includes(k));
   for (const f of fields) {
     if (result.has(f.name)) continue;

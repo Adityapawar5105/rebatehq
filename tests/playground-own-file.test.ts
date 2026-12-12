@@ -9,12 +9,12 @@ import type { Finding } from "../lib/margin/leaks";
 
 const finding = (type: string, cents: string) => ({ id: type + cents, type, cents, lines: "1", label: "", title: "", scope: {}, formula: "", detail: "" }) as Finding;
 
-test("definite losses are below cost and unbilled freight; the rest is worth reviewing, biggest first", () => {
-  assert.deepEqual([...DEFINITE_LEAKS].sort(), ["below_cost", "negative_margin", "unrecovered_freight"]);
+test("definite losses are negative margins; the rest is worth reviewing, biggest first", () => {
+  assert.deepEqual([...DEFINITE_LEAKS].sort(), ["below_cost", "negative_margin"]);
   const out = splitAudit([finding("discount_outlier", "500"), finding("below_cost", "4250"), finding("unrecovered_freight", "4000"), finding("small_order_loss", "90000"), finding("below_floor", "120")]);
-  assert.deepEqual(out.definite.map(f => f.cents), ["4250", "4000"]);
-  assert.deepEqual(out.review.map(f => f.type), ["small_order_loss", "discount_outlier", "below_floor"]);
-  assert.equal(out.definiteCents, "8250"); assert.equal(out.reviewCents, "90620");
+  assert.deepEqual(out.definite.map(f => f.cents), ["4250"]);
+  assert.deepEqual(out.review.map(f => f.type), ["small_order_loss", "unrecovered_freight", "discount_outlier", "below_floor"]);
+  assert.equal(out.definiteCents, "4250"); assert.equal(out.reviewCents, "94620");
 });
 
 test("a typical invoice export maps with no check screen; a missing required column asks for one", async () => {
@@ -24,6 +24,17 @@ test("a typical invoice export maps with no check screen; a missing required col
   assert.equal(ok.role, "sales_history"); assert.equal(needsCheck(ok), false, JSON.stringify(ok.fields.map(f => [f.field, f.source.kind, f.confidence])));
   const noCustomer = new Studio(); await noCustomer.add([new File(["Invoice Date,Invoice Number,Item Number,Quantity,Extended Price\n2026-10-01,1,ITEM-1,2,100.00\n"], "lines.csv")], []);
   assert.equal(needsCheck(noCustomer.state([]).files[0]), true);
+});
+
+test("net imports ignore informational discounts and billed shipping is not a freight expense", async () => {
+  for (const [amount, expected] of [["Net Sales", "zero"], ["Net Amount", "zero"], ["Gross Amount", "column"]]) {
+    const csv = "Invoice Date,Invoice Number,Line,Customer Number,Item Number,Quantity," + amount + ",Extended Cost,Discount Amount,Delivery Charge,Currency\n2026-10-01,101,1,C1,P1,1,90,85,10,5,EUR";
+    const studio = new Studio();
+    await studio.add([new File([csv], "sales.csv")], []);
+    const fields = studio.state([]).files[0].fields;
+    assert.equal(fields.find(f => f.field === "discount_amount")?.source.kind, expected);
+    assert.equal(fields.find(f => f.field === "freight_amount")?.source.kind, "zero");
+  }
 });
 
 test("a file over the tab's limit is checked on its recent months, counted from the first of the month", () => {
