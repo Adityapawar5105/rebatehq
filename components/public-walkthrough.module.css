@@ -23,6 +23,8 @@
 .review summary { cursor: pointer; font-weight: 750; padding: 14px 0; color: var(--heading); }
 .review summary span { margin-inline: 8px; color: var(--link); font-family: var(--font-mono); }
 .review details p { color: var(--text-muted); }
+.reviewNext { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-top: 16px; }
+.reviewNext p { margin: 0; font-weight: 650; color: var(--heading); }
 .evidence { list-style: none; padding: 0; }
 .evidence li { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; padding-block: 7px; border-top: 1px solid var(--border); }
 .footer { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: 8px; padding-block: 20px; margin-top: 45px; border-top: 1px solid var(--border); color: var(--text-muted); }

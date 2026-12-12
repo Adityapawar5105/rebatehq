@@ -1,7 +1,7 @@
 // Pre-pilot readiness, phase 1 (8 Dec 2026): the public "Request a pilot" form. It stores nothing and sends one email.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parsePilotForm, pilotEmail, pilotState, PILOT_HONEYPOT } from "../lib/pilot-request";
+import { parsePilotForm, pilotEmail, pilotRef, pilotState, PILOT_HONEYPOT } from "../lib/pilot-request";
 import { POST } from "../app/api/pilot-request/route";
 
 const good = { name: "Pat Lee", email: "pat@example.com", company: "Lee Supply", role: "Controller", erp: "NetSuite", volume: "2 million", note: "We want to check supplier credits." };
@@ -56,6 +56,29 @@ test("the email has a fixed subject, escapes the visitor's words, and replies to
   assert.ok(mail.text.includes("Name: <b>Pat</b>"), "the plain text keeps the words as typed");
 });
 
+test("a link tag is kept only when it is short and plain, and it marks the subject and body", () => {
+  assert.equal(pilotRef("pitch-acme_2"), "pitch-acme_2");
+  assert.equal(pilotRef(" test "), "test");
+  for (const bad of ["", "a b", "x\r\nBcc: y@z.com", "<b>", "t".repeat(41), "é"]) assert.equal(pilotRef(bad), "", JSON.stringify(bad));
+  assert.equal(pilotRef(["test", "x"]), "");
+  assert.equal(pilotRef(undefined), "");
+  const tagged = parsePilotForm(form({ ref: "test" }));
+  assert.ok(tagged.ok);
+  if (!tagged.ok) return;
+  assert.equal(tagged.ref, "test");
+  const mail = pilotEmail(tagged.request, "RebateHQ <hello@mail.rebatehq.app>", "support@rebatehq.app", tagged.ref);
+  assert.equal(mail.subject, "RebateHQ pilot request [test]");
+  assert.equal(mail.reply_to, "pat@example.com");
+  assert.ok(mail.text.endsWith("Link tag: test") && mail.html.includes("Link tag"));
+  // A mangled tag never refuses a real request; it is dropped and the subject stays fixed.
+  const mangled = parsePilotForm(form({ ref: "x\nBcc: y@z.com" }));
+  assert.ok(mangled.ok);
+  if (mangled.ok) {
+    assert.equal(mangled.ref, "");
+    assert.equal(pilotEmail(mangled.request, "a@b.co", "c@d.co", mangled.ref).subject, "RebateHQ pilot request");
+  }
+});
+
 test("the page accepts only the four known results from the address", () => {
   assert.equal(pilotState("sent"), "sent");
   assert.equal(pilotState("<img src=x>"), null);
@@ -85,6 +108,19 @@ test("route: a valid request sends one email and answers 303 to the form", async
       const mail = JSON.parse(String(sent[0].init.body));
       assert.deepEqual(mail.to, ["support@rebatehq.app"]);
       assert.equal(mail.reply_to, "pat@example.com");
+    });
+  } finally { globalThis.fetch = realFetch; }
+});
+
+test("route: a tagged test request reaches support with the tag in the subject and replies to the visitor", async () => {
+  const sent: RequestInit[] = [], realFetch = globalThis.fetch;
+  globalThis.fetch = (async (_url: string, init: RequestInit) => { sent.push(init); return new Response("{}", { status: 200 }); }) as typeof fetch;
+  try {
+    await withEnv({ RESEND_API_KEY: "test-key", EMAIL_FROM: "RebateHQ <hello@mail.rebatehq.app>", RESEND_API_URL: undefined, PILOT_REQUEST_TO: undefined }, async () => {
+      const res = await post(form({ ref: "test", email: "visitor@example.com" }).toString(), { "x-real-ip": "198.51.100.20" });
+      assert.equal(where(res), "/walkthrough?pilot=sent#pilot-request");
+      const mail = JSON.parse(String(sent[0].body));
+      assert.deepEqual([mail.to, mail.reply_to, mail.subject], [["support@rebatehq.app"], "visitor@example.com", "RebateHQ pilot request [test]"]);
     });
   } finally { globalThis.fetch = realFetch; }
 });
