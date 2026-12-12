@@ -32,7 +32,10 @@ await rm(engine, { recursive: true, force: true });
 run(["scripts/build-spike.mjs"], { SPIKE_OUTPUT: engine, ENGINE_GZIP: "1" });
 // The build folder is not wiped first: Next.js clears it itself and keeps its cache/ (which also holds the receipt that lets
 // a retry continue past the stale-version notice).
-run(["node_modules/next/dist/bin/next", "build", ...(process.env.PLAYGROUND_WEBPACK === "1" ? ["--webpack"] : [])], { PLAYGROUND_BUILD: "1", NEXT_TELEMETRY_DISABLED: "1" });
+// The page asks for /spike/vault-worker.js?build=<hash of this worker>, so a cache that still holds the previous worker
+// under the fixed name cannot pair the new page with the old worker (seen on try.rebatehq.app, 12 Dec 2026).
+const workerBuild = createHash("sha256").update(await readFile(path.join(engine, "vault-worker.js"))).digest("hex").slice(0, 16);
+run(["node_modules/next/dist/bin/next", "build", ...(process.env.PLAYGROUND_WEBPACK === "1" ? ["--webpack"] : [])], { PLAYGROUND_BUILD: "1", NEXT_TELEMETRY_DISABLED: "1", NEXT_PUBLIC_PLAYGROUND_WORKER_BUILD: workerBuild });
 }
 
 await rm(out, { recursive: true, force: true });
