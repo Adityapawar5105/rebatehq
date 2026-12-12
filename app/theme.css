@@ -78,3 +78,37 @@
 --shadow-1:0 1px 2px var(--shadow-color);--shadow-2:0 8px 24px var(--shadow-color);--shadow-3:0 18px 50px var(--shadow-color);
 --dur-fast:120ms;--dur:200ms;--ease:cubic-bezier(.2,.7,.2,1);
 --sidebar-w:252px;--sidebar-w-collapsed:72px;--header-h:56px;--content-max:1240px}
+/* The public walkthrough (/walkthrough) wears the marketing website's theme (owner request, 13 Dec 2026): warm grey and
+   blue in light, near-black and blue in dark, Inter Tight, Inter and JetBrains Mono. Scoped to .site-theme so the
+   signed-in app keeps its own theme and accents; high contrast keeps the app's tokens. Every text pair here passes
+   WCAG AA (checked against the same pairs as tests/theme.test.ts). */
+:root:not([data-theme="contrast"]) .site-theme{color-scheme:light;
+--bg:#f4f3f0;--surface:#ebeae7;--surface-2:#dedcd6;--accent-surface:#e4e6fc;
+--text:#161616;--heading:#161616;--text-muted:#5c5c5c;--link:#3e4ae7;
+--border:#d4d0c9;--border-subtle:#e2dfda;--border-strong:#161616;--control-border:#6b6b6b;--control-text:#161616;
+--accent:#3e4ae7;--on-accent:#ffffff;--accent-hover:#2f39c4;--focus:#3e4ae7;--focus-ring:#3e4ae726;
+--warn-bg:#f3e4d3;--warn-border:#8a4a26;--warn-text:#7a3f1f;
+--bad-bg:#f4ddd9;--bad-border:#9b2f25;--bad-text:#8a2a21;
+--ok-bg:#dfeae3;--ok-border:#2f6b4b;--ok-text:#245a3d;
+--shadow-color:#16161614;
+--font-sans:var(--font-site-body),"Helvetica Neue",Arial,sans-serif;
+--font-display:var(--font-site-display),"Helvetica Neue",Arial,sans-serif;
+--font-mono:var(--font-site-mono),ui-monospace,Consolas,monospace}
+:root[data-theme="dark"] .site-theme{color-scheme:dark;
+--bg:#08090a;--surface:#131315;--surface-2:#1c1d21;--accent-surface:#181b3a;
+--text:#f4f4f5;--heading:#f4f4f5;--text-muted:#90959d;--link:#7b84ff;
+--border:#26272b;--border-subtle:#1c1d21;--border-strong:#f4f4f5;--control-border:#6f737b;--control-text:#f4f4f5;
+--accent:#3e4ae7;--on-accent:#ffffff;--accent-hover:#4f5af0;--focus:#7b84ff;--focus-ring:#7b84ff40;
+--warn-bg:#2a1f12;--warn-border:#e0a878;--warn-text:#e0a878;
+--bad-bg:#2c1412;--bad-border:#ee8f84;--bad-text:#ee8f84;
+--ok-bg:#11241a;--ok-border:#7fbf98;--ok-text:#7fbf98;
+--shadow-color:#00000080}
+@media (prefers-color-scheme:dark){:root:not([data-theme]) .site-theme{color-scheme:dark;
+--bg:#08090a;--surface:#131315;--surface-2:#1c1d21;--accent-surface:#181b3a;
+--text:#f4f4f5;--heading:#f4f4f5;--text-muted:#90959d;--link:#7b84ff;
+--border:#26272b;--border-subtle:#1c1d21;--border-strong:#f4f4f5;--control-border:#6f737b;--control-text:#f4f4f5;
+--accent:#3e4ae7;--on-accent:#ffffff;--accent-hover:#4f5af0;--focus:#7b84ff;--focus-ring:#7b84ff40;
+--warn-bg:#2a1f12;--warn-border:#e0a878;--warn-text:#e0a878;
+--bad-bg:#2c1412;--bad-border:#ee8f84;--bad-text:#ee8f84;
+--ok-bg:#11241a;--ok-border:#7fbf98;--ok-text:#7fbf98;
+--shadow-color:#00000080}}

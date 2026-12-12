@@ -1,10 +1,16 @@
 import Link from "next/link";
+import { Inter, Inter_Tight, JetBrains_Mono } from "next/font/google";
 import { currency } from "@/lib/i18n/core";
 import { serverT } from "@/lib/i18n/server";
 import { sample, spend, expected, credited, gap } from "@/lib/rebate/public-sample.mjs";
 import { PILOT_HONEYPOT, PILOT_REF, pilotRef, pilotState } from "@/lib/pilot-request";
 import { PLAYGROUND_URL } from "@/lib/vault/demo";
 import styles from "./public-walkthrough.module.css";
+
+// The website's type (Inter Tight, Inter, JetBrains Mono), served from this origin by next/font, for this page only.
+const siteDisplay = Inter_Tight({ subsets: ["latin", "latin-ext"], variable: "--font-site-display", display: "swap" });
+const siteBody = Inter({ subsets: ["latin", "latin-ext"], variable: "--font-site-body", display: "swap" });
+const siteMono = JetBrains_Mono({ subsets: ["latin", "latin-ext"], variable: "--font-site-mono", display: "swap" });
 
 export async function PublicWalkthrough({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
   const t = await serverT();
@@ -20,7 +26,7 @@ export async function PublicWalkthrough({ searchParams }: { searchParams?: Promi
     { label: t("walk.credited"), value: credited },
     { label: t("walk.gap"), value: gap },
   ];
-  return <div className={styles.site}>
+  return <div className={`site-theme ${siteDisplay.variable} ${siteBody.variable} ${siteMono.variable} ${styles.site}`}>
     <header className={styles.header}>
       <a className="brand" href="/walkthrough"><span className="mark" aria-hidden="true">{t("shell.brandMark")}</span>{t("app.name")}</a>
       <Link className={styles.secondary} href="/login" prefetch={false}>{t("walk.signIn")}</Link>
