@@ -49,6 +49,12 @@ export type VaultStatus = {
   size?: { bytes: string; limit: string; near: boolean };
   /** Unlocked only: whether the vault holds no files, only the Playground's sample files, both, or real files only. */
   sample?: import("../studio/playground").SampleState;
+  /**
+   * Unlocked only: the vault holds the person's own data, not only the Playground sample: any file of their own, or a
+   * supplier claim. Pilot plan item 1 (12 Dec 2026): a workspace with purchases and claims but no invoice lines counts, so it
+   * gets the backup reminder too.
+   */
+  ownData?: boolean;
   /** cost and margin are null for roles that may not see cost: the worker never selects them. */
   totals?: { list: string; discounts: string; freight: string; rebates: string; pocket: string; cost: string | null; margin: string | null };
   access?: Access;
@@ -156,6 +162,7 @@ export type Commands = {
   backupConfigure: { directory:FileSystemDirectoryHandle|null; hours:number };
   backupNow: Record<string, never>;
   backupExport: Record<string, never>;
+  backupSaved: Record<string, never>;
   backupRestore: { file:Blob; passphrase:string };
   backupReplace: { file:Blob; passphrase:string };
   init: { scope: Scope };
@@ -316,6 +323,7 @@ export type Results = {
   backupConfigure: Awaited<ReturnType<VaultService['backupConfigure']>>;
   backupNow: Awaited<ReturnType<VaultService['backupNow']>>;
   backupExport: Awaited<ReturnType<VaultService['backupExport']>>;
+  backupSaved: Awaited<ReturnType<VaultService['backupSaved']>>;
   backupRestore: Awaited<ReturnType<VaultService['backupRestore']>>;
   backupReplace: Awaited<ReturnType<VaultService['backupReplace']>>;
   init: VaultStatus; demoStart: VaultStatus; create: VaultStatus; unlock: VaultStatus; lock: VaultStatus; status: VaultStatus;
