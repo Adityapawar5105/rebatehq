@@ -63,5 +63,5 @@ export function RebatesView({demo=false,...props}:RebateProps&{demo?:boolean}){
  const [tab,setTab]=useState('customer');
  useEffect(()=>{const change=()=>{const v=location.hash.replace('#rebates-','');setTab(['claims','purchases','supplier'].includes(v)?v:'customer');};change();window.addEventListener('hashchange',change);return()=>window.removeEventListener('hashchange',change);},[]);
  const cost=props.caps.includes('cost'),active=cost?tab:'customer';
- return <>{active==='customer'||props.tier==='starter'?<CustomerRebatesView {...view}/>:<SupplierClaimsView key={active} {...view} tab={active as 'claims'|'purchases'|'supplier'} manage={props.caps.includes('rebateManage')} data={props.caps.includes('data')&&!demo}/>}{cost&&props.tier!=='starter'&&<FinanceExport key={active+version} revision={version} client={props.client} busy={props.busy} operation={props.operation}/>}</>;
+ return <>{active==='customer'||props.tier==='starter'?<CustomerRebatesView {...view}/>:<SupplierClaimsView demo={demo} key={active} {...view} tab={active as 'claims'|'purchases'|'supplier'} manage={props.caps.includes('rebateManage')} data={props.caps.includes('data')&&!demo}/>}{cost&&props.tier!=='starter'&&<FinanceExport key={active+version} revision={version} client={props.client} busy={props.busy} operation={props.operation}/>}</>;
 }

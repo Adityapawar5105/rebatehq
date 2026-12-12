@@ -19,8 +19,8 @@ const fresh=():ClaimInput=>({reference:'',supplier:'',program:'',type:'rebate',f
 const statusKeys={draft:'supplier.draft',prepared:'supplier.prepared',submitted:'supplier.submitted',approved:'supplier.approved',rejected:'supplier.rejected',paid:'supplier.paid',cancelled:'supplier.cancelled'} as const;
 const next:Record<ClaimStatus,ClaimStatus[]>={draft:['cancelled'],prepared:['draft','submitted','cancelled'],submitted:['approved','rejected'],approved:[],rejected:['draft','cancelled'],paid:[],cancelled:[]};
 const actionKeys={draft:'supplier.redraft',submitted:'supplier.markSubmitted',approved:'supplier.markApproved',rejected:'supplier.markRejected',paid:'supplier.markPaid',cancelled:'supplier.cancel',prepared:'supplier.preview'} as const;
-type Props={client:VaultClient;tab:'claims'|'purchases'|'supplier';manage:boolean;data:boolean;busy:boolean;version:string;operation:(f:()=>Promise<void>)=>Promise<void>;refresh:()=>Promise<void>;discuss?:string|null};
-export function SupplierClaimsView({client,tab,manage,data,busy,version,operation,refresh,discuss=null}:Props){
+type Props={demo?:boolean;client:VaultClient;tab:'claims'|'purchases'|'supplier';manage:boolean;data:boolean;busy:boolean;version:string;operation:(f:()=>Promise<void>)=>Promise<void>;refresh:()=>Promise<void>;discuss?:string|null};
+export function SupplierClaimsView({demo,client,tab,manage,data,busy,version,operation,refresh,discuss=null}:Props){
  const [claims,setClaims]=useState<Results['supplierClaims']>(),[purchases,setPurchases]=useState<Results['supplierPurchases']>(),[progress,setProgress]=useState<Results['supplierProgress']>(),[preview,setPreview]=useState<Results['supplierClaimPreview']>(),[form,setForm]=useState<ClaimInput>(fresh),[loading,setLoading]=useState(true),[failed,setFailed]=useState(false),[prepared,setPrepared]=useState<{id:string;name:string;url:string;format:'csv'|'xlsx';done?:boolean}>(),[query,setQuery]=useState<GridQuery>({});
  const request=useRef(0),reviewRequest=useRef(0);
  // Phase 2 of the pre-pilot readiness plan: the guide shows while the Playground's claims are in the unfiltered list.
@@ -45,7 +45,7 @@ export function SupplierClaimsView({client,tab,manage,data,busy,version,operatio
  const onQuery=(q:GridQuery)=>{setQuery(q);void load(0,q);};
  async function exportFile(format:'csv'|'xlsx'){if(!preview)return;setPrepared(undefined);const file=await client.call('supplierClaimExport',{id:preview.claim.id,format,fingerprint:preview.fingerprint});setPrepared({id:preview.claim.id,name:file.name,url:URL.createObjectURL(file.blob),format});await review(preview.claim.id);await refresh();}
  return <>
- {tab==='claims'&&example&&<SupplierGuide/>}
+ {tab==='claims'&&example&&<SupplierGuide demo={demo}/>}
  {tab==='claims'&&<SettlementExceptions client={client} version={version} busy={disabled} onReview={id=>{setPrepared(undefined);void review(id);}}/>}
  {/* The page is already titled Supplier claims, so the claims card names its task (pre-pilot audit: repeated labels). */}
  <Card title={t(tab==='claims'?'supplier.claimsList':tab==='purchases'?'supplier.purchases':'supplier.progress')} description={t(tab==='purchases'?'supplier.purchaseHelp':'supplier.intro')} data-testid="supplier-section" aria-busy={loading}

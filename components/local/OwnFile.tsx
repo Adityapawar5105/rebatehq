@@ -28,6 +28,7 @@ const CAP = CAPS.scale.lines;
 type Props = { client: VaultClient; busy: boolean; own: boolean; operation: (work: () => Promise<void>) => Promise<void>; onStatus: (s: VaultStatus) => void };
 
 /** The column recipe of the last file checked in this tab. Kept in memory only, so it is gone when the tab closes. */
+let mappedCost = false;
 let keptRecipe: string | null = null;
 const RECIPE_FILE_NAME = "rebatehq-column-recipe.json";
 function saveText(name: string, text: string) {
@@ -70,6 +71,7 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
     let done;
     try { await client.call("studioPlan", {}); done = await client.call("studioCommit", { acknowledge: true }); }
     catch (e) { throw new Error(msg("own.failed", { reason: e instanceof Error && e.message ? e.message : msg("common.operationFailed") })); }
+    mappedCost = f.fields.some(field => field.field === "cost_amount" && field.source.kind !== "none");
     onStatus(done.status);
     setAudit(await client.call("demoAudit", {})); setStage("pick"); setFile(null);
   }
@@ -84,7 +86,12 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
         <StatTile label={t("own.result.definite")} value={fmt.currency(audit.definiteCents)} hint={t("own.result.definiteHint")} valueProps={{ "data-testid": "own-definite" }}/>
         <StatTile label={t("own.result.review")} value={fmt.currency(audit.reviewCents)} hint={t("own.result.reviewHint")} valueProps={{ "data-testid": "own-review" }}/>
       </Grid>
-      {audit.uncosted !== "0" && <Notice tone="warn" data-testid="own-uncosted">{t("own.result.noCost", { count: fmt.int(audit.uncosted) })}</Notice>}
+      {audit.uncosted !== "0" && <Notice tone="warn" data-testid="own-uncosted">{t("own.result.noCost", { count: Number(audit.uncosted) })}{" "}
+        {t(mappedCost ? "own.costBlank" : "own.costMissing")}
+        {audit.missingCosts.length > 0 && <details>
+          <summary>{t("own.costRows", { count: audit.missingCosts.length })}</summary>
+          <ul>{audit.missingCosts.map(r => <li key={r.row}>{t("own.costLine", r)}</li>)}</ul>
+        </details>}</Notice>}
       <Group title={t("own.result.definite")} list={audit.definite} open={setLines} testId="own-definite-list"/>
       <Group title={t("own.result.review")} list={audit.review} open={setLines} testId="own-review-list"/>
       <p className={styles.muted}>{t("own.result.overlap")}</p>

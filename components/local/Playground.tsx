@@ -48,7 +48,7 @@ type Step = { href: string; target: string; title: Parameters<typeof t>[0]; body
 const STEPS: Step[] = [
   { href: "#home", target: '[data-testid="cash-leak"]', title: "demo.tour.leak.title", body: "demo.tour.leak.body", plan: null },
   { href: "#margin", target: '[data-testid="leak-findings"] tbody tr', title: "demo.tour.finding.title", body: "demo.tour.finding.body", plan: null },
-  { href: "#margin", target: '[data-testid="leak-findings"] tbody tr button', title: "demo.tour.lines.title", body: "demo.tour.lines.body", plan: null },
+  { href: "#margin", target: '[data-testid="leak-findings"] tbody tr [data-testid="leak-amount"]', title: "demo.tour.lines.title", body: "demo.tour.lines.body", plan: null },
   { href: "#rebates-claims", target: '[data-testid="supplier-guide"]', title: "demo.tour.claim.title", body: "demo.tour.claim.body", plan: "professional" },
   { href: "#pricing-simulator", target: '[data-testid="sim"]', title: "demo.tour.sim.title", body: "demo.tour.sim.body", plan: "scale" },
 ];
@@ -61,25 +61,23 @@ function show(step: Step, navigate = true) {
   document.querySelectorAll("[data-tour-target]").forEach(el => el.removeAttribute("data-tour-target"));
   let tries = 50;
   const find = () => {
+    if (!tour.open || STEPS[tour.step] !== step) return;
     const el = document.querySelector<HTMLElement>(step.target);
-    // "start" (with the target's scroll margin) keeps it in the top half, clear of the panel in the bottom corner.
-    if (el) { el.setAttribute("data-tour-target", ""); el.scrollIntoView({ block: "start", behavior: "smooth" }); }
+    if (el) { el.setAttribute("data-tour-target", ""); if (navigate) el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" }); }
     else if (tries-- > 0) setTimeout(find, 100);
   };
   find();
 }
 
-/** Five steps through the sample, each naming the plan it needs: a small panel that stays in the corner on every page,
+/** Five steps through the sample, each naming the plan it needs: a panel above the page content,
  *  with Back and Next. The numbered list stays, so any step can be opened directly. Hidden for this tab once closed. */
 export function DemoTour() {
   const [step, setStep] = useState(tour.step), [open, setOpen] = useState(tour.open), [small, setSmall] = useState(tour.small);
-  // 11 Dec preview check: step 1 was never outlined because nothing ran until Next. On mount, outline the current step's
-  // target when its page is already open; the html flag gives the page room to scroll above the panel.
+  // Outline the first target without scrolling past the instructions.
   useEffect(() => {
     if (!open) return;
-    document.documentElement.setAttribute("data-tour-open", "");
     if (location.hash === STEPS[tour.step].href || (!location.hash && tour.step === 0)) show(STEPS[tour.step], false);
-    return () => document.documentElement.removeAttribute("data-tour-open");
+    return () => document.querySelectorAll("[data-tour-target]").forEach(el => el.removeAttribute("data-tour-target"));
   }, [open]);
   if (!open) return null;
   const go = (i: number) => { tour.step = i; setStep(i); show(STEPS[i]); };
@@ -102,7 +100,7 @@ export function DemoTour() {
       </span>
     </div>
     <p className={styles.tourCount} aria-live="polite">{t("demo.tour.count", { step: step + 1, total: STEPS.length })}</p>
-    <h3 className={styles.tourTitle}>{t(s.title)} <PlanBadge plan={s.plan}/></h3>
+    <h3 className={styles.tourTitle} aria-live="polite">{t(s.title)} <PlanBadge plan={s.plan}/></h3>
     <p className={styles.tourBody}>{t(s.body)}</p>
     <div className={styles.tourNav}>
       <Button size="sm" variant="ghost" disabled={step === 0} onClick={() => go(step - 1)}>{t("demo.tour.back")}</Button>
@@ -112,7 +110,7 @@ export function DemoTour() {
     <ol className={styles.tourSteps} aria-label={t("demo.tour.all")}>
       {STEPS.map((x, i) => <li key={i} data-testid={`demo-step-${i + 1}`} data-current={i === step || undefined}>
         <a href={x.href} aria-current={i === step ? "step" : undefined} onClick={event => { event.preventDefault(); go(i); }}>
-          <span aria-hidden="true">{i + 1}</span><span className={styles.tourStepName}>{t(x.title)}</span></a>
+          <span>{i + 1}</span><span className={styles.tourStepName}>{t(x.title)}</span></a>
       </li>)}
     </ol>
   </aside>;

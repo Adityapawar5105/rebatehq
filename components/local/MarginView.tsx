@@ -75,7 +75,7 @@ function WaterfallView({ client, busy, operation, setMessage, onStatus, status, 
       {leaks && <StatTile icon="alert" tone={leaks.result.findings.length ? "warn" : "ok"} label={<Term id="leak">{t("margin.leaksAllSales")}</Term>} value={$(leaks.result.dedupedCents)} hint={t(leaks.sample ? "margin.acrossFindingsSample" : "margin.acrossFindings", { count: leaks.result.findings.length })}/>}
     </Grid>}
     <Card headingId="waterfall-heading" title={<Term id="waterfall">{t("margin.waterfall")}</Term>} description={t("margin.waterfallIntro")}>
-      {filters.by.length > 0 && <div className={ui.row} role="group" aria-label={t("margin.activeFilters")}>{filters.by.map(x => <button key={x.dim} className={ui.chip} aria-label={t("margin.removeFilter", { dim: dimName(x.dim), value: x.value })} onClick={() => setFilters(f => ({ ...f, by: f.by.filter(y => y.dim !== x.dim) }))}>{t("margin.filterChip", { dim: dimName(x.dim), value: x.value })} <span aria-hidden="true">✕</span></button>)}<Button size="sm" variant="ghost" onClick={() => setFilters(NONE)}>{t("margin.clearFilters")}</Button></div>}
+      {filters.by.length > 0 && <div className={ui.row} role="group" aria-label={t("margin.activeFilters")}>{filters.by.map(x => <button key={x.dim} className={ui.chip} aria-label={t("margin.filterChip", { dim: dimName(x.dim), value: x.value }) + " · " + t("margin.removeFilter", { dim: dimName(x.dim), value: x.value })} onClick={() => setFilters(f => ({ ...f, by: f.by.filter(y => y.dim !== x.dim) }))}>{t("margin.filterChip", { dim: dimName(x.dim), value: x.value })} <span aria-hidden="true">✕</span></button>)}<Button size="sm" variant="ghost" onClick={() => setFilters(NONE)}>{t("margin.clearFilters")}</Button></div>}
       {retryBox("waterfall")}
       {!w ? !failed.waterfall && <div aria-busy="true"><p className={styles.muted}>{t("margin.calculating")}</p><Skeleton lines={5}/></div> : <>
         {w.rebateReconciliation&&<RebateReconciliation value={w.rebateReconciliation}/>}
@@ -84,10 +84,10 @@ function WaterfallView({ client, busy, operation, setMessage, onStatus, status, 
           <tbody>{w.steps.map((s, i) => <tr key={s.key} data-kind={s.kind}>
             <td>{say(s.label)}</td>
             <td className={ui.wfCol}><div className={ui.wfTrack} aria-hidden="true"><span className={ui.wfBar} data-tone={bars[i].tone} style={{ left: `${bars[i].left}%`, width: `${bars[i].width}%` }}/></div></td>
-            <td className={numCell}><button className={ui.numLink} data-testid={`wf-${s.key}`} aria-label={t("margin.mathFor", { label: say(s.label) })} onClick={() => open(s.key, say(s.label))}>{$(s.cents)}</button></td>
+            <td className={numCell}><button className={ui.numLink} data-testid={`wf-${s.key}`} aria-label={$(s.cents) + " · " + t("margin.mathFor", { label: say(s.label) })} onClick={() => open(s.key, say(s.label))}>{$(s.cents)}</button></td>
           </tr>)}</tbody>
         </table></div>
-        <p className={styles.small}><Term id="marginRate">{t("margin.rateLabel")}</Term>{" "}<button className={ui.numLink} aria-label={t("margin.mathForRate")} onClick={() => open("rate", t("margin.pocketMarginRate"))}>{fmt.percent(w.rate)}</button>{" "}{t("margin.ofKnownCostPocket")}{t("common.listSeparator")}<button className={ui.numLink} aria-label={t("margin.mathForLines")} onClick={() => open("lines", t("margin.linesTitle"))}>{t("margin.lineCount", { count: Number(w.lines) })}</button>{t("common.listSeparator")}{t("margin.creditLines", { count: Number(w.credits.lines), ms: w.ms })}</p>
+        <p className={styles.small}><Term id="marginRate">{t("margin.rateLabel")}</Term>{" "}<button className={ui.numLink} aria-label={fmt.percent(w.rate) + " · " + t("margin.mathForRate")} onClick={() => open("rate", t("margin.pocketMarginRate"))}>{fmt.percent(w.rate)}</button>{" "}{t("margin.ofKnownCostPocket")}{t("common.listSeparator")}<button className={ui.numLink} aria-label={t("margin.lineCount", { count: Number(w.lines) }) + " · " + t("margin.mathForLines")} onClick={() => open("lines", t("margin.linesTitle"))}>{t("margin.lineCount", { count: Number(w.lines) })}</button>{t("common.listSeparator")}{t("margin.creditLines", { count: Number(w.credits.lines), ms: w.ms })}</p>
         {w.uncostedLines !== "0" && <Notice tone="warn">{t("margin.uncosted", { count: Number(w.uncostedLines), pocket: $(w.uncostedPocket) })}</Notice>}
       </>}
     </Card>
@@ -108,7 +108,7 @@ function DrillGrid({ d, gq, setGq, client, dim, filters, sort, open, addFilter }
   type Row = Drill["rows"][number];
   const nameOf = (r: Row) => r.label ? `${r.key} · ${r.label}` : r.key || t("margin.blank");
   const math = (metric: Metric, label: string, pick: (r: Row) => string) => ({ cell: (r: Row) => { const f: Filters = { ...filters, by: [...filters.by.filter(x => x.dim !== d.dim), { dim: d.dim, value: r.key }] };
-    return <button className={ui.numLink} aria-label={t("margin.mathForRow", { label, key: r.key })} onClick={() => open(metric, t("margin.rowTitle", { label, name: nameOf(r) }), f)}>{$(pick(r))}</button>; } });
+    return <button className={ui.numLink} aria-label={$(pick(r)) + " · " + t("margin.mathForRow", { label, key: r.key })} onClick={() => open(metric, t("margin.rowTitle", { label, name: nameOf(r) }), f)}>{$(pick(r))}</button>; } });
   return <DataGrid label={t("margin.marginBy", { dim: dimName(d.dim).toLocaleLowerCase(getLocale()) })} testId="drill-table" tall rows={d.rows} rowKey={r => r.key}
     remote={{ query: gq, onQuery: setGq, meta: d.grid, fetch: q => client.call("marginDrill", { dim, filters, sort, grid: q }).then(x => x.grid!) }} columns={[
       { id: "key", name: dimName(d.dim), value: r => r.key, cell: r => <span className={styles.wrap} translate="no">{nameOf(r)}</span> },
@@ -121,7 +121,7 @@ function DrillGrid({ d, gq, setGq, client, dim, filters, sort, open, addFilter }
       { id: "pocket", name: t("margin.col.netPocket"), header: <Term id="netPocket">{t("margin.col.netPocket")}</Term>, type: "money", num: true, value: r => r.pocket, ...math("netPocket", t("margin.col.netPocket"), r => r.pocket) },
       { id: "cost", name: t("margin.col.cost"), header: <Term id="cost">{t("margin.col.cost")}</Term>, type: "money", num: true, value: r => r.cost, ...math("cost", t("margin.col.cost"), r => r.cost) },
       { id: "uncosted", name: t("margin.col.noCost"), type: "int", num: true, value: r => r.uncostedLines },
-      { id: "actions", name: t("margin.col.actions"), cell: r => <Button size="sm" variant="ghost" icon="chevronRight" aria-label={t("margin.drillInto", { dim: dimName(d.dim), key: r.key })} onClick={() => addFilter(d.dim, r.key)}>{t("margin.drillIn")}</Button> },
+      { id: "actions", name: t("margin.col.actions"), cell: r => <Button size="sm" variant="ghost" icon="chevronRight" aria-label={t("margin.drillIn") + " · " + t("margin.drillInto", { dim: dimName(d.dim), key: r.key })} onClick={() => addFilter(d.dim, r.key)}>{t("margin.drillIn")}</Button> },
     ]}/>;
 }
 function WhaleCard({ whale, open }: { whale: Whale | null; open: (m: Metric, t: string) => void }) {
@@ -134,7 +134,7 @@ function WhaleCard({ whale, open }: { whale: Whale | null; open: (m: Metric, t: 
   const peak = pts.reduce((m, p) => p.y > m.y ? p : m, pts[0] ?? { x: 0, y: 0 });
   const grid = [0, 25, 50, 75, 100].filter(v => v <= top && v >= bottom);
   return <Card headingId="whale-heading" title={<Term id="whaleCurve">{t("margin.whale")}</Term>}>
-    <p className={styles.small}>{t("margin.whaleSummary", { peakAt: Number(whale.peakAt), count: Number(whale.customers), peakPct: fmt.percent(whale.peakPct) })}{whale.losers !== "0" ? " " + t("margin.whaleLosing", { losers: Number(whale.losers), loserMargin: $(whale.loserMargin.replace(/^-/, "")) }) : ""}{" "}{t("margin.whaleTotal")}{" "}<button className={ui.numLink} aria-label={t("margin.mathForTotal")} onClick={() => open("margin", t("margin.pocketMargin"))}>{$(whale.totalMargin)}</button>{t("roles.sentenceEnd")}{whale.uncostedCustomers !== "0" ? " " + t("margin.whaleUncosted", { count: Number(whale.uncostedCustomers) }) : ""}</p>
+    <p className={styles.small}>{t("margin.whaleSummary", { peakAt: Number(whale.peakAt), count: Number(whale.customers), peakPct: fmt.percent(whale.peakPct) })}{whale.losers !== "0" ? " " + t("margin.whaleLosing", { losers: Number(whale.losers), loserMargin: $(whale.loserMargin.replace(/^-/, "")) }) : ""}{" "}{t("margin.whaleTotal")}{" "}<button className={ui.numLink} aria-label={$(whale.totalMargin) + " · " + t("margin.mathForTotal")} onClick={() => open("margin", t("margin.pocketMargin"))}>{$(whale.totalMargin)}</button>{t("roles.sentenceEnd")}{whale.uncostedCustomers !== "0" ? " " + t("margin.whaleUncosted", { count: Number(whale.uncostedCustomers) }) : ""}</p>
     <svg className={ui.chart} viewBox={`-48 -12 ${Wd + 64} ${H + 44}`} role="img" aria-label={t("margin.whaleChart", { peakPct: fmt.percent(whale.peakPct), count: Number(whale.peakAt) })}>
       {grid.map(v => <g key={v}><line x1={0} x2={Wd} y1={y(v)} y2={y(v)} className={v === 0 ? ui.axis : ui.gridLine}/><text x={-8} y={y(v) + 4} textAnchor="end" className={ui.tick}>{fmt.percent(v)}</text></g>)}
       <path d={area} className={ui.area}/>
@@ -163,11 +163,11 @@ function LeaksCard({ failed, client, leaks, busy, operation, setMessage, onStatu
       <p className={styles.small} data-testid="leak-coverage">{t("margin.coverage", { checked: fmt.int(leaks.result.checked.saleLines), uncosted: fmt.int(leaks.result.checked.uncostedLines) })}</p>
       {all > 0 && <p className={styles.small} data-testid="leak-report-scope" style={{ minHeight: "1.6em" }}>{picked.length ? t("margin.scopeSome", { n: picked.length, m: all, amount: $(pickedCents) }) : t("margin.scopeAll", { m: all })}</p>}
       {leaks.result.findings.length > 1 && <p className={styles.small}>{t("margin.reportSelectionHint")}</p>}
-      {leaks.result.findings.length ? <DataGrid label={t("margin.leakFindings")} testId="leak-findings" rows={leaks.result.findings} rowKey={f => f.id} onSelectionChange={setPicked} columns={[
+      {leaks.result.findings.length ? <DataGrid label={t("margin.leakFindings")} testId="leak-findings" stickyFirst={false} rows={leaks.result.findings} rowKey={f => f.id} onSelectionChange={setPicked} columns={[
         { id: "type", name: t("margin.col.type"), value: f => say(f.label), cell: f => <Badge tone="warn">{say(f.label)}</Badge> },
         { id: "finding", name: t("margin.col.finding"), value: f => say(f.title), cell: f => <span className={styles.wrap}>{say(f.title)}</span> },
         { id: "lines", name: t("margin.col.lines"), type: "int", num: true, value: f => f.lines },
-        { id: "leak", name: t("margin.col.leak"), type: "money", num: true, value: f => f.cents, cell: f => <button className={ui.numLink} aria-label={t("margin.mathForLeak", { title: say(f.title) })} onClick={() => onEvidence(f)}>{$(f.cents)}</button> },
+        { id: "leak", name: t("margin.col.leak"), type: "money", num: true, value: f => f.cents, cell: f => <button className={ui.numLink} data-testid="leak-amount" aria-label={$(f.cents) + " · " + t("margin.mathForLeak", { title: say(f.title) })} onClick={() => onEvidence(f)}>{$(f.cents)}</button> },
         ...(discuss ? [{ id: "discuss", name: t("thread.discuss"), cell: (f: Finding) => <Discuss client={client} userId={discuss} target={{ type: "leak", ref: [f.id], label: say(f.title).slice(0, 160) }}/> }] : []),
       ]}/> : <EmptyState icon="checkCircle" title={t("margin.noLeaks")}/>}
       <p className={styles.small}>{t("margin.notChecked", { uncosted: fmt.int(leaks.result.checked.uncostedLines), untiered: fmt.int(leaks.result.checked.untieredLines), credits: fmt.int(leaks.result.checked.creditLines) })}</p>

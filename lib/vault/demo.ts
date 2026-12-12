@@ -91,6 +91,7 @@ export type DemoAudit = {
   fx: { source: string; rate: string; workspace: string; at: string } | null;
   /** First and last invoice date in the file, ISO; null when nothing loaded. */
   from: string | null; to: string | null;
+  missingCosts: { row: string; invoice: string; product: string }[];
   lines: string; uncosted: string; untiered: string;
   definite: import("../margin/leaks").Finding[]; review: import("../margin/leaks").Finding[];
   definiteCents: string; reviewCents: string; dedupedCents: string;

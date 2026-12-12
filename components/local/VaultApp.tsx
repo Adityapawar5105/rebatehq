@@ -225,7 +225,7 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
     <div className={sh.main} {...nav.backgroundProps}>
       {!locked && <header className={sh.topbar}>
         <button type="button" ref={nav.menuRef} className={sh.menuButton} aria-label={t("shell.menu")} aria-expanded={drawer} aria-controls="app-sidebar" onClick={nav.openDrawer}><Icon name="menu"/></button>
-        <button type="button" className={sh.search} aria-label={t("shell.paletteButton")} aria-keyshortcuts="Control+K Meta+K" onClick={() => window.dispatchEvent(new CustomEvent(OPEN_PALETTE_EVENT))}><Icon name="search" size={16}/><span className={sh.searchText}>{t("shell.searchLabel")}</span><kbd className={sh.kbd}>{t("shell.paletteShortcut")}</kbd></button>
+        <button type="button" className={sh.search} title={t("shell.paletteButton")} aria-keyshortcuts="Control+K Meta+K" onClick={() => window.dispatchEvent(new CustomEvent(OPEN_PALETTE_EVENT))}><Icon name="search" size={16}/><span className={sh.searchText}>{t("shell.searchLabel")}</span>{" "}<kbd className={sh.kbd}>{t("shell.paletteShortcut")}</kbd></button>
         {/* V2 (23 Nov 2026): the vault summary is a chip in the top bar; the other counts open from it. The licence line stays
             visible, so a read-only licence is never hidden behind a click. */}
         {unlocked && status && <div className={sh.status}>

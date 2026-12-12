@@ -23,7 +23,7 @@ export function AccountMenu({ label, workspace, email, links, prefs, footer }: {
     return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", key); };
   }, [open]);
   return <div className={sh.account} ref={box} onBlur={e => { const to = e.relatedTarget as Node | null; if (open && to && !box.current?.contains(to)) setOpen(false); }}>
-    <button type="button" ref={button} className={sh.accountButton} aria-expanded={open} aria-controls={id} aria-label={label} title={label} onClick={() => setOpen(o => !o)} data-testid="account-menu">
+    <button type="button" ref={button} className={sh.accountButton} aria-expanded={open} aria-controls={id} aria-label={initials(workspace) + " · " + label} title={label} onClick={() => setOpen(o => !o)} data-testid="account-menu">
       <span className={sh.avatar} aria-hidden="true" translate="no">{initials(workspace)}</span><Icon name="chevronDown" size={14}/>
     </button>
     {open && <div id={id} className={sh.accountPanel}>
