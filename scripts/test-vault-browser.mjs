@@ -1,4 +1,5 @@
-import { createPrivateKey, sign, generateKeyPairSync } from 'node:crypto';
+import Papa from "papaparse";
+import { createHash, createPrivateKey, sign, generateKeyPairSync } from 'node:crypto';
 import { RETIRED_API_PATHS } from '../config/http-boundary.mjs';
 import assert from "node:assert/strict";
 import { readFile, writeFile, mkdir, mkdtemp, readdir } from "node:fs/promises";
@@ -1312,11 +1313,40 @@ try {
   await page.getByTestId('grid-price-0').evaluate(el=>{const transfer=new DataTransfer();transfer.setData('text/plain','120.01');const event=new Event('paste',{bubbles:true,cancelable:true});Object.defineProperty(event,'clipboardData',{value:transfer});el.dispatchEvent(event);});await page.waitForFunction(()=>document.querySelector('[data-testid="grid-price-0"]')?.value==='120.01');
   await opsShot('grid');await page.getByTestId('grid-review').click();await page.getByRole('heading',{name:'Change preview',exact:true}).waitFor();await page.getByRole('cell',{name:'$120.01',exact:true}).first().waitFor();await page.getByRole('button',{name:'Approve as Pricing Owner',exact:true}).click();await page.getByRole('heading',{name:'Export Studio',exact:true}).waitFor();
   const gridDownloads=[];const receive=d=>gridDownloads.push(d);page.on('download',receive);await page.getByRole('button',{name:'Export prices and change log',exact:true}).click();await page.getByText('Generic file only: preserve the price kind, category, customer, quantity break and dates. Test with your ERP before applying.',{exact:true}).waitFor();page.off('download',receive);assert.equal(gridDownloads.length,2);
-  const gridBytes=await readFile(await gridDownloads[0].path());await page.getByRole('link',{name:'Price-change landed check',exact:true}).click();await page.getByTestId('landed-check').waitFor();await page.getByTestId('landed-check').locator('input[type=file]').setInputFiles({name:'synthetic-next-erp.csv',mimeType:'text/csv',buffer:gridBytes});await page.getByRole('button',{name:'Compare locally',exact:true}).click();await page.getByText('1 of 1 exported rows applied.',{exact:true}).waitFor();await opsShot('landed');
+  // Pilot rehearsal. Independently parse both downloads, then simulate the next
+  // ERP extract with different column order, quoting and an extra ERP-only field.
+  const exported = async name => {
+    const download = gridDownloads.find(d => d.suggestedFilename() === name);
+    assert.ok(download, "Missing " + name);
+    const bytes = await readFile(await download.path());
+    const parsed = Papa.parse(bytes.toString("utf8"), { header:true, delimiter:",", skipEmptyLines:true });
+    assert.deepEqual(parsed.errors, []);
+    assert.equal(parsed.data.length, 1);
+    return { bytes, row:parsed.data[0] };
+  };
+  const prices = await exported("rebatehq-grid-prices.csv");
+  const { row:receipt } = await exported("rebatehq-grid-change-log.csv");
+  assert.equal(receipt.file_sha256, createHash("sha256").update(prices.bytes).digest("hex"));
+  assert.ok(receipt["Pricing Owner"] && receipt.Run && receipt.exported_at);
+  assert.equal(receipt.row_count, "1");
+  assert.equal(prices.row.price, "120.01");
+  for (const [key,value] of Object.entries(prices.row)) assert.equal(receipt[key], value, key);
+  await page.getByRole('link',{name:'Price-change landed check',exact:true}).click();
+  const landed = page.getByTestId('landed-check');
+  await landed.waitFor();
+  for (const [price, status, applied] of [["120.00","Different price",0],["120.01","Applied",1]]) {
+    const row = { erp_batch:"SYNTHETIC", ...Object.fromEntries(Object.entries(prices.row).reverse()), price };
+    const buffer = Buffer.from(Papa.unparse([row]));
+    await landed.locator('input[type=file]').setInputFiles({name:'synthetic-next-erp-'+applied+'.csv',mimeType:'text/csv',buffer});
+    await landed.getByRole('button',{name:'Compare locally',exact:true}).click();
+    await landed.getByTestId('landed-table').getByRole('cell',{name:status,exact:true}).waitFor();
+    await landed.getByText(applied+' of 1 exported rows applied.',{exact:true}).waitFor();
+  }
+  await opsShot('landed');
   await page.getByRole('link',{name:'Rules and previews',exact:true}).click();await page.getByLabel('Saved rule',{exact:true}).selectOption({index:1});const slider=page.getByTestId('what-if').locator('input[type=range]');await slider.focus();await slider.press('ArrowRight');await page.getByTestId('what-if').getByText('Exact rounded impact on release. Save the rate, then simulate to create an approvable draft.',{exact:true}).waitFor();
   await page.locator('nav a[href="#margin"]').click();await page.getByRole('link',{name:'Competitor prices',exact:true}).click();await page.getByTestId('competitor-product').fill(priceSku);await page.getByLabel('Competitor',{exact:true}).fill(marker+' competitor');await page.getByLabel('New unit price',{exact:true}).fill('119.01');await page.getByLabel('Source (plain text; never fetched)',{exact:true}).fill(marker+' local note');await page.getByRole('button',{name:'Save observation locally',exact:true}).click();await page.getByRole('cell',{name:marker+' competitor',exact:true}).waitFor();await page.getByRole('cell',{name:'$119.01',exact:true}).waitFor();await opsShot('competitors');
   await page.getByRole('link',{name:'Cost to serve',exact:true}).click();await page.getByTestId('service-orders').waitFor();assert.equal(await page.getByTestId('line-count').getAttribute('data-value'),invoiceRowsBefore);
-  results.checks.pricingToolsUi={excelPaste:true,ownerApproval:true,scopeExport:true,landed:true,exactSlider:true,competitor:true,costToServe:true,invoiceRowsUnchanged:true};
+  results.checks.pricingToolsUi={excelPaste:true,ownerApproval:true,scopeExport:true,receiptHash:true,oneCentMismatch:true,landed:true,exactSlider:true,competitor:true,costToServe:true,invoiceRowsUnchanged:true};
 
   // 7V-3a grid standard: sort, multi-value filter, "N of M", selection totals (worker/DuckDB) on every kind of grid.
   await page.evaluate(()=>{location.hash='#margin';});const drillGrid=page.getByTestId('drill-table');await drillGrid.waitFor({timeout:60000});
