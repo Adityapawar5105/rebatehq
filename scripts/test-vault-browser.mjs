@@ -1464,6 +1464,11 @@ try {
   await page.getByRole('link',{name:'Quotes',exact:true}).click();await page.getByTestId('quotes-tab-history').click();
   await page.getByRole('table',{name:'Quote history',exact:true}).locator('tbody').getByRole('button',{name:quoteNumber,exact:true}).click();
   await page.locator('[data-testid="quote"][data-status="submitted"]').waitFor();
+  const quoteNeedsConsent = await page.getByTestId('quote-valid-until').count() === 0;
+  if (quoteNeedsConsent) page.once('dialog', async dialog => {
+    assert.match(dialog.message(), /no expiry date/);
+    await dialog.accept();
+  });
   const [pdfDownload]=await Promise.all([page.waitForEvent('download'),page.getByTestId('quote-pdf').click()]);
   const pdfText=(await readFile(await pdfDownload.path())).toString('latin1');
   assert.ok(pdfText.startsWith('%PDF-')&&pdfText.includes('Gate Supply Co')&&pdfText.includes('Net 30 gate terms')&&pdfText.includes('Quote '+quoteNumber),'The customer PDF lacks the branding or the quote number');

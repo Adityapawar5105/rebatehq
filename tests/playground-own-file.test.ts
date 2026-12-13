@@ -27,7 +27,7 @@ test("a typical invoice export maps with no check screen; a missing required col
 });
 
 test("net imports ignore informational discounts and billed shipping is not a freight expense", async () => {
-  for (const [amount, expected] of [["Net Sales", "zero"], ["Net Amount", "zero"], ["Gross Amount", "column"]]) {
+  for (const [amount, expected] of [["Net Price", "zero"], ["Net Unit Price", "zero"], ["Net Sales", "zero"], ["Net Amount", "zero"], ["Gross Amount", "column"]]) {
     const csv = "Invoice Date,Invoice Number,Line,Customer Number,Item Number,Quantity," + amount + ",Extended Cost,Discount Amount,Delivery Charge,Currency\n2026-10-01,101,1,C1,P1,1,90,85,10,5,EUR";
     const studio = new Studio();
     await studio.add([new File([csv], "sales.csv")], []);

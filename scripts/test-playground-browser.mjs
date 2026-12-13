@@ -259,6 +259,30 @@ try {
   assert.match(await costs.innerText(), /Row 2 .*IT0/);
   await checkFile(rows("Extended Price", "Freight", () => "100,90,0").replace(",Extended Cost","").replaceAll(",90,0",",0"));
   assert.match(await costs.innerText(), /10 lines have no cost.*Map or add/s);
+  for (const header of ["Net Price", "Net Unit Price"]) {
+    await checkFile(rows(header, "Discount Amount", () => "90,85,10"));
+    assert.equal(await tid("own-total").innerText(), "$0.00");
+  }
+  await page.getByRole("button", {name:"Check another file", exact:true}).click();
+  await tid("own-pick").setInputFiles({name:"mixed.csv", mimeType:"text/csv",
+    buffer:Buffer.from(rows("Extended Price","Document Currency",i=>i===9?"100,110,CAD":"100,110,EUR"))});
+  await tid("own-rate").fill("1.1");
+  assert.equal(await tid("own-currency").inputValue(),"EUR");
+  await tid("own-check-go").click();
+  await page.getByRole("alert").filter({hasText:/Row 11 needs currency EUR/}).waitFor();
+  assert.equal(await tid("own-results").count(),0);
+  await page.getByTestId("own-check").getByRole("button", {name:"Cancel", exact:true}).click();
+  const malformed = rows("Extended Price","Discount Amount",i=>i===9?"90,INVALID,10":"90,85,10");
+  await tid("own-pick").setInputFiles({name:"bad.csv", mimeType:"text/csv", buffer:Buffer.from(malformed)});
+  await tid("own-check-go").click();
+  await page.getByRole("alert").filter({hasText:/9 valid, 1 rejected/}).waitFor();
+  assert.equal(await tid("own-results").count(),0);
+  await tid("own-check").getByRole("button",{name:"Cancel",exact:true}).click();
+  const duplicate = rows("Net Amount","Discount Amount",()=>"90,85,10").replace(",009,1,C9,IT9,",",008,1,C8,IT8,");
+  await tid("own-pick").setInputFiles({name:"duplicate.csv",mimeType:"text/csv",buffer:Buffer.from(duplicate)});
+  await tid("own-check-go").click();
+  await page.getByRole("alert").filter({hasText:/9 valid, 1 rejected/}).waitFor();
+  assert.equal(await tid("own-results").count(),0);
   results.checks.invoiceBasis = true;
 
   // ---- Network and cookies: nothing but this origin, no cookie.

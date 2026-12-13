@@ -1,5 +1,5 @@
 import { currencyHeader, isNetHeader } from "./mapper";
-import { batchFx, workspaceCurrency } from '../vault/currency';
+import { CURRENCIES, batchFx, workspaceCurrency } from '../vault/currency';
 import {rebuildAccruals} from '../rebate/store';
 import {hasSupplier} from '../rebate/input';
 import {hasRebates} from '../rebate/input';
@@ -518,7 +518,7 @@ export class Studio {
     // engine budget, so the batch stops with the cap message instead (6A).
     let salesCount = 0, salesBytes = 0, headerCount = 0;
     const rowCap = CAPS[tier].lines; let batchRows = 0;
-    const tooBig = () => new StudioError(msg("import.thisBatchHasMore", { rowCap: rowCap, tier: tierRef(tier) }));
+    const tooBig = () => new StudioError(msg("import.thisBatchHasMore", { rowCap: rowCap, tier: tierRef(tier) }), "ROW_CAP");
     const dateAt = ROLE_FIELDS.sales_history.findIndex(f => f.name === "sale_date");
     const timings: Record<string, number> = { convert: 0, stage: 0, validate: 0, report: 0 }; this.timings = timings;
     let clock = performance.now(); const lap = (step: string) => { const now = performance.now(); timings[step] = Math.round(timings[step] + now - clock); clock = now; };
@@ -532,7 +532,7 @@ export class Studio {
         const keys = role === "sales_history" ? this.headers(e).map(normalizeHeader) : [];
         const currencies = keys.flatMap((key, i) => currencyHeader(key) ? [i] : []);
         // Also protect previously saved mappings.
-        if (mapping.list_amount?.kind === "column" && isNetHeader(keys[mapping.list_amount.index]) &&
+        if ((mapping.list_amount?.kind === "column" || mapping.list_amount?.kind === "unit") && isNetHeader(keys[mapping.list_amount.index]) &&
             mapping.discount_amount && mapping.discount_amount.kind !== "zero") throw new StudioError(msg("own.net"));
         const invoiceLines = new Map<string, number>(), notes: Notes = new Map();
         writer.header(canonical);
@@ -543,8 +543,10 @@ export class Studio {
           // A mapped line type skips G/L account, charge and comment lines: they are not product sales.
           if (nonItemLine(role, mapping, cells)) { nonItem++; normalizer.stats.read--; normalizer.stats.skipped++; return; }
           for (const i of currencies) {
-            if ((cells[i] ?? "").trim().toUpperCase() !== e.settings.sourceCurrency)
-              throw new StudioError(msg("own.currencyMismatch", { currency: e.settings.sourceCurrency ?? currency, row }));
+            const currencyCell = (cells[i] ?? "").trim().toUpperCase();
+            if (currencyCell === e.settings.sourceCurrency) continue;
+            if (currencyCell && !CURRENCIES.includes(currencyCell)) throw new StudioError(msg("fx.invalidCurrency"));
+            throw new StudioError(msg("own.currencyMismatch", { currency: e.settings.sourceCurrency ?? currency, row }));
           }
           const out = canonicalRow(role, mapping, e.settings, cells, row, invoiceLines, notes);
           // Rows outside the chosen dates are skipped; an unreadable date still goes to validation (and Fix Later).

@@ -12,6 +12,7 @@ import type { VaultStatus } from "@/lib/vault/protocol";
 import type { FileView } from "@/lib/studio/studio";
 import type { Finding } from "@/lib/margin/leaks";
 import { monthsBack, type DemoAudit } from "@/lib/vault/demo";
+import { VaultClientError } from "@/lib/vault/client";
 import { CAPS } from "@/lib/vault/protocol";
 import { businessToday } from "@/lib/vault/today";
 import { fmt, msg, say, t } from "@/lib/i18n";
@@ -28,6 +29,7 @@ const CAP = CAPS.scale.lines;
 type Props = { client: VaultClient; busy: boolean; own: boolean; operation: (work: () => Promise<void>) => Promise<void>; onStatus: (s: VaultStatus) => void };
 
 /** The column recipe of the last file checked in this tab. Kept in memory only, so it is gone when the tab closes. */
+let skipped = "0";
 let mappedCost = false;
 let keptRecipe: string | null = null;
 const RECIPE_FILE_NAME = "rebatehq-column-recipe.json";
@@ -62,15 +64,30 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
   async function check(f: FileView, from?: string) {
     if (f.needsConfirmation && !f.confirmed) { f = (await client.call("studioUpdate", { id: f.id, confirmed: true })).files[0]; setFile(f); }
     if (!f.loadable) { setStage("check"); return; }
-    if (!from && BigInt(f.estimatedRows || "0") > BigInt(CAP)) { setStage("big"); return; }
+    // The normalizer enforces the exact cap after date filtering. Samples can overestimate.
     if (from) await client.call("studioUpdate", { id: f.id, range: { from, to: null } });
     // Phase 3: keep the column choices (header names and field choices only) before the batch is loaded and cleared.
     keptRecipe = await client.call("recipeExport", { id: f.id, name: t("own.recipe.name") }).then(r => r.text, () => null);
     await client.call("demoClear", {});
     // Phase 4: once the sample is out, a failed load would leave an empty tab with no way back but a reload, so say so.
     let done;
-    try { await client.call("studioPlan", {}); done = await client.call("studioCommit", { acknowledge: true }); }
-    catch (e) { throw new Error(msg("own.failed", { reason: e instanceof Error && e.message ? e.message : msg("common.operationFailed") })); }
+    try {
+      const { report } = await client.call("studioPlan", {});
+      if (!report) throw new Error(msg("import.reviewTheBatchAgain"));
+      if (report.rejected !== "0") {
+        const issues = report.files.flatMap(r => r.issues).slice(0, 5)
+          .map(i => "#" + i.row + " " + i.column + " · " + say(i.message)).join(" / ");
+        throw new Error(t("own.rejected", { loaded: report.loaded, rejected: report.rejected, issues }));
+      }
+      done = await client.call("studioCommit", { acknowledge: false });
+      skipped = report.files[0]?.rowsSkipped ?? "0";
+    } catch (e) {
+      if (e instanceof VaultClientError && e.code === "ROW_CAP") {
+        setStage("big");
+        if (!from) return;
+        throw new Error(t("own.split"));
+      }
+      throw new Error(msg("own.failed", { reason: e instanceof Error && e.message ? e.message : msg("common.operationFailed") })); }
     mappedCost = f.fields.some(field => field.field === "cost_amount" && field.source.kind !== "none");
     onStatus(done.status);
     setAudit(await client.call("demoAudit", {})); setStage("pick"); setFile(null);
@@ -80,6 +97,7 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
     {lines && <MathView client={client} target={{ leak: lines }} onClose={() => setLines(null)}/>}
     <Card headingId="own-results-heading" title={t("own.result.title")} data-testid="own-results">
       <p data-testid="own-scope">{audit.from && audit.to ? t("own.result.scope", { lines: fmt.int(audit.lines), from: fmt.date(audit.from), to: fmt.date(audit.to) }) : t("own.result.empty")}</p>
+      {skipped !== "0" && <Notice tone="warn">{t("studio.skipped")} · {fmt.int(skipped)}</Notice>}
       {audit.fx && <p data-testid="own-fx">{t("fx.provenance", { source: audit.fx.source, rate: audit.fx.rate, workspace: audit.fx.workspace })} · {audit.fx.at}</p>}
       <StatTile label={t("own.total")} value={fmt.currency(audit.dedupedCents)} valueProps={{ "data-testid": "own-total" }}/>
       <Grid min={200}>
@@ -139,8 +157,8 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
       </div>
     </div>}
     {stage === "big" && file && <div data-testid="own-big">
-      <h3>{t("own.big.title")}</h3>
-      <p>{t("own.big.body", { rows: fmt.int(file.estimatedRows), cap: fmt.int(String(CAP)) })}</p>
+      <h3 role="alert">{t("own.big.title")}</h3>
+      <p>{t("own.big.body", { cap: fmt.int(String(CAP)) })}</p>
       <div className={styles.row}>{[12, 6, 3].map(n => <Button key={n} disabled={busy} onClick={() => void operation(() => check(file, monthsBack(businessToday(), n)))}>{t("own.big.months", { count: n })}</Button>)}
         <Button variant="ghost" disabled={busy} onClick={() => { setStage("pick"); setFile(null); void client.call("studioClear", {}); }}>{t("own.cancel")}</Button></div>
     </div>}
