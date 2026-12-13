@@ -46,7 +46,7 @@ const SYNONYMS: Record<string, { column: string[]; unit?: string[] }> = {
   customer_id: { column: n("customer id", "customer", "customer no", "customer number", "cust id", "cust no", "cust", "account", "account no", "sold to", "bill to", "customer code") },
   sale_date: { column: n("sale date", "date", "invoice date", "posting date", "ship date", "shipped date", "order date", "document date", "transaction date", "tran date") },
   quantity: { column: n("quantity", "qty", "qty shipped", "quantity shipped", "units", "ship qty", "qty invoiced", "quantity invoiced", "qty ordered") },
-  list_amount: { column: n("list amount", "amount", "extended price", "ext price", "line total", "sales amount", "net amount", "extended amount", "line amount", "net sales", "sales", "revenue", "gross amount"), unit: n("unit price", "price", "sell price", "selling price", "sales price", "net price", "rate", "item rate", "unit sell", "price each") },
+  list_amount: { column: n("list amount", "amount", "extended price", "ext price", "line total", "sales amount", "net amount", "extended amount", "line amount", "net sales", "sales", "revenue", "gross amount"), unit: n("unit price", "price", "sell price", "selling price", "sales price", "net price", "net unit price", "unit net price", "rate", "item rate", "unit sell", "price each") },
   discount_amount: { column: n("discount amount", "discount", "disc amt", "line discount", "line discount amount", "discount total") },
   freight_amount: { column: n("freight amount", "freight", "shipping", "delivery charge", "freight cost", "shipping cost") },
   rebate_amount: { column: n("rebate amount", "rebate", "off invoice rebate", "rebate total") },
@@ -181,9 +181,9 @@ function candidates(role: Role, headers: string[], profile: ErpProfile) {
   }
   return out;
 }
-export const isNetHeader = (key: string) => /^(netamount|netsales|netsalesamount|netrevenue|netextendedprice)$/.test(key);
+export const isNetHeader = (key: string) => /^(netamount|netsales|netsalesamount|netrevenue|netextendedprice|netprice|netunitprice|unitnetprice|netamt)$/.test(key);
 export const billedHeader = (key: string) => /^(deliverycharge|shippingcharge|freightcharge|freightbilled|shippingbilled)$/.test(key);
-export const currencyHeader = (key: string) => /^(currency|currencycode|curr|ccy|invoicecurrency|transactioncurrency|salescurrency)$/.test(key);
+export const currencyHeader = (key: string) => /^((?:(?:invoice|transaction|sales|document|doc|line|order|billing|source|price)?(?:currency|curr|ccy)(?:code|iso|isocode)?)|isocurrencycode|devise|moneda|waehrung)$/.test(key);
 /** Suggest a mapping: best candidates assigned greedily, one column per field. */
 export function suggestMapping(role: Role, headers: string[], profile: ErpProfile = detectProfile(headers)): MappedField[] {
   const fields = ROLE_FIELDS[role], alt = ALTERNATIVES[role] ?? {};
@@ -202,7 +202,7 @@ export function suggestMapping(role: Role, headers: string[], profile: ErpProfil
   }
   // A net price already includes the discount. Never deduct it a second time.
   const amount = result.get("list_amount")?.source;
-  if (role === "sales_history" && amount?.kind === "column" && isNetHeader(keys[amount.index]))
+  if (role === "sales_history" && (amount?.kind === "column" || amount?.kind === "unit") && isNetHeader(keys[amount.index]))
     result.set("discount_amount", { field: "discount_amount", source: { kind: "zero" }, confidence: 1, reason: msg("own.net") });
   const freight = result.get("freight_amount")?.source;
   if (role === "sales_history" && freight?.kind === "column" && billedHeader(keys[freight.index]))
