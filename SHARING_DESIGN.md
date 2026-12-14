@@ -289,6 +289,8 @@ Together they change the following.
 
 ## 8. Collaboration features (S5)
 
+> **Retired on 14 Dec 2026** (blueprint section 22, item 45, at the owner's request). Threads, tasks, the inbox, the activity feed and the team conversation were removed; the approvals and shared references of the 7A relay stay. This section is kept as the record of what was built.
+
 - **Comment threads on any object**: a price line, SKU, customer, quote, leak finding or claim. They can be resolved and reopened, and are encrypted under the key of the pack that object belongs to, so a rep never sees threads on cost objects.
 - **@mentions and an inbox** with badges. The relay already has both; they become live.
 - **Tasks**: an assignee, a due date and a status, attached to any object.

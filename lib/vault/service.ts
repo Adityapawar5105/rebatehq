@@ -83,7 +83,7 @@ import type { Access, CleanupApplied, CleanupMergedAll, CleanupUndone, HomeData,
 import { isLocale, plainText, translate } from "../i18n/core";
 import * as quotes from "../quotes/quotes";
 import * as documents from "../quotes/documents";
-import {RelaySession,emptyRelay,relayObjects,relayThreads,type RelayState,type RelayView} from '../relay/session';
+import {RelaySession,emptyRelay,type RelayState,type RelayView} from '../relay/session';
 import { doorbell, type Doorbell, type DoorbellToken } from '../relay/doorbell';
 import {relayHttp} from '../relay/http';
 import {RelayError} from '../relay/protocol';
@@ -97,8 +97,6 @@ import { ROLE_IDS } from "./schema";
 import { capsFor } from "../roles/access";
 import { RECOMMENDED, packsFor, type AnyPack } from "../sharing/catalog";
 import { GOVERNED, lockedPacks } from "../sharing/governed";
-import { holders, inboxFor, visibleTo, PhotoSchema, TargetSchema, TARGET_PACK, TEAM_PACK, type TargetType } from "../sharing/threads";
-import { COST_PACKS, type AnyPack as SharedPack } from "../sharing/catalog";
 import { GridSchema, type Grid } from "../relay/protocol";
 import { checkGrid, gridBody, gridPublisher } from "../relay/crypto";
 import { DEMO_BLOCKED, DEMO_SCOPE, demoClaims, demoOriginAllowed, demoStorage, splitAudit, type DemoAudit } from "./demo";
@@ -270,55 +268,6 @@ export class VaultService {
     // poll left up to two minutes in which a publish could only arrive by polling (CI runs 238 to 247 of PR #37).
     this.relayListen(session);
     return result;
-  }
-  // ---- Team sharing S5a: threads, tasks, inbox and activity (lib/sharing/threads.ts), read from the local relay log ----
-  /** Which packs this vault role may discuss: a role without cost never opens, replies to, resolves or assigns a thread on
-   *  a cost pack, even on a device that still holds the key. */
-  private async threadGuard(){const cost=(await this.access()).caps.includes('cost');return (pack:SharedPack)=>cost||!COST_PACKS.includes(pack);}
-  private async threadContext(){
-    const state=await this.relayStateRead(),cost=(await this.access()).caps.includes('cost'),epochs=state.epochs.map(e=>e.epoch),last=epochs.at(-1)??null;
-    const folded=relayThreads(state),threads=folded.threads.filter(visibleTo(cost));
-    // Team chat (11 Dec 2026): each person's vault role is shown beside their name, so read it with the name.
-    const rows=(await this.requireEngine().conn.query('SELECT user_id,display_name,role FROM role_assignments')).toArray();
-    const names=new Map(rows.map(r=>[String(r.user_id),String(r.display_name)])),roles=new Map(rows.map(r=>[String(r.user_id),String(r.role)]));
-    const people=[...new Set([...(last?.members.map(m=>m.userId)??[]),...names.keys()])].sort().map(userId=>({userId,name:names.get(userId)??userId,role:roles.get(userId)??null}));
-    // Who can be mentioned or assigned on a thread about each pack: the people holding it under the latest epoch.
-    const readers:Partial<Record<string,string[]>>={};
-    if(last)for(const p of new Set(Object.values(TARGET_PACK)))if(cost||p===TEAM_PACK||!COST_PACKS.includes(p))readers[p]=[...holders(last,p)].sort();
-    // Inbox: every member of a format 2 epoch can write in the team conversation (sealed under the epoch key).
-    const held=[...Object.keys(state.epochs.at(-1)?.packs??{}),...(last?.v==="2"?[TEAM_PACK]:[])];
-    return {state,threads,people,readers,joined:!!last,held,profiles:folded.profiles};
-  }
-  async threadList(target:{type:TargetType;ref:string[]}|null){
-    const c=await this.threadContext(),key=target?JSON.stringify([target.type,target.ref]):null;
-    const threads=c.threads.filter(t=>!key||JSON.stringify([t.target.type,t.target.ref])===key);
-    return {joined:c.joined,held:c.held,people:c.people,readers:c.readers,threads:threads.slice(0,200),profiles:c.profiles};
-  }
-  async inboxState(){
-    const c=await this.threadContext(),seen=BigInt(c.state.inboxSeen??'0'),items=inboxFor(c.threads,this.identity.userId);
-    const tasks=c.threads.filter(t=>t.task&&!t.task.done).sort((a,b)=>(a.task!.due??'9999')<(b.task!.due??'9999')?-1:(a.task!.due??'9999')>(b.task!.due??'9999')?1:0);
-    return {joined:c.joined,people:c.people,items:items.slice(0,200),unread:String(items.filter(i=>BigInt(i.sequence)>seen).length),seen:String(seen),tasks:tasks.slice(0,200)};
-  }
-  async inboxSeen(){
-    const state=await this.relayStateRead();if(!state.epochs.length)return this.inboxState();
-    state.inboxSeen=state.head.sequence;
-    await this.write('relay.inbox_seen',{actor:this.identity.userId},async e=>{await e.conn.query(`UPDATE relay_state SET payload=${sqlText(JSON.stringify(state))} WHERE id=1`);});
-    return this.inboxState();
-  }
-  /** Who published, received, approved or commented, and when: this vault's relay log and its shared-data receipts. */
-  async activityFeed(){
-    const c=await this.threadContext(),items:{at:string;who:string;kind:string;label:string;pack:string|null}[]=[];
-    const titles=new Map(relayObjects(c.state).objects.map(o=>[o.id,o.subject.title]));
-    for(const {event:e,content:x} of c.state.entries){
-      if(!x||x.kind==='thread')continue;
-      const label=x.kind==='share'?x.subject.title:titles.get(e.objectId)??'';
-      items.push({at:e.createdAt,who:e.senderUser,kind:x.kind==='decision'?(x.decision==='approve'?'approved':'rejected'):x.kind==='request'?'requested':x.kind==='share'?'shared':'commented',label,pack:null});
-    }
-    for(const t of c.threads)for(const ev of t.events)items.push({at:ev.at,who:ev.author,kind:'thread.'+ev.kind,label:t.target.label,pack:t.pack});
-    const cost=(await this.access()).caps.includes('cost');
-    for(const r of (await this.requireEngine().conn.query("SELECT pack,version,publisher_id,published_at FROM shared_books WHERE via='relay'")).toArray())
-      if(cost||!COST_PACKS.includes(String(r.pack) as SharedPack))items.push({at:String(r.published_at),who:String(r.publisher_id),kind:'published',label:'',pack:String(r.pack)});
-    return {joined:c.joined,people:c.people,items:items.sort((a,b)=>a.at<b.at?1:a.at>b.at?-1:0).slice(0,200)};
   }
   /** Join the doorbell for this session's packs when the device has joined sharing and may write; never throws. */
   private relayListen(session: RelaySession) {
@@ -547,13 +496,6 @@ export class VaultService {
       case 'relayShare':{const {amount,...input}=request.data.input;const currency=await workspaceCurrency(this.requireEngine());if(input.currency!==currency)throw new VaultError('CURRENCY',msg('fx.current',{code:currency}));let amountMinor:string;try{amountMinor=minorUnits(amount).toString();}catch{throw new RelayError('CONTENT',msg("vault.enterANonNegative"));}return session.share({...input,amountMinor});}
       case 'relayRequest':return session.request(request.data.id,request.data.approvers);case 'relayDecide':return session.decide(request.data.id,request.data.decision);
       case 'relayComment':return session.comment(request.data.id,request.data.text,request.data.mentions);case 'relayRetry':return session.retry();case 'relayDiscard':return session.discard();
-      // S5a security review: the vault role's cost check is enforced by the session after its sync, on the thread actually
-      // written to, and fails closed (a thread it cannot find is refused).
-      case 'relayThreadOpen':{const d=request.data,target=TargetSchema.parse(d.target);session.packGuard=await this.threadGuard();return session.threadOpen(target,d.text,d.mentions,d.task);}
-      case 'relayThreadReply':session.packGuard=await this.threadGuard();return session.threadReply(request.data.id,request.data.text,request.data.mentions);
-      case 'relayThreadStatus':session.packGuard=await this.threadGuard();return session.threadStatus(request.data.id,request.data.resolved);
-      case 'relayThreadTask':session.packGuard=await this.threadGuard();return session.threadTask(request.data.id,request.data.task);
-      case 'relayProfile':return session.profile(PhotoSchema.nullable().parse(request.data.photo));
     }
   }
   engine: Engine | null = null;

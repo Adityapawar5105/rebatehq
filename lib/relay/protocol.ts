@@ -50,7 +50,8 @@ export const ContentSchema = z.discriminatedUnion('kind',[
  z.object({kind:z.literal('request'),subjectHash:hash,approvers:z.array(uuid).min(1).max(2)}).strict(),
  z.object({kind:z.literal('decision'),requestId:uuid,requestHash:hash,level:z.enum(['1','2']),decision:z.enum(['approve','reject'])}).strict(),
  z.object({kind:z.literal('comment'),text:z.string().trim().min(1).max(4000)}).strict(),
- // Team sharing S5a: a thread or task event; `body` is sealed again under the pack key (lib/sharing/threads.ts).
+ // Team chat and record threads (S5a/S5b) were retired on 14 Dec 2026. The app no longer sends this kind, but older relay
+ // logs hold it: it must still parse, so those events stay known content (skipped by the fold, never a sync conflict).
  z.object({kind:z.literal('thread'),pack:z.union([PackId,z.literal('team')]),iv:b64(12),body:z.string().min(24).max(12_000).regex(/^[A-Za-z0-9+/]+={0,2}$/)}).strict(),
 ]);
 export type Content = z.infer<typeof ContentSchema>;

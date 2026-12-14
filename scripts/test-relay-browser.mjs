@@ -14,7 +14,9 @@ const markers=[marker,marker+'-reference',marker+'-comment',amount,'987654321098
 const checks={},failures=[],inspections=[],contexts=[],pages=[],actors=[],storageRequests=[];const storageUrl=process.env.NEXT_PUBLIC_SUPABASE_URL||'http://127.0.0.1:54321';let active=false,local=null,db=null;
 const browser=await chromium.launch({...(channel==='chromium'?{}:{channel}),headless:true});
 const result={date:new Date().toISOString(),auth,channel,browser:browser.version(),checks,webSocketFrames:0};
-async function settled(page){await page.locator('dialog[aria-labelledby="relay-title"][aria-busy="false"]').waitFor({state:'attached',timeout:60000});await page.getByRole('status').filter({hasText:'Working in the encrypted vault…'}).waitFor({state:'hidden',timeout:60000});const alerts=await page.getByRole('alert').filter({hasText:/\S/}).allInnerTexts();assert.equal(alerts.length,0,'Relay UI reported an error (content suppressed)');}
+// Next.js keeps a hidden route announcer (role alert) that reads out the page title after an in-app navigation, such as the
+// #inbox-team redirect below (14 Dec 2026); it is not an app error, so it is left out of the alert check.
+async function settled(page){await page.locator('dialog[aria-labelledby="relay-title"][aria-busy="false"]').waitFor({state:'attached',timeout:60000});await page.getByRole('status').filter({hasText:'Working in the encrypted vault…'}).waitFor({state:'hidden',timeout:60000});const alerts=await page.getByRole('alert').and(page.locator(':not(#__next-route-announcer__)')).filter({hasText:/\S/}).allInnerTexts();assert.equal(alerts.length,0,'Relay UI reported an error (content suppressed)');}
 async function click(page,name){await page.getByRole('button',{name,exact:true}).click();await settled(page);}
 // Inbox (8 Dec 2026): the sharing card moved from Home to Inbox › Sharing, so opening it goes there first.
 async function open(page){await page.evaluate(()=>{if(location.hash!=='#inbox-sharing')location.hash='inbox-sharing';});await page.getByRole('button',{name:'Open shared inbox',exact:true}).click();await page.getByRole('dialog',{name:'Shared inbox',exact:true}).waitFor();await settled(page);}
@@ -110,75 +112,19 @@ try{
   console.log('Live update reached the rep in '+Math.round((Date.now()-t0)/1000)+' s ('+(auth?'Realtime doorbell':'lab poll')+').');
   for(const page of [owner,rep])await reopen(page);}
  checks.liveUpdate=true;
- // Team sharing S5b: threads and tasks. The Owner loads the Playground, opens Discuss on an item, mentions the rep and assigns
- // a task; the rep finds it under Threads and tasks after a sync, opens it, replies and marks it done; the Owner sees the
- // reply. Every word stays encrypted: the marker is scanned for in every request and server row below.
- {const shut=async p=>{const d=p.getByRole('dialog',{name:'Shared inbox',exact:true});if(await d.isVisible()){await close(p);await d.waitFor({state:'hidden'});}};
-  const threadsTab=async p=>{await shut(p);await p.evaluate(()=>{location.hash='home';});await open(p);await click(p,'Sync inbox');await p.getByRole('tab',{name:/^Threads and tasks/}).click();await p.getByTestId('threads-inbox').waitFor();};
-  const esc=v=>v.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),repName=new RegExp('@('+esc(actors[2].email??'')+'|'+actors[2].userId+')');
-  await shut(owner);await owner.evaluate(()=>{location.hash='home';});
-  await owner.getByTestId('home-start').getByRole('button',{name:'Try the Playground',exact:true}).click();
-  await owner.getByTestId('sample-banner').waitFor({timeout:180000});
-  await owner.evaluate(()=>{location.hash='data-hub-records';});
-  const items=owner.getByTestId('item-grid');await items.waitFor({timeout:60000});
-  await items.getByTestId('thread-discuss').first().click();
-  const dlg=owner.locator('dialog[open][data-testid="thread-dialog"]');await dlg.waitFor();
-  await dlg.getByTestId('thread-not-joined').waitFor({state:'detached'});
-  await dlg.getByLabel('Message',{exact:true}).fill(marker+'-thread');
-  await dlg.getByRole('checkbox',{name:repName}).check();
-  await dlg.getByRole('checkbox',{name:'Make this a task',exact:true}).check();await dlg.getByTestId('thread-assignee').selectOption(actors[2].userId);
-  await dlg.getByRole('button',{name:'Send',exact:true}).click();
-  await dlg.getByText('Sent to your team, encrypted.',{exact:true}).waitFor({timeout:60000});
-  assert.ok((await dlg.getByTestId('thread-card').first().innerText()).includes(marker+'-thread'),'The new thread is not shown');
-  await dlg.getByRole('button',{name:'Close',exact:true}).first().click();
-  assert.equal(await owner.getByRole('alert').filter({hasText:/\S/}).count(),0,'Starting a thread reported an error');
-  await owner.evaluate(()=>{location.hash='home';});
-  await threadsTab(rep);
-  const inbox=rep.getByTestId('threads-inbox');
-  await inbox.getByText('Mentioned you').first().waitFor();await inbox.getByText('Assigned you a task').first().waitFor();
-  assert.ok((await inbox.innerText()).includes(marker+'-thread'),'The rep inbox does not show the thread');
-  await inbox.getByRole('button',{name:'Open',exact:true}).first().click();
-  const opened=rep.getByTestId('thread-opened');await opened.waitFor();
-  await opened.getByLabel('Reply',{exact:true}).fill(marker+'-reply');await opened.getByRole('button',{name:'Send',exact:true}).click();
-  await opened.getByText(marker+'-reply').waitFor({timeout:60000});
-  await opened.getByRole('button',{name:'Mark done',exact:true}).click();await opened.getByTestId('thread-task').filter({hasText:'Task done'}).waitFor({timeout:60000});
-  await inbox.getByRole('button',{name:'Mark all as read',exact:true}).click();await inbox.getByTestId('threads-unread').filter({hasText:'0 unread'}).waitFor();
-  await shut(rep);
-  await threadsTab(owner);
-  const ownerInbox=owner.getByTestId('threads-inbox');await ownerInbox.getByText('Replied',{exact:true}).first().waitFor();
-  assert.ok((await ownerInbox.innerText()).includes(marker+'-reply'),'The Owner does not see the rep reply');
-  await shut(owner);
-  for(const page of [owner,rep])await open(page);}
- checks.threadsUi=true;
- {const shut=async p=>{const d=p.getByRole('dialog',{name:'Shared inbox',exact:true});if(await d.isVisible()){await close(p);await d.waitFor({state:'hidden'});}};
-  for(const p of [owner,rep])await shut(p);
-  await owner.evaluate(()=>{location.hash='inbox-team';});const team=owner.getByTestId('team-conversation');await team.waitFor({timeout:60000});
-  await team.getByTestId('team-everyone').waitFor();
-  const box=team.getByTestId('team-new').getByLabel('Write to your team',{exact:true});
-  const repLabel=actors[2].email??actors[2].userId;
-  await box.fill(marker+'-team hello ');await box.pressSequentially('@'+repLabel.slice(0,3));
-  const list=owner.getByTestId('mention-list');await list.waitFor();await list.getByRole('option',{name:'@'+repLabel,exact:true}).click();
-  assert.ok((await box.inputValue()).includes('@'+repLabel+' '),'Picking a teammate did not write the mention');
-  await team.getByTestId('team-new').getByRole('button',{name:'Send',exact:true}).click();
-  await team.getByTestId('team-post').filter({hasText:marker+'-team'}).waitFor({timeout:60000});
-  assert.equal(await owner.getByRole('alert').filter({hasText:/\S/}).count(),0,'Posting in Team reported an error');
-  // The rep: Check for new messages, then the badge, the Home card and For you.
-  await rep.evaluate(()=>{location.hash='inbox-for-you';});await rep.getByTestId('inbox-sync').click();
-  const item=rep.getByTestId('inbox-item').filter({hasText:marker+'-team'});await item.waitFor({timeout:60000});
-  assert.ok((await item.innerText()).includes('Mentioned you'),'The team mention is not in the rep For you');
-  await rep.getByTestId('nav-badge').waitFor();assert.match(await rep.getByTestId('nav-badge').getAttribute('aria-label'),/unread in your inbox/);
-  await rep.evaluate(()=>{location.hash='home';});await rep.getByTestId('home-inbox').filter({hasText:marker+'-team'}).waitFor({timeout:30000});
-  await rep.getByTestId('home-inbox').getByRole('link',{name:'Open inbox',exact:true}).click();await rep.getByTestId('threads-inbox').waitFor();
-  await rep.evaluate(()=>{location.hash='inbox-team';});const post=rep.getByTestId('team-post').filter({hasText:marker+'-team'});await post.waitFor({timeout:30000});
-  await post.getByTestId('team-reply-open').click();await post.getByLabel('Reply',{exact:true}).fill(marker+'-team-reply');await post.getByRole('button',{name:'Send',exact:true}).click();
-  await post.getByText(marker+'-team-reply').waitFor({timeout:60000});
-  await rep.evaluate(()=>{location.hash='inbox-for-you';});await rep.getByTestId('threads-inbox').getByRole('button',{name:'Mark all as read',exact:true}).click();
-  await rep.getByTestId('nav-badge').waitFor({state:'detached'});
-  await owner.getByTestId('inbox-sync').click();await owner.getByTestId('team-post').filter({hasText:marker+'-team-reply'}).waitFor({timeout:60000});
-  // Optional screenshots of the Inbox pages for review (RELAY_SCREENSHOTS=<folder>; synthetic data only).
-  const shots=process.env.RELAY_SCREENSHOTS;if(shots){await owner.screenshot({path:shots+'/inbox-team.png',fullPage:true});await rep.evaluate(()=>{location.hash='inbox-for-you';});await rep.getByTestId('threads-inbox').waitFor();await rep.waitForTimeout(500);await rep.screenshot({path:shots+'/inbox-for-you.png',fullPage:true});}
-  for(const p of [owner,rep])await open(p);}
- checks.inboxTeamUi=true;
+ // Team chat and record threads were retired on 14 Dec 2026: the old Inbox pages open Inbox › Sharing, the shared inbox has
+ // no Threads tab, and there is no unread badge. Approvals and shared references (below) are unchanged.
+ {const d=owner.getByRole('dialog',{name:'Shared inbox',exact:true});if(await d.isVisible()){await close(owner);await d.waitFor({state:'hidden'});}
+  for(const hash of ['inbox-team','inbox-for-you']){
+   await owner.evaluate(h=>{location.hash=h;},hash);
+   await owner.waitForFunction(()=>location.hash==='#inbox-sharing',null,{timeout:30000});
+   await owner.getByRole('button',{name:'Open shared inbox',exact:true}).waitFor();
+   assert.equal(await owner.getByTestId('team-conversation').count(),0,`#${hash} still shows team chat`);
+  }
+  assert.equal(await owner.getByTestId('nav-badge').count(),0,'An inbox unread badge is still shown');
+  await open(owner);
+  assert.equal(await owner.getByRole('tab',{name:/^Threads and tasks/}).count(),0,'The shared inbox still has a Threads tab');}
+ checks.chatRetiredUi=true;
  for(const page of pages){await page.getByTestId('relay-sync-status').filter({hasText:'Synced'}).waitFor();assert.ok((await page.getByTestId('relay-sync-status').innerText()).includes('Last synced:'));}checks.syncIndicator=true;
  await rep.getByRole('tab',{name:'Share a reference',exact:true}).click();await rep.getByLabel('Reference type').selectOption('quote');await rep.getByLabel('Shared title').fill(marker);await rep.getByLabel('Local reference').fill(marker+'-reference');await rep.getByLabel('Amount',{exact:true}).fill(amount);await click(rep,'Share encrypted reference');
  await rep.getByRole('button',{name:marker,exact:true}).click();await rep.getByLabel('Pricing Owner approver').selectOption(actors[0].userId);await rep.getByLabel('Second-level manager').selectOption(actors[1].userId);await click(rep,'Request approval');
@@ -203,7 +149,7 @@ try{
  // An injected leak must trip the same scanner, including binary and base64.
  for(const value of [{ciphertext:Buffer.from(marker)}, {content:Buffer.from(marker).toString('base64')}])assert.throws(()=>assertNoRelayPlaintext(value,markers),/Private fixture content/);checks.scannerNegativeControls=true;
  for(let i=0;i<inspections.length;i++)await inspections[i];assert.deepEqual(failures,[]);checks.requestsHeadersBodiesConsole=true;
- assert.equal(Object.keys(checks).length,19,'Relay privacy check count changed; update the gate record');
+ assert.equal(Object.keys(checks).length,18,'Relay privacy check count changed; update the gate record');
  console.log('Relay browser/privacy gate: '+Object.keys(checks).length+' checks passed ('+channel+', '+(auth?'real authenticated local Supabase':'local PGlite transport; auth unverified')+').');
  await writeFile('test-results/vault-relay-'+channel+(auth?'-auth':'')+'.json',JSON.stringify(result,null,2)+'\n');
 }catch(e){

@@ -1,8 +1,6 @@
 import {admin,DirectorySchema,PageSchema,RelayError,ShareInputSchema,ZERO_HASH,levelsFor,fail,type Content,type Directory,type Epoch,type Grid,type RelayEvent,type ShareInput} from './protocol';
 import {ALL_PACKS} from '../sharing/catalog';
-import {generateIdentity,verifyDevice,fingerprint,newEpoch,verifyEpoch,unwrapEpoch,unwrapPacks,encryptEvent,verifyEvent,decryptEvent,encryptPackVersion,verifyPackVersion,decryptPackVersion,gridPublisher,base64,unbase64,type Identity,sealThread,openThread} from './crypto';
-import type { AnyPack } from '../sharing/catalog';
-import { foldThreads, holders, THREAD_OBJECT_KIND, TARGET_PACK, TEAM_PACK, type Target, type TaskState, type ThreadBody, type ThreadPack, type SealedState } from '../sharing/threads';
+import {generateIdentity,verifyDevice,fingerprint,newEpoch,verifyEpoch,unwrapEpoch,unwrapPacks,encryptEvent,verifyEvent,decryptEvent,encryptPackVersion,verifyPackVersion,decryptPackVersion,gridPublisher,base64,unbase64,type Identity} from './crypto';
 import {PackPageSchema,type PackVersion} from './protocol';
 import {sealPack,openPack,openDelta} from '../sharing/publish';
 import type {DeltaData} from '../sharing/delta';
@@ -31,20 +29,15 @@ export async function putChunk(store:ChunkStore,path:string,body:Uint8Array,sign
 export const QUIET_SAVE_MS = 15 * 60_000;
 import {syncStatus} from './sync-status';
 /** Review R2 (B3): the relay log no longer grows without end. Once more than `max` verified entries are kept, all but the
- *  newest `keep` are folded into a local checkpoint (shared objects, threads, rejections) and dropped. Key epochs are all
- *  kept: a pack version may be signed under an old epoch, and thread holders read its signed pack wraps. Only an
- *  administrator can rotate, so epochs grow slowly; the 7A bound of 256 is raised to 4,096. The 7A client stopped at
- *  10,000 events; the server allows 1,000,000. Mutable for tests only. */
+ *  newest `keep` are folded into a local checkpoint (shared objects, rejections) and dropped. Key epochs are all kept: a
+ *  pack version may be signed under an old epoch. Only an administrator can rotate, so epochs grow slowly; the 7A bound of
+ *  256 is raised to 4,096. The 7A client stopped at 10,000 events; the server allows 1,000,000. Mutable for tests only. */
 export const RELAY_TAIL = { keep: 1000, max: 2000, budget: 8_000_000 };
-/** Drop the oldest comments, thread messages and thread events until the checkpoint's text is within `budget` characters.
- *  Later operations only append to these lists, so dropping old ones changes what is shown, never what is accepted. */
+/** Drop the oldest approval comments until the checkpoint's text is within `budget` characters. Later operations only
+ *  append to these lists, so dropping old ones changes what is shown, never what is accepted. */
 export function trimBase(base:FoldBase,budget:number):FoldBase{
  type Item={seq:bigint;cost:number;drop:()=>void};const items:Item[]=[];let total=0;
  for(const o of base.objects)for(const c of o.comments){const cost=c.text.length+64;total+=cost;items.push({seq:BigInt(o.sequence),cost,drop:()=>{o.comments.splice(o.comments.indexOf(c),1);}});}
- for(const t of base.threads){
-  for(const m of t.messages.slice(1)){const cost=m.text.length+96;total+=cost;items.push({seq:BigInt(m.sequence),cost,drop:()=>{t.messages.splice(t.messages.indexOf(m),1);}});}
-  for(const e of t.events.slice(1)){const cost=96;total+=cost;items.push({seq:BigInt(e.sequence),cost,drop:()=>{t.events.splice(t.events.indexOf(e),1);}});}
- }
  if(total<=budget)return base;
  items.sort((a,b)=>a.seq<b.seq?-1:a.seq>b.seq?1:0);
  for(const item of items){if(total<=budget)break;item.drop();total-=item.cost;}
@@ -52,11 +45,10 @@ export function trimBase(base:FoldBase,budget:number):FoldBase{
 }
 /** A sanity bound on what a saved state may hold; compaction keeps real states far below it. */
 const STATE_BOUNDS = { entries: 50_000, epochs: 4096 };
-/** The shared objects and threads of a saved state: its checkpoint plus the entries kept after it. */
+/** The shared objects of a saved state: its checkpoint plus the entries kept after it. */
 export function relayObjects(state:RelayState){return fold(state.entries,state.epochs.map(e=>e.epoch),state.base??null);}
-export function relayThreads(state:RelayState){return foldThreads(state.entries,state.epochs.map(e=>e.epoch),state.base??null);}
 export type RelayState={version:'1';lastSyncedAt?:string;identity:Identity|null;retired:Identity[];epochs:{epoch:Epoch;key:string;packs?:Record<string,string>}[];start:{sequence:string;hash:string};head:{sequence:string;hash:string};entries:Applied[];pending:RelayEvent|null;pendingEpoch:{epoch:Epoch;key:string}|null;
- /** Team sharing S5a: the log position up to which this person has seen their inbox. */
+ /** Retired with team chat (14 Dec 2026): vaults saved before then may still hold it. Never read. */
  inboxSeen?:string;
  /** Team sharing S3a: grid edits an Owner made on this device, signed at the next rotation (never sent before). */
  gridDraft?:Grid;
@@ -87,7 +79,7 @@ export class RelaySession{
  }
  private rosterMatches(d:Directory){const latest=this.last()?.epoch;return !!latest&&latest.members.length===d.devices.length&&latest.members.every((m,i)=>{const v=d.devices[i];return m.deviceId===v.deviceId&&m.userId===v.userId&&m.role===v.role&&m.ecdh===v.ecdh&&m.signing===v.signing;});}
  async view(){const d=this.directory??await this.loadDirectory(),identity=this.state.identity,current=d.devices.find(p=>p.deviceId===this.scope.deviceId&&p.userId===this.scope.userId),last=this.last(),rooted=[...this.state.epochs].reverse().map(x=>x.epoch).find(e=>e.v!=='2'||e.grid.people.some(p=>p.userId===e.signerUser&&p.role==='owner')),root=rooted&&d.latest&&BigInt(rooted.number)<=BigInt(d.latest.number)?rooted:d.latest,signer=root?.members.find(m=>m.deviceId===root!.signerDevice),derived=relayObjects(this.state);
-  return {sync:syncStatus({head:this.state.head,remote:d.head,pending:this.state.pending,pendingEpoch:!!this.state.pendingEpoch,rejected:derived.rejected.length+relayThreads(this.state).rejected.length,lastSyncedAt:this.state.lastSyncedAt}),registered:!!identity&&identity.device.deviceId===this.scope.deviceId&&!!current,joined:!!last,deviceId:this.scope.deviceId,fingerprint:identity?await fingerprint(identity.device):'',role:current?.role??'',devices:await Promise.all(d.devices.map(async v=>({deviceId:v.deviceId,userId:v.userId,label:v.label??v.userId,role:v.role,fingerprint:await fingerprint(v),
+  return {sync:syncStatus({head:this.state.head,remote:d.head,pending:this.state.pending,pendingEpoch:!!this.state.pendingEpoch,rejected:derived.rejected.length,lastSyncedAt:this.state.lastSyncedAt}),registered:!!identity&&identity.device.deviceId===this.scope.deviceId&&!!current,joined:!!last,deviceId:this.scope.deviceId,fingerprint:identity?await fingerprint(identity.device):'',role:current?.role??'',devices:await Promise.all(d.devices.map(async v=>({deviceId:v.deviceId,userId:v.userId,label:v.label??v.userId,role:v.role,fingerprint:await fingerprint(v),
    // Review R2 (flaw 3.2): the last signed epoch already carries these exact keys, so the server cannot have swapped them.
    known:!!last?.epoch.members.some(m=>m.deviceId===v.deviceId&&m.userId===v.userId&&m.ecdh===v.ecdh&&m.signing===v.signing)}))),head:{...this.state.head,epoch:last?.epoch.number??'0'},administratorFingerprint:signer?await fingerprint(signer):'',canStart:!d.latest&&!!current&&admin(current.role),rotationRequired:!!last&&!this.rosterMatches(d),pending:!!this.state.pending||!!this.state.pendingEpoch,objects:derived.objects.slice(0,100).map(o=>({...o,comments:o.comments.slice(-100)})),rejected:derived.rejected,
    packs:ALL_PACKS.filter(p=>!!last?.packs?.[p]),grid:last?.epoch.v==='2'?{namedOwner:last.epoch.grid.namedOwner,people:last.epoch.grid.people.map(p=>({userId:p.userId,role:p.role}))}:null,
@@ -151,10 +143,11 @@ export class RelaySession{
    if(!observed)throw new RelayError('NETWORK',msg("relay.err.theKeyPublicationIs"));
    await verifyEpoch(observed,null,await fingerprint(this.currentIdentity().device));this.state.epochs=[{epoch:observed,key:await this.keyFor(observed),packs:await this.packsFor(observed)}];this.state.start={sequence:observed.baseSequence,hash:observed.baseHash};this.state.head={...this.state.start};this.state.pendingEpoch=null;
   }
-  // S5a: an older version of the app quarantined content kinds it did not know (thread events); read them again now.
+  // S5a: an older version of the app quarantined content kinds it did not know (thread events); read them again now, so they
+  // count as known content (the fold skips them) and not as rejected operations.
   for(const entry of this.state.entries){
    if(entry.content)continue;const keys=this.state.epochs.find(x=>x.epoch.id===entry.event.epochId);if(!keys)continue;
-   try{entry.content=await decryptEvent(entry.event,keys.key);entry.sealed=await this.openSealed(entry.event,entry.content,keys.packs,keys.key);}catch(error){if(!(error instanceof RelayError&&['CONTENT','DECRYPT'].includes(error.code)))throw error;}
+   try{entry.content=await decryptEvent(entry.event,keys.key);}catch(error){if(!(error instanceof RelayError&&['CONTENT','DECRYPT'].includes(error.code)))throw error;}
   }
   for(let round=0;round<410;round++){
    this.signal.throwIfAborted();const page=PageSchema.parse(await this.transport.page(this.state.head.sequence,this.last()!.epoch.number));
@@ -173,8 +166,7 @@ export class RelaySession{
     // can submit invalid encrypted content: quarantine it without applying an
     // approval, so one member cannot permanently poison the workspace log.
     let content:Content|null=null;try{content=await decryptEvent(e,entry.key);}catch(error){if(!(error instanceof RelayError&&['CONTENT','DECRYPT'].includes(error.code)))throw error;}
-    const sealed=content?await this.openSealed(e,content,entry.packs,entry.key):undefined;
-    this.state.entries.push(sealed?{event:e,content,sealed}:{event:e,content});this.state.head={sequence:e.sequence,hash:e.hash};
+    this.state.entries.push({event:e,content});this.state.head={sequence:e.sequence,hash:e.hash};
     if(this.state.pending?.id===e.id){if(this.state.pending.hash!==e.hash)fail();this.state.pending=null;}
    }
    for(const {epoch} of this.state.epochs){
@@ -201,19 +193,18 @@ export class RelaySession{
   const s=this.state;
   if(s.entries.length>RELAY_TAIL.max){
    const cut=s.entries.length-RELAY_TAIL.keep,older=s.entries.slice(0,cut),last=older.at(-1)!.event,epochs=s.epochs.map(e=>e.epoch);
-   const objects=fold(older,epochs,s.base??null),threads=foldThreads(older,epochs,s.base??null);
-   s.base=trimBase({sequence:last.sequence,hash:last.hash,objects:objects.objects,rejected:objects.rejected.slice(-1000),threads:threads.threads,hidden:threads.hidden,threadRejected:threads.rejected.slice(-1000),profiles:threads.profiles},RELAY_TAIL.budget);
+   const objects=fold(older,epochs,s.base??null);
+   s.base=trimBase({sequence:last.sequence,hash:last.hash,objects:objects.objects,rejected:objects.rejected.slice(-1000)},RELAY_TAIL.budget);
    s.entries=s.entries.slice(cut);
   }
  }
  private object(id:string){const object=relayObjects(this.state).objects.find(o=>o.id===id);if(!object)throw new RelayError('CONTENT',msg("relay.err.syncThisSharedReference"));return object;}
- private async send(objectId:string,objectKind:RelayEvent['objectKind'],content:Content|((last:{epoch:Epoch;key:string;packs?:Record<string,string>},id:string)=>Promise<{content:Content;sealed:SealedState}>),recipients:string[]=[],mentions:string[]=[]){
+ private async send(objectId:string,objectKind:RelayEvent['objectKind'],content:Content,recipients:string[]=[],mentions:string[]=[]){
   await this.sync();const d=this.directory!;if(!this.rosterMatches(d))throw new RelayError('ROTATE',msg("relay.err.anAdministratorMustRotate"));
   if(this.state.pending)throw new RelayError('NETWORK',msg("relay.err.anItemIsStill"));
-  const last=this.last()!,id=crypto.randomUUID(),built=typeof content==='function'?await content(last,id):{content,sealed:undefined};
-  const event=await encryptEvent(this.currentIdentity(),last.epoch,last.key,this.state.head,objectId,objectKind,built.content,recipients,mentions,id);
-  ensureOperation(this.state.entries,this.state.epochs.map(e=>e.epoch),event,built.content,this.state.base??null);
-  if(built.sealed&&foldThreads([...this.state.entries,{event,content:built.content,sealed:built.sealed}],this.state.epochs.map(e=>e.epoch),this.state.base??null).rejected.includes(event.id))throw new RelayError('CONTENT',msg("relay.state.anInvalidSharedOperation"));
+  const last=this.last()!,id=crypto.randomUUID();
+  const event=await encryptEvent(this.currentIdentity(),last.epoch,last.key,this.state.head,objectId,objectKind,content,recipients,mentions,id);
+  ensureOperation(this.state.entries,this.state.epochs.map(e=>e.epoch),event,content,this.state.base??null);
   this.state.pending=event;await this.persist('send_pending');
   await this.transport.post({action:'event',event});return this.sync();
  }
@@ -231,39 +222,8 @@ export class RelaySession{
  async request(id:string,approvers:string[]){await this.sync();const o=this.object(id);return this.send(id,o.kind,{kind:'request',subjectHash:o.hash,approvers},approvers);}
  async decide(id:string,decision:'approve'|'reject'){await this.sync();const o=this.object(id),r=o.approval;if(!r)throw new RelayError('CONTENT',msg("relay.err.thisReferenceHasNo"));return this.send(id,o.kind,{kind:'decision',requestId:r.id,requestHash:r.hash,level:String(r.decisions.length+1) as '1'|'2',decision},[r.requester,...r.approvers].filter(u=>u!==this.scope.userId));}
  async comment(id:string,text:string,mentions:string[]){await this.sync();const o=this.object(id);return this.send(id,o.kind,{kind:'comment',text},mentions,mentions);}
- // ---- Team sharing S5a: threads and tasks (lib/sharing/threads.ts) ----
- private async openSealed(e:RelayEvent,content:Content,packs:Record<string,string>|undefined,epochKey:string):Promise<SealedState|undefined>{
-  // Inbox: a team-conversation body is sealed under the epoch key every member holds; everything else under its pack key.
-  if(content.kind!=='thread')return undefined;const key=content.pack===TEAM_PACK?epochKey:packs?.[content.pack];if(!key)return {state:'nokey'};
-  try{return {state:'ok',body:await openThread(key,{eventId:e.id,tenantId:e.tenantId,epochId:e.epochId,objectId:e.objectId,pack:content.pack,senderUser:e.senderUser},content)};}
-  catch(error){if(error instanceof RelayError&&['CONTENT','DECRYPT'].includes(error.code))return {state:'bad'};throw error;}
- }
- /** Threads this device can read, folded from the local log (no network). */
- threads(){return relayThreads(this.state);}
- inboxSeen(){return this.state.inboxSeen??'0';}
- async markInboxSeen(){this.state.inboxSeen=this.state.head.sequence;await this.persist('inbox_seen');}
- private sealedSend(objectId:string,pack:ThreadPack,body:ThreadBody,mentions:string[],recipients:string[]){
-  return this.send(objectId,THREAD_OBJECT_KIND,async(last,id)=>{
-   if(last.epoch.v!=='2')throw new RelayError('ROTATE',msg("relay.err.anAdministratorMustRotate"));
-   const key=pack===TEAM_PACK?last.key:last.packs?.[pack];if(!key)throw new RelayError('ACCESS',msg("relay.http.sharingRequiresAnApproved"));
-   // Everyone mentioned or assigned must be able to read the thread (hold the pack under this epoch).
-   const allowed=holders(last.epoch,pack);if([...mentions,...recipients].some(u=>!allowed.has(u)))throw new RelayError('CONTENT',msg("thread.err.cannotRead"));
-   const sealed=await sealThread(key,{eventId:id,tenantId:this.scope.tenantId,epochId:last.epoch.id,objectId,pack,senderUser:this.scope.userId},body);
-   return {content:{kind:'thread',pack,iv:sealed.iv,body:sealed.body},sealed:{state:'ok',body}};
-  },[...recipients,...mentions].filter(u=>u!==this.scope.userId),mentions.filter(u=>u!==this.scope.userId));
- }
- /** Set by the vault: which packs this person's vault role may discuss (a role without cost never writes a cost thread). */
- packGuard:(pack:AnyPack)=>boolean=()=>true;
- private guard(pack:ThreadPack){if(pack!==TEAM_PACK&&!this.packGuard(pack))throw new RelayError('ACCESS',msg('share.err.costNotForYou'));}
- private thread(id:string){const t=this.threads().threads.find(x=>x.id===id);if(!t)throw new RelayError('CONTENT',msg("thread.err.notFound"));this.guard(t.pack);return t;}
- async threadOpen(target:Target,text:string,mentions:string[],task:TaskState|null){
-  this.guard(TARGET_PACK[target.type]);await this.sync();return this.sealedSend(crypto.randomUUID(),TARGET_PACK[target.type],{kind:'open',target,text,task},mentions,task?.assignee?[task.assignee]:[]);
- }
- /** Team chat (11 Dec 2026): set or remove this person's profile photo, sealed in the team conversation for every member. */
- async profile(photo:string|null){await this.sync();return this.sealedSend(crypto.randomUUID(),TEAM_PACK,{kind:'profile',photo},[],[]);}
- async threadReply(id:string,text:string,mentions:string[]){await this.sync();const t=this.thread(id);return this.sealedSend(id,t.pack,{kind:'reply',text},mentions,[]);}
- async threadStatus(id:string,resolved:boolean){await this.sync();const t=this.thread(id);return this.sealedSend(id,t.pack,{kind:'status',resolved},[],[]);}
- async threadTask(id:string,task:TaskState){await this.sync();const t=this.thread(id);return this.sealedSend(id,t.pack,{kind:'task',task},[],task.assignee?[task.assignee]:[]);}
+ // Team chat, record threads, tasks and profile photos (S5a/S5b, inbox item 43) were retired on 14 Dec 2026 (blueprint
+ // section 22). Their events stay in older logs as `thread` content, which still decrypts and the fold skips.
  // ---- Team sharing S3: publishing and receiving data packs (SHARING_DESIGN.md section 5) ----
  private packTransport(){const t=this.transport;if(!t.packPage||!t.chunks)throw new RelayError('NETWORK',msg("relay.http.sharingIsUnavailableYour"));return {page:t.packPage.bind(t),chunks:t.chunks};}
  private chunkPath(pack:string,versionId:string,n:number){return this.scope.tenantId+'/'+pack+'/'+versionId+'/'+n;}

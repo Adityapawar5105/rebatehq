@@ -10,11 +10,10 @@ import type { Section } from "./VaultApp";
 /** `demo`: the open Playground (blueprint item 44), which hides the pages it cannot do (DEMO_HIDDEN). */
 export type SubTabContext = { caps: readonly Cap[]; tier: Tier | undefined; demo?: boolean };
 /**
- * Pages the open Playground leaves out: importing files (Phase 2 brings its own audit), the inbox's For you and sharing (its
- * Team page shows a sample team since 11 Dec 2026, with nothing sent), team and
+ * Pages the open Playground leaves out: importing files (Phase 2 brings its own audit), sharing (so it has no Inbox), team and
  * roles, backups, the passphrase, storage, the offline copy and benchmarks. The worker refuses their commands as well.
  */
-export const DEMO_HIDDEN: ReadonlySet<string> = new Set(["inbox-for-you", "inbox-sharing", "studio", "playground", "sources", "settings-passphrase", "settings-backup", "settings-storage", "settings-offline", "settings-team", "settings-handoff", "settings-grid", "bench"]);
+export const DEMO_HIDDEN: ReadonlySet<string> = new Set(["inbox-sharing", "studio", "playground", "sources", "settings-passphrase", "settings-backup", "settings-storage", "settings-offline", "settings-team", "settings-handoff", "settings-grid", "bench"]);
 const hiddenInDemo = (s: SubTab) => DEMO_HIDDEN.has(s.id) || (!!s.page && SUBTABS.some(t => t.hash === s.page && DEMO_HIDDEN.has(t.id)));
 const shownIn = (s: SubTab, c: SubTabContext) => !(c.demo && hiddenInDemo(s)) && (!s.show || s.show(c));
 /** `nav: false` keeps an entry out of the sidebar (palette only); `testId` is the sidebar link's test id; `group` starts a
@@ -31,9 +30,8 @@ const all = (...rules: ((c: SubTabContext) => boolean)[]) => (c: SubTabContext) 
 export const SECTION_HASH: Record<Section, string> = { Home: "home", Inbox: "inbox", "Data Hub": "data-hub", Margin: "margin", Pricing: "pricing", Quotes: "quotes", "Rebates & Contracts": "rebates", Vendors: "vendors", Reports: "reports", Settings: "settings" };
 
 export const SUBTABS: readonly SubTab[] = [
-  // Inbox (8 Dec 2026): mentions and tasks for you, the team conversation, and sharing (moved off Home)
-  { id: "inbox-for-you", section: "Inbox", label: "thread.inbox", hash: "inbox-for-you", testId: "inbox-tab-for-you" },
-  { id: "inbox-team", section: "Inbox", label: "inbox.teamTitle", hash: "inbox-team", testId: "inbox-tab-team" },
+  // Inbox: sharing only (device keys, the approval inbox, shared references). Its For you and Team pages (team chat) were
+  // retired on 14 Dec 2026; their old hashes redirect here (MOVED).
   { id: "inbox-sharing", section: "Inbox", label: "inbox.sharingTitle", hash: "inbox-sharing", testId: "inbox-tab-sharing" },
   // Data Hub: four pages (23 Nov 2026, D1) holding the sections that were one long page
   { id: "data-import", section: "Data Hub", label: "nav.data.import", hash: "data-hub-import" },
@@ -150,7 +148,7 @@ export function primarySection(caps: readonly Cap[]): Section | null {
 }
 
 /** Pages that moved (UI audit S08, 4 Dec 2026; Settings, 11 Dec 2026): an old link or bookmark opens the new place. */
-export const MOVED: Readonly<Record<string, string>> = { "vendors-sim": "pricing-simulator", "settings-security": "settings-backup" };
+export const MOVED: Readonly<Record<string, string>> = { "vendors-sim": "pricing-simulator", "settings-security": "settings-backup", "inbox-for-you": "inbox-sharing", "inbox-team": "inbox-sharing" };
 /** The section a hash belongs to ("quotes-open-12" is Quotes, "data-hub" is Data Hub), or null for an unknown hash. */
 export function sectionOfHash(raw: string): Section | null {
   const value = raw.replace(/^#/, "");
