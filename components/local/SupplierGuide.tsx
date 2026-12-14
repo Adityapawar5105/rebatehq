@@ -14,12 +14,20 @@ export function SupplierExampleCard() {
 /** The three-step guide on Supplier claims while the Playground's claims are in the list. Hiding it is remembered on this device only. */
 export function SupplierGuide({demo=false}:{demo?:boolean}) {
   const [compact, setCompact] = useState(false);
-  useEffect(() => { if (demo) setCompact(window.matchMedia("(max-width: 600px)").matches); }, [demo]);
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    if (!demo) return;
+    const query = window.matchMedia("(max-width: 600px)");
+    const update = () => setCompact(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, [demo]);
   const [hidden, setHidden] = useState(true);
   useEffect(() => { if(demo){setHidden(false);return;} try { setHidden(localStorage.getItem(GUIDE_STORAGE_KEY) === "hidden"); } catch { setHidden(false); } }, [demo]);
   if (hidden) return null;
   const f = exampleFigures();
-  if (compact) return <Button size="sm" onClick={() => setCompact(false)}>{t("supplier.guide.title")}</Button>;
+  if (compact && !expanded) return <Button size="sm" onClick={() => setExpanded(true)}>{t("supplier.guide.title")}</Button>;
   return <Card title={t("supplier.guide.title")} description={t(demo ? "supplier.guide.demoIntro" : "supplier.guide.intro")} data-testid="supplier-guide"
     actions={<Button size="sm" variant="ghost" onClick={() => { setHidden(true); if(demo)return; try { localStorage.setItem(GUIDE_STORAGE_KEY, "hidden"); } catch { /* storage blocked: it comes back next time */ } }}>{t("supplier.guide.hide")}</Button>}>
     <ol>

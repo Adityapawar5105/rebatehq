@@ -164,6 +164,9 @@ try {
   assert.match(await tid("controller-ready").innerText(), /1,324\.65/);
   const [finance] = await Promise.all([page.waitForEvent("download"),tid("finance-download").click()]);
   assert.match(readFileSync(await finance.path(),"utf8"),/HAR-2026-Q3[^\n]*224\.65/);
+  await tid("finance-export").locator("details summary").filter({hasText:/Compare returned CSV/}).click();
+  await tid("finance-return").setInputFiles(await finance.path());
+  await tid("finance-comparison").filter({hasText:/Missing 0.*extra 0/i}).waitFor();
   await tid("claim-payment-void").locator("xpath=ancestor::tr").filter({hasText:"Bank-001"}).getByTestId("claim-payment-void").click();
   await tid("claim-void-reason").selectOption("wrong_amount");
   await tid("claim-void-do").click();
@@ -173,6 +176,7 @@ try {
   await tid("adjust-reason").selectOption("short_payment_accepted");
   await tid("adjust-record").click();
   await balance("0","$0.00");
+  await page.getByText("Settled with write-off",{exact:true}).first().waitFor();
   results.checks.claimFreshness = true;
 
   // ---- The worker itself: planted leaks, refused commands. A fresh worker, as the page starts one.
@@ -262,9 +266,13 @@ try {
   assert.equal(await page.getByTestId("own-currency").inputValue(), "EUR");
   assert.ok(await page.getByTestId("own-check-go").isDisabled());
   await page.getByTestId("own-rate").fill("1.1");
+  await tid("own-provider").fill("Treasury");
+  assert.ok(await tid("own-check-go").isDisabled());
+  await tid("own-effective").fill("2026-10-01");
   await page.getByTestId("own-check-go").click();
   await page.getByTestId("own-results").waitFor({timeout: 60000});
   assert.equal(await page.getByTestId("own-total").innerText(), "$110.00");
+  assert.match(await tid("own-fx").innerText(), /Treasury.*2026-10-01/);
   assert.match(await page.getByTestId("own-fx").innerText(), /EUR.*1\.1.*USD/);
   await checkFile(rows("Extended Price", "Freight", i => i === 0 ? "100,,0" : "100,90,0"));
   const costs = page.getByTestId("own-uncosted");
@@ -298,6 +306,10 @@ try {
   await tid("own-check-go").click();
   await page.getByRole("alert").filter({hasText:/9 valid, 1 rejected/}).waitFor();
   assert.equal(await tid("own-results").count(),0);
+  const [correctionDownload] = await Promise.all([page.waitForEvent("download"),tid("own-corrections").click()]);
+  const issueCsv = readFileSync(await correctionDownload.path(),"utf8");
+  assert.match(issueCsv,/"11","H",.*"9","1"/);
+  assert.ok(!issueCsv.includes("INVALID"));
   await tid("own-check").getByRole("button",{name:"Cancel",exact:true}).click();
   const duplicate = rows("Net Amount","Discount Amount",()=>"90,85,10").replace(",009,1,C9,IT9,",",008,1,C8,IT8,");
   await tid("own-pick").setInputFiles({name:"duplicate.csv",mimeType:"text/csv",buffer:Buffer.from(duplicate)});

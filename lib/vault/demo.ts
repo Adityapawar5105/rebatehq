@@ -88,7 +88,7 @@ export function demoStorage(): VaultStorage {
  */
 export const DEFINITE_LEAKS: ReadonlySet<string> = new Set(["below_cost", "negative_margin"]);
 export type DemoAudit = {
-  fx: { source: string; rate: string; workspace: string; at: string } | null;
+  fx: { source: string; rate: string; workspace: string; at: string; evidence?: { provider: string; effective: string } } | null;
   /** First and last invoice date in the file, ISO; null when nothing loaded. */
   from: string | null; to: string | null;
   missingCosts: { row: string; invoice: string; product: string }[];
