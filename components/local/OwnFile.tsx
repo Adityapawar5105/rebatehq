@@ -4,7 +4,7 @@
 // results come from their file alone. Columns are matched automatically; the owner confirms the source currency before any check. Results separate definite losses from findings worth reviewing, and every
 // amount opens its invoice lines. Nothing is saved or sent: reloading the page brings the sample back.
 import { currencyHeader, billedHeader, isNetHeader } from "@/lib/studio/mapper";
-import { normalizeHeader } from "@/lib/studio/formats";
+import { isoDate, normalizeHeader } from "@/lib/studio/formats";
 import { CURRENCIES } from "@/lib/vault/currency";
 import { useEffect, useState } from "react";
 import type { VaultClient } from "@/lib/vault/client";
@@ -39,6 +39,16 @@ function saveText(name: string, text: string) {
 }
 
 export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
+  const [start, setStart] = useState(""), [end, setEnd] = useState("");
+  const invalidRange = !!(start || end) && (isoDate(start, "YYYY-MM-DD") !== start || isoDate(end, "YYYY-MM-DD") !== end || start > end);
+  const dates = <fieldset disabled={busy}>
+    <legend>{t("own.period")}</legend>
+    <div className={styles.row}>
+      <label>{t("studio.importDatesFrom")}<input type="date" data-testid="own-from" value={start} onChange={e => setStart(e.target.value)}/></label>
+      <label>{t("studio.to")}<input type="date" data-testid="own-to" value={end} onChange={e => setEnd(e.target.value)}/></label>
+    </div>
+    {invalidRange && <p role="alert">{t("import.chooseARealStart")}</p>}
+  </fieldset>;
   const [file, setFile] = useState<FileView | null>(null), [stage, setStage] = useState<"pick" | "check" | "big">("pick"), [audit, setAudit] = useState<DemoAudit | null>(null), [lines, setLines] = useState<Finding | null>(null), [over, setOver] = useState(false);
   // Coming back to this page after a check shows the same results, read again from the tab's vault.
   useEffect(() => { if (own && !audit) void client.call("demoAudit", {}).then(setAudit).catch(() => undefined); }, [own]);
@@ -48,7 +58,7 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
 
   /** Read the file and match its columns as invoice lines. */
   const add = (picked: File | undefined) => { if (!picked) return; void operation(async () => {
-    setAudit(null); setLines(null); await client.call("studioClear", {});
+    setStart(""); setEnd(""); setAudit(null); setLines(null); await client.call("studioClear", {});
     let s = await client.call("studioAdd", { files: [picked] }), f = s.files[0];
     if (f && f.role !== "sales_history") { s = await client.call("studioUpdate", { id: f.id, role: "sales_history" }); f = s.files[0]; }
     setFile(f ?? null);
@@ -61,11 +71,11 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
     setStage("check");
   }); };
   /** Empty the tab, load the file, and read what it shows. `from` limits a large file to its recent months. */
-  async function check(f: FileView, from?: string) {
+  async function check(f: FileView, from?: string, to: string | null = null) {
     if (f.needsConfirmation && !f.confirmed) { f = (await client.call("studioUpdate", { id: f.id, confirmed: true })).files[0]; setFile(f); }
     if (!f.loadable) { setStage("check"); return; }
     // The normalizer enforces the exact cap after date filtering. Samples can overestimate.
-    if (from) await client.call("studioUpdate", { id: f.id, range: { from, to: null } });
+    await client.call("studioUpdate", { id: f.id, range: { from: from || null, to } });
     // Phase 3: keep the column choices (header names and field choices only) before the batch is loaded and cleared.
     keptRecipe = await client.call("recipeExport", { id: f.id, name: t("own.recipe.name") }).then(r => r.text, () => null);
     await client.call("demoClear", {});
@@ -146,12 +156,13 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
         <label>{t("fx.source")}<select data-testid="own-currency" disabled={busy} value={source} onChange={e => {setSource(e.target.value); setRate(e.target.value === workspace ? "1" : "");}}>{CURRENCIES.map(c => <option key={c}>{c}</option>)}</select></label>
         {source !== workspace && <label>{t("fx.rate")} ({source} → {workspace})<input data-testid="own-rate" disabled={busy} inputMode="decimal" value={rate} onChange={e => setRate(e.target.value)}/></label>}
       </>
+      {dates}
       <MappingEditor file={file} busy={busy} patch={patch(file.id)}/>
       <div className={styles.row}>
-        <Button variant="primary" data-testid="own-check-go" disabled={busy || file.missing.length > 0 || !rate.trim()} onClick={() => void operation(async () => {
+        <Button variant="primary" data-testid="own-check-go" disabled={busy || invalidRange || file.missing.length > 0 || !rate.trim()} onClick={() => void operation(async () => {
           const updated = await client.call("studioUpdate", { id: file.id, settings: { sourceCurrency: source, fxRate: rate } });
           setFile(updated.files[0]);
-          await check(updated.files[0]);
+          await check(updated.files[0], start, end || null);
         })}>{t("own.check.go")}</Button>
         <Button variant="ghost" disabled={busy} onClick={() => { setStage("pick"); setFile(null); void client.call("studioClear", {}); }}>{t("own.cancel")}</Button>
       </div>
@@ -159,6 +170,8 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
     {stage === "big" && file && <div data-testid="own-big">
       <h3 role="alert">{t("own.big.title")}</h3>
       <p>{t("own.big.body", { cap: fmt.int(String(CAP)) })}</p>
+      {dates}
+      <Button variant="primary" data-testid="own-range-go" disabled={busy || invalidRange || !start || !end} onClick={() => void operation(() => check(file, start, end))}>{t("own.check.go")}</Button>
       <div className={styles.row}>{[12, 6, 3].map(n => <Button key={n} disabled={busy} onClick={() => void operation(() => check(file, monthsBack(businessToday(), n)))}>{t("own.big.months", { count: n })}</Button>)}
         <Button variant="ghost" disabled={busy} onClick={() => { setStage("pick"); setFile(null); void client.call("studioClear", {}); }}>{t("own.cancel")}</Button></div>
     </div>}
