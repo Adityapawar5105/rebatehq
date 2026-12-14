@@ -14,7 +14,9 @@ const markers=[marker,marker+'-reference',marker+'-comment',amount,'987654321098
 const checks={},failures=[],inspections=[],contexts=[],pages=[],actors=[],storageRequests=[];const storageUrl=process.env.NEXT_PUBLIC_SUPABASE_URL||'http://127.0.0.1:54321';let active=false,local=null,db=null;
 const browser=await chromium.launch({...(channel==='chromium'?{}:{channel}),headless:true});
 const result={date:new Date().toISOString(),auth,channel,browser:browser.version(),checks,webSocketFrames:0};
-async function settled(page){await page.locator('dialog[aria-labelledby="relay-title"][aria-busy="false"]').waitFor({state:'attached',timeout:60000});await page.getByRole('status').filter({hasText:'Working in the encrypted vault…'}).waitFor({state:'hidden',timeout:60000});const alerts=await page.getByRole('alert').filter({hasText:/\S/}).allInnerTexts();assert.equal(alerts.length,0,'Relay UI reported an error (content suppressed)');}
+// Next.js keeps a hidden route announcer (role alert) that reads out the page title after an in-app navigation, such as the
+// #inbox-team redirect below (14 Dec 2026); it is not an app error, so it is left out of the alert check.
+async function settled(page){await page.locator('dialog[aria-labelledby="relay-title"][aria-busy="false"]').waitFor({state:'attached',timeout:60000});await page.getByRole('status').filter({hasText:'Working in the encrypted vault…'}).waitFor({state:'hidden',timeout:60000});const alerts=await page.getByRole('alert').and(page.locator(':not(#__next-route-announcer__)')).filter({hasText:/\S/}).allInnerTexts();assert.equal(alerts.length,0,'Relay UI reported an error (content suppressed)');}
 async function click(page,name){await page.getByRole('button',{name,exact:true}).click();await settled(page);}
 // Inbox (8 Dec 2026): the sharing card moved from Home to Inbox › Sharing, so opening it goes there first.
 async function open(page){await page.evaluate(()=>{if(location.hash!=='#inbox-sharing')location.hash='inbox-sharing';});await page.getByRole('button',{name:'Open shared inbox',exact:true}).click();await page.getByRole('dialog',{name:'Shared inbox',exact:true}).waitFor();await settled(page);}

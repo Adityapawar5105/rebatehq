@@ -48,3 +48,11 @@ the compaction, budget and 20-a-minute quota checks are otherwise the same.
 ## Local results (14 Dec 2026)
 
 See the pull request for the commands and results. CI is the record.
+
+## First CI run (RebateHQ CI #477, 14 Dec 2026)
+
+The Chromium relay gate failed in `chatRetiredUi`: its alert check found one alert, "Inbox · RebateHQ". That alert was
+Next.js's hidden route announcer, which reads the page title out to screen readers after the `#inbox-team` redirect's
+`history.replaceState`. It was not an app error. The gate's `settled()` now leaves out `#__next-route-announcer__` and
+still fails on any other non-empty alert, which was checked locally against a page with both. The unit tests, the Firefox
+lab gate and the Playground gate passed in that run.
