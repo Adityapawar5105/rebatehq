@@ -3935,6 +3935,7 @@ export const es: Catalog = {
   "own.check.title": "Revise estas columnas",
   "own.check.body": "Confirme la moneda de origen y las columnas de {name}. Revise los fletes superiores al 10% del precio de lista para evaluar su recuperación.",
   "own.check.go": "Revisar mi archivo",
+  "own.period": "Fechas de factura opcionales. Se incluyen ambos días. Use períodos sin solapamiento y compare las filas revisadas y omitidas con el archivo original.",
   "own.big.title": "Este archivo es más grande de lo que revisa una pestaña",
   "own.big.body": "El archivo supera {cap} líneas. Elija un período más corto o divida el archivo por fecha de factura.",
   "walk.quickDemo": "Probar con datos de ejemplo",

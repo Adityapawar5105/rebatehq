@@ -235,6 +235,20 @@ try {
   };
   const rows = (column, extra, values) => ["Invoice Date,Invoice Number,Line,Customer Number,Item Number,Quantity," + column + ",Extended Cost," + extra,
     ...Array.from({length: 10}, (_, i) => "2026-10-11,00" + i + ",1,C" + i + ",IT" + i + ",1," + values(i))].join("\n");
+  // Adjacent inclusive periods must partition the source without a missing or repeated day.
+  const dated = rows("Extended Price", "Freight", () => "100,110,0").split("\n")
+    .map((line,i) => line.replace("2026-10-11", "2026-10-" + (10+i))).join("\n");
+  for (const [from,to,expected] of [["11","14","$40.00"],["15","20","$60.00"]]) {
+    await page.getByRole("button", {name:"Check another file",exact:true}).click();
+    await tid("own-pick").setInputFiles({name:"dated.csv",mimeType:"text/csv",buffer:Buffer.from(dated)});
+    await tid("own-from").fill("2026-10-"+from);
+    await tid("own-to").fill("2026-10-10");
+    assert.ok(await tid("own-check-go").isDisabled());
+    await tid("own-to").fill("2026-10-"+to);
+    await tid("own-check-go").click();
+    await tid("own-results").waitFor({timeout:60000});
+    assert.equal(await tid("own-total").innerText(),expected);
+  }
   await checkFile(rows("Extended Price", "Freight", i => i === 9 ? "100,110,40" : "200,150,0"));
   assert.equal(await page.getByTestId("own-total").innerText(), "$50.00");
   assert.equal(await page.getByTestId("own-definite").innerText(), "$50.00");

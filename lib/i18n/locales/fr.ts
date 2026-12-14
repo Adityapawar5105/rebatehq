@@ -3935,6 +3935,7 @@ export const fr: Catalog = {
   "own.check.title": "Vérifiez ces colonnes",
   "own.check.body": "Confirmez la devise source et les colonnes de {name}. Vérifiez si les frais de transport dépassant 10 % du prix catalogue sont récupérables.",
   "own.check.go": "Vérifier mon fichier",
+  "own.period": "Dates de facture facultatives, bornes incluses. Utilisez des périodes sans chevauchement et comparez les lignes vérifiées et ignorées au fichier original.",
   "own.big.title": "Ce fichier dépasse ce qu'un onglet vérifie",
   "own.big.body": "Le fichier dépasse {cap} lignes. Réduisez la période ou séparez les factures par date.",
   "walk.quickDemo": "Essayer avec des données fictives",

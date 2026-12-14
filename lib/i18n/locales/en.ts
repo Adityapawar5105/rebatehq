@@ -4012,6 +4012,7 @@ export const en = {
   "own.check.title": "Check these columns",
   "own.check.body": "Confirm the source currency and column choices for {name}. Review freight above 10% of list price for possible recovery.",
   "own.check.go": "Check my file",
+  "own.period": "Optional invoice dates. Both dates are included. Use non-overlapping periods and compare checked and skipped counts against the original export.",
   "own.big.title": "This file is bigger than one tab checks",
   "own.big.body": "The file exceeds {cap} lines. Choose a shorter period or split the export by invoice date.",
   "walk.quickDemo": "Try with sample data",
