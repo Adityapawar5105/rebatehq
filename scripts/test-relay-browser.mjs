@@ -106,17 +106,19 @@ try{
   const versions=async page=>{await page.evaluate(()=>{location.hash='#home';});await page.evaluate(()=>{location.hash='#pricing';});const b=page.getByTestId('shared-banner');await b.waitFor({timeout:30000});const text=await b.innerText();return {book:Number((/Book prices, version (\d+)/.exec(text)||[])[1]||0),guards:Number((/Guardrails, version (\d+)/.exec(text)||[])[1]||0)};};
   if(auth){let joined=false;for(let i=0;i<20&&!joined;i++){await reopen(rep);const b=rep.getByTestId('relay-live');joined=!!(await b.count())&&(await b.getAttribute('data-joined')||'').split(',').includes('book');await shut(rep);if(!joined)await rep.waitForTimeout(3000);}assert.ok(joined,'The rep device never joined the book doorbell channel');}
   await shut(rep);const start=await versions(rep);assert.ok(start.book>0&&start.guards>0,'The rep has no book prices or guardrails before the live update');const before=start.guards;
-  // S4b: a real change (one guardrail) and Publish now: only that pack is published, and the rep fetches only its chunk.
+  // S4b and simple sharing, part 2a (15 Dec 2026): a real change (one guardrail) goes out by itself about a minute later,
+  // with no Publish now: only that pack is published, and the rep fetches only its chunk.
   await shut(owner);await owner.evaluate(()=>{location.hash='#pricing';});
   for(const [label,value] of Object.entries({'Customer tier':'TS4B','Product category':'Valves','Start price':'120.00','Target price':'100.00','Floor price':'80.00'}))await owner.getByLabel(label,{exact:true}).fill(value);
   await owner.getByRole('button',{name:'Save guardrails',exact:true}).click();await owner.getByRole('status').filter({hasText:'Guardrails saved.'}).waitFor();
   const seen=storageRequests.length;
-  await owner.evaluate(()=>{location.hash='#settings-grid';});await owner.getByTestId('share-publish').click();await owner.getByText('Published 1 kind of data to the team.',{exact:true}).waitFor({timeout:120000});
+  {const w0=Date.now();while(!storageRequests.slice(seen).some(x=>!x.read&&x.page===0)&&Date.now()-w0<240000)await owner.waitForTimeout(2000);}
+  assert.ok(storageRequests.slice(seen).some(x=>!x.read&&x.page===0),'The guardrail change was not published by itself within four minutes');
   const t0=Date.now();let after=before,now=start;while(after<=before&&Date.now()-t0<180000){await rep.waitForTimeout(3000);const text=await rep.getByTestId('shared-banner').innerText().catch(()=>'');now={book:Number((/Book prices, version (\d+)/.exec(text)||[])[1]||0),guards:Number((/Guardrails, version (\d+)/.exec(text)||[])[1]||0)};after=now.guards;}
   assert.ok(after>before,'The rep did not receive the new publish without pressing Sync');const took=Date.now()-t0;
   assert.equal(now.book,start.book,'A guardrail change published the book prices again');
   const fetched=storageRequests.slice(seen);
-  assert.deepEqual([...new Set(fetched.filter(x=>!x.read).map(x=>x.pack))],['guards'],'Publish now sent packs that did not change');
+  assert.deepEqual([...new Set(fetched.filter(x=>!x.read).map(x=>x.pack))],['guards'],'The automatic publish sent packs that did not change');
   assert.deepEqual([...new Set(fetched.filter(x=>x.read&&x.page===2).map(x=>x.pack))],['guards'],'The rep fetched chunks of packs that did not change');
   if(auth){
    await reopen(rep);const badge=rep.getByTestId('relay-live');const live={live:await badge.count()?{joined:(await badge.getAttribute('data-joined')||'').split(',').filter(Boolean),rings:Number(await badge.getAttribute('data-rings')),statuses:await badge.getAttribute('data-statuses')}:null};await shut(rep);
@@ -177,6 +179,8 @@ try{
  await owner.getByTestId('share-grid-sales_rep-contracts').uncheck();await owner.getByTestId('share-grid-changes').filter({hasText:'will stop receiving'}).waitFor();
  await owner.getByTestId('share-grid-save').click();await owner.getByTestId('share-grid-draft').waitFor();
  await owner.getByRole('button',{name:'Discard draft',exact:true}).click();await owner.getByTestId('share-grid-draft').waitFor({state:'detached'});
+ // Publish now stays: with nothing changed it sends a fresh full copy (how a seat whose copy failed recovers).
+ await owner.getByTestId('share-publish').click();await owner.getByText(/^Nothing had changed, so a fresh full copy of \d+ kinds of data was sent\.$/).waitFor({timeout:120000});
  await owner.evaluate(()=>{location.hash='home';});checks.sharingGridUi=true;
  result.serverRows=await scanRelayDatabase(db,actors[0].tenantId,markers);checks.everyRelayColumnScanned=true;
  // An injected leak must trip the same scanner, including binary and base64.

@@ -3553,7 +3553,7 @@ const share = {
   "share.banner.changes": "What changed",
   "share.banner.stale": {"one":"This device last synced {count} day ago. Open Settings › Sharing and sync to get the latest.","other":"This device last synced {count} days ago. Open Settings › Sharing and sync to get the latest."},
   "share.grid.publish": "Publish now",
-  "share.grid.publishNote": "Sends what changed in prices, items, customers and guardrails since the last publish, each person receiving only what the signed grid gives them. With nothing changed, it sends a fresh full copy. Each key rotation also publishes a fresh copy.",
+  "share.grid.publishNote": "Changes to prices, items, customers and guardrails go to the team by themselves about a minute after you stop editing, at most every five minutes, while RebateHQ is open here. Publish now sends what changed at once; with nothing changed, it sends a fresh full copy. Each key rotation also publishes a fresh copy.",
   "share.receiveFailed": {"one":"{count} kind of shared data failed its checks and was not applied. Ask an Owner or Pricing Owner to press Publish now.","other":"{count} kinds of shared data failed their checks and were not applied. Ask an Owner or Pricing Owner to press Publish now."},
   "share.grid.published": {"one":"Published {count} kind of data to the team.","other":"Published {count} kinds of data to the team."},
   "share.grid.publishedFresh": {"one":"Nothing had changed, so a fresh full copy of {count} kind of data was sent.","other":"Nothing had changed, so a fresh full copy of {count} kinds of data was sent."},

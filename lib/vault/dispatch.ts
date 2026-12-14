@@ -2,12 +2,19 @@
 // (lib/roles/access.ts ACTION_CAP) before any query runs, so a role without a capability
 // never receives the data behind it. The Web Worker and the browser test gate both use this.
 import { ACTION_CAP } from "../roles/access";
+import { GOVERNED } from "../sharing/governed";
 import { storageStatus } from "./storage";
 import { VaultError, type Request } from "./protocol";
 import type { VaultService } from "./service";
 import { msg } from "../i18n/core";
 export type Hooks = { signal: () => AbortSignal; progress: (stage: string, done: string, total: string, kind?: import("../studio/studio").ProgressKind) => void; unlocked?: () => void };
 export async function dispatch(service: VaultService, request: Request, hooks: Hooks): Promise<unknown> {
+  const result = await run(service, request, hooks);
+  // Simple sharing, part 2a: a write to data a shared pack carries is published by itself on a publisher's device.
+  if (GOVERNED[request.action]) await service.sharedChanged();
+  return result;
+}
+async function run(service: VaultService, request: Request, hooks: Hooks): Promise<unknown> {
   if (!(request.action in ACTION_CAP)) throw new VaultError("PROTOCOL", msg("vault.dispatch.unsupportedLocalCommand2"));
   service.demoGuard(request.action); // Open Playground: refused before any role check or query (lib/vault/demo.ts)
   await service.guard(ACTION_CAP[request.action], request.action);

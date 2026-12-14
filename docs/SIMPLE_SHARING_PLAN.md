@@ -42,6 +42,9 @@ Everything else in the old shared inbox goes. Blueprint item 46 records it.
 
 ## PR 2: automatic joining and publishing
 
+Split in two (15 Dec 2026): **2a, automatic publishing** (item 3 below, blueprint item 47) goes first because it changes no
+trust rule and no grid format; **2b** (items 1 and 2) follows.
+
 1. **Joining:** the Owner's one Approve on a device in Account › Users is the only step. The next time an Owner or
    Pricing Owner device is open and unlocked, it renews the keys for the approved devices and publishes the packs, with
    no button.
