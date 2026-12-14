@@ -104,6 +104,7 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
   // Sharing works only when the server has the relay on and this role may collaborate; otherwise no one else can see a quote.
   const canApprove = caps.includes("quoteApprove"), seesCost = caps.includes("cost"), canShare = caps.includes("collaborate") && relayEnabled;
   const tabs: Tab[] = ["check", "new", ...(canApprove ? ["inbox" as const] : []), "history", "winloss"];
+  const [requireExpiry, setRequireExpiry] = useState(false);
   const [tab, setTab] = useState<Tab>("check"), [note, setNote] = useState("");
   // "#quotes-<tab>" opens a tab (Home > Create new, the command palette); "#quotes-open-<id>" (a Home work-list row) opens that quote;
   // "#quotes-check-product-<id>" or "#quotes-check-customer-<id>" (a Sales Rep's palette pick) opens Price Check with the field filled.
@@ -184,7 +185,7 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
       </form>
       {/* 11.4: the chosen customer's book prices at quantity 1, as a file (prices only). */}
       <div className={styles.row} data-testid="price-list-export">
-        <span className={styles.muted}>{t("qdoc.priceListHelp")}</span>
+        <span className={styles.muted}>{t("qdoc.priceListHelp")} {t("qdoc.excelHint")}</span>
         <Button size="sm" icon="download" disabled={busy || !check.customerId.trim()} data-testid="price-list-csv" onClick={() => void operation(async () => { const f = await client.call("priceList", { customerId: check.customerId.trim(), format: "csv" }); saveFile(f.name, f.blob); setNote(msg("qdoc.priceListSaved", { count: f.rows })); })}>{t("qdoc.priceListCsv")}</Button>
         <Button size="sm" icon="download" disabled={busy || !check.customerId.trim()} data-testid="price-list-xlsx" onClick={() => void operation(async () => { const f = await client.call("priceList", { customerId: check.customerId.trim(), format: "xlsx" }); saveFile(f.name, f.blob); setNote(msg("qdoc.priceListSaved", { count: f.rows })); })}>{t("qdoc.priceListXlsx")}</Button>
       </div>
@@ -218,7 +219,8 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
             thread is sealed under book prices, and a customer's name belongs to the customers pack). */}
         {canShare && tier !== "starter" && <Discuss client={client} userId={userId} target={{ type: "quote", ref: [quote.id], label: quote.number }}/>}
         {/* Phase 11: copy, revise a sent quote as a new version, and the customer PDF (prices only). */}
-        {next.includes("pdf") && <Button icon="download" disabled={busy} data-testid="quote-pdf" onClick={() => void operation(async () => { if (!quote.validUntil && !window.confirm(t("qdoc.confirmOpen"))) return; const f = await client.call("quotePdf", { id: quote.id, locale: getLocale() }); saveFile(f.name, new Blob([f.bytes as BlobPart], { type: "application/pdf" })); setNote(msg("qdoc.pdfSaved", { name: f.name })); })}>{t("qdoc.pdfButton")}</Button>}
+        {next.includes("pdf") && <label><input type="checkbox" data-testid="quote-require-expiry" checked={requireExpiry} onChange={e => setRequireExpiry(e.target.checked)}/>{t("qdoc.requireExpiry")}</label>}
+        {next.includes("pdf") && <Button icon="download" disabled={busy || (requireExpiry && !quote.validUntil)} data-testid="quote-pdf" onClick={() => void operation(async () => { if (!quote.validUntil && !window.confirm(t("qdoc.confirmOpen"))) return; const f = await client.call("quotePdf", { id: quote.id, locale: getLocale() }); saveFile(f.name, new Blob([f.bytes as BlobPart], { type: "application/pdf" })); setNote(msg("qdoc.pdfSaved", { name: f.name })); })}>{t("qdoc.pdfButton")}</Button>}
         {next.includes("revise") && <Button disabled={busy} data-testid="quote-revise" onClick={() => void operation(async () => { show(await client.call("quoteRevise", { id: quote.id })); setReason(""); setDecisionNote(""); setNote(msg("qdoc.revised")); })}>{t("qdoc.reviseButton")}</Button>}
         {next.includes("copy") && <Button disabled={busy || dirty} data-testid="quote-copy" onClick={() => void operation(async () => { show(await client.call("quoteCopy", { id: quote.id })); setReason(""); setDecisionNote(""); setNote(msg("qdoc.copied")); })}>{t("qdoc.copyButton")}</Button>}
         <Button icon="plus" disabled={busy} data-testid="quote-new-another" onClick={() => { if (dirty) setConfirmNew(true); else reset(); }}>{t("quotes.new.another")}</Button></>}>

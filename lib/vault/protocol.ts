@@ -205,7 +205,7 @@ export type Commands = {
   playgroundLoad: Record<string, never>;
   playgroundRemove: Record<string, never>;
   /** Open Playground, the owner's own file: empty this tab's in-memory vault, then check what was imported (demo only). */
-  demoClear: Record<string, never>;
+  demoClear: { rateEvidence?: { provider: string; effective: string } };
   demoAudit: Record<string, never>;
   creditsLoad: { sourceId: string };
   marginWaterfall: { filters?: Filters };

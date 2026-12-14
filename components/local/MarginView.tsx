@@ -167,7 +167,7 @@ function LeaksCard({ failed, client, leaks, busy, operation, setMessage, onStatu
         { id: "type", name: t("margin.col.type"), value: f => say(f.label), cell: f => <Badge tone="warn">{say(f.label)}</Badge> },
         { id: "finding", name: t("margin.col.finding"), value: f => say(f.title), cell: f => <span className={styles.wrap}>{say(f.title)}</span> },
         { id: "lines", name: t("margin.col.lines"), type: "int", num: true, value: f => f.lines },
-        { id: "leak", name: t("margin.col.leak"), type: "money", num: true, pin: "end", value: f => f.cents, cell: f => <button className={ui.numLink} data-testid="leak-amount" aria-label={$(f.cents) + " · " + t("margin.mathForLeak", { title: say(f.title) })} onClick={() => onEvidence(f)}>{$(f.cents)}</button> },
+        { id: "leak", name: t("margin.col.leak"), type: "money", num: true, pin: "end", value: f => f.cents, cell: f => <><span className={styles.mobileFinding}>{say(f.title)}</span><button className={ui.numLink} data-testid="leak-amount" aria-label={$(f.cents) + " · " + t("margin.mathForLeak", { title: say(f.title) })} onClick={() => onEvidence(f)}>{$(f.cents)}</button></> },
         ...(discuss ? [{ id: "discuss", name: t("thread.discuss"), cell: (f: Finding) => <Discuss client={client} userId={discuss} target={{ type: "leak", ref: [f.id], label: say(f.title).slice(0, 160) }}/> }] : []),
       ]}/> : <EmptyState icon="checkCircle" title={t("margin.noLeaks")}/>}
       <p className={styles.small}>{t("margin.notChecked", { uncosted: fmt.int(leaks.result.checked.uncostedLines), untiered: fmt.int(leaks.result.checked.untieredLines), credits: fmt.int(leaks.result.checked.creditLines) })}</p>

@@ -4,6 +4,7 @@
 // results come from their file alone. Columns are matched automatically; the owner confirms the source currency before any check. Results separate definite losses from findings worth reviewing, and every
 // amount opens its invoice lines. Nothing is saved or sent: reloading the page brings the sample back.
 import { currencyHeader, billedHeader, isNetHeader } from "@/lib/studio/mapper";
+import { CsvWriter } from "@/lib/studio/rows";
 import { isoDate, normalizeHeader } from "@/lib/studio/formats";
 import { CURRENCIES } from "@/lib/vault/currency";
 import { useEffect, useState } from "react";
@@ -33,12 +34,14 @@ let skipped = "0";
 let mappedCost = false;
 let keptRecipe: string | null = null;
 const RECIPE_FILE_NAME = "rebatehq-column-recipe.json";
-function saveText(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "application/json" })), a = document.createElement("a");
+function saveText(name: string, text: string | Blob) {
+  const url = URL.createObjectURL(typeof text === "string" ? new Blob([text], { type: "application/json" }) : text), a = document.createElement("a");
   a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
+  const [corrections, setCorrections] = useState<Blob | null>(null);
+  const [provider, setProvider] = useState(""), [effective, setEffective] = useState("");
   const [start, setStart] = useState(""), [end, setEnd] = useState("");
   const invalidRange = !!(start || end) && (isoDate(start, "YYYY-MM-DD") !== start || isoDate(end, "YYYY-MM-DD") !== end || start > end);
   const dates = <fieldset disabled={busy}>
@@ -58,7 +61,7 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
 
   /** Read the file and match its columns as invoice lines. */
   const add = (picked: File | undefined) => { if (!picked) return; void operation(async () => {
-    setStart(""); setEnd(""); setAudit(null); setLines(null); await client.call("studioClear", {});
+    setCorrections(null); setProvider(""); setEffective(""); setStart(""); setEnd(""); setAudit(null); setLines(null); await client.call("studioClear", {});
     let s = await client.call("studioAdd", { files: [picked] }), f = s.files[0];
     if (f && f.role !== "sales_history") { s = await client.call("studioUpdate", { id: f.id, role: "sales_history" }); f = s.files[0]; }
     setFile(f ?? null);
@@ -72,19 +75,30 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
   }); };
   /** Empty the tab, load the file, and read what it shows. `from` limits a large file to its recent months. */
   async function check(f: FileView, from?: string, to: string | null = null) {
+    setCorrections(null);
     if (f.needsConfirmation && !f.confirmed) { f = (await client.call("studioUpdate", { id: f.id, confirmed: true })).files[0]; setFile(f); }
     if (!f.loadable) { setStage("check"); return; }
     // The normalizer enforces the exact cap after date filtering. Samples can overestimate.
     await client.call("studioUpdate", { id: f.id, range: { from: from || null, to } });
     // Phase 3: keep the column choices (header names and field choices only) before the batch is loaded and cleared.
     keptRecipe = await client.call("recipeExport", { id: f.id, name: t("own.recipe.name") }).then(r => r.text, () => null);
-    await client.call("demoClear", {});
+    await client.call("demoClear", source !== workspace && provider.trim() && effective
+      ? { rateEvidence: { provider: provider.trim(), effective } } : {});
     // Phase 4: once the sample is out, a failed load would leave an empty tab with no way back but a reload, so say so.
     let done;
     try {
       const { report } = await client.call("studioPlan", {});
       if (!report) throw new Error(msg("import.reviewTheBatchAgain"));
       if (report.rejected !== "0") {
+        const csv = new CsvWriter("download");
+        csv.header(["row", "column", "reason", "valid_rows", "rejected_rows", "skipped_rows", "reported_issues", "included_issues"]);
+        for (const entry of report.files) {
+          for (const issue of entry.issues) {
+            csv.row([String(issue.row), issue.column, say(issue.message), entry.rowsLoaded, entry.rowsRejected,
+              entry.rowsSkipped, entry.issueCount, String(entry.issues.length)], issue.row);
+          }
+        }
+        if (csv.rows) setCorrections(new Blob(["\uFEFF", csv.blob()], {type:"text/csv;charset=utf-8"}));
         const issues = report.files.flatMap(r => r.issues).slice(0, 5)
           .map(i => "#" + i.row + " " + i.column + " · " + say(i.message)).join(" / ");
         throw new Error(t("own.rejected", { loaded: report.loaded, rejected: report.rejected, issues }));
@@ -108,7 +122,8 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
     <Card headingId="own-results-heading" title={t("own.result.title")} data-testid="own-results">
       <p data-testid="own-scope">{audit.from && audit.to ? t("own.result.scope", { lines: fmt.int(audit.lines), from: fmt.date(audit.from), to: fmt.date(audit.to) }) : t("own.result.empty")}</p>
       {skipped !== "0" && <Notice tone="warn">{t("studio.skipped")} · {fmt.int(skipped)}</Notice>}
-      {audit.fx && <p data-testid="own-fx">{t("fx.provenance", { source: audit.fx.source, rate: audit.fx.rate, workspace: audit.fx.workspace })} · {audit.fx.at}</p>}
+      {audit.fx && <p data-testid="own-fx">{t("fx.provenance", { source: audit.fx.source, rate: audit.fx.rate, workspace: audit.fx.workspace })} · {audit.fx.at}
+        {audit.fx.source !== audit.fx.workspace && <> · {audit.fx.evidence ? t("own.evidence", { ...audit.fx.evidence }) : t("own.unverified")}</>}</p>}
       <StatTile label={t("own.total")} value={fmt.currency(audit.dedupedCents)} valueProps={{ "data-testid": "own-total" }}/>
       <Grid min={200}>
         <StatTile label={t("own.result.definite")} value={fmt.currency(audit.definiteCents)} hint={t("own.result.definiteHint")} valueProps={{ "data-testid": "own-definite" }}/>
@@ -146,6 +161,7 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
       <p className={styles.small} data-testid="own-privacy"><Icon name="shield" size={14}/> {t("own.privacy")}</p>
     </div>}
     {stage === "pick" && <p className={styles.muted}>{t("own.replaces")}</p>}
+    {corrections && stage !== "pick" && <Notice tone="warn" actions={<Button data-testid="own-corrections" icon="download" onClick={() => saveText("rebatehq-corrections.csv", corrections)}>{t("own.corrections")}</Button>}>{t("own.correctionScope")}</Notice>}
     {stage === "check" && file && <div data-testid="own-check">
       <h3>{t("own.check.title")}</h3>
       <p>{t("own.check.body", { name: file.name })}</p>
@@ -157,9 +173,14 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
         {source !== workspace && <label>{t("fx.rate")} ({source} → {workspace})<input data-testid="own-rate" disabled={busy} inputMode="decimal" value={rate} onChange={e => setRate(e.target.value)}/></label>}
       </>
       {dates}
+      {source !== workspace && <div className={styles.row}>
+        <label>{t("own.provider")}<input data-testid="own-provider" disabled={busy} maxLength={48} value={provider} onChange={e => setProvider(e.target.value)}/></label>
+        <label>{t("own.effective")}<input type="date" data-testid="own-effective" disabled={busy} value={effective} onChange={e => setEffective(e.target.value)}/></label>
+      </div>}
       <MappingEditor file={file} busy={busy} patch={patch(file.id)}/>
       <div className={styles.row}>
-        <Button variant="primary" data-testid="own-check-go" disabled={busy || invalidRange || file.missing.length > 0 || !rate.trim()} onClick={() => void operation(async () => {
+        <Button variant="primary" data-testid="own-check-go" disabled={busy || invalidRange || (source !== workspace && !!(provider.trim() || effective) &&
+            (!provider.trim() || isoDate(effective,"YYYY-MM-DD") !== effective)) || file.missing.length > 0 || !rate.trim()} onClick={() => void operation(async () => {
           const updated = await client.call("studioUpdate", { id: file.id, settings: { sourceCurrency: source, fxRate: rate } });
           setFile(updated.files[0]);
           await check(updated.files[0], start, end || null);

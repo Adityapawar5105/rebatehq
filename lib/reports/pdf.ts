@@ -16,6 +16,7 @@ export function reportPdf(p:Pack,locale:Locale,brand:Brand|null=null){
  const lastDay=new Date(Date.parse(p.window.to)-86400000).toISOString().slice(0,10),where=(w:Place)=>`${tr(w[0])} › ${tr(w[1])}`;
  const doc=new Doc({title:tr(title),kind:'internal',brand,date:date(locale,p.asOf),labels:{page:(pg,of)=>tr('report.page',{page:n(pg),pages:n(of)}),footer:tr('cadence.footerNote'),contents:tr('report.contents')}});
  doc.start([tr('cadence.checked',{at:dateTime(locale,p.checkedAt,true)+' UTC'}),tr('cadence.scope',{from:date(locale,p.window.from),to:date(locale,lastDay),lines:n(p.lines)}),tr('fx.moneyNote',{code:p.currency})]);
+ if(p.lines==='0')doc.callout(tr('cadence.noInvoices'),{tone:'plain',size:9});
  doc.callout(tr('cadence.openOnly'),{tone:'plain',size:8.5});
  const sections=8+(p.bridge?1:0)+(p.health?1:0);doc.contents(sections);
 

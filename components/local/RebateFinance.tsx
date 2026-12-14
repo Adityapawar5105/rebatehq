@@ -121,12 +121,38 @@ export function SettlementExceptions({ client, version, busy, onReview }: { clie
   </Card>;
 }
 
+function FinanceReturn({ original }: { original: Blob }) {
+  const [result, setResult] = useState(""), [reading, setReading] = useState(false);
+  async function compare(returned: File) {
+    setReading(true);
+    setResult("");
+    try {
+      const { compareFinanceReturn, MAX_COMPARE_BYTES } = await import("@/lib/rebate/finance-return");
+      if (Math.max(original.size,returned.size) > MAX_COMPARE_BYTES) {
+        setResult(t("finance.compareInvalid"));
+        return;
+      }
+      const [source, destination] = await Promise.all([original.text(),returned.text()]);
+      const counts = compareFinanceReturn(source,destination);
+      setResult(counts ? t("finance.compared", counts) : t("finance.compareInvalid"));
+    } catch {
+      setResult(t("finance.compareInvalid"));
+    } finally { setReading(false); }
+  }
+  return <details>
+    <summary>{t("finance.compare")}</summary>
+    <label>{t("finance.compareScope")}<input data-testid="finance-return" type="file" accept=".csv" disabled={reading}
+      onChange={e => { const selected = e.target.files?.[0]; e.target.value = ""; if (selected) void compare(selected); }}/></label>
+    <p role="status" data-testid="finance-comparison">{result}</p>
+  </details>;
+}
+
 export function FinanceExport({ client, busy, operation, revision }: { revision: string; client: VaultClient; busy: boolean; operation: Operation }) {
   const receipt = (f: { currency: string; at: string; claims: string }) =>
     t("finance.receipt", { currency: f.currency, at: f.at, claims: f.claims, revision });
-  const [file, setFile] = useState<{ receipt: string; name: string; url: string; format: string; rows: string } | null>(null);
+  const [file, setFile] = useState<{ receipt: string; name: string; url: string; blob: Blob; format: string; rows: string } | null>(null);
   useEffect(() => () => { if (file) URL.revokeObjectURL(file.url); }, [file]);
-  const make = (format: "csv" | "xlsx") => void operation(async () => { const f = await client.call("rebateFinanceExport", { format }); setFile({ receipt: receipt(f), name: f.name, url: URL.createObjectURL(f.blob), format, rows: f.rows }); });
+  const make = (format: "csv" | "xlsx") => void operation(async () => { const f = await client.call("rebateFinanceExport", { format }); setFile({ receipt: receipt(f), name: f.name, blob: f.blob, url: URL.createObjectURL(f.blob), format, rows: f.rows }); });
   const [book, setBook] = useState<{ receipt: string; name: string; url: string; claims: string; totals: Results["rebateControllerExport"]["totals"] } | null>(null);
   useEffect(() => () => { if (book) URL.revokeObjectURL(book.url); }, [book]);
   const makeController = () => void operation(async () => { const f = await client.call("rebateControllerExport", { locale: getLocale() }); setBook({ receipt: receipt(f), name: f.name, url: URL.createObjectURL(f.blob), claims: f.claims, totals: f.totals }); });
@@ -135,6 +161,7 @@ export function FinanceExport({ client, busy, operation, revision }: { revision:
     <Button disabled={busy} onClick={() => make("xlsx")}>{t("finance.xlsx")}</Button>
     <Button disabled={busy} onClick={makeController} data-testid="controller-xlsx">{t("controller.button")}</Button>
     {!busy && book && <><p data-testid="controller-ready">{t("controller.ready", { claims: Number(book.claims), expected: fmt.currency(book.totals.expected), received: fmt.currency(book.totals.received), writtenOff: fmt.currency(book.totals.writtenOff), owed: fmt.currency(book.totals.owed) })} · {book.receipt}</p><ButtonLink variant="primary" href={book.url} onClick={e => { e.currentTarget.download = book.name; }} data-testid="controller-download">{t("controller.download")}</ButtonLink></>}
-    {!busy && file && <><p data-testid="finance-rows">{t("finance.ready", { count: Number(file.rows) })} · {file.receipt}</p><ButtonLink variant="primary" href={file.url} onClick={e => { e.currentTarget.download = file.name; }} data-testid="finance-download">{t("finance.download", { format: file.format.toUpperCase() })}</ButtonLink></>}
+    {!busy && file && <><p data-testid="finance-rows">{t("finance.ready", { count: Number(file.rows) })} · {file.receipt}</p><ButtonLink variant="primary" href={file.url} onClick={e => { e.currentTarget.download = file.name; }} data-testid="finance-download">{t("finance.download", { format: file.format.toUpperCase() })}</ButtonLink>
+      {file.format === "csv" && <FinanceReturn key={file.url} original={file.blob}/>}</>}
   </Card>;
 }

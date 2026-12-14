@@ -59,7 +59,7 @@ import { V1_SQL, SCHEMA_VERSION, upgradeSql } from "./schema";
 import { sqlText } from "../spike/exact";
 import { Studio, listSources, loadRecipes, recipeSql, removeSource, type Progress } from "../studio/studio";
 import { parseRecipeFile, recipeFileText } from "../studio/recipe-file";
-import type { Role, Settings, SettingsPatch } from "../studio/formats";
+import { isoDate, type Role, type Settings, type SettingsPatch } from "../studio/formats";
 import type { ErpProfile, FieldSource } from "../studio/mapper";
 import { capUsage } from "../studio/load";
 import { fitsLicenceCapacity } from "../licence-policy";
@@ -1017,8 +1017,15 @@ export class VaultService {
    * in-memory vault is taken out, the sample included, so what follows comes from their file alone. The staged file in
    * the Studio is kept. Demo workers only: a real vault never runs this.
    */
-  async demoClear() {
+  private demoRateEvidence?: { provider: string; effective: string };
+  async demoClear(evidence?: { provider: string; effective: string }) {
     if (!this.demo) throw new VaultError("DEMO", msg("demo.onlyPlayground"));
+    if (evidence && (!evidence.provider.trim() || evidence.provider.length > 48 ||
+        /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(evidence.provider) ||
+        isoDate(evidence.effective, "YYYY-MM-DD") !== evidence.effective)) {
+      throw new VaultError("DEMO", msg("own.invalidEvidence"));
+    }
+    this.demoRateEvidence = evidence;
     const engine = await this.writable(), sources = await listSources(engine);
     for (const s of sources) await removeSource(engine, s.id);
     await engine.conn.query(REMOVE_SAMPLE_SQL + REMOVE_PLAYGROUND_CLAIMS_SQL);
@@ -1033,7 +1040,7 @@ export class VaultService {
     const result = await this.leakFor(undefined, true), engine = this.requireEngine();
     const row = (await engine.conn.query("SELECT min(sale_date)::VARCHAR AS a, max(sale_date)::VARCHAR AS b FROM sales_lines WHERE line_kind='sale'")).toArray()[0] ?? {};
     const batch = (await engine.conn.query("SELECT source_currency, fx_rate, workspace_currency, imported_at FROM import_batches ORDER BY imported_at DESC LIMIT 1")).toArray()[0];
-    const fx = batch ? { source: String(batch.source_currency), rate: String(batch.fx_rate), workspace: String(batch.workspace_currency), at: String(batch.imported_at) } : null;
+    const fx = batch ? { source: String(batch.source_currency), rate: String(batch.fx_rate), workspace: String(batch.workspace_currency), at: String(batch.imported_at), evidence: this.demoRateEvidence } : null;
     const missingCosts = result.checked.uncostedLines === "0" ? [] : (await engine.conn.query(
       "SELECT source_row, invoice_id, product_id FROM lf_lines WHERE cost_cents IS NULL ORDER BY source_row LIMIT 20"
     )).toArray().map(r => ({ row: String(r.source_row), invoice: String(r.invoice_id ?? ""), product: String(r.product_id) }));
@@ -1450,7 +1457,9 @@ export class VaultService {
       s.sourceCurrency === s.workspaceCurrency ? s.name :
         s.name + " (" + translate(isLocale(locale) ? locale : "en", "own.rateReceipt", {
           source: s.sourceCurrency, rate: s.fxRate, target: s.workspaceCurrency, date: s.importedAt.slice(0, 10)
-        }) + ")");
+        }) + " · " + (this.demo && this.demoRateEvidence
+          ? translate(isLocale(locale) ? locale : "en", "own.evidence", { ...this.demoRateEvidence })
+          : translate(isLocale(locale) ? locale : "en", "own.unverified")) + ")");
     const generatedAt = new Date().toISOString();
     if (this.demo) setPdfWatermark(translate(isLocale(locale) ? locale : "en", view.sample ? "demo.pdfWatermark" : "demo.uploadWatermark"));
     const bytes = leakReport({ brand: await documents.documentBrand(engine), currency: await workspaceCurrency(engine), locale: isLocale(locale) ? locale : "en", generatedAt, sample: view.sample, lines: String(meta.n), from: meta.a === null ? null : String(meta.a), to: meta.b === null ? null : String(meta.b), sources, waterfall: await waterfall(engine), leaks: result, roi: view.roi, evidence, scope: { chosen: chosen.length, of: all.findings.length, affectedLines: totals.affectedLines } });
