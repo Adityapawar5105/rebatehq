@@ -911,7 +911,7 @@ assert.ok(d.suggestedFilename().endsWith('.'+format)&&bytes.length>100,'Empty cl
  const adjust=claim.getByTestId('claim-adjust-form');assert.equal(await adjust.getByTestId('adjust-amount').inputValue(),'290.00','Settle the rest is not prefilled with the open balance');
  await adjust.getByTestId('adjust-reason').selectOption('short_payment_accepted');await adjust.getByTestId('adjust-record').click();await outstanding('0');
  assert.deepEqual([await claim.getByTestId('claim-balance').getAttribute('data-paid'),await claim.getByTestId('claim-balance').getAttribute('data-adjusted')],['30000','29000'],'Paid and written off do not add up to the claim');
- await page.getByTestId('supplier-claims-grid').getByRole('cell',{name:'Paid',exact:true}).waitFor();
+ await page.getByTestId('supplier-claims-grid').getByRole('cell',{name:'Settled with write-off',exact:true}).waitFor();
  assert.equal(await page.getByTestId('settlement-exceptions').count(),0,'A settled claim is listed as an exception');
  assert.equal(await claim.getByRole('link',{name:/Download prepared/}).count(),0,'A status change retained a stale prepared link');
  await page.getByTestId('supplier-tab-purchases').click();const receipts=page.getByTestId('supplier-purchases-grid');await receipts.getByRole('cell',{name:'CA$30,000.00',exact:true}).waitFor();await receipts.getByTestId('grid-select-all').check();const total=receipts.getByTestId('grid-total-amount_cents');await total.waitFor();assert.equal(await total.getAttribute('data-sum'),'2950000');assert.ok((await total.innerText()).includes('CA$29,500.00'),'Supplier total lost currency');
