@@ -1,4 +1,4 @@
-import { currencyHeader, isNetHeader } from "./mapper";
+import { currencyHeader, unresolvedCurrencyHeader, isNetHeader } from "./mapper";
 import { CURRENCIES, batchFx, workspaceCurrency } from '../vault/currency';
 import {rebuildAccruals} from '../rebate/store';
 import {hasSupplier} from '../rebate/input';
@@ -530,6 +530,8 @@ export class Studio {
         progress(msg("import.convertingOf2", { name: e.file.name, value: ord + 1, length: load.length }), "0", String(e.file.size));
         const letter = (i: number) => e.grid?.keyed ? (this.headers(e)[i] ?? "") : columnLetter((e.grid?.colOffset ?? 0) + i);
         const keys = role === "sales_history" ? this.headers(e).map(normalizeHeader) : [];
+        const unknownCurrency = keys.findIndex(unresolvedCurrencyHeader);
+        if (unknownCurrency >= 0) throw new StudioError(msg("own.currencyHeader", { column: letter(unknownCurrency) }));
         const currencies = keys.flatMap((key, i) => currencyHeader(key) ? [i] : []);
         // Also protect previously saved mappings.
         if ((mapping.list_amount?.kind === "column" || mapping.list_amount?.kind === "unit") && isNetHeader(keys[mapping.list_amount.index]) &&
