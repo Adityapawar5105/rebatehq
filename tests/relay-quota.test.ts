@@ -31,15 +31,15 @@ test("review R2: a rep device is held to 20 relay events a minute, the Owner's d
     await client(b).join(root.fingerprint); await client(c).join(root.fingerprint);
 
     const rep = c, owner = a;
-    await client(rep).threadOpen({ type: "item", ref: ["P1"], label: "Ball valve" }, "first", [], null);
-    const thread = client(rep).threads().threads[0]!.id;
-    for (let i = 2; i <= 20; i++) await client(rep).threadReply(thread, `reply ${i}`, []);
-    await assert.rejects(client(rep).threadReply(thread, "the 21st this minute", []), "a rep device sent a 21st event in one minute");
+    const shared = await client(rep).share({ objectKind: "quote", title: "Q-QUOTA", reference: "R-1", amountMinor: "100", currency: "USD", preset: "standard" });
+    const object = shared.objects[0].id;
+    for (let i = 2; i <= 20; i++) await client(rep).comment(object, `comment ${i}`, []);
+    await assert.rejects(client(rep).comment(object, "the 21st this minute", []), "a rep device sent a 21st event in one minute");
     const repEvents = (await db.query("SELECT count(*)::int AS n FROM public.relay_event WHERE sender_device=$1::uuid", [rep.actor.deviceId])).rows[0].n;
     assert.equal(repEvents, 20, "exactly 20 rep events were stored");
 
     // The Owner publishes under the grid: 25 events in the same minute are all accepted.
-    for (let i = 1; i <= 25; i++) await client(owner).threadReply(thread, `owner ${i}`, []);
+    for (let i = 1; i <= 25; i++) await client(owner).comment(object, `owner ${i}`, []);
     const ownerEvents = (await db.query("SELECT count(*)::int AS n FROM public.relay_event WHERE sender_device=$1::uuid", [owner.actor.deviceId])).rows[0].n;
     assert.equal(ownerEvents, 25);
   } finally { await db.close(); }

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { testDatabase } from "./helpers/database";
 import { relayFixture, asRelay } from "./helpers/relay-fixtures";
 import { relayPost, relayPage, relayDirectory } from "../lib/relay/store";
-import { RelaySession, emptyRelay, RELAY_TAIL, relayObjects, relayThreads, type RelayState } from "../lib/relay/session";
+import { RelaySession, emptyRelay, RELAY_TAIL, relayObjects, type RelayState } from "../lib/relay/session";
 import type { Grid, Post } from "../lib/relay/protocol";
 import { RECOMMENDED } from "../lib/sharing/catalog";
 import { ROLE_IDS } from "../lib/vault/schema";
@@ -31,10 +31,9 @@ async function team(db: any) {
 // What a person sees, without positions that differ only by where a log starts.
 const seen = (s: RelayState) => ({
   objects: relayObjects(s).objects.map(o => ({ id: o.id, title: o.subject.title, comments: o.comments.map(c => c.text) })),
-  threads: relayThreads(s).threads.filter(t => t.pack === "items").map(t => ({ id: t.id, resolved: t.resolved, messages: t.messages.map(m => m.text) })),
 });
 
-test("review R2: a compacted relay log shows exactly what the full log shows, and old objects and threads stay usable", async () => {
+test("review R2: a compacted relay log shows exactly what the full log shows, and old objects stay usable", async () => {
   const db = await testDatabase(), before = { ...RELAY_TAIL };
   try {
     const { owner, manager, rep, client, saved } = await team(db);
@@ -42,17 +41,13 @@ test("review R2: a compacted relay log shows exactly what the full log shows, an
     RELAY_TAIL.keep = 5; RELAY_TAIL.max = 10;
     const shared = await client(rep).share({ objectKind: "quote", title: "Q-OLD", reference: "R-1", amountMinor: "100", currency: "USD", preset: "standard" });
     const object = shared.objects[0].id;
-    await client(rep).threadOpen({ type: "item", ref: ["P1"], label: "Ball valve" }, "first", [], null);
-    const thread = (await client(owner).sync(), client(owner).threads().threads[0].id);
-    for (let i = 0; i < 12; i++) { await client(i % 2 ? rep : owner).comment(object, `comment ${i}`, []); await client(i % 2 ? owner : rep).threadReply(thread, `reply ${i}`, []); }
+    for (let i = 0; i < 12; i++) await client(i % 2 ? rep : owner).comment(object, `comment ${i}`, []);
     await client(owner).sync(); await client(rep).sync();
     const o = saved.get(owner.actor.deviceId)!;
     assert.ok(o.base, "the Owner's log was folded into a checkpoint");
     assert.ok(o.entries.length <= RELAY_TAIL.max, `kept ${o.entries.length} entries`);
-    // Work on an object and a thread that began before the checkpoint still goes through.
+    // Work on an object that began before the checkpoint still goes through.
     await client(owner).comment(object, "after the checkpoint", []);
-    await client(rep).threadReply(thread, "reply after the checkpoint", []);
-    await client(owner).threadStatus(thread, true);
     await client(owner).sync(); await client(rep).sync();
     RELAY_TAIL.keep = 100_000; RELAY_TAIL.max = 100_000;
     await client(manager).sync();
@@ -60,12 +55,10 @@ test("review R2: a compacted relay log shows exactly what the full log shows, an
     assert.equal(full.base, undefined, "the reference device kept every entry");
     assert.deepEqual(seen(saved.get(owner.actor.deviceId)!), seen(full), "the Owner's compacted view equals the full log");
     assert.deepEqual(seen(saved.get(rep.actor.deviceId)!), seen(full), "so does the rep's");
-    const t = relayThreads(full).threads.find(x => x.id === thread)!;
-    assert.equal(t.resolved, true); assert.equal(t.messages.length, 1 + 12 + 1);
     assert.equal(relayObjects(full).objects[0].comments.length, 13);
     // Nothing was rejected, so the sync status is not a conflict on a compacted device.
     assert.equal((await client(owner).view()).sync.status, "synced");
-    assert.deepEqual([...relayObjects(saved.get(owner.actor.deviceId)!).rejected, ...relayThreads(saved.get(owner.actor.deviceId)!).rejected], []);
+    assert.deepEqual(relayObjects(saved.get(owner.actor.deviceId)!).rejected, []);
   } finally { Object.assign(RELAY_TAIL, before); await db.close(); }
 });
 
@@ -81,7 +74,7 @@ test("review R2: rotations after compaction are verified, and every key epoch is
     await client(owner).sync(); await client(rep).sync();
     const o = saved.get(owner.actor.deviceId)!;
     assert.ok(o.base && o.entries.length <= RELAY_TAIL.max);
-    assert.equal(o.epochs.length, 4, "every key epoch is kept: pack versions and thread holders need their signed wraps");
+    assert.equal(o.epochs.length, 4, "every key epoch is kept: pack versions need their signed wraps");
     // Sharing still works across the rotation: the rep's comment after it reaches the Owner.
     await client(rep).comment(object, "after the rotations", []);
     await client(owner).sync();
@@ -128,14 +121,13 @@ test("review R2: an approval requested before the checkpoint is decided after it
   } finally { Object.assign(RELAY_TAIL, before); await db.close(); }
 });
 
-test("review R2: the checkpoint keeps its text within the budget, dropping the oldest messages first", async () => {
+test("review R2: the checkpoint keeps its text within the budget, dropping the oldest comments first", async () => {
   const { trimBase } = await import("../lib/relay/session");
-  const msgs = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `m${i}`, author: "u", text: "x".repeat(100), at: "2026-11-26T00:00:00Z", mentions: [], sequence: String(i + 1) }));
-  const base = { sequence: "500", hash: "h", objects: [], rejected: [], hidden: [], threadRejected: [],
-    threads: [{ id: "t", pack: "items", target: { type: "item", ref: ["P1"], label: "P1" }, author: "u", createdAt: "", updatedAt: "", sequence: "500", resolved: false, task: null, messages: msgs(200), events: [] }] } as any;
+  const comments = Array.from({ length: 200 }, (_, i) => ({ id: `c${i}`, author: "u", text: "x".repeat(100), mentions: [] }));
+  const base = { sequence: "500", hash: "h", rejected: [], objects: [{ id: "o", kind: "quote", subject: { objectKind: "quote", title: "Q", reference: "R", amountMinor: "1", currency: "USD", preset: "standard" },
+    author: "u", hash: "h", epochId: "e", requiredLevels: 1, approval: null, comments, sequence: "500" }] } as any;
   trimBase(base, 5_000);
-  const kept = base.threads[0].messages;
-  assert.equal(kept[0].id, "m0", "the opening message is kept");
-  assert.equal(kept.at(-1).id, "m199", "the newest messages are kept");
-  assert.ok(kept.reduce((n: number, m: any) => n + m.text.length + 96, 0) <= 5_000 + 196, `kept ${kept.length} messages`);
+  const kept = base.objects[0].comments;
+  assert.equal(kept.at(-1).id, "c199", "the newest comments are kept");
+  assert.ok(kept.length < 200 && kept.reduce((n: number, c: any) => n + c.text.length + 64, 0) <= 5_000, `kept ${kept.length} comments`);
 });

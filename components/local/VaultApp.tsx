@@ -44,8 +44,6 @@ import { lockedPacks } from "@/lib/sharing/governed";
 /** Team sharing S3: the sections that hold shared packs, for the read-only banner on a receiving seat. */
 const SHARED_SECTIONS: Record<string, readonly string[] | undefined> = { Pricing: ["book", "contracts", "guards", "cost_floors"], "Data Hub": ["items", "customers", "cost"], "Rebates & Contracts": ["contracts"] };
 import { RelayOnboarding, RelayPanel, RelaySetupLine } from './RelayPanel';
-import { threadsChanged, ThreadsInbox } from "./Threads";
-import { InboxHomeCard, InboxSyncButton, TeamConversation, useInboxUnread } from "./InboxView";
 import { QuoteBranding } from './QuoteBranding';
 import { AgentsInbox } from './AgentsInbox';
 import { AuditPackButton } from './Templates';
@@ -72,7 +70,7 @@ const PAGE_DESC: Record<string, MessageKey> = {
   "settings-passphrase": "pagedesc.settingsSecurity", "settings-backup": "pagedesc.settingsSecurity", "settings-storage": "pagedesc.settingsSecurity", "settings-offline": "pagedesc.settingsSecurity",
   "settings-team": "pagedesc.settingsTeam", "settings-handoff": "pagedesc.settingsTeam", "settings-grid": "pagedesc.settingsTeam",
   "reports-review": "pagedesc.reportsReview", "reports-leak": "pagedesc.reportsLeak", "reports-roi": "pagedesc.reportsRoi", "reports-scorecard": "pagedesc.reportsScorecard",
-  "inbox-for-you": "pagedesc.inboxForYou", "inbox-team": "pagedesc.inboxTeam", "inbox-sharing": "pagedesc.inboxSharing",
+  "inbox-sharing": "pagedesc.inboxSharing",
   "margin-health": "monitor.homeHealthHelp", "margin-bridge": "ops.bridgeIntro", "vendors-dead": "dead.intro",
   "reports-audit": "pagedesc.reportsAudit", "reports-benchmarks": "pagedesc.reportsBench", "pricing-simulator": "pagedesc.pricingSimulator",
 };
@@ -120,7 +118,7 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
       else if (event.event === "locking") setLocking(true);
       else if (event.event === "progressEnd") setProgress(null);
       else if (event.event === "progress") { setProgress(event); window.dispatchEvent(new CustomEvent("vault-progress", { detail: { stage: event.stage } })); }
-      else if (event.event === "writable" || event.event === "agents" || event.event === "relay") { if (event.event === "relay") threadsChanged(); void c.call("status", {}).then(s => { if (active) setStatus(s); }).catch(() => undefined); }
+      else if (event.event === "writable" || event.event === "agents" || event.event === "relay") { void c.call("status", {}).then(s => { if (active) setStatus(s); }).catch(() => undefined); }
       else if (event.event === "pickup") {
         // Roadmap 15.1: the scheduled folder pickup imported files or left them for review; Import Studio reloads its batch.
         const r = event.result, name = event.name ?? "";
@@ -157,13 +155,11 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
   const unlocked = !!status && status.phase !== "none" && status.phase !== "locked", access = status?.access, caps = access?.caps ?? [];
   // Playground Phase 2: the owner checked their own file in this tab, so the sample's tour and examples no longer apply.
   const ownFile = demo && status?.sample === "none";
-  // Team sharing S5b: who may discuss shared data (Discuss buttons): sharing on (or the lab), the collaborate capability,
-  // Professional or Scale. Before this device joins, the dialog says how to join.
-  const discussAs = (relayEnabled || lab) && caps.includes("collaborate") && status?.licence?.tier !== "starter" && !!status?.licence?.tier ? scope.userId : null;
-  // Inbox (8 Dec 2026): the section is there only where Discuss works; elsewhere #inbox falls back to Home. The open
-  // Playground shows its Team page with a sample team (team chat, 11 Dec 2026); nothing there reaches the relay.
-  const visible = (access?.sections ?? [...sections]).filter(s => s !== "Inbox" || !!discussAs || demo), shown: Section = visible.includes(section) ? section : "Home";
-  const inboxUnread = useInboxUnread(client.current, unlocked && !!discussAs);
+  // Inbox › Sharing (device keys, the approval inbox, shared references) is there when sharing is on (or the lab), for the
+  // collaborate capability, on Professional or Scale; elsewhere #inbox falls back to Home. Team chat and record threads
+  // were retired on 14 Dec 2026, so the open Playground (which never reaches the relay) has no Inbox either.
+  const sharing = (relayEnabled || lab) && caps.includes("collaborate") && status?.licence?.tier !== "starter" && !!status?.licence?.tier && !demo;
+  const visible = (access?.sections ?? [...sections]).filter(s => s !== "Inbox" || sharing), shown: Section = visible.includes(section) ? section : "Home";
   const primary = unlocked ? primarySection(caps) : null;
   const navItems = sections.filter(item => !unlocked || visible.includes(item)).sort((a, b) => (a === "Home" ? -2 : a === primary ? -1 : 0) - (b === "Home" ? -2 : b === primary ? -1 : 0));
   // Sub-pages per section (23 Nov 2026): the same role and tier rules as each view; Settings also lists the account pages.
@@ -175,7 +171,7 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
   // S3c: whether a write is read-only on this receiving seat (the same rule the worker enforces).
   const sharedLock = (action: import("@/lib/vault/protocol").Action) => lockedPacks(action, access?.shared ?? null).length > 0;
   const pages = pagesOf(shown), page = pageOfHash(hash, pages.filter(p => p.hash)) ?? "", pageInfo = pages.length > 1 ? pages.find(p => p.hash === page) : undefined;
-  const sideItems: SideNavItem[] = navItems.map(item => ({ href: `#${SECTION_HASH[item]}`, label: t(SECTION_LABEL[item]), icon: SECTION_ICON[item], current: shown === item, badge: item === "Inbox" && inboxUnread > 0 ? { count: inboxUnread, label: t("inbox.unreadLabel", { count: inboxUnread }) } : undefined,
+  const sideItems: SideNavItem[] = navItems.map(item => ({ href: `#${SECTION_HASH[item]}`, label: t(SECTION_LABEL[item]), icon: SECTION_ICON[item], current: shown === item,
     children: pagesOf(item).map(p => ({ href: p.href, label: p.label, testId: p.testId, note: p.note, group: p.group, current: shown === item && !!p.hash && p.hash === page })) }));
   // Overnight sweep: a status line such as "Audit chain verified" belongs to the page it came from, so it clears when another page opens.
   const shownPage = useRef(""); useEffect(() => { const key = `${shown}|${page}`; if (unlocked && shownPage.current && shownPage.current !== key) setMessage(""); shownPage.current = key; }, [shown, page, unlocked]);
@@ -317,10 +313,7 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
           {shown === "Home" && client.current && <HomeView sample={status.sample} supplierExample={visible.includes("Rebates & Contracts") && sectionPages("Rebates & Contracts", navCtx).some(p => p.hash === "rebates-claims")} client={client.current} userId={scope.userId} version={`${status.lines}|${status.generation}|${access?.role}`} busy={busy} operation={operation} refresh={async () => setStatus(await client.current!.call("status", {}))} onHome={onHome}
             afterWork={!demo && caps.includes('collaborate') && status.licence?.tier !== 'starter' ? <RelayOnboarding client={client.current} userId={scope.userId} tenantId={scope.tenantId} relayEnabled={relayEnabled}/> : null}/>}
           {shown === "Home" && client.current && caps.includes("cost") && status.licence?.tier !== "starter" && <AgentsInbox client={client.current} version={`${status.lines}|${status.generation}`} canPrice={caps.includes("pricing")} busy={busy} operation={operation}/>}
-          {shown === "Home" && client.current && discussAs && <InboxHomeCard client={client.current}/>}
-          {/* Inbox (8 Dec 2026): For you, the team conversation, and sharing (device keys, approvals, shared references). */}
-          {shown === "Inbox" && client.current && page === "inbox-for-you" && <Card headingId="inbox-for-you-heading" title={t("thread.inbox")} actions={<InboxSyncButton client={client.current}/>}><ThreadsInbox client={client.current} userId={scope.userId} heading={false}/></Card>}
-          {shown === "Inbox" && client.current && page === "inbox-team" && <Card headingId="inbox-team-heading" title={t("inbox.teamTitle")} actions={demo ? undefined : <InboxSyncButton client={client.current}/>}><TeamConversation client={client.current} userId={scope.userId} demo={demo}/></Card>}
+          {/* Inbox › Sharing: device keys, the approval inbox and shared references (team chat was retired on 14 Dec 2026). */}
           {shown === "Inbox" && client.current && page === "inbox-sharing" && <RelayPanel client={client.current} userId={scope.userId} tenantId={scope.tenantId} relayEnabled={relayEnabled} onChange={async()=>setStatus(await client.current!.call('status',{}))}/>}
           {/* D1 (23 Nov 2026): Data Hub's sections are split over four sub-pages picked in the sidebar. */}
           {client.current && SHARED_SECTIONS[shown] && <SharedBanner client={client.current} packs={SHARED_SECTIONS[shown]!} version={`${status.lines}|${status.generation}`}/>}
@@ -330,7 +323,7 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
             <CleanupView client={client.current} version={`${status.lines}|${status.generation}`} busy={busy || !!sharedLock("cleanupApply")} operation={operation} onStatus={setStatus} setMessage={setMessage}/>
             {caps.includes("cost") && <CostBasisView client={client.current} version={`${status.lines}|${status.generation}`} busy={busy} operation={operation} canChoose={caps.includes("data") && !sharedLock("costBasisSet")}/>}
           </>}
-          {shown === "Data Hub" && client.current && page === "data-hub-records" && caps.includes("data") && <RecordsView client={client.current} version={`${status.lines}|${status.generation}`} discuss={discussAs}/>}
+          {shown === "Data Hub" && client.current && page === "data-hub-records" && caps.includes("data") && <RecordsView client={client.current} version={`${status.lines}|${status.generation}`}/>}
           {shown === "Data Hub" && page === "data-hub-import" && <>
             <details className={styles.card}><summary>{t("shell.columns.summary")}</summary>
               <p className={styles.small}><strong>{t("shell.columns.salesLabel")}</strong> <span translate="no">{t("shell.columns.sales")}</span></p>
@@ -339,12 +332,12 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
               <p className={styles.muted}>{t("shell.columns.note")}</p>
             </details>
           </>}
-          {shown === "Margin" && client.current && <MarginView client={client.current} status={status} busy={busy} operation={operation} setMessage={setMessage} onStatus={setStatus} discuss={discussAs}/>}
+          {shown === "Margin" && client.current && <MarginView client={client.current} status={status} busy={busy} operation={operation} setMessage={setMessage} onStatus={setStatus}/>}
           {shown === "Pricing" && client.current && page === "pricing-simulator" && (status.licence?.tier === "scale" ? <Simulator client={client.current} version={`${status.lines}|${status.generation}`} operation={operation}/> : <Card title={t("sim.heading")}><Notice data-testid="sim-scale-required">{t("sim.needScale")}</Notice></Card>)}
           {shown === "Pricing" && client.current && page !== "pricing-simulator" && <PricingView tier={status.licence?.tier??'starter'} client={client.current} userId={scope.userId} caps={caps} busy={busy} operation={operation} refresh={async()=>setStatus(await client.current!.call("status",{}))}/>}
           {shown === "Quotes" && client.current && <QuotesView client={client.current} userId={scope.userId} caps={caps} tier={status.licence?.tier} busy={busy} operation={operation} relayEnabled={relayEnabled} example={demo && !ownFile ? { productId: "P-00001", customerId: "C-0001" } : undefined}/>}
           {shown === "Vendors" && client.current && <VendorsView client={client.current} tier={status.licence?.tier} version={`${status.lines}|${status.generation}`} canImport={caps.includes("data")} canSimulate={caps.includes("pricing")} canPrice={caps.includes("pricing")} busy={busy} operation={operation}/>}
-          {shown === "Rebates & Contracts" && client.current && <RebatesView demo={demo} client={client.current} discuss={discussAs} caps={caps} tier={status.licence?.tier} busy={busy} version={status.generation} operation={operation} refresh={async()=>setStatus(await client.current!.call("status",{}))}/>}
+          {shown === "Rebates & Contracts" && client.current && <RebatesView demo={demo} client={client.current} caps={caps} tier={status.licence?.tier} busy={busy} version={status.generation} operation={operation} refresh={async()=>setStatus(await client.current!.call("status",{}))}/>}
           {shown === "Reports" && client.current && <ReportsView page={page} client={client.current} caps={caps} tier={status.licence?.tier} busy={busy} version={`${status.lines}|${status.generation}`} operation={operation} refresh={async()=>setStatus(await client.current!.call("status",{}))}/>}
           {shown === "Reports" && page === "reports-leak" && caps.includes("cost") && client.current && <Card headingId="report-card-heading" title={t("shell.report.heading")} description={t("shell.report.body")}><LeakReportButton client={client.current} busy={busy || status.lines === "0"} operation={operation} setMessage={setMessage} onStatus={setStatus}/><ButtonLink variant="ghost" icon="search" href="#margin" data-testid="leak-choose-findings" onClick={() => setTimeout(() => scrollToHeading("leaks-heading"), 50)}>{t("shell.report.choose")}</ButtonLink></Card>}
           {shown === "Reports" && page === "reports-benchmarks" && caps.includes("cost") && status.licence?.tier !== "starter" && client.current && <BenchmarksView client={client.current} version={`${status.lines}|${status.generation}`} busy={busy} operation={operation} pendingKey={`rebatehq.bench.withdrawPending:${scope.tenantId}:${scope.userId}`}/>}

@@ -73,6 +73,4 @@ export const frCA: Partial<Catalog> = {
   "qdoc.brandingHelp": "Imprimée sur les soumissions, les ententes de remise, les fiches de négociation et les rapports. Conservée dans ce coffre chiffré.",
   "qdoc.brandingSaved": "Présentation des documents enregistrée.",
   "people.searchPlaceholder": "Rechercher par nom ou courriel",
-  "thread.target.quote": "Soumission",
-  "thread.emailOff": "Les avis par courriel sont désactivés : ils exigent un expéditeur pour votre domaine. D’ici là, les nouveautés s’affichent ici et sur le badge de la boîte, tant que l’application est ouverte.",
 };
