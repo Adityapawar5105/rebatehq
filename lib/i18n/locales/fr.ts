@@ -3923,6 +3923,7 @@ export const fr: Catalog = {
   "own.intro": "Déposez un export de lignes de facture de votre ERP, en CSV ou Excel. RebateHQ associe les colonnes et montre l'argent perdu sur ces lignes.",
   "own.net": "Les montants nets incluent les remises. Choisissez zéro remise ou les ventes brutes.",
   "own.billed": "Les frais de livraison sont ignorés. Utilisez uniquement le coût du transport et incluez les frais facturés dans les ventes.",
+  "own.currencyHeader": "Vérifiez la colonne {column}. Renommez la colonne de devise de facturation en Currency et retirez les autres champs de devise avant de réessayer.",
   "own.currencyMismatch": "La ligne {row} doit être en {currency}. Séparez les devises et vérifiez le taux.",
   "own.total": "Exposition estimée sans doublons",
   "own.needs": "Chaque ligne exige une date, un client, un article, une quantité et un montant. Confirmez la devise source. Utilisez uniquement les coûts de transport.",

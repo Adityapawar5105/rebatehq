@@ -3923,6 +3923,7 @@ export const es: Catalog = {
   "own.intro": "Suelte una exportación de líneas de factura de su ERP, en CSV o Excel. RebateHQ empareja las columnas y muestra el dinero perdido en esas líneas.",
   "own.net": "Los importes netos ya incluyen descuentos. Use descuento cero o ventas brutas.",
   "own.billed": "Se omiten cargos de entrega. Use solo costos de transporte y sume los ingresos facturados a ventas.",
+  "own.currencyHeader": "Revise la columna {column}. Cambie el nombre de la columna de moneda de factura a Currency y quite los demás campos de moneda antes de reintentar.",
   "own.currencyMismatch": "La fila {row} requiere {currency}. Separe las monedas y compruebe el tipo de cambio.",
   "own.total": "Exposición estimada sin duplicar líneas",
   "own.needs": "Cada línea necesita fecha, cliente, artículo, cantidad e importe. Confirme la moneda de origen. Use solo costos de transporte.",

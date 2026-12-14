@@ -4000,6 +4000,7 @@ export const en = {
   "own.intro": "Drop one invoice line export from your ERP, as CSV or Excel. RebateHQ matches the columns and shows the money lost on those lines.",
   "own.net": "Net amounts already include discounts. Set the discount to zero or select a gross sales column.",
   "own.billed": "Delivery charges are ignored by default. Only map costs you paid as freight. Include billed revenue in sales.",
+  "own.currencyHeader": "Check column {column}. Rename the invoice currency column to Currency and remove any extra currency fields before retrying.",
   "own.currencyMismatch": "Row {row} needs currency {currency}. Split currencies into separate files and verify the exchange rate.",
   "own.total": "Estimated exposure counting each line once",
   "own.needs": "Each line needs a date, customer, item, quantity and sales amount. Confirm the source currency before checking. Enter only carrier costs as freight.",

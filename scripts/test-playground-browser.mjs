@@ -243,7 +243,7 @@ try {
   await checkFile(rows("Extended Price", "Delivery Charge", () => "100,90,20"));
   assert.equal(await page.getByTestId("own-total").innerText(), "$0.00");
   await page.getByRole("button", { name: "Check another file", exact: true }).click();
-  await page.getByTestId("own-pick").setInputFiles({ name: "sales.csv", mimeType: "text/csv", buffer: Buffer.from(rows("Extended Price", "Currency", () => "100,110,EUR")) });
+  await page.getByTestId("own-pick").setInputFiles({ name: "sales.csv", mimeType: "text/csv", buffer: Buffer.from(rows("Extended Price", "ISO Currency", () => "100,110,EUR")) });
   await page.getByTestId("own-rate").waitFor();
   assert.equal(await page.getByTestId("own-currency").inputValue(), "EUR");
   assert.ok(await page.getByTestId("own-check-go").isDisabled());
@@ -264,14 +264,21 @@ try {
     assert.equal(await tid("own-total").innerText(), "$0.00");
   }
   await page.getByRole("button", {name:"Check another file", exact:true}).click();
-  await tid("own-pick").setInputFiles({name:"mixed.csv", mimeType:"text/csv",
-    buffer:Buffer.from(rows("Extended Price","Document Currency",i=>i===9?"100,110,CAD":"100,110,EUR"))});
-  await tid("own-rate").fill("1.1");
-  assert.equal(await tid("own-currency").inputValue(),"EUR");
-  await tid("own-check-go").click();
-  await page.getByRole("alert").filter({hasText:/Row 11 needs currency EUR/}).waitFor();
-  assert.equal(await tid("own-results").count(),0);
-  await page.getByTestId("own-check").getByRole("button", {name:"Cancel", exact:true}).click();
+  for (const [header, valid, last] of [
+    ["Document Currency", "EUR", "CAD"],
+    ["ISO Currency", "EUR", "CAD"],
+    ["ISO Currency", "EUR", ""],
+    ["ISO Currency,Currency", "EUR,EUR", "EUR,CAD"],
+  ]) {
+    await tid("own-pick").setInputFiles({name:"mixed.csv", mimeType:"text/csv",
+      buffer:Buffer.from(rows("Extended Price",header,i=>"100,110,"+(i===9?last:valid)))});
+    await tid("own-rate").fill("1.1");
+    assert.equal(await tid("own-currency").inputValue(),"EUR");
+    await tid("own-check-go").click();
+    await page.getByRole("alert").filter({hasText:/Row 11 needs currency EUR/}).waitFor();
+    assert.equal(await tid("own-results").count(),0);
+    await tid("own-check").getByRole("button", {name:"Cancel", exact:true}).click();
+  }
   const malformed = rows("Extended Price","Discount Amount",i=>i===9?"90,INVALID,10":"90,85,10");
   await tid("own-pick").setInputFiles({name:"bad.csv", mimeType:"text/csv", buffer:Buffer.from(malformed)});
   await tid("own-check-go").click();

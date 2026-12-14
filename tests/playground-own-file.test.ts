@@ -1,4 +1,6 @@
 // Open Playground Phase 2 (blueprint section 22, item 44 (4)): the owner's own invoice file, checked in the tab.
+import { currencyHeader, unresolvedCurrencyHeader } from "../lib/studio/mapper";
+import { normalizeHeader } from "../lib/studio/formats";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -24,6 +26,19 @@ test("a typical invoice export maps with no check screen; a missing required col
   assert.equal(ok.role, "sales_history"); assert.equal(needsCheck(ok), false, JSON.stringify(ok.fields.map(f => [f.field, f.source.kind, f.confidence])));
   const noCustomer = new Studio(); await noCustomer.add([new File(["Invoice Date,Invoice Number,Item Number,Quantity,Extended Price\n2026-10-01,1,ITEM-1,2,100.00\n"], "lines.csv")], []);
   assert.equal(needsCheck(noCustomer.state([]).files[0]), true);
+});
+
+test("invoice currency codes are recognized or held for review, never confused with amounts", () => {
+  for (const label of ["ISO Currency", "ISO_Currency_Code", "ISO 4217 Currency", "Document Currency", "Currency ISO Code"]) {
+    assert.equal(currencyHeader(normalizeHeader(label)), true, label);
+    assert.equal(unresolvedCurrencyHeader(normalizeHeader(label)), false, label);
+  }
+  for (const label of ["ERP Currency ID", "Accounting Currency", "Base CCY"]) {
+    assert.equal(unresolvedCurrencyHeader(normalizeHeader(label)), true, label);
+  }
+  for (const label of ["Currency Amount", "Currency Rate", "Extended Cost", ""]) {
+    assert.equal(unresolvedCurrencyHeader(normalizeHeader(label)), false, label);
+  }
 });
 
 test("net imports ignore informational discounts and billed shipping is not a freight expense", async () => {
