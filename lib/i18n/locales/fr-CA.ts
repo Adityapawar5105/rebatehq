@@ -23,8 +23,6 @@ export const frCA: Partial<Catalog> = {
   "cross.help": "D'après les factures des 12 derniers mois sur cet appareil : articles achetés ensemble au moins 3 fois, avec un lift de 1,2 ou plus. Les articles déjà dans cette soumission, ou achetés par ce client pendant cette période, sont exclus.",
   "cross.addFor": "Ajouter {sku} à la soumission",
   "app.description": "Tarification sécurisée, garde-fous pour les soumissions et suivi des ristournes pour les distributeurs.",
-  "relay.thisSharesASummary": "Ceci partage un résumé, pas votre coffre-fort ni votre historique de factures. Le destinataire doit vérifier la soumission ou le changement référencé avant d'approuver.",
-  "relay.quoteReference": "Référence de soumission",
   "page.login.useAVerifiedEmail": "Utilisez une adresse courriel vérifiée. Une nouvelle entreprise crée son propre espace de travail après la connexion; pour rejoindre un espace existant, utilisez l'adresse avec laquelle vous avez été invité.",
   "page.setup.youAreNotA": "Vous n'êtes membre d'aucun espace de travail existant. Créez un espace de travail pour votre entreprise, ou connectez-vous avec l'adresse courriel qui a reçu votre invitation.",
   "page.invite.signInUsingThe": "Connectez-vous avec l'adresse courriel invitée par le propriétaire de l'espace de travail. Le lien est à usage unique et expire après sept jours.",

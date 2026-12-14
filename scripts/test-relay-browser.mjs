@@ -10,18 +10,27 @@ const auth=process.argv.includes('--auth'),channel=process.argv.find(v=>v.starts
 const base=process.env.VAULT_TEST_URL??'http://localhost:3100',route=auth?'/home':'/lab/vault';
 localUrl(base,'Relay browser app');
 const marker='RELAY-PRIVATE-'+randomUUID(),amount='9876543210.98',secret='relay-device-passphrase-'+randomUUID();
-const markers=[marker,marker+'-reference',marker+'-comment',amount,'987654321098','9,876,543,210.98','5000.00','500000',secret];
+// Simple sharing (15 Dec 2026): approvals go through real quotes. The exception reason stays on the rep's device, and the
+// quote total (203 x 49.87) is shared only encrypted; neither may reach the server or a log in plain text.
+const markers=[marker,marker+'-reason',amount,'987654321098','9,876,543,210.98','10123.61','1012361','10,123.61','5000.00','500000',secret];
 const checks={},failures=[],inspections=[],contexts=[],pages=[],actors=[],storageRequests=[];const storageUrl=process.env.NEXT_PUBLIC_SUPABASE_URL||'http://127.0.0.1:54321';let active=false,local=null,db=null;
 const browser=await chromium.launch({...(channel==='chromium'?{}:{channel}),headless:true});
 const result={date:new Date().toISOString(),auth,channel,browser:browser.version(),checks,webSocketFrames:0};
 // Next.js keeps a hidden route announcer (role alert) that reads out the page title after an in-app navigation, such as the
 // #inbox-team redirect below (14 Dec 2026); it is not an app error, so it is left out of the alert check.
-async function settled(page){await page.locator('dialog[aria-labelledby="relay-title"][aria-busy="false"]').waitFor({state:'attached',timeout:60000});await page.getByRole('status').filter({hasText:'Working in the encrypted vault…'}).waitFor({state:'hidden',timeout:60000});const alerts=await page.getByRole('alert').and(page.locator(':not(#__next-route-announcer__)')).filter({hasText:/\S/}).allInnerTexts();assert.equal(alerts.length,0,'Relay UI reported an error (content suppressed)');}
+async function settled(page){await page.locator('[data-testid="relay-panel"][aria-busy="false"]').waitFor({state:'attached',timeout:60000});await page.getByRole('status').filter({hasText:'Working in the encrypted vault…'}).waitFor({state:'hidden',timeout:60000});const alerts=await page.getByRole('alert').and(page.locator(':not(#__next-route-announcer__)')).filter({hasText:/\S/}).allInnerTexts();assert.equal(alerts.length,0,'Relay UI reported an error (content suppressed)');}
 async function click(page,name){await page.getByRole('button',{name,exact:true}).click();await settled(page);}
-// Inbox (8 Dec 2026): the sharing card moved from Home to Inbox › Sharing, so opening it goes there first.
-async function open(page){await page.evaluate(()=>{if(location.hash!=='#inbox-sharing')location.hash='inbox-sharing';});await page.getByRole('button',{name:'Open shared inbox',exact:true}).click();await page.getByRole('dialog',{name:'Shared inbox',exact:true}).waitFor();await settled(page);}
-async function close(page){await page.getByRole('button',{name:'Close shared inbox',exact:true}).click();}
-async function syncAndSelect(page,title){await click(page,'Sync inbox');await page.getByRole('button',{name:title,exact:true}).click();}
+// Simple sharing (15 Dec 2026): sharing is the Settings › Sharing page itself (no dialog). Opening it always reloads it.
+async function open(page){await page.evaluate(()=>{location.hash='home';});await page.evaluate(()=>{location.hash='settings-sharing';});await page.getByTestId('relay-panel').waitFor();await settled(page);}
+async function close(){/* the page has no dialog to close */}
+async function noAlert(page,what){const alerts=await page.getByRole('alert').and(page.locator(':not(#__next-route-announcer__)')).filter({hasText:/\S/}).allInnerTexts();assert.equal(alerts.length,0,what+' reported an error (content suppressed)');}
+// A below-floor quote on the Playground's C-0001 (tier T08) and P-00001 (Valves), against the T08/Valves floor of 80.00.
+async function exceptionQuote(page,quantity,price,reason){await page.evaluate(()=>{location.hash='quotes-new';});await page.getByTestId('quote-customer').fill('C-0001');await page.getByTestId('quote-customer').press('Enter');
+ await page.getByRole('textbox',{name:'Quantity',exact:true}).fill(quantity);await page.getByTestId('add-sku').fill('P-00001');await page.getByTestId('add-sku').press('Enter');
+ await page.getByTestId('price-1').waitFor();await page.getByTestId('price-1').fill(price);await page.getByRole('button',{name:'Update prices',exact:true}).click();
+ await page.locator('[data-testid="quote"] tr[data-zone="red"]').waitFor();await page.getByTestId('exception-reason').fill(reason);await page.getByRole('button',{name:'Request exception',exact:true}).click();
+ await page.locator('[data-testid="quote"][data-status="pending"]').waitFor();await page.getByTestId('quote-send-approval').waitFor({timeout:60000});await noAlert(page,'The quote');}
+async function inbox(page){await page.evaluate(()=>{location.hash='home';});await page.evaluate(()=>{location.hash='quotes-inbox';});const card=page.getByTestId('quote-relay-inbox');await card.waitFor();await card.getByRole('button',{name:'Check for new requests',exact:true}).click();await page.locator('main [aria-busy="true"]').waitFor({state:'detached'}).catch(()=>{});await page.waitForTimeout(500);await noAlert(page,'The approval inbox');return card;}
 try{
  await mkdir('test-results',{recursive:true});
  if(auth){assert.equal(process.env.RELAY_ENABLED,'true','Authenticated CI relay gate must be explicitly enabled');localDatabaseUrl(process.env.SEED_DATABASE_URL,'Relay test database');db=new pg.Client({connectionString:process.env.SEED_DATABASE_URL});await db.connect();}
@@ -50,13 +59,22 @@ try{
  for(const page of pages){await page.goto(base+route);await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic local owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();await open(page);await click(page,'Set up this sharing device');}
  checks.threeWorkerDeviceKeys=true;
  const [owner,manager,rep]=pages;
+ // Simple sharing (15 Dec 2026): before sharing starts, the Owner loads the Playground (items, customers and prices for a
+ // real quote), sets a T08/Valves floor of 80.00 and makes the manager a Sales Manager, who may approve quotes.
+ await owner.evaluate(()=>{location.hash='home';});await owner.getByTestId('home-start').getByRole('button',{name:'Try the Playground',exact:true}).click();await owner.getByTestId('home-start').waitFor({state:'detached',timeout:240000});
+ await owner.evaluate(()=>{location.hash='pricing';});for(const [label,value] of Object.entries({'Customer tier':'T08','Product category':'Valves','Start price':'120.00','Target price':'100.00','Floor price':'80.00'}))await owner.getByLabel(label,{exact:true}).fill(value);
+ await owner.getByRole('button',{name:'Save guardrails',exact:true}).click();await owner.getByRole('status').filter({hasText:'Guardrails saved.'}).waitFor();
+ await owner.evaluate(()=>{location.hash='settings-team';});
+ if(auth){const who=String(actors[1].email??actors[1].userId).split('@')[0];await owner.getByRole('button',{name:'Assign a role to '+who,exact:true}).click();await owner.getByTestId('people-dialog-role').selectOption('sales_manager');await owner.getByTestId('people-dialog-save').click();}
+ else{await owner.getByText('Add someone by sign-in ID',{exact:true}).click();const f=owner.locator('form').filter({has:owner.getByRole('button',{name:'Assign role',exact:true})});await f.getByLabel('Name',{exact:true}).fill('Synthetic manager');await f.getByLabel('Sign-in ID (from Team and invitations)',{exact:true}).fill(actors[1].userId);await f.getByLabel('Role',{exact:true}).selectOption('sales_manager');await f.getByRole('button',{name:'Assign role',exact:true}).click();}
+ await owner.getByTestId('people-toast').waitFor();await noAlert(owner,'Team and roles');
  // Reopen after all registrations so the creator verifies the complete roster.
- await close(owner);await open(owner);const pin=await owner.getByTestId('relay-own-fingerprint').innerText();
+ await open(owner);const pin=await owner.getByTestId('relay-own-fingerprint').innerText();
  // Review R2: the Owner's own device is confirmed; each new device's code is typed from that device and is not shown here.
  const checks3=owner.getByTestId('relay-device-checks');assert.equal(await checks3.getByTestId('relay-device-known').count(),1);assert.equal(await checks3.getByTestId('relay-device-code').count(),2);
  assert.ok(await owner.getByRole('button',{name:'Start workspace sharing',exact:true}).isDisabled(),'Sharing starts without the new device codes');
  const escape=v=>v.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
- for(const i of [1,2]){const page=pages[i],d=page.getByRole('dialog',{name:'Shared inbox',exact:true});if(!(await d.isVisible()))await open(page);const code=await page.getByTestId('relay-own-fingerprint').innerText();
+ for(const i of [1,2]){const page=pages[i];await open(page);const code=await page.getByTestId('relay-own-fingerprint').innerText();
   assert.ok(!(await checks3.innerText()).includes(code),'A new device code is shown to the Owner');
   await checks3.getByLabel(new RegExp(escape(actors[i].email??actors[i].userId))).fill(code);}
  await click(owner,'Start workspace sharing');
@@ -74,7 +92,7 @@ try{
  assert.ok(storageRequests.some(x=>!x.read),'The Owner published no pack chunk');
  assert.ok(storageRequests.some(x=>x.read&&x.page===2&&x.pack==='book'),'The rep did not receive the book prices');
  assert.ok(!storageRequests.some(x=>x.page===2&&['cost','cost_floors','supplier','rules','competitors','results'].includes(x.pack)),'decision 16: the rep device requested a cost chunk');
- assert.ok(!storageRequests.some(x=>x.page===1&&['cost','cost_floors','supplier','rules','competitors','results'].includes(x.pack)),'decision 16: the second device (a Sales Rep under the grid) requested a cost chunk');
+ // The second device is a Sales Manager under the grid (it approves quotes below), so it may receive cost; the rep may not.
  checks.packsPublishedAndReceived=true;
  // Team sharing S3: a receiving seat shows the shared sections as read-only with who shared them; the publisher does not.
  for(const [page,receiving] of [[pages[1],true],[pages[2],true],[pages[0],false]]){await close(page);await page.evaluate(()=>{location.hash='#pricing';});await page.locator('#local-content').waitFor();await page.waitForTimeout(800);
@@ -83,7 +101,7 @@ try{
  checks.sharedSeatsReadOnlyUi=true;
  // Team sharing S4: a new publish reaches a receiving seat with nobody pressing Sync. Against real Supabase the Realtime
  // doorbell must bring it within 45 s; in the lab (no Realtime server) the worker's 60-second poll does.
- {const shut=async p=>{const d=p.getByRole('dialog',{name:'Shared inbox',exact:true});if(await d.isVisible()){await close(p);await d.waitFor({state:'hidden'});}};
+ {const shut=async()=>{/* no dialog since simple sharing */};
   const reopen=async p=>{await shut(p);await p.evaluate(()=>{location.hash='#home';});await open(p);};
   const versions=async page=>{await page.evaluate(()=>{location.hash='#home';});await page.evaluate(()=>{location.hash='#pricing';});const b=page.getByTestId('shared-banner');await b.waitFor({timeout:30000});const text=await b.innerText();return {book:Number((/Book prices, version (\d+)/.exec(text)||[])[1]||0),guards:Number((/Guardrails, version (\d+)/.exec(text)||[])[1]||0)};};
   if(auth){let joined=false;for(let i=0;i<20&&!joined;i++){await reopen(rep);const b=rep.getByTestId('relay-live');joined=!!(await b.count())&&(await b.getAttribute('data-joined')||'').split(',').includes('book');await shut(rep);if(!joined)await rep.waitForTimeout(3000);}assert.ok(joined,'The rep device never joined the book doorbell channel');}
@@ -114,32 +132,47 @@ try{
  checks.liveUpdate=true;
  // Team chat and record threads were retired on 14 Dec 2026: the old Inbox pages open Inbox › Sharing, the shared inbox has
  // no Threads tab, and there is no unread badge. Approvals and shared references (below) are unchanged.
- {const d=owner.getByRole('dialog',{name:'Shared inbox',exact:true});if(await d.isVisible()){await close(owner);await d.waitFor({state:'hidden'});}
-  for(const hash of ['inbox-team','inbox-for-you']){
-   await owner.evaluate(h=>{location.hash=h;},hash);
-   await owner.waitForFunction(()=>location.hash==='#inbox-sharing',null,{timeout:30000});
-   await owner.getByRole('button',{name:'Open shared inbox',exact:true}).waitFor();
+ // Simple sharing (15 Dec 2026): the Inbox section is gone; every old Inbox address opens Settings › Sharing.
+ {for(const hash of ['inbox','inbox-sharing','inbox-team','inbox-for-you']){
+   await owner.evaluate(()=>{location.hash='home';});await owner.evaluate(h=>{location.hash=h;},hash);
+   await owner.waitForFunction(()=>location.hash==='#settings-sharing',null,{timeout:30000});
+   await owner.getByTestId('relay-panel').waitFor();
    assert.equal(await owner.getByTestId('team-conversation').count(),0,`#${hash} still shows team chat`);
   }
   assert.equal(await owner.getByTestId('nav-badge').count(),0,'An inbox unread badge is still shown');
+  assert.equal(await owner.locator('nav a[href="#inbox"]').count(),0,'The Inbox section is still in the sidebar');
   await open(owner);
   assert.equal(await owner.getByRole('tab',{name:/^Threads and tasks/}).count(),0,'The shared inbox still has a Threads tab');}
  checks.chatRetiredUi=true;
- for(const page of pages){await page.getByTestId('relay-sync-status').filter({hasText:'Synced'}).waitFor();assert.ok((await page.getByTestId('relay-sync-status').innerText()).includes('Last synced:'));}checks.syncIndicator=true;
- await rep.getByRole('tab',{name:'Share a reference',exact:true}).click();await rep.getByLabel('Reference type').selectOption('quote');await rep.getByLabel('Shared title').fill(marker);await rep.getByLabel('Local reference').fill(marker+'-reference');await rep.getByLabel('Amount',{exact:true}).fill(amount);await click(rep,'Share encrypted reference');
- await rep.getByRole('button',{name:marker,exact:true}).click();await rep.getByLabel('Pricing Owner approver').selectOption(actors[0].userId);await rep.getByLabel('Second-level manager').selectOption(actors[1].userId);await click(rep,'Request approval');
- assert.equal(await rep.getByRole('button',{name:'Approve level 1',exact:true}).count(),0);checks.noSelfApproval=true;
- await syncAndSelect(manager,marker);assert.equal(await manager.getByRole('button',{name:'Approve level 2',exact:true}).count(),0);checks.orderedLevels=true;
- await syncAndSelect(owner,marker);await click(owner,'Approve level 1');await syncAndSelect(manager,marker);await click(manager,'Approve level 2');
- await manager.getByRole('status').filter({hasText:'Approval: approved.'}).waitFor();checks.twoLevelApproval=true;
- await rep.getByLabel('Comment',{exact:true}).fill(marker+'-comment');await rep.getByRole('group',{name:'Mention people'}).getByRole('checkbox',{name:'@'+actors[0].email,exact:true}).check();await click(rep,'Send encrypted comment');
- await syncAndSelect(owner,marker);await owner.getByText('Mentions you',{exact:true}).waitFor();assert.ok((await owner.getByTestId('relay-object').innerText()).includes(marker+'-comment'));checks.commentMentionInbox=true;
- // One-level threshold boundary, using the same encrypted reference interface.
- await manager.getByRole('tab',{name:'Share a reference',exact:true}).click();await manager.getByLabel('Shared title').fill(marker+'-small');await manager.getByLabel('Local reference').fill(marker+'-small-ref');await manager.getByLabel('Amount',{exact:true}).fill('5000.00');await click(manager,'Share encrypted reference');await manager.getByRole('button',{name:marker+'-small',exact:true}).click();assert.equal(await manager.getByLabel('Second-level manager').count(),0);await manager.getByLabel('Pricing Owner approver').selectOption(actors[0].userId);await click(manager,'Request approval');await syncAndSelect(owner,marker+'-small');await click(owner,'Approve level 1');await owner.getByRole('status').filter({hasText:'Approval: approved.'}).waitFor();checks.oneLevelBoundary=true;
- // Reload must recover keys, history and verification heads from encrypted OPFS.
- await close(owner);await owner.reload();await owner.getByLabel('Vault passphrase').fill(secret);await owner.getByRole('button',{name:'Unlock vault',exact:true}).click();await owner.getByRole('button',{name:'Lock vault',exact:true}).waitFor();await open(owner);await syncAndSelect(owner,marker);assert.ok((await owner.getByTestId('relay-object').innerText()).includes(marker+'-comment'));checks.reloadEncryptedKeys=true;
+ for(const page of pages){await open(page);await page.getByTestId('relay-sync-status').filter({hasText:'Synced'}).waitFor();assert.ok((await page.getByTestId('relay-sync-status').innerText()).includes('Last synced:'));}checks.syncIndicator=true;
+ // Shared references and their comments were removed (simple sharing, 15 Dec 2026).
+ assert.equal(await owner.getByRole('tab',{name:'Share a reference',exact:true}).count()+await owner.getByLabel('Comment',{exact:true}).count(),0,'Settings › Sharing still offers shared references or comments');checks.referencesRemoved=true;
+ // Quote approvals between devices, in Quotes (simple sharing, 15 Dec 2026). The rep's 10,123.61 exception needs two levels.
+ await exceptionQuote(rep,'203','49.87',marker+'-reason');
+ const choices=await rep.getByTestId('quote-approver-1').locator('option').evaluateAll(o=>o.map(x=>x.value).filter(Boolean));
+ assert.ok(choices.includes(actors[0].userId)&&choices.includes(actors[1].userId)&&!choices.includes(actors[2].userId),'The approver list is wrong or offers the rep themself');
+ await rep.getByTestId('quote-approver-1').selectOption(actors[0].userId);await rep.getByTestId('quote-approver-2').selectOption(actors[1].userId);
+ await rep.getByTestId('quote-send-approval').getByRole('button',{name:'Send for approval',exact:true}).click();await rep.getByTestId('quote-check-decision').waitFor({timeout:60000});await noAlert(rep,'Send for approval');
+ checks.noSelfApproval=true;
+ {const m=await inbox(manager);assert.equal(await m.getByTestId('quote-relay-list').count(),0,'The second-level manager could decide before the Pricing Owner');}checks.orderedLevels=true;
+ {const o=await inbox(owner);const row=o.getByTestId('quote-relay-list').locator('tbody tr').filter({hasText:'1 of 2'});await row.waitFor({timeout:60000});
+  await row.getByRole('button',{name:'Approve exception',exact:true}).click();await owner.getByText('Approved. The quote updates',{exact:false}).waitFor();await noAlert(owner,'Approve level 1');}
+ {const m=await inbox(manager);const row=m.getByTestId('quote-relay-list').locator('tbody tr').filter({hasText:'2 of 2'});await row.waitFor({timeout:60000});
+  await row.getByRole('button',{name:'Approve exception',exact:true}).click();await manager.getByText('Approved. The quote updates',{exact:false}).waitFor();await noAlert(manager,'Approve level 2');}
+ await rep.getByTestId('quote-check-decision').click();await rep.locator('[data-testid="quote"][data-status="approved"]').waitFor({timeout:60000});await noAlert(rep,'Check for a decision');
+ checks.twoLevelApproval=true;
+ // One-level boundary: 5,000.00 needs one approver, and the asker's own request never shows in their own inbox.
+ await exceptionQuote(manager,'100','50.00',marker+'-reason');assert.equal(await manager.getByTestId('quote-approver-2').count(),0,'5,000.00 asked for a second level');
+ await manager.getByTestId('quote-approver-1').selectOption(actors[0].userId);await manager.getByTestId('quote-send-approval').getByRole('button',{name:'Send for approval',exact:true}).click();await manager.getByTestId('quote-check-decision').waitFor({timeout:60000});
+ {const m=await inbox(manager);assert.equal(await m.getByTestId('quote-relay-list').count(),0,'The asker sees their own request in their Approval inbox');}
+ {const o=await inbox(owner);const row=o.getByTestId('quote-relay-list').locator('tbody tr').filter({hasText:'1 of 1'});await row.waitFor({timeout:60000});await row.getByRole('button',{name:'Approve exception',exact:true}).click();await owner.getByText('Approved. The quote updates',{exact:false}).waitFor();}
+ await manager.evaluate(()=>{location.hash='quotes-history';});await manager.getByRole('table',{name:'Quote history',exact:true}).locator('tbody tr').filter({hasText:'$5,000.00'}).getByRole('button').first().click();
+ await manager.getByTestId('quote-check-decision').click();await manager.locator('[data-testid="quote"][data-status="approved"]').waitFor({timeout:60000});checks.oneLevelBoundary=true;
+ // Reload must recover this device's keys and sharing history from encrypted OPFS.
+ await owner.reload();await owner.getByLabel('Vault passphrase').fill(secret);await owner.getByRole('button',{name:'Unlock vault',exact:true}).click();await owner.getByRole('button',{name:'Lock vault',exact:true}).waitFor();await open(owner);
+ assert.equal(await owner.getByTestId('relay-own-fingerprint').first().innerText(),pin,'The reloaded device has a different sharing key');await owner.getByTestId('relay-sync-status').filter({hasText:'Synced'}).waitFor();checks.reloadEncryptedKeys=true;
  // Team sharing S3a: the Owner's grid screen shows the cost lock, previews a change, then saves and discards a draft.
- await close(owner);await owner.evaluate(()=>{location.hash='settings-grid';});await owner.getByTestId('share-grid').waitFor();
+ await owner.evaluate(()=>{location.hash='settings-grid';});await owner.getByTestId('share-grid').waitFor();
  assert.equal(await owner.getByTestId('share-grid-lock-sales_rep-cost').count(),1,'The cost lock is missing for Sales Reps');
  await owner.getByTestId('share-grid-sales_rep-contracts').uncheck();await owner.getByTestId('share-grid-changes').filter({hasText:'will stop receiving'}).waitFor();
  await owner.getByTestId('share-grid-save').click();await owner.getByTestId('share-grid-draft').waitFor();
@@ -153,6 +186,6 @@ try{
  console.log('Relay browser/privacy gate: '+Object.keys(checks).length+' checks passed ('+channel+', '+(auth?'real authenticated local Supabase':'local PGlite transport; auth unverified')+').');
  await writeFile('test-results/vault-relay-'+channel+(auth?'-auth':'')+'.json',JSON.stringify(result,null,2)+'\n');
 }catch(e){
- for(let i=0;i<pages.length;i++)try{await pages[i].screenshot({path:'test-results/vault-relay-'+channel+'-'+i+'-failure.png',fullPage:true});const alerts=await pages[i].getByRole('alert').filter({hasText:/\S/}).allInnerTexts();console.error('Relay page '+i+' alerts: '+markers.reduce((v,m)=>v.replaceAll(m,'[private]'),JSON.stringify(alerts)));const panel=await pages[i].evaluate(()=>{const d=document.querySelector('dialog[aria-labelledby="relay-title"]');return d?{open:d.open,busy:d.getAttribute('aria-busy'),fingerprints:d.querySelectorAll('fieldset input[type=checkbox]').length,objects:d.querySelectorAll('[data-testid="relay-object"]').length,buttons:[...d.querySelectorAll('button')].map(b=>b.textContent?.trim()).slice(0,20)}:{open:false};});console.error('Relay page '+i+' panel: '+markers.reduce((v,m)=>v.replaceAll(m,'[private]'),JSON.stringify(panel)));}catch{}
+ for(let i=0;i<pages.length;i++)try{await pages[i].screenshot({path:'test-results/vault-relay-'+channel+'-'+i+'-failure.png',fullPage:true});const alerts=await pages[i].getByRole('alert').filter({hasText:/\S/}).allInnerTexts();console.error('Relay page '+i+' alerts: '+markers.reduce((v,m)=>v.replaceAll(m,'[private]'),JSON.stringify(alerts)));const panel=await pages[i].evaluate(()=>{const d=document.querySelector('[data-testid="relay-panel"]');return d?{hash:location.hash,busy:d.getAttribute('aria-busy'),codes:d.querySelectorAll('[data-testid="relay-device-code"]').length,buttons:[...d.querySelectorAll('button')].map(b=>b.textContent?.trim()).slice(0,20)}:{hash:location.hash,panel:false};});console.error('Relay page '+i+' panel: '+markers.reduce((v,m)=>v.replaceAll(m,'[private]'),JSON.stringify(panel)));}catch{}
  throw e;
 }finally{for(const c of contexts)await c.close();await browser.close();if(local)await local.close();else await db?.end();}

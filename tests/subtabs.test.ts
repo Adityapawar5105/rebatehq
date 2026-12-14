@@ -11,7 +11,7 @@ const VIEW: Record<string, string> = {
   Margin: "components/local/MarginView.tsx", Pricing: "components/local/PricingView.tsx", Quotes: "components/local/QuotesView.tsx",
   "Rebates & Contracts": "components/local/RebatesView.tsx", Vendors: "components/local/VendorsView.tsx", Reports: "components/local/ReportsView.tsx",
   // Data Hub and Settings pages are chosen in the shell itself.
-  "Data Hub": "components/local/VaultApp.tsx", Settings: "components/local/VaultApp.tsx", Inbox: "components/local/VaultApp.tsx",
+  "Data Hub": "components/local/VaultApp.tsx", Settings: "components/local/VaultApp.tsx",
 };
 const shell = readFileSync("components/local/VaultApp.tsx", "utf8");
 const allUi = readdirSync("components/local").filter(f => f.endsWith(".tsx")).map(f => readFileSync("components/local/" + f, "utf8")).join("\n");
@@ -59,11 +59,11 @@ test("the palette matches every typed word and opens a sub-tab even when its has
   const src = readFileSync("components/local/CommandPalette.tsx", "utf8");
   assert.match(src, /matches\(i\.group === "tab"/);
   assert.match(src, /window\.dispatchEvent\(new HashChangeEvent\("hashchange"\)\)/);
-  assert.match(src, /visibleSubTabs\(sections, \{ caps, tier, demo \}\)/);
+  assert.match(src, /visibleSubTabs\(sections, \{ caps, tier, demo, sharing \}\)/);
 });
 
 test("the open Playground hides its refused pages, and plan badges follow the sidebar's own rules (blueprint item 44)", () => {
-  const owner = capsFor("owner", true), sections = ["Home", "Inbox", "Data Hub", "Margin", "Pricing", "Quotes", "Rebates & Contracts", "Vendors", "Reports", "Settings"] as const;
+  const owner = capsFor("owner", true), sections = ["Home", "Data Hub", "Margin", "Pricing", "Quotes", "Rebates & Contracts", "Vendors", "Reports", "Settings"] as const;
   const shown = visibleSubTabs(sections, { caps: owner, tier: "scale", demo: true }).map(s => s.id);
   for (const id of DEMO_HIDDEN) assert.ok(!shown.includes(id), `${id} shows in the Playground`);
   for (const anchor of ["studio", "playground", "sources"]) assert.ok(!shown.includes(anchor), `${anchor} (on the hidden import page) shows in the Playground`);
@@ -78,7 +78,7 @@ test("the open Playground hides its refused pages, and plan badges follow the si
 });
 
 test("every hash in the app and the browser gate resolves to its section and sub-page (23 Nov 2026)", () => {
-  const owner = { caps: ["cost", "pricing", "data", "quote", "quoteApprove", "audit", "backup", "roles", "collaborate"] as never, tier: "scale" as const };
+  const owner = { caps: ["cost", "pricing", "data", "quote", "quoteApprove", "audit", "backup", "roles", "collaborate"] as never, tier: "scale" as const, sharing: true };
   const cases: [string, string | null, string | null][] = [
     ["#home", "Home", null], ["#data-hub", "Data Hub", "data-hub-import"], ["#data-hub-fix", "Data Hub", "data-hub-fix"], ["#data-hub-cleanup", "Data Hub", "data-hub-cleanup"],
     ["#margin", "Margin", "margin-waterfall"], ["#margin-health", "Margin", "margin-health"], ["#margin-bridge", "Margin", "margin-bridge"], ["#margin-competitors", "Margin", "margin-competitors"], ["#margin-service", "Margin", "margin-service"],
@@ -87,7 +87,7 @@ test("every hash in the app and the browser gate resolves to its section and sub
     ["#rebates", "Rebates & Contracts", "rebates-customer"], ["#rebates-purchases", "Rebates & Contracts", "rebates-purchases"], ["#rebates-claims", "Rebates & Contracts", "rebates-claims"],
     ["#vendors", "Vendors", "vendors-review"], ["#vendors-ppv", "Vendors", "vendors-ppv"], ["#vendors-index", "Vendors", "vendors-index"], ["#vendors-dead", "Vendors", "vendors-dead"], ["#pricing-simulator", "Pricing", "pricing-simulator"],
     ["#reports", "Reports", "reports-review"], ["#reports-review", "Reports", "reports-review"], ["#reports-leak", "Reports", "reports-leak"], ["#reports-roi", "Reports", "reports-roi"], ["#reports-roi-runs", "Reports", "reports-roi"], ["#reports-scorecard", "Reports", "reports-scorecard"], ["#reports-audit", "Reports", "reports-audit"], ["#reports-benchmarks", "Reports", "reports-benchmarks"],
-    ["#settings", "Settings", "settings-general"], ["#settings-currency", "Settings", "settings-currency"], ["#settings-passphrase", "Settings", "settings-passphrase"], ["#settings-backup", "Settings", "settings-backup"], ["#settings-storage", "Settings", "settings-storage"], ["#settings-offline", "Settings", "settings-offline"], ["#settings-team", "Settings", "settings-team"], ["#settings-handoff", "Settings", "settings-handoff"], ["#settings-grid", "Settings", "settings-grid"],
+    ["#settings-sharing", "Settings", "settings-sharing"], ["#settings", "Settings", "settings-general"], ["#settings-currency", "Settings", "settings-currency"], ["#settings-passphrase", "Settings", "settings-passphrase"], ["#settings-backup", "Settings", "settings-backup"], ["#settings-storage", "Settings", "settings-storage"], ["#settings-offline", "Settings", "settings-offline"], ["#settings-team", "Settings", "settings-team"], ["#settings-handoff", "Settings", "settings-handoff"], ["#settings-grid", "Settings", "settings-grid"],
     ["#nowhere", null, null], ["", null, null],
   ];
   for (const [hash, section, page] of cases) {
@@ -109,11 +109,18 @@ test("the sidebar lists only pages, follows role and tier, and a one-page sectio
   assert.deepEqual(sectionPages("Vendors", { caps: ["cost"] as never, tier: "starter" }), [], "Starter has no vendor pages");
   assert.deepEqual(sectionPages("Data Hub", { caps: ["data", "cost"] as never, tier: "starter" }).map(p => p.hash), ["data-hub-import", "data-hub-fix", "data-hub-cleanup", "data-hub-records"]);
   // 11 Dec 2026: one card per page, three groups; a role without backup, quote or sharing rights simply has fewer pages.
-  assert.deepEqual(sectionPages("Settings", { caps: [] as never, tier: "starter" }).map(p => p.hash), ["settings-general", "settings-currency", "settings-glossary", "settings-passphrase", "settings-storage", "settings-offline", "settings-team"]);
+  // Simple sharing (15 Dec 2026): someone who opens Settings only to share (a Sales Rep) sees General and Sharing.
+  assert.deepEqual(sectionPages("Settings", { caps: [] as never, tier: "starter" }).map(p => p.hash), ["settings-general"]);
+  const repPages = sectionPages("Settings", { caps: ["view", "guards", "collaborate", "rebates", "quote"] as never, tier: "scale", sharing: true });
+  assert.deepEqual(repPages.map(p => [p.hash, p.group ?? null]), [["settings-general", "nav.settings.general"], ["settings-sharing", "nav.group.team"]]);
+  assert.deepEqual(sectionPages("Settings", { caps: ["view", "guards", "collaborate", "rebates", "quote"] as never, tier: "scale" }).map(p => p.hash), ["settings-general"], "no Sharing page while sharing is off");
+  assert.deepEqual(sectionPages("Settings", { caps: ["backup", "quote", "roles", "collaborate"] as never, tier: "scale", sharing: true }).map(p => [p.hash, p.group ?? null]),
+    [["settings-general", "nav.settings.general"], ["settings-currency", null], ["settings-branding", null], ["settings-glossary", null], ["settings-passphrase", "nav.settings.security"], ["settings-backup", null], ["settings-storage", null], ["settings-offline", null], ["settings-team", "nav.group.team"], ["settings-sharing", null], ["settings-handoff", null], ["settings-grid", null]]);
+  for (const old of ["inbox", "inbox-sharing", "inbox-team", "inbox-for-you"]) assert.equal(MOVED[old], "settings-sharing", `#${old} opens Settings › Sharing`);
   assert.deepEqual(sectionPages("Settings", { caps: ["backup", "quote", "roles", "collaborate"] as never, tier: "scale" }).map(p => p.hash),
     ["settings-general", "settings-currency", "settings-branding", "settings-glossary", "settings-passphrase", "settings-backup", "settings-storage", "settings-offline", "settings-team", "settings-handoff", "settings-grid"]);
   // Each group opens with a page every role can see, so its label is never lost.
-  for (const caps of [[], ["backup", "quote", "roles", "collaborate"]]) {
+  for (const caps of [["audit"], ["backup", "quote", "roles", "collaborate"]]) {
     const pages = sectionPages("Settings", { caps: caps as never, tier: "scale" });
     assert.deepEqual(pages.filter(p => p.group).map(p => p.hash), ["settings-general", "settings-passphrase", "settings-team"]);
   }

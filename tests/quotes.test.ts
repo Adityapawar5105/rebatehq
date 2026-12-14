@@ -210,9 +210,9 @@ const REVIEWED: Record<string, string> = {
   init: "vault bootstrap state", demoStart: "Open Playground: fictional sample data on allow-listed origins only, no real vault", create: "creates an empty vault",
   vaultReset: "Phase 5: deletes this device's vault files while locked; returns status (scanned)", passphraseChange: "Phase 5: re-encrypts the caller's own vault; returns status (scanned)", unlock: "returns status (scanned)", lock: "returns status", touch: "idle timer", cancel: "cancels a job", save: "returns status",
   storage: "browser storage quota", licenceSet: "licence claims", rolePreview: "returns status (scanned) and can only remove capabilities", backupRestore: "replaces the vault, returns status",
-  quoteShare: "shares the quote number and price total only (no cost) through the ciphertext relay", quoteRelaySync: "returns the quote view (scanned as quoteGet)",
+  quoteShare: "shares the quote number and price total only (no cost) through the ciphertext relay", quoteRelaySync: "returns the quote view (scanned as quoteGet)", quoteRelayInbox: "approvers' names and the quote number and price total another member shared; never cost",
   relayView: "7A relay: only what a member chose to share", relayRegister: "7A relay", relayJoin: "7A relay", relayRotate: "7A relay", relaySync: "7A relay", relayShare: "7A relay: the sharer types the amount",
-  relayRequest: "7A relay", relayDecide: "7A relay", relayComment: "7A relay: free text", relayRetry: "7A relay", relayDiscard: "7A relay",
+  relayRequest: "7A relay", relayDecide: "7A relay", relayRetry: "7A relay", relayDiscard: "7A relay",
 };
 test("decision 16: no Sales Rep payload contains cost or margin", async (context) => {
   // Keep the strict value scan: a random UUID can otherwise contain the short cost sentinel.
@@ -346,9 +346,17 @@ test("7B exception through the 7A relay: only the quote number and price total a
     const s = rep as unknown as VaultService, po = serviceFor(c, "po");
     const id = (await call(s, "quoteCreate", { customerId: "C1" }) as { id: string }).id;
     await call(s, "quoteLines", { id, lines: [{ productId: "P1", quantity: "3", unitCents: "7000" }] });
-    await assert.rejects(call(s, "quoteShare", { id, preset: "standard" }), code("QUOTE")); // a draft is not an exception yet
+    await assert.rejects(call(s, "quoteShare", { id, preset: "standard", approvers: ["sm"] }), code("QUOTE")); // a draft is not an exception yet
     await call(s, "quoteSubmit", { id, reason: "Competitor" });
-    let shared = await call(s, "quoteShare", { id, preset: "standard" }) as Record<string, string>;
+    // Simple sharing (15 Dec 2026): the rep picks the approvers, and they must fit the levels the total needs.
+    await assert.rejects(call(s, "quoteShare", { id, preset: "standard", approvers: [] }), code("QUOTE"));
+    await assert.rejects(call(s, "quoteShare", { id, preset: "standard", approvers: ["sm", "po"] }), code("QUOTE"), "one level needs one approver");
+    await assert.rejects(call(s, "quoteShare", { id, preset: "standard", approvers: ["rep"] }), code("QUOTE"), "the author cannot approve");
+    await assert.rejects(call(s, "quoteShare", { id, preset: "conservative", approvers: ["sm", "sm"] }), code("QUOTE"), "two levels need two different people");
+    assert.equal(sent.length, 0, "a refused send shares nothing");
+    let shared = await call(s, "quoteShare", { id, preset: "standard", approvers: ["sm"] }) as Record<string, string>;
+    assert.deepEqual(sent.map(r => (r as { action: string }).action), ["relayShare", "relayRequest"], "the reference is shared and the approval requested in one step");
+    assert.deepEqual((sent[1] as { data: unknown }).data, { id: "obj-1", approvers: ["sm"] });
     assert.equal(shared.relayObject, "obj-1", "the rep's own shared object is linked, not another member's with the same number");
     const input = (sent[0] as { data: { input: Record<string, string> } }).data.input;
     assert.deepEqual({ ...input, title: plainText(input.title) }, { objectKind: "quote", title: `Price exception for quote ${shared.number}`, reference: shared.number, amount: "210.00", currency: "CAD", preset: "standard" });
@@ -368,14 +376,39 @@ test("7B exception through the 7A relay: only the quote number and price total a
     await call(s, "quoteSubmit", { id, reason: "Competitor" });
     approval = { status: "approved", decisions: [{ userId: "sm", decision: "approve" }] };
     assert.equal((await call(s, "quoteRelaySync", { id }) as Record<string, string>).status, "pending", "an unlinked quote ignores relay approvals");
-    shared = await call(s, "quoteShare", { id, preset: "standard" }) as Record<string, string>;
+    shared = await call(s, "quoteShare", { id, preset: "standard", approvers: ["sm"] }) as Record<string, string>;
     assert.equal(shared.relayObject, "obj-2");
     amountMinor = "21000"; // the shared subject no longer matches the quote total (18000)
     await assert.rejects(call(s, "quoteRelaySync", { id }), code("QUOTE"));
     amountMinor = "18000";
     const done = await call(s, "quoteRelaySync", { id }) as Record<string, string>;
     assert.equal(done.status, "approved"); assert.equal(done.decidedBy, "relay:obj-2");
-    await assert.rejects(call(serviceFor(c, "adm"), "quoteShare", { id, preset: "standard" }), code("FORBIDDEN"));
+    await assert.rejects(call(serviceFor(c, "adm"), "quoteShare", { id, preset: "standard", approvers: ["sm"] }), code("FORBIDDEN"));
+  } finally { c.close(); }
+});
+
+test("simple sharing: shared quotes are decided in Quotes, only by their next approver, and the approver list leaves out the asker", async () => {
+  const { c } = await vault();
+  try {
+    const sm = serviceFor(c, "sm") as unknown as Record<string, unknown>, sent: { action: string; data: unknown }[] = [];
+    const object = (id: string, kind: string, author: string, approvers: string[], decisions: string[] = []) => ({ id, kind, author, subject: { title: "Price exception for quote Q-9", reference: "Q-9", amountMinor: "21000", currency: "CAD", objectKind: kind, preset: "standard" }, approval: { status: "pending", approvers, decisions: decisions.map(userId => ({ userId, decision: "approve" })) } });
+    const view = () => ({ joined: true, devices: [{ userId: "po", label: "Pat Owner", role: "owner" }, { userId: "po", label: "Pat Owner", role: "owner" }, { userId: "sm", label: "Sam Manager", role: "manager" }, { userId: "rep", label: "Rae Rep", role: "rep" }],
+      objects: [object("mine", "quote", "rep", ["sm"]), object("later", "quote", "rep", ["po", "sm"]), object("second", "quote", "rep", ["po", "sm"], ["po"]), object("old-reference", "price_change", "rep", ["sm"]), object("own", "quote", "sm", ["po"])] });
+    sm.relay = async (request: { action: string; data: unknown }) => { sent.push(request); return view(); };
+    const s0 = sm as unknown as VaultService;
+    assert.deepEqual(await call(s0, "quoteRelayInbox", {}), { joined: false, approvers: [], items: [] }, "a device that has not joined reaches no server");
+    assert.equal(sent.length, 0);
+    sm.relayStateRead = async () => ({ identity: { deviceId: "d-sm" }, epochs: [{}] });
+    const s = sm as unknown as VaultService;
+    const inbox = await call(s, "quoteRelayInbox", {}) as { joined: boolean; approvers: { userId: string }[]; items: { id: string; authorLabel: string; level: number; levels: number }[] };
+    assert.deepEqual(inbox.approvers.map(a => a.userId), ["po"], "Owners and managers other than this person, once each");
+    assert.deepEqual(inbox.items.map(i => [i.id, i.authorLabel, i.level, i.levels]), [["mine", "Rae Rep", 1, 1], ["second", "Rae Rep", 2, 2]], "only quotes whose next approver is this person; not an older shared reference, not their own");
+    await assert.rejects(call(s, "quoteRelayDecide", { id: "later", decision: "approve" }), code("QUOTE"), "not this person's turn yet");
+    await assert.rejects(call(s, "quoteRelayDecide", { id: "old-reference", decision: "approve" }), code("QUOTE"), "a shared reference that is not a quote");
+    sent.length = 0;
+    await call(s, "quoteRelayDecide", { id: "mine", decision: "approve" });
+    assert.ok(sent.some(r => r.action === "relayDecide" && JSON.stringify(r.data) === JSON.stringify({ id: "mine", decision: "approve" })));
+    await assert.rejects(call(serviceFor(c, "rep"), "quoteRelayDecide", { id: "mine", decision: "approve" }), code("FORBIDDEN"), "deciding needs quoteApprove");
   } finally { c.close(); }
 });
 

@@ -35,9 +35,10 @@ test('a pending device and a removed device get different, actionable messages i
 
 test('key and invitation messages name the exact next step', () => {
   for (const locale of ['en', 'es', 'fr'] as const) {
-    assert.match(translate(locale, 'relay.crypto.thisDeviceCannotOpen'), /›.*›/, `${locale}: missing keys names where to publish them`);
+    // Simple sharing (15 Dec 2026): keys are published on one page, Settings › Sharing.
+    assert.match(translate(locale, 'relay.crypto.thisDeviceCannotOpen'), /\S › \S/, `${locale}: missing keys names where to publish them`);
     assert.match(translate(locale, 'page.login.errorInvite'), /7/, `${locale}: invite error says how long invitations last`);
     assert.match(translate(locale, 'page.login.errorInviteAs', { email: 'a@example.com' }), /a@example\.com/);
   }
-  assert.match(translate('en', 'relay.err.thisDeviceWasNot'), /Publish new keys.*Sync inbox/);
+  assert.match(translate('en', 'relay.err.thisDeviceWasNot'), /Settings › Sharing.*Publish new keys.*Sync now/);
 });

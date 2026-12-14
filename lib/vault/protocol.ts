@@ -132,7 +132,7 @@ export type Commands = {
   priceRollback:{version:string};
   priceLetter:{id:string;locale:import("../i18n/core").Locale};
   relayView:Record<string,never>;relayRegister:Record<string,never>;relayJoin:{fingerprint:string};relayRotate:{confirmations:{deviceId:string;fingerprint:string}[]};relaySync:Record<string,never>;
-  relayShare:{input:Omit<ShareInput,'amountMinor'>&{amount:string}};relayRequest:{id:string;approvers:string[]};relayDecide:{id:string;decision:'approve'|'reject'};relayComment:{id:string;text:string;mentions:string[]};relayRetry:Record<string,never>;relayDiscard:Record<string,never>;
+  relayShare:{input:Omit<ShareInput,'amountMinor'>&{amount:string}};relayRequest:{id:string;approvers:string[]};relayDecide:{id:string;decision:'approve'|'reject'};relayRetry:Record<string,never>;relayDiscard:Record<string,never>;
   home: Record<string, never>;
   checklist: Record<string, never>;
   checklistMark: { step: Step };
@@ -230,7 +230,7 @@ export type Commands = {
   indexTriggerSave: { input: import("../agents/costindex").TriggerInput }; indexTriggerDelete: { id: string };
   deadState: Record<string, never>;
   benchState: Record<string, never>; benchPreview: { quarter: string }; benchMapSave: { mapping: Record<string, string | null> }; benchShared: { payload: unknown; stored: number }; benchFiguresSave: { quarter: string; cells: unknown }; benchWithdrawn: Record<string, never>; deadRows: { offset?: number; grid?: GridQuery }; deadSettingsSave: { input: Omit<import("../inventory/deadstock").DeadSettings, "updatedAt"> }; deadDraft: { ids: string[] };
-  quoteShare: { id: string; preset: "standard" | "conservative" }; quoteRelaySync: { id: string };
+  quoteShare: { id: string; preset: "standard" | "conservative"; approvers: string[] }; quoteRelaySync: { id: string }; quoteRelayInbox: Record<string, never>; quoteRelayDecide: { id: string; decision: "approve" | "reject" };
   roi: Record<string, never>;
   reconcile: Record<string, never>;
   reconAccept: { id: string | null };
@@ -300,11 +300,11 @@ export type Results = {
   pricePlan:Awaited<ReturnType<VaultService["pricePlan"]>>;
   priceRollback:Awaited<ReturnType<VaultService["priceRollback"]>>;
   priceLetter:Awaited<ReturnType<VaultService["priceLetter"]>>;
-  relayView:RelayView;relayRegister:RelayView;relayJoin:RelayView;relayRotate:RelayView;relaySync:RelayView;relayShare:RelayView;relayRequest:RelayView;relayDecide:RelayView;relayComment:RelayView;relayRetry:RelayView;relayDiscard:RelayView;
+  relayView:RelayView;relayRegister:RelayView;relayJoin:RelayView;relayRotate:RelayView;relaySync:RelayView;relayShare:RelayView;relayRequest:RelayView;relayDecide:RelayView;relayRetry:RelayView;relayDiscard:RelayView;
   capacityUpgrade: VaultStatus;
   licenceSet: VaultStatus;
   search: SearchHit[];
-  priceCheck: PricePoint; quoteCreate: QuoteView; quoteLines: QuoteView; quoteSubmit: QuoteView; quoteWithdraw: QuoteView; quoteCopy: QuoteView; quoteRevise: QuoteView; quoteValidity: QuoteView; quotePdf: { name: string; bytes: Uint8Array }; brandingGet: import("../quotes/documents").Branding | null; brandingSet: import("../quotes/documents").Branding | null; priceList: { name: string; blob: Blob; rows: number }; priceMailing: { name: string; blob: Blob; rows: number }; vaultReset: VaultStatus; passphraseChange: VaultStatus; quoteDecide: QuoteView; quoteGet: QuoteView; quoteList: QuoteSummary[]; quoteShare: QuoteView; quoteRelaySync: QuoteView;
+  priceCheck: PricePoint; quoteCreate: QuoteView; quoteLines: QuoteView; quoteSubmit: QuoteView; quoteWithdraw: QuoteView; quoteCopy: QuoteView; quoteRevise: QuoteView; quoteValidity: QuoteView; quotePdf: { name: string; bytes: Uint8Array }; brandingGet: import("../quotes/documents").Branding | null; brandingSet: import("../quotes/documents").Branding | null; priceList: { name: string; blob: Blob; rows: number }; priceMailing: { name: string; blob: Blob; rows: number }; vaultReset: VaultStatus; passphraseChange: VaultStatus; quoteDecide: QuoteView; quoteGet: QuoteView; quoteList: QuoteSummary[]; quoteShare: QuoteView; quoteRelaySync: QuoteView; quoteRelayInbox: QuoteRelayInbox; quoteRelayDecide: QuoteRelayInbox;
   home: HomeData; checklist: Checklist; checklistMark: Checklist; roleList: RoleList; roleSet: RoleList; roleRemove: RoleList; rolePreview: RoleList;
   cleanupScan: Scan; cleanupHistory: FixView[]; cleanupApply: CleanupApplied; cleanupUndo: CleanupUndone; cleanupMergeAll: CleanupMergedAll; cleanupUndoMany: CleanupUndone;
   costBasis: CostBasisView; costBasisSet: CostBasisView;
@@ -375,3 +375,11 @@ export const LOCK_WARNING_MS = 60 * 1000;
 // A closed or crashed tab's lease is released by the browser shortly after its
 // worker dies; wait this long before reporting that another tab holds the vault.
 export const LEASE_WAIT_MS = 10_000;
+
+/** Quotes › Approval inbox for shared quotes (simple sharing, 15 Dec 2026): who this person can send a quote to, and the
+ *  shared quotes waiting for this person's decision. A shared quote is its number and price total only, never cost. */
+export type QuoteRelayInbox = {
+  joined: boolean;
+  approvers: { userId: string; label: string; role: string }[];
+  items: { id: string; title: string; reference: string; amountMinor: string; currency: string; author: string; authorLabel: string; level: number; levels: number }[];
+};

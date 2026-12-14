@@ -79,14 +79,14 @@ import { basisSql, costBasis, type BasisId } from "../cost/basis";
 import * as setup from "../setup/checklist";
 import * as roles from "../roles/store";
 import { LOCKED_ACTIONS, isRole, type Cap, type RoleId } from "../roles/access";
-import type { Access, CleanupApplied, CleanupMergedAll, CleanupUndone, HomeData, RoleList, SearchHit } from "./protocol";
+import type { Access, CleanupApplied, CleanupMergedAll, CleanupUndone, HomeData, RoleList, SearchHit, QuoteRelayInbox } from "./protocol";
 import { isLocale, plainText, translate } from "../i18n/core";
 import * as quotes from "../quotes/quotes";
 import * as documents from "../quotes/documents";
 import {RelaySession,emptyRelay,type RelayState,type RelayView} from '../relay/session';
 import { doorbell, type Doorbell, type DoorbellToken } from '../relay/doorbell';
 import {relayHttp} from '../relay/http';
-import {RelayError} from '../relay/protocol';
+import {RelayError,levelsFor} from '../relay/protocol';
 import {minorUnits} from '../spike/exact';
 import { msg } from "../i18n/core";
 import { businessToday } from "./today";
@@ -495,7 +495,7 @@ export class VaultService {
       case 'relayRotate':{const view=await session.rotate(request.data.confirmations,await this.gridBuilder());await this.gridDraftSet(null,'sharing.grid_signed');return view;}case 'relaySync':return session.sync();
       case 'relayShare':{const {amount,...input}=request.data.input;const currency=await workspaceCurrency(this.requireEngine());if(input.currency!==currency)throw new VaultError('CURRENCY',msg('fx.current',{code:currency}));let amountMinor:string;try{amountMinor=minorUnits(amount).toString();}catch{throw new RelayError('CONTENT',msg("vault.enterANonNegative"));}return session.share({...input,amountMinor});}
       case 'relayRequest':return session.request(request.data.id,request.data.approvers);case 'relayDecide':return session.decide(request.data.id,request.data.decision);
-      case 'relayComment':return session.comment(request.data.id,request.data.text,request.data.mentions);case 'relayRetry':return session.retry();case 'relayDiscard':return session.discard();
+      case 'relayRetry':return session.retry();case 'relayDiscard':return session.discard();
     }
   }
   engine: Engine | null = null;
@@ -1328,10 +1328,23 @@ export class VaultService {
     this.quoteTier(); const a = await this.access();
     return quotes.list(this.requireEngine(), { pendingOnly, userId: this.identity.userId, mineOnly: !a.caps.includes("quoteApprove") && !a.caps.includes("cost") });
   }
-  /** Share an exception through the encrypted 7A inbox: the reference is the quote number and its price total, never cost. */
-  async quoteShare(id: string, preset: "standard" | "conservative", signal: AbortSignal) {
+  /**
+   * Send a pending quote for approval on another device (simple sharing, 15 Dec 2026): the shared reference is the quote
+   * number and its price total, never cost, and the approval is requested in the same step from the people the rep picked
+   * (one Pricing Owner, plus a second-level manager when the amount needs two levels). If the reference went out but the
+   * request did not, sending again requests it on the same reference.
+   */
+  async quoteShare(id: string, preset: "standard" | "conservative", approvers: string[], signal: AbortSignal) {
     this.quoteTier(); await this.guard("collaborate"); const v = await this.ownQuote(id);
     if (v.status !== "pending") throw new VaultError("QUOTE", msg("quote.notPending"));
+    const picked = Array.isArray(approvers) ? approvers.filter(a => typeof a === "string" && a.length > 0 && a.length <= 200) : [];
+    if (picked.length !== levelsFor(v.totalCents, preset) || new Set(picked).size !== picked.length || picked.includes(this.identity.userId)) throw new VaultError("QUOTE", msg("quote.approversNeeded"));
+    if (v.relayObject) {
+      const view = await this.relay({ id: "quote", action: "relaySync", data: {} } as never, signal) as { objects?: { id: string; approval?: unknown }[] };
+      const object = view.objects?.find(o => o.id === v.relayObject);
+      if (object && !object.approval) await this.relay({ id: "quote", action: "relayRequest", data: { id: object.id, approvers: picked } } as never, signal);
+      return this.quoteView(id);
+    }
     const cents = BigInt(v.totalCents), amount = `${cents / BigInt(100)}.${(cents % BigInt(100)).toString().padStart(2, "0")}`;
     const shared = await this.relay({ id: "quote", action: "relayShare", data: { input: { objectKind: "quote", title: plainText(msg("quote.shareTitle", { number: v.number })), reference: v.number, amount, currency: await workspaceCurrency(this.requireEngine()), preset: preset === "conservative" ? "conservative" : "standard" } } } as never, signal) as { objects?: { id: string; author: string; subject: { reference: string } }[] };
     // Quote numbers are per vault, so match this author's newest object with the number.
@@ -1339,7 +1352,34 @@ export class VaultService {
     if (!object) throw new VaultError("QUOTE", msg("quote.shareFailed"));
     const sql = await quotes.linkSql(this.requireEngine(), id, object.id, new Date().toISOString());
     await this.write("quote.linked", { quote_id: id }, async w => { await w.conn.query(sql); });
+    await this.relay({ id: "quote", action: "relayRequest", data: { id: object.id, approvers: picked } } as never, signal);
     return this.quoteView(id);
+  }
+  /**
+   * Quotes › Approval inbox for shared quotes: the people this rep can send a quote to (Owners and managers in the
+   * sharing roster, not this person) and the quotes other members sent to this person, where this person is the next
+   * approver. A shared quote carries only its number and price total, as its author chose to share it.
+   */
+  async quoteRelayInbox(signal: AbortSignal): Promise<QuoteRelayInbox> {
+    this.quoteTier(); await this.guard("collaborate");
+    // A device that has not joined sharing has no one to send to and nothing to decide, and is not asked to reach the server.
+    const state = await this.relayStateRead();
+    if (!state.identity || !state.epochs.length) return { joined: false, approvers: [], items: [] };
+    const view = await this.relay({ id: "quote", action: "relaySync", data: {} } as never, signal) as RelayView;
+    const me = this.identity.userId, names = new Map(view.devices.map(d => [d.userId, d.label]));
+    const approvers = [...new Map(view.devices.filter(d => ["owner", "manager"].includes(d.role) && d.userId !== me).map(d => [d.userId, { userId: d.userId, label: d.label, role: d.role }])).values()];
+    const items = view.objects.filter(o => o.kind === "quote" && o.author !== me && o.approval?.status === "pending" && o.approval.approvers[o.approval.decisions.length] === me)
+      .map(o => ({ id: o.id, title: o.subject.title, reference: o.subject.reference, amountMinor: o.subject.amountMinor, currency: o.subject.currency, author: o.author, authorLabel: names.get(o.author) ?? o.author, level: o.approval!.decisions.length + 1, levels: o.approval!.approvers.length }));
+    return { joined: view.joined, approvers, items };
+  }
+  /** Approve or reject a shared quote sent to this person (the rep's "Check decision" then applies it to the quote). */
+  async quoteRelayDecide(id: string, decision: "approve" | "reject", signal: AbortSignal): Promise<QuoteRelayInbox> {
+    this.quoteTier(); await this.guard("collaborate");
+    if (decision !== "approve" && decision !== "reject") throw new VaultError("QUOTE", msg("quote.relayNotApprover"));
+    const inbox = await this.quoteRelayInbox(signal);
+    if (!inbox.items.some(i => i.id === id)) throw new VaultError("QUOTE", msg("quote.relayNotApprover"));
+    await this.relay({ id: "quote", action: "relayDecide", data: { id, decision } } as never, signal);
+    return this.quoteRelayInbox(signal);
   }
   /**
    * Apply a signed 7A decision (verified by the relay session) to the local quote. The shared subject must still

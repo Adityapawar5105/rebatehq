@@ -42,7 +42,7 @@ export const NOT_GOVERNED: Readonly<Partial<Record<Action, string>>> = {
   priceRollback: "a draft that needs approval", priceLetter: "a generated file", quoteOutcome: "quotes", auditPack: "a generated file",
   negotiationSheet: "a generated file", rebateAgreement: "a generated file", relayView: "relay state", relayRegister: "relay state",
   relayJoin: "relay state", relayRotate: "relay state", relaySync: "relay state", relayShare: "relay state", relayRequest: "relay state",
-  relayDecide: "relay state", relayComment: "relay state", relayRetry: "relay state", relayDiscard: "relay state",
+  relayDecide: "relay state", relayRetry: "relay state", relayDiscard: "relay state",
   capacityUpgrade: "vault capacity", create: "a new vault", vaultReset: "starting again on this device", passphraseChange: "the passphrase",
   checklistMark: "the checklist", roleSet: "roles follow the signed grid", roleRemove: "roles follow the signed grid", pricingOwner: "roles follow the signed grid",
   ruleSave: "a draft that needs approval", ruleSimulate: "a preview", priceExport: "export files and receipts",
@@ -53,7 +53,7 @@ export const NOT_GOVERNED: Readonly<Partial<Record<Action, string>>> = {
   creditsLoad: "credit notes", leakReport: "a generated file", reconAccept: "reconciliation", reconRebuild: "reconciliation",
   quoteCreate: "quotes", quoteLines: "quotes", quoteSubmit: "quotes", quoteWithdraw: "quotes", quoteCopy: "quotes", quoteRevise: "quotes",
   quoteValidity: "quotes", brandingSet: "quote branding", priceList: "a generated file", priceMailing: "a generated file",
-  quoteShare: "quotes", quoteRelaySync: "quotes", quoteDecide: "quotes",
+  quoteShare: "quotes", quoteRelaySync: "quotes", quoteRelayInbox: "relay state", quoteRelayDecide: "relay state", quoteDecide: "quotes",
 };
 
 /** What a receiving seat holds read-only: each pack received through the relay, with its publisher's name. Null on a

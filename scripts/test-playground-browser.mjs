@@ -74,7 +74,7 @@ try {
   assert.equal(await page.getByTestId("licence-status").count(), 0);
   assert.equal(await page.getByTestId("sample-banner").count(), 0, "the app's Remove sample data banner in the Playground");
   const hrefs = await page.locator("#app-sidebar a").evaluateAll(as => as.map(a => a.getAttribute("href")));
-  for (const hidden of ["#settings-backup", "#settings-passphrase", "#settings-team", "#settings-storage", "#settings-offline", "#settings-handoff", "#settings-grid", "#reports-benchmarks", "#inbox", "#inbox-for-you", "#inbox-team", "#inbox-sharing"]) assert.ok(!hrefs.includes(hidden), `${hidden} is in the Playground sidebar`);
+  for (const hidden of ["#settings-backup", "#settings-passphrase", "#settings-team", "#settings-storage", "#settings-offline", "#settings-handoff", "#settings-grid", "#reports-benchmarks", "#settings-sharing", "#inbox", "#inbox-for-you", "#inbox-team", "#inbox-sharing"]) assert.ok(!hrefs.includes(hidden), `${hidden} is in the Playground sidebar`);
   results.checks.screen = { bar: true, price: true, tour: true, noLock: true, noSignOut: true, hiddenPages: true };
 
   // The tour must leave the leak column available at desktop and zoomed viewport widths.
@@ -106,6 +106,8 @@ try {
   await page.goto(origin + "/#inbox-team");
   await page.locator("#app-sidebar").waitFor({ timeout: 60000 });
   assert.equal(await page.getByTestId("team-conversation").count(), 0, "the retired team chat is still in the Playground");
+  // Simple sharing (15 Dec 2026): the Inbox section is gone and sharing is never set up in the Playground.
+  assert.equal(await page.getByTestId("relay-panel").count(), 0, "the sharing panel is in the Playground");
   // The accent colour in Settings changes the app's accent at once.
   await page.goto(origin + "/#settings-general"); await page.getByTestId("accent-picker").waitFor();
   await page.getByTestId("accent-picker").getByText("Blue", { exact: true }).click();
