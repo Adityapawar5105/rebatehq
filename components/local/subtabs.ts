@@ -7,13 +7,14 @@ import type { Cap } from "@/lib/roles/access";
 import type { Tier } from "@/lib/vault/protocol";
 import type { Section } from "./VaultApp";
 
-/** `demo`: the open Playground (blueprint item 44), which hides the pages it cannot do (DEMO_HIDDEN). */
-export type SubTabContext = { caps: readonly Cap[]; tier: Tier | undefined; demo?: boolean };
+/** `demo`: the open Playground (blueprint item 44), which hides the pages it cannot do (DEMO_HIDDEN). `sharing`: the
+ *  server has team sharing on (or the lab) and this role and plan can share, so Settings › Sharing is shown. */
+export type SubTabContext = { caps: readonly Cap[]; tier: Tier | undefined; demo?: boolean; sharing?: boolean };
 /**
- * Pages the open Playground leaves out: importing files (Phase 2 brings its own audit), sharing (so it has no Inbox), team and
+ * Pages the open Playground leaves out: importing files (Phase 2 brings its own audit), sharing, team and
  * roles, backups, the passphrase, storage, the offline copy and benchmarks. The worker refuses their commands as well.
  */
-export const DEMO_HIDDEN: ReadonlySet<string> = new Set(["inbox-sharing", "studio", "playground", "sources", "settings-passphrase", "settings-backup", "settings-storage", "settings-offline", "settings-team", "settings-handoff", "settings-grid", "bench"]);
+export const DEMO_HIDDEN: ReadonlySet<string> = new Set(["settings-sharing", "studio", "playground", "sources", "settings-passphrase", "settings-backup", "settings-storage", "settings-offline", "settings-team", "settings-handoff", "settings-grid", "bench"]);
 const hiddenInDemo = (s: SubTab) => DEMO_HIDDEN.has(s.id) || (!!s.page && SUBTABS.some(t => t.hash === s.page && DEMO_HIDDEN.has(t.id)));
 const shownIn = (s: SubTab, c: SubTabContext) => !(c.demo && hiddenInDemo(s)) && (!s.show || s.show(c));
 /** `nav: false` keeps an entry out of the sidebar (palette only); `testId` is the sidebar link's test id; `group` starts a
@@ -24,15 +25,15 @@ export type SubTab = { id: string; section: Section; label: MessageKey; show?: (
 const has = (cap: Cap) => (c: SubTabContext) => c.caps.includes(cap);
 const paid = (c: SubTabContext) => c.tier === "professional" || c.tier === "scale";
 const notStarter = (c: SubTabContext) => c.tier !== "starter";
+/** Settings pages for the people who manage the workspace. Since simple sharing (15 Dec 2026) anyone who can share opens
+ *  Settings for its Sharing page; other people see only General and Sharing there. */
+const admin = (c: SubTabContext) => c.caps.includes("roles") || c.caps.includes("backup") || c.caps.includes("audit");
 const all = (...rules: ((c: SubTabContext) => boolean)[]) => (c: SubTabContext) => rules.every(r => r(c));
 
 /** The hash that opens each section; a sub-page hash starts with it ("data-hub-fix", "rebates-claims"). */
-export const SECTION_HASH: Record<Section, string> = { Home: "home", Inbox: "inbox", "Data Hub": "data-hub", Margin: "margin", Pricing: "pricing", Quotes: "quotes", "Rebates & Contracts": "rebates", Vendors: "vendors", Reports: "reports", Settings: "settings" };
+export const SECTION_HASH: Record<Section, string> = { Home: "home", "Data Hub": "data-hub", Margin: "margin", Pricing: "pricing", Quotes: "quotes", "Rebates & Contracts": "rebates", Vendors: "vendors", Reports: "reports", Settings: "settings" };
 
 export const SUBTABS: readonly SubTab[] = [
-  // Inbox: sharing only (device keys, the approval inbox, shared references). Its For you and Team pages (team chat) were
-  // retired on 14 Dec 2026; their old hashes redirect here (MOVED).
-  { id: "inbox-sharing", section: "Inbox", label: "inbox.sharingTitle", hash: "inbox-sharing", testId: "inbox-tab-sharing" },
   // Data Hub: four pages (23 Nov 2026, D1) holding the sections that were one long page
   { id: "data-import", section: "Data Hub", label: "nav.data.import", hash: "data-hub-import" },
   { id: "data-fix", section: "Data Hub", label: "nav.data.fix", hash: "data-hub-fix" },
@@ -95,16 +96,19 @@ export const SUBTABS: readonly SubTab[] = [
   // The first page of General and of Team keep their old hashes, and #settings-security now opens Backup (see MOVED). The account
   // pages follow in the sidebar (A1). A group's label is drawn above its first page, so a group starts with a page every role sees.
   { id: "settings-general", section: "Settings", label: "shell.prefs.heading", hash: "settings-general", group: "nav.settings.general" },
-  { id: "settings-currency", section: "Settings", label: "fx.workspace", hash: "settings-currency" },
-  { id: "settings-branding", section: "Settings", label: "qdoc.brandingTitle", hash: "settings-branding", show: all(has("quote"), notStarter) },
-  { id: "settings-glossary", section: "Settings", label: "glossary.heading", hash: "settings-glossary" },
-  { id: "settings-passphrase", section: "Settings", label: "passphrase.heading", hash: "settings-passphrase", group: "nav.settings.security" },
+  { id: "settings-currency", section: "Settings", label: "fx.workspace", hash: "settings-currency", show: admin },
+  { id: "settings-branding", section: "Settings", label: "qdoc.brandingTitle", hash: "settings-branding", show: all(admin, has("quote"), notStarter) },
+  { id: "settings-glossary", section: "Settings", label: "glossary.heading", hash: "settings-glossary", show: admin },
+  { id: "settings-passphrase", section: "Settings", label: "passphrase.heading", hash: "settings-passphrase", group: "nav.settings.security", show: admin },
   { id: "settings-backup", section: "Settings", label: "backup.encryptedBackupAndRestore", hash: "settings-backup", show: has("backup") },
-  { id: "settings-storage", section: "Settings", label: "shell.storage.heading", hash: "settings-storage" },
-  { id: "settings-offline", section: "Settings", label: "offline.heading", hash: "settings-offline" },
-  { id: "settings-team", section: "Settings", label: "roles.teamAndRoles", hash: "settings-team", group: "nav.group.team" },
+  { id: "settings-storage", section: "Settings", label: "shell.storage.heading", hash: "settings-storage", show: admin },
+  { id: "settings-offline", section: "Settings", label: "offline.heading", hash: "settings-offline", show: admin },
+  { id: "settings-team", section: "Settings", label: "roles.teamAndRoles", hash: "settings-team", group: "nav.group.team", show: admin },
+  // Simple sharing (15 Dec 2026): this device's sharing set-up, status and keys, which were Inbox › Sharing. Approvals
+  // moved to Quotes › Approval inbox. Shown to anyone who can share while sharing is on.
+  { id: "settings-sharing", section: "Settings", label: "nav.settings.sharing", hash: "settings-sharing", testId: "settings-tab-sharing", group: "nav.group.team", show: c => !!c.sharing && notStarter(c) && c.caps.includes("collaborate") },
   // Team sharing S1: the encrypted hand-off file (Professional and Scale; the worker checks the tier and role)
-  { id: "settings-handoff", section: "Settings", label: "share.heading", hash: "settings-handoff", show: notStarter },
+  { id: "settings-handoff", section: "Settings", label: "share.heading", hash: "settings-handoff", show: all(admin, notStarter) },
   { id: "settings-grid", section: "Settings", label: "share.grid.heading", hash: "settings-grid", show: c => notStarter(c) && c.caps.includes("roles") && c.caps.includes("collaborate") },
 ];
 
@@ -130,9 +134,12 @@ export function planOfPage(hash: string, caps: readonly Cap[]): "professional" |
 }
 
 export type NavPage = SubTab & { hash: string };
-/** The sidebar's sub-pages for one section, in order. A section with a single page shows no sub-list. */
+/** The sidebar's sub-pages for one section, in order. A section with a single page shows no sub-list. A group label is
+ *  kept only on the first shown page that carries it, so a group can name more than one possible first page. */
 export function sectionPages(section: Section, ctx: SubTabContext): NavPage[] {
-  return SUBTABS.filter((s): s is NavPage => s.section === section && !!s.hash && s.nav !== false && shownIn(s, ctx));
+  let group: MessageKey | undefined;
+  return SUBTABS.filter((s): s is NavPage => s.section === section && !!s.hash && s.nav !== false && shownIn(s, ctx))
+    .map(s => { if (!s.group) return s; if (s.group === group) { const { group: _drop, ...rest } = s; void _drop; return rest as NavPage; } group = s.group; return s; });
 }
 
 const SECTIONS = Object.keys(SECTION_HASH) as Section[];
@@ -148,7 +155,7 @@ export function primarySection(caps: readonly Cap[]): Section | null {
 }
 
 /** Pages that moved (UI audit S08, 4 Dec 2026; Settings, 11 Dec 2026): an old link or bookmark opens the new place. */
-export const MOVED: Readonly<Record<string, string>> = { "vendors-sim": "pricing-simulator", "settings-security": "settings-backup", "inbox-for-you": "inbox-sharing", "inbox-team": "inbox-sharing" };
+export const MOVED: Readonly<Record<string, string>> = { "vendors-sim": "pricing-simulator", "settings-security": "settings-backup", "inbox": "settings-sharing", "inbox-sharing": "settings-sharing", "inbox-for-you": "settings-sharing", "inbox-team": "settings-sharing" };
 /** The section a hash belongs to ("quotes-open-12" is Quotes, "data-hub" is Data Hub), or null for an unknown hash. */
 export function sectionOfHash(raw: string): Section | null {
   const value = raw.replace(/^#/, "");

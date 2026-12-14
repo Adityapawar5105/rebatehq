@@ -17,21 +17,21 @@ test("the logo in the vault shell stays in the app (a full-page link to /home re
 test("a pending role draft is announced with a link to the publish step, here and on the sharing grid", () => {
   const people = read("components/local/PeopleView.tsx");
   assert.match(people, /sharing\.draft\s*\n?\s*\? <Notice tone="warn" data-testid="people-draft-pending"/);
-  assert.match(people, /href="#inbox-sharing"/);
+  assert.match(people, /href="#settings-sharing"/);
   const grid = read("components/local/ShareGrid.tsx");
-  assert.match(grid, /data-testid="share-grid-draft" actions=\{<ButtonLink href="#inbox-sharing"/);
+  assert.match(grid, /data-testid="share-grid-draft" actions=\{<ButtonLink href="#settings-sharing"/);
   for (const [name, catalog] of Object.entries({ en, es, fr }) as [string, Record<string, unknown>][]) {
     assert.equal(typeof catalog["people.draftPending"], "string", `${name} has people.draftPending`);
     assert.equal(typeof catalog["people.publishKeys"], "string", `${name} has people.publishKeys`);
   }
 });
 
-test("no message sends people to the Shared inbox under Home, which moved to Inbox › Sharing", () => {
+test("no message sends people to the Shared inbox or to Inbox › Sharing, which became Settings › Sharing (15 Dec 2026)", () => {
   for (const [name, catalog] of Object.entries({ en, es, fr }) as [string, Record<string, unknown>][]) {
     for (const [key, value] of Object.entries(catalog)) {
       if (typeof value !== "string") continue;
-      assert.doesNotMatch(value, /Home › Shared inbox|Inicio › Bandeja compartida|Accueil › Boîte partagée/, `${name}.${key}`);
+      assert.doesNotMatch(value, /Shared inbox|shared inbox|Bandeja compartida|bandeja compartida|Boîte partagée|boîte partagée|Inbox › |Bandeja › |Bandeja de entrada › |Boîte de réception › |Boîte › /, `${name}.${key}`);
     }
   }
-  assert.match(String(en["people.draftNote"]), /Inbox › Sharing › Open shared inbox › Device keys/);
+  assert.match(String(en["people.draftNote"]), /Settings › Sharing/);
 });

@@ -221,6 +221,8 @@ export class RelaySession{
  async share(input:ShareInput){const subject=ShareInputSchema.parse(input);return this.send(crypto.randomUUID(),subject.objectKind,{kind:'share',subject});}
  async request(id:string,approvers:string[]){await this.sync();const o=this.object(id);return this.send(id,o.kind,{kind:'request',subjectHash:o.hash,approvers},approvers);}
  async decide(id:string,decision:'approve'|'reject'){await this.sync();const o=this.object(id),r=o.approval;if(!r)throw new RelayError('CONTENT',msg("relay.err.thisReferenceHasNo"));return this.send(id,o.kind,{kind:'decision',requestId:r.id,requestHash:r.hash,level:String(r.decisions.length+1) as '1'|'2',decision},[r.requester,...r.approvers].filter(u=>u!==this.scope.userId));}
+ // Simple sharing (15 Dec 2026): the app no longer offers comments. The relay protocol keeps them, so older logs that
+ // hold comments still fold, and the relay tests use them as small signed events.
  async comment(id:string,text:string,mentions:string[]){await this.sync();const o=this.object(id);return this.send(id,o.kind,{kind:'comment',text},mentions,mentions);}
  // Team chat, record threads, tasks and profile photos (S5a/S5b, inbox item 43) were retired on 14 Dec 2026 (blueprint
  // section 22). Their events stay in older logs as `thread` content, which still decrypts and the fold skips.

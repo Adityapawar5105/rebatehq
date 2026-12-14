@@ -109,7 +109,7 @@ export async function dispatch(service: VaultService, request: Request, hooks: H
     case "priceLandedCheck": return service.priceLandedCheck(request.data.receipt,request.data.file,hooks.signal());
     case "serviceOrders": return service.serviceOrders(request.data.offset,request.data.grid);
     case "serviceFlag": return service.serviceFlag(request.data.key,request.data.free);
-    case "relayView":case "relayRegister":case "relayJoin":case "relayRotate":case "relaySync":case "relayShare":case "relayRequest":case "relayDecide":case "relayComment":case "relayRetry":case "relayDiscard":return service.relay(request,hooks.signal());
+    case "relayView":case "relayRegister":case "relayJoin":case "relayRotate":case "relaySync":case "relayShare":case "relayRequest":case "relayDecide":case "relayRetry":case "relayDiscard":return service.relay(request,hooks.signal());
     case "home": return service.home();
     case "checklist": return service.checklist();
     case "checklistMark": return service.checklistMark(request.data.step);
@@ -227,7 +227,9 @@ export async function dispatch(service: VaultService, request: Request, hooks: H
     case "negotiationSheet": return service.negotiationSheet(request.data.vendor, request.data.locale);
     case "rebateAgreement": return service.rebateAgreement(request.data.id, request.data.locale);
     case "quoteList": return service.quoteList(!!request.data.pendingOnly);
-    case "quoteShare": return service.quoteShare(request.data.id, request.data.preset, hooks.signal());
+    case "quoteShare": return service.quoteShare(request.data.id, request.data.preset, request.data.approvers, hooks.signal());
+    case "quoteRelayInbox": return service.quoteRelayInbox(hooks.signal());
+    case "quoteRelayDecide": return service.quoteRelayDecide(request.data.id, request.data.decision, hooks.signal());
     case "quoteRelaySync": return service.quoteRelaySync(request.data.id, hooks.signal());
     case "roi": return service.roi();
     case "reconcile": return service.reconcile();

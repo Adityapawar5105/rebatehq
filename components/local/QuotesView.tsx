@@ -7,7 +7,8 @@ import type { Cap } from "@/lib/roles/access";
 import type { Guard, LineInput, PricePoint, PriceSource, QuoteStatus, QuoteSummary, QuoteView } from "@/lib/quotes/quotes";
 import type { CreditSignal } from "@/lib/quotes/credit";
 import type { Basis, Reason } from "@/lib/quotes/guidance";
-import type { Results } from "@/lib/vault/protocol";
+import type { QuoteRelayInbox, Results } from "@/lib/vault/protocol";
+import { levelsFor } from "@/lib/relay/protocol";
 import { fmt, getLocale, msg, say, t, type MessageKey } from "@/lib/i18n";
 import styles from "./vault.module.css";
 import { DataGrid } from "@/components/ui/DataGrid";
@@ -130,6 +131,12 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
   const [customer, setCustomer] = useState(""), [quote, setQuote] = useState<QuoteView | null>(null), [lines, setLines] = useState<{ productId: string; quantity: string; price: string }[]>([]);
   const [add, setAdd] = useState({ productId: "", quantity: "1" }), [reason, setReason] = useState(""), [decisionNote, setDecisionNote] = useState("");
   const [list, setList] = useState<QuoteSummary[]>([]), [confirmNew, setConfirmNew] = useState(false);
+  // Simple sharing (15 Dec 2026): a pending quote is sent for approval from here, to the people picked below, and shared
+  // quotes sent to this person are decided in the Approval inbox. Both read the sharing roster through quoteRelayInbox.
+  const [relay, setRelay] = useState<QuoteRelayInbox | null>(null), [picked, setPicked] = useState<string[]>(["", ""]);
+  const loadRelay = async () => { try { setRelay(await client.call("quoteRelayInbox", {})); } catch (e) { setRelay(null); setNote(e instanceof Error ? e.message : msg("common.operationFailed")); } };
+  const sendable = !!quote && canShare && quote.status === "pending" && quote.mine && !quote.relayObject;
+  useEffect(() => { if (sendable || (tab === "inbox" && canShare)) void loadRelay(); else setRelay(null); setPicked(["", ""]); }, [sendable, quote?.id, tab]); // eslint-disable-line react-hooks/exhaustive-deps
   // 11.2: the validity date being typed; it follows the open quote.
   const [validity, setValidity] = useState("");
   useEffect(() => { setValidity(quote?.validUntil ?? ""); }, [quote?.id, quote?.validUntil]);
@@ -296,8 +303,9 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
       </div>}
       {next.includes("withdraw") && !canShare && <p className={styles.muted} role="note" data-testid="quote-sharing-off">{t("quotes.sharingOff")}</p>}
       {next.includes("withdraw") && canShare && <div className={styles.row}>
-        {!quote.relayObject && <Button disabled={busy} onClick={() => void operation(async () => { show(await client.call("quoteShare", { id: quote.id, preset: "standard" })); setNote(msg("quotes.shared")); })}>{t("quotes.share")}</Button>}
-        {quote.relayObject && <Button disabled={busy} onClick={() => void operation(async () => { show(await client.call("quoteRelaySync", { id: quote.id })); })}>{t("quotes.checkDecision")}</Button>}
+        {!quote.relayObject && <SendForApproval relay={relay} levels={levelsFor(String(quote.totalCents), "standard")} picked={picked} setPicked={setPicked} busy={busy}
+          onSend={approvers => void operation(async () => { show(await client.call("quoteShare", { id: quote.id, preset: "standard", approvers })); setNote(msg("quotes.shared")); })}/>}
+        {quote.relayObject && <Button disabled={busy} data-testid="quote-check-decision" onClick={() => void operation(async () => { show(await client.call("quoteRelaySync", { id: quote.id })); })}>{t("quotes.checkDecision")}</Button>}
       </div>}
       {next.includes("decide") && <div>
         <Field label={t("quotes.decisionNote")}><textarea className={styles.textarea} value={decisionNote} maxLength={500} onChange={e => setDecisionNote(e.target.value)}/></Field>
@@ -309,6 +317,8 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
     </Card>}
     {tab === "winloss" && <WinLossReport client={client} busy={busy} operation={operation}/>}
 
+    {tab === "inbox" && canShare && <SharedApprovals relay={relay} busy={busy} refresh={() => void operation(loadRelay)}
+      decide={(id, decision) => void operation(async () => { setRelay(await client.call("quoteRelayDecide", { id, decision })); setNote(msg(decision === "approve" ? "quotes.relay.approved" : "quotes.relay.rejected")); })}/>}
     {(tab === "inbox" || tab === "history") && <Card title={t(tab === "inbox" ? "quotes.inbox.heading" : "quotes.history.heading")} headingId="quote-list-heading">
       {!list.length ? <p>{t(tab === "inbox" ? "quotes.inbox.empty" : "quotes.history.empty")}</p> : <DataGrid label={t(tab === "inbox" ? "quotes.inbox.heading" : "quotes.history.heading")} testId="quote-list" rows={list} rowKey={q => q.id} columns={[
         { id: "number", name: t("quotes.number"), value: q => q.number, cell: q => <Button size="sm" variant="ghost" disabled={busy} onClick={() => open(q.id)}><span translate="no">{q.number}</span></Button> },
@@ -321,4 +331,38 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
     </Card>}
     </div>
   </>;
+}
+
+/** The approvers a pending quote needs: one Pricing Owner, and a second-level manager when the amount needs two levels. */
+function SendForApproval({ relay, levels, picked, setPicked, busy, onSend }: { relay: QuoteRelayInbox | null; levels: 1 | 2; picked: string[]; setPicked: (v: string[]) => void; busy: boolean; onSend: (approvers: string[]) => void }) {
+  if (!relay) return null;
+  if (!relay.joined) return <p className={styles.muted} role="note" data-testid="quote-sharing-setup">{t("quotes.notJoined")}</p>;
+  if (relay.approvers.length < levels) return <p className={styles.muted} role="note" data-testid="quote-no-approvers">{t("quotes.noApprovers")}</p>;
+  const chosen = picked.slice(0, levels), ready = chosen.every(Boolean) && new Set(chosen).size === levels;
+  const select = (i: number, label: MessageKey) => <Field label={t(label)}><select value={picked[i]} data-testid={"quote-approver-" + (i + 1)} onChange={e => { const v = [...picked]; v[i] = e.target.value; setPicked(v); }}>
+    <option value="">{t("quotes.approverChoose")}</option>
+    {relay.approvers.filter(a => i === 0 || a.userId !== picked[0]).map(a => <option key={a.userId} value={a.userId}>{a.label}</option>)}
+  </select></Field>;
+  return <form className={styles.row} data-testid="quote-send-approval" onSubmit={e => { e.preventDefault(); if (ready) onSend(chosen); }}>
+    {select(0, "quotes.approverFirst")}{levels === 2 && select(1, "quotes.approverSecond")}
+    <Button type="submit" variant="primary" disabled={busy || !ready}>{t("quotes.share")}</Button>
+  </form>;
+}
+
+/** Quotes › Approval inbox: shared quotes other members sent to this person, decided here. */
+function SharedApprovals({ relay, busy, refresh, decide }: { relay: QuoteRelayInbox | null; busy: boolean; refresh: () => void; decide: (id: string, decision: "approve" | "reject") => void }) {
+  const items = relay?.items ?? [];
+  return <Card title={t("quotes.relay.heading")} headingId="quote-relay-heading" data-testid="quote-relay-inbox" actions={<Button size="sm" disabled={busy} onClick={refresh}>{t("quotes.relay.refresh")}</Button>}>
+    {relay && !relay.joined ? <p className={styles.muted}>{t("quotes.notJoined")}</p>
+    : !items.length ? <p>{t("quotes.relay.empty")}</p>
+    : <DataGrid label={t("quotes.relay.heading")} testId="quote-relay-list" rows={items} rowKey={i => i.id} columns={[
+      { id: "number", name: t("quotes.number"), value: i => i.reference, cell: i => <span translate="no">{i.reference}</span> },
+      { id: "from", name: t("quotes.relay.from"), value: i => i.authorLabel, cell: i => <span translate="no">{i.authorLabel}</span> },
+      { id: "total", name: t("quotes.total"), type: "money", value: i => i.amountMinor },
+      { id: "level", name: t("quotes.relay.level"), value: i => t("quotes.relay.levelOf", { level: String(i.level), count: String(i.levels) }) },
+      { id: "decide", name: t("quotes.relay.decide"), cell: i => <span className={styles.row}>
+        <Button size="sm" variant="primary" disabled={busy} onClick={() => decide(i.id, "approve")}>{t("quotes.approve")}</Button>
+        <Button size="sm" disabled={busy} onClick={() => decide(i.id, "reject")}>{t("quotes.reject")}</Button></span> },
+    ]}/>}
+  </Card>;
 }

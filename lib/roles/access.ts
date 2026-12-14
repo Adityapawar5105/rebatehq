@@ -102,7 +102,7 @@ export const ACTIONS: Record<Action, { cap: Cap | null; mode: Mode }> = {
   serviceOrders:r("cost"),
   serviceFlag:w("pricing"),
   marginBridge:r("cost"),priceOpsState:r("pricing"),priceExceptions:r("cost"),priceExpiry:r("cost"),pricePlan:w("pricing"),priceRollback:w("pricing"),priceLetter:w("pricing"),quoteOutcome:w("quote"),winLoss:r("quote"),auditPack:w("audit"),templateVendors:r("cost"),negotiationSheet:w("cost"),rebateAgreement:w("rebateManage"),
-  relayView:w("collaborate"),relayRegister:w("collaborate"),relayJoin:w("collaborate"),relayRotate:w("collaborate"),relaySync:w("collaborate"),relayShare:w("collaborate"),relayRequest:w("collaborate"),relayDecide:w("collaborate"),relayComment:w("collaborate"),relayRetry:w("collaborate"),relayDiscard:w("collaborate"),
+  relayView:w("collaborate"),relayRegister:w("collaborate"),relayJoin:w("collaborate"),relayRotate:w("collaborate"),relaySync:w("collaborate"),relayShare:w("collaborate"),relayRequest:w("collaborate"),relayDecide:w("collaborate"),relayRetry:w("collaborate"),relayDiscard:w("collaborate"),
   capacityUpgrade:w("roles"), licenceSet:r(null), init:r(null), demoStart:r(null), create:w(null), unlock:r(null), vaultReset:always(null), passphraseChange:w(null), lock:r(null), touch:r(null), cancel:r(null), save:r(null), storage:r(null),
   status:r(null), search:r("view"), home:r("view"), checklist:r("view"), checklistMark:w("roles"), roleList:r("view"),
   // Previewing a role can only remove capabilities (see accessFor), so anyone may use it, which also lets an Owner leave a preview.
@@ -118,7 +118,7 @@ export const ACTIONS: Record<Action, { cap: Cap | null; mode: Mode }> = {
   marginWaterfall:r("cost"), marginDrill:r("cost"), marginWhale:r("cost"), marginMath:r("cost"), leaks:r("cost"), leakRows:r("cost"), leakReport:w("cost"), roi:r("cost"),
   reconcile:r("reconcile"), reconAccept:w("reconcile"), reconRebuild:w("reconcile"),
   // 7B. Cost and margin inside a quote view also need "cost" (checked in the service, not here).
-  priceCheck:r("quote"), quoteCreate:w("quote"), quoteLines:w("quote"), quoteSubmit:w("quote"), quoteWithdraw:w("quote"), quoteCopy:w("quote"), quoteRevise:w("quote"), quoteValidity:w("quote"), quotePdf:r("quote"), brandingGet:r("quote"), brandingSet:w("roles"), priceList:w("quote"), priceMailing:w("pricing"), quoteGet:r("quote"), quoteList:r("quote"), quoteShare:w("quote"), quoteRelaySync:w("quote"), quoteDecide:w("quoteApprove"),
+  priceCheck:r("quote"), quoteCreate:w("quote"), quoteLines:w("quote"), quoteSubmit:w("quote"), quoteWithdraw:w("quote"), quoteCopy:w("quote"), quoteRevise:w("quote"), quoteValidity:w("quote"), quotePdf:r("quote"), brandingGet:r("quote"), brandingSet:w("roles"), priceList:w("quote"), priceMailing:w("pricing"), quoteGet:r("quote"), quoteList:r("quote"), quoteShare:w("quote"), quoteRelaySync:w("quote"), quoteRelayInbox:w("quote"), quoteRelayDecide:w("quoteApprove"), quoteDecide:w("quoteApprove"),
 };
 /** The capability each command needs, read from ACTIONS. */
 export const ACTION_CAP = Object.fromEntries(Object.entries(ACTIONS).map(([action, v]) => [action, v.cap])) as Record<Action, Cap | null>;
@@ -126,8 +126,9 @@ export const ACTION_CAP = Object.fromEntries(Object.entries(ACTIONS).map(([actio
 /** Commands that need a capability but may run while the vault is locked: they read local settings only (review flaw 15). */
 export const LOCKED_ACTIONS: ReadonlySet<Action> = new Set<Action>(["backupStatus"]);
 export const READ_ONLY_ACTIONS: ReadonlySet<Action> = new Set((Object.keys(ACTIONS) as Action[]).filter(action => ACTIONS[action].mode === "read"));
-/** Sections of the app a role can open (the worker still checks every command). */
+/** Sections of the app a role can open (the worker still checks every command). Since simple sharing (15 Dec 2026) the
+ *  collaborate capability opens Settings for its Sharing page, and the page shows Settings only while sharing is on. */
 export function sectionsFor(caps: Cap[]): string[] {
   const has = (c: Cap) => caps.includes(c);
-  return ["Home", ...(has("collaborate") ? ["Inbox"] : []), ...(has("data") ? ["Data Hub"] : []), ...(has("cost") ? ["Margin"] : []), ...(has("guards") ? ["Pricing"] : []), ...(has("quote") ? ["Quotes"] : []), ...(has("rebates") ? ["Rebates & Contracts"] : []), ...(has("cost") ? ["Vendors"] : []), ...(has("cost") || has("reconcile") || has("audit") || has("quote") ? ["Reports"] : []), ...(has("roles") || has("backup") || has("audit") ? ["Settings"] : [])];
+  return ["Home", ...(has("data") ? ["Data Hub"] : []), ...(has("cost") ? ["Margin"] : []), ...(has("guards") ? ["Pricing"] : []), ...(has("quote") ? ["Quotes"] : []), ...(has("rebates") ? ["Rebates & Contracts"] : []), ...(has("cost") ? ["Vendors"] : []), ...(has("cost") || has("reconcile") || has("audit") || has("quote") ? ["Reports"] : []), ...(has("roles") || has("backup") || has("audit") || has("collaborate") ? ["Settings"] : [])];
 }

@@ -291,6 +291,8 @@ Together they change the following.
 
 > **Retired on 14 Dec 2026** (blueprint section 22, item 45, at the owner's request). Threads, tasks, the inbox, the activity feed and the team conversation were removed; the approvals and shared references of the 7A relay stay. This section is kept as the record of what was built.
 
+> **Simple sharing, 15 Dec 2026** (blueprint section 22, item 46; `docs/SIMPLE_SHARING_PLAN.md`). The shared inbox is gone: quote approvals between devices are sent and decided in Quotes, and this device's sharing set-up is Settings › Sharing. Shared references other than quotes, and comments on them, are no longer offered; their events in older logs still fold.
+
 - **Comment threads on any object**: a price line, SKU, customer, quote, leak finding or claim. They can be resolved and reopened, and are encrypted under the key of the pack that object belongs to, so a rep never sees threads on cost objects.
 - **@mentions and an inbox** with badges. The relay already has both; they become live.
 - **Tasks**: an assignee, a due date and a status, attached to any object.

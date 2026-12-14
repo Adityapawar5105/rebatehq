@@ -60,21 +60,21 @@ import { tierName } from "./labels";
 import styles from "./vault.module.css";
 import sh from "./shell.module.css";
 // Section ids are stable identifiers (hash links, role access lists); labels are message keys.
-export const sections = ["Home", "Inbox", "Data Hub", "Margin", "Pricing", "Quotes", "Rebates & Contracts", "Vendors", "Reports", "Settings"] as const;
+export const sections = ["Home", "Data Hub", "Margin", "Pricing", "Quotes", "Rebates & Contracts", "Vendors", "Reports", "Settings"] as const;
 export type Section = typeof sections[number];
-export const SECTION_LABEL: Record<Section, MessageKey> = { Home: "shell.section.home", Inbox: "inbox.section", "Data Hub": "shell.section.dataHub", Margin: "shell.section.margin", Pricing: "shell.section.pricing", Quotes: "shell.section.quotes", "Rebates & Contracts": "rebate.section", Vendors: "vendor.section", Reports: "shell.section.reports", Settings: "shell.section.settings" };
-const SECTION_DESC: Record<Section, MessageKey> = { Home: "shell.desc.home", Inbox: "inbox.desc", "Data Hub": "shell.desc.dataHub", Margin: "shell.desc.margin", Pricing: "shell.desc.pricing", Quotes: "shell.desc.quotes", "Rebates & Contracts": "rebate.description", Vendors: "vendor.description", Reports: "shell.desc.reports", Settings: "shell.desc.settings" };
+export const SECTION_LABEL: Record<Section, MessageKey> = { Home: "shell.section.home", "Data Hub": "shell.section.dataHub", Margin: "shell.section.margin", Pricing: "shell.section.pricing", Quotes: "shell.section.quotes", "Rebates & Contracts": "rebate.section", Vendors: "vendor.section", Reports: "shell.section.reports", Settings: "shell.section.settings" };
+const SECTION_DESC: Record<Section, MessageKey> = { Home: "shell.desc.home", "Data Hub": "shell.desc.dataHub", Margin: "shell.desc.margin", Pricing: "shell.desc.pricing", Quotes: "shell.desc.quotes", "Rebates & Contracts": "rebate.description", Vendors: "vendor.description", Reports: "shell.desc.reports", Settings: "shell.desc.settings" };
 /** Pages whose own description says more than the section's (UI audit S01, S06 and S08, 4 Dec 2026). */
 const PAGE_DESC: Record<string, MessageKey> = {
   "settings-general": "pagedesc.settingsGeneral", "settings-currency": "pagedesc.settingsGeneral", "settings-branding": "pagedesc.settingsGeneral", "settings-glossary": "glossary.intro",
   "settings-passphrase": "pagedesc.settingsSecurity", "settings-backup": "pagedesc.settingsSecurity", "settings-storage": "pagedesc.settingsSecurity", "settings-offline": "pagedesc.settingsSecurity",
   "settings-team": "pagedesc.settingsTeam", "settings-handoff": "pagedesc.settingsTeam", "settings-grid": "pagedesc.settingsTeam",
   "reports-review": "pagedesc.reportsReview", "reports-leak": "pagedesc.reportsLeak", "reports-roi": "pagedesc.reportsRoi", "reports-scorecard": "pagedesc.reportsScorecard",
-  "inbox-sharing": "pagedesc.inboxSharing",
+  "settings-sharing": "pagedesc.settingsSharing",
   "margin-health": "monitor.homeHealthHelp", "margin-bridge": "ops.bridgeIntro", "vendors-dead": "dead.intro",
   "reports-audit": "pagedesc.reportsAudit", "reports-benchmarks": "pagedesc.reportsBench", "pricing-simulator": "pagedesc.pricingSimulator",
 };
-const SECTION_ICON: Record<Section, IconName> = { Home: "home", Inbox: "message", "Data Hub": "database", Margin: "chart", Pricing: "tag", Quotes: "quote", "Rebates & Contracts": "coins", Vendors: "inbox", Reports: "report", Settings: "settings" };
+const SECTION_ICON: Record<Section, IconName> = { Home: "home", "Data Hub": "database", Margin: "chart", Pricing: "tag", Quotes: "quote", "Rebates & Contracts": "coins", Vendors: "inbox", Reports: "report", Settings: "settings" };
 export const sectionHash = (s: Section) => s === "Rebates & Contracts" ? "rebates" : s.toLowerCase().replace(" ", "-");
 const NAV_KEY = "rebatehq.nav";
 export function VaultApp({ scope, email, workspace, lab = false, demo = false, relayEnabled = false, account = [], team = null, workspaceRole = null }: { scope: Scope; email: string; workspace: string; lab?: boolean; /** The open Playground (blueprint item 44): sample data in memory, no sign-in, nothing saved. */ demo?: boolean; relayEnabled?: boolean; account?: AccountLink[]; /** Members and invitations for Team and roles (null in the lab). */ team?: TeamDirectory | null; /** The server membership role, to recognise an invited colleague (review R2). */ workspaceRole?: string | null }) {
@@ -155,15 +155,16 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
   const unlocked = !!status && status.phase !== "none" && status.phase !== "locked", access = status?.access, caps = access?.caps ?? [];
   // Playground Phase 2: the owner checked their own file in this tab, so the sample's tour and examples no longer apply.
   const ownFile = demo && status?.sample === "none";
-  // Inbox › Sharing (device keys, the approval inbox, shared references) is there when sharing is on (or the lab), for the
-  // collaborate capability, on Professional or Scale; elsewhere #inbox falls back to Home. Team chat and record threads
-  // were retired on 14 Dec 2026, so the open Playground (which never reaches the relay) has no Inbox either.
+  // Settings › Sharing (this device's set-up, status and keys) is there when sharing is on (or the lab), for the collaborate
+  // capability, on Professional or Scale. Simple sharing (15 Dec 2026) removed the Inbox section: approvals are in Quotes ›
+  // Approval inbox. Someone who opens Settings only for Sharing (a Sales Rep) does not see Settings while sharing is off.
   const sharing = (relayEnabled || lab) && caps.includes("collaborate") && status?.licence?.tier !== "starter" && !!status?.licence?.tier && !demo;
-  const visible = (access?.sections ?? [...sections]).filter(s => s !== "Inbox" || sharing), shown: Section = visible.includes(section) ? section : "Home";
+  const settingsAdmin = caps.includes("roles") || caps.includes("backup") || caps.includes("audit");
+  const visible = (access?.sections ?? [...sections]).filter(s => s !== "Settings" || settingsAdmin || sharing), shown: Section = visible.includes(section) ? section : "Home";
   const primary = unlocked ? primarySection(caps) : null;
   const navItems = sections.filter(item => !unlocked || visible.includes(item)).sort((a, b) => (a === "Home" ? -2 : a === primary ? -1 : 0) - (b === "Home" ? -2 : b === primary ? -1 : 0));
   // Sub-pages per section (23 Nov 2026): the same role and tier rules as each view; Settings also lists the account pages.
-  const navCtx = { caps, tier: status?.licence?.tier, demo };
+  const navCtx = { caps, tier: status?.licence?.tier, demo, sharing };
   const pagesOf = (s: Section) => [
     ...sectionPages(s, navCtx).map(p => ({ href: "#" + p.hash, hash: p.hash, label: t(p.label), testId: p.testId, note: undefined as string | undefined, group: p.group ? t(p.group) : undefined })),
     ...(s === "Settings" && !lab ? account.map((a, i) => ({ href: a.href, hash: "", label: t(a.label), testId: undefined, note: t("shell.accountLeaves"), group: i === 0 ? t("nav.group.account") : undefined })) : []),
@@ -192,7 +193,7 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
   const lock = () => void operation(async () => { setStatus(await client.current!.call("lock", {})); setPassphrase(""); setMessage(msg("shell.locked")); });
   // Settings links only for roles that can open Settings; every role gets the theme and language pickers in the menu.
   const accountMenuLinks: AccountMenuLink[] = [
-    ...(!unlocked || visible.includes("Settings") ? [{ href: "#settings-general", label: t("shell.section.settings"), icon: "settings" as const }, ...(demo ? [] : [{ href: "#settings-team", label: t("roles.teamAndRoles"), icon: "users" as const }])] : []),
+    ...(!unlocked || visible.includes("Settings") ? [{ href: "#settings-general", label: t("shell.section.settings"), icon: "settings" as const }, ...(demo || !settingsAdmin ? [] : [{ href: "#settings-team", label: t("roles.teamAndRoles"), icon: "users" as const }])] : []),
     ...(!lab && !demo ? account.map(a => ({ href: a.href, label: t(a.label), icon: (a.href.endsWith("licence") ? "key" : a.href.endsWith("audit") ? "shield" : a.href.endsWith("users") ? "users" : "settings") as IconName, note: t("shell.accountLeaves") })) : []),
   ];
   // Pre-pilot plan 4: a read-only line names its cause (data-problem, and the reason text) and offers "Check again".
@@ -244,7 +245,7 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
         </div>
       </header>}
       {lab && <p className={sh.labNotice} role="note"><Icon name="flask" size={15}/><span>{t("shell.labNotice")}</span></p>}
-      {unlocked && <CommandPalette demo={demo} client={client.current} caps={caps} tier={status?.licence?.tier} sections={navItems} storageKey={`rebatehq.palette.recent:${scope.tenantId}:${scope.userId}`} go={item => { setSection(item); location.hash = sectionHash(item); }} commands={{
+      {unlocked && <CommandPalette demo={demo} sharing={sharing} client={client.current} caps={caps} tier={status?.licence?.tier} sections={navItems} storageKey={`rebatehq.palette.recent:${scope.tenantId}:${scope.userId}`} go={item => { setSection(item); location.hash = sectionHash(item); }} commands={{
         lock: unlocked && !demo ? lock : undefined,
         save: unlocked && !demo && status?.dirty ? () => void operation(async () => { setStatus(await client.current!.call("save", {})); setMessage(msg("shell.saved")); }) : undefined,
       }}/>}
@@ -313,8 +314,8 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
           {shown === "Home" && client.current && <HomeView sample={status.sample} supplierExample={visible.includes("Rebates & Contracts") && sectionPages("Rebates & Contracts", navCtx).some(p => p.hash === "rebates-claims")} client={client.current} userId={scope.userId} version={`${status.lines}|${status.generation}|${access?.role}`} busy={busy} operation={operation} refresh={async () => setStatus(await client.current!.call("status", {}))} onHome={onHome}
             afterWork={!demo && caps.includes('collaborate') && status.licence?.tier !== 'starter' ? <RelayOnboarding client={client.current} userId={scope.userId} tenantId={scope.tenantId} relayEnabled={relayEnabled}/> : null}/>}
           {shown === "Home" && client.current && caps.includes("cost") && status.licence?.tier !== "starter" && <AgentsInbox client={client.current} version={`${status.lines}|${status.generation}`} canPrice={caps.includes("pricing")} busy={busy} operation={operation}/>}
-          {/* Inbox › Sharing: device keys, the approval inbox and shared references (team chat was retired on 14 Dec 2026). */}
-          {shown === "Inbox" && client.current && page === "inbox-sharing" && <RelayPanel client={client.current} userId={scope.userId} tenantId={scope.tenantId} relayEnabled={relayEnabled} onChange={async()=>setStatus(await client.current!.call('status',{}))}/>}
+          {/* Settings › Sharing: this device's set-up, status and keys (simple sharing, 15 Dec 2026). */}
+          {shown === "Settings" && client.current && page === "settings-sharing" && sharing && <RelayPanel client={client.current} userId={scope.userId} tenantId={scope.tenantId} relayEnabled={relayEnabled} onChange={async()=>setStatus(await client.current!.call('status',{}))}/>}
           {/* D1 (23 Nov 2026): Data Hub's sections are split over four sub-pages picked in the sidebar. */}
           {client.current && SHARED_SECTIONS[shown] && <SharedBanner client={client.current} packs={SHARED_SECTIONS[shown]!} version={`${status.lines}|${status.generation}`}/>}
           {shown === "Data Hub" && client.current && demo && page === "data-hub-import" && <OwnFile client={client.current} busy={busy} own={ownFile} operation={operation} onStatus={setStatus}/>}
@@ -335,7 +336,7 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
           {shown === "Margin" && client.current && <MarginView client={client.current} status={status} busy={busy} operation={operation} setMessage={setMessage} onStatus={setStatus}/>}
           {shown === "Pricing" && client.current && page === "pricing-simulator" && (status.licence?.tier === "scale" ? <Simulator client={client.current} version={`${status.lines}|${status.generation}`} operation={operation}/> : <Card title={t("sim.heading")}><Notice data-testid="sim-scale-required">{t("sim.needScale")}</Notice></Card>)}
           {shown === "Pricing" && client.current && page !== "pricing-simulator" && <PricingView tier={status.licence?.tier??'starter'} client={client.current} userId={scope.userId} caps={caps} busy={busy} operation={operation} refresh={async()=>setStatus(await client.current!.call("status",{}))}/>}
-          {shown === "Quotes" && client.current && <QuotesView client={client.current} userId={scope.userId} caps={caps} tier={status.licence?.tier} busy={busy} operation={operation} relayEnabled={relayEnabled} example={demo && !ownFile ? { productId: "P-00001", customerId: "C-0001" } : undefined}/>}
+          {shown === "Quotes" && client.current && <QuotesView client={client.current} userId={scope.userId} caps={caps} tier={status.licence?.tier} busy={busy} operation={operation} relayEnabled={relayEnabled || lab} example={demo && !ownFile ? { productId: "P-00001", customerId: "C-0001" } : undefined}/>}
           {shown === "Vendors" && client.current && <VendorsView client={client.current} tier={status.licence?.tier} version={`${status.lines}|${status.generation}`} canImport={caps.includes("data")} canSimulate={caps.includes("pricing")} canPrice={caps.includes("pricing")} busy={busy} operation={operation}/>}
           {shown === "Rebates & Contracts" && client.current && <RebatesView demo={demo} client={client.current} caps={caps} tier={status.licence?.tier} busy={busy} version={status.generation} operation={operation} refresh={async()=>setStatus(await client.current!.call("status",{}))}/>}
           {shown === "Reports" && client.current && <ReportsView page={page} client={client.current} caps={caps} tier={status.licence?.tier} busy={busy} version={`${status.lines}|${status.generation}`} operation={operation} refresh={async()=>setStatus(await client.current!.call("status",{}))}/>}
