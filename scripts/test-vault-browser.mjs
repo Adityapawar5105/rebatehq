@@ -73,7 +73,11 @@ context.on("request", r => {
   const url = new URL(r.url());
   // 8D: only while the benchmark check has opened the Owner-click phase may /api/bench be called (the check asserts each body).
   // 20 Nov 2026 (audit B-5): the Owner's "devices waiting" badge reads GET /api/licence/devices, control-plane metadata with no query or body.
-  if (dataPlaneActive && !(benchOpen && url.origin === new URL(base).origin && url.pathname === "/api/bench") && (![new URL(base).origin, relayOrigin].includes(url.origin) || !["GET", "HEAD"].includes(r.method()) || (url.pathname.startsWith("/api/") && !(url.pathname==="/api/licence"&&r.method()==="GET"&&[...url.searchParams.keys()].every(k=>k==="device")&&!r.postData()) && !(url.pathname==="/api/licence/devices"&&r.method()==="GET"&&![...url.searchParams.keys()].length&&!r.postData())))) failures.push("Vault flow made an unexpected external or API request");
+  // Simple sharing, part 2b (15 Dec 2026): with sharing on, the worker sets up this device's sharing key by itself: one POST
+  // whose action is "register" (a public device key, no business data) and GETs of the sharing directory. Nothing else on
+  // /api/relay is allowed here; the relay gate covers everything after registration, and every body is still scanned above.
+  const relaySetup = url.origin === new URL(base).origin && url.pathname === "/api/relay" && ((r.method() === "POST" && /^\{"action":"register",/.test(r.postData() || "")) || (r.method() === "GET" && url.searchParams.get("mode") === "directory" && [...url.searchParams.keys()].every(k => k === "device" || k === "mode")));
+  if (dataPlaneActive && !relaySetup && !(benchOpen && url.origin === new URL(base).origin && url.pathname === "/api/bench") && (![new URL(base).origin, relayOrigin].includes(url.origin) || !["GET", "HEAD"].includes(r.method()) || (url.pathname.startsWith("/api/") && !(url.pathname==="/api/licence"&&r.method()==="GET"&&[...url.searchParams.keys()].every(k=>k==="device")&&!r.postData()) && !(url.pathname==="/api/licence/devices"&&r.method()==="GET"&&![...url.searchParams.keys()].length&&!r.postData())))) failures.push("Vault flow made an unexpected external or API request");
   requests.push(new URL(r.url()).pathname);
 });
 context.on("console", m => {

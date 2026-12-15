@@ -212,7 +212,7 @@ const REVIEWED: Record<string, string> = {
   storage: "browser storage quota", licenceSet: "licence claims", rolePreview: "returns status (scanned) and can only remove capabilities", backupRestore: "replaces the vault, returns status",
   quoteShare: "shares the quote number and price total only (no cost) through the ciphertext relay", quoteRelaySync: "returns the quote view (scanned as quoteGet)", quoteRelayInbox: "approvers' names and the quote number and price total another member shared; never cost",
   relayView: "7A relay: only what a member chose to share", relayRegister: "7A relay", relayJoin: "7A relay", relayRotate: "7A relay", relaySync: "7A relay", relayShare: "7A relay: the sharer types the amount",
-  relayRequest: "7A relay", relayDecide: "7A relay", relayRetry: "7A relay", relayDiscard: "7A relay",
+  relayRequest: "7A relay", relayDecide: "7A relay", relayRetry: "7A relay", relayDiscard: "7A relay", relayAuto: "7A relay: this device's own sharing set-up",
 };
 test("decision 16: no Sales Rep payload contains cost or margin", async (context) => {
   // Keep the strict value scan: a random UUID can otherwise contain the short cost sentinel.

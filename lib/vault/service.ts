@@ -216,6 +216,15 @@ export class VaultService {
    */
   private publishDueAt = 0;
   private lastAutoPublish = 0;
+  /**
+   * Simple sharing, part 2b (15 Dec 2026): the page says sharing is on for this person (relayAuto). Only then does the
+   * worker set up this device's sharing key, join by itself and, on a grid Owner's device, publish new keys when the
+   * roster changes, so a workspace with sharing off never reaches the relay. Automatic key renewals are at least five
+   * minutes apart, with back-off after a failure, because each one republishes every pack in full.
+   */
+  private relayOn = false;
+  private autoRotateAt = 0;
+  private autoRotateWait = 300_000;
   static readonly AUTO_PUBLISH_QUIET_MS = 60_000;
   static readonly AUTO_PUBLISH_GAP_MS = 300_000;
   /** Called after a write that changes data a shared pack carries (dispatch, and the folder pickup's own import). */
@@ -235,11 +244,21 @@ export class VaultService {
   async relayBackground(ring = false): Promise<boolean> {
     if (!this.engine || this.demo || !this.licence.claims || !this.licence.writable || this.licence.tier === "starter") { this.stopBell(); return false; }
     const state = await this.relayStateRead();
+    if (this.relayOn && (!state.identity || !state.epochs.length)) {
+      // Not set up or not joined yet: register (every five minutes while the server refuses, as for a device not yet
+      // approved) and join once the Owner's device has published keys for this one (every minute).
+      if (!ring && Date.now() - this.lastBackground < (state.identity ? 55_000 : 300_000)) return false;
+      this.lastBackground = Date.now(); this.quiet = true;
+      try { return !!((await this.relay({ id: "auto", action: "relayAuto", data: {} } as never, new AbortController().signal)) as RelayView).joined; }
+      catch { return false; } finally { this.quiet = false; }
+    }
     if (!state.epochs.length || !state.identity) { this.stopBell(); return false; }
+    // A grid Owner's device looks for new or removed devices every minute, even with the doorbell open: no ring announces them.
+    const owner = this.relayOn && this.signedGrid(state)?.people.some(p => p.userId === this.identity.userId && p.role === "owner");
     // With the doorbell joined, a slow safety poll is enough; without it, every minute.
     // An automatic publish that is due runs on this tick, whatever the poll interval.
     const publishDue = this.publishDueAt > 0 && Date.now() >= this.publishDueAt;
-    if (!ring && !publishDue && Date.now() - this.lastBackground < (this.bell?.door.open() ? 595_000 : 55_000)) return false;
+    if (!ring && !publishDue && Date.now() - this.lastBackground < (this.bell?.door.open() && !owner ? 595_000 : 55_000)) return false;
     this.lastBackground = Date.now();
     const seen = async () => JSON.stringify((await this.requireEngine().conn.query("SELECT pack,version FROM shared_books ORDER BY pack")).toArray().map(r => [String(r.pack), String(r.version)]));
     const before = await seen(), head = state.head?.sequence ?? "0";
@@ -254,6 +273,20 @@ export class VaultService {
         published = await this.publishAll(session, false, true).then(r => r.published.length > 0, () => false);
       }
       else if (this.republishAt && Date.now() >= this.republishAt) await this.publishAll(session, false).catch(() => undefined);
+      if (owner && session.isPublisher() && Date.now() >= this.autoRotateAt) {
+        try {
+          const before = await this.relayStateRead(), draftFresh = !!before.gridDraft && !this.draftStale(before);
+          if (await session.autoRotate(this.autoGridFor())) {
+            this.autoRotateAt = Date.now() + 300_000; this.autoRotateWait = 300_000;
+            // The draft first: until it is moved onto the new grid it counts as stale, and mirrorGrid would then overwrite
+            // the Owner's Team and roles, losing a pending role edit.
+            if (draftFresh) await this.rebaseDraft();
+            await this.mirrorGrid(session, await session.view());
+            await this.publishAll(session, true).catch(() => undefined);
+            published = true;
+          }
+        } catch { this.autoRotateAt = Date.now() + this.autoRotateWait; this.autoRotateWait = Math.min(this.autoRotateWait * 2, 3_600_000); }
+      }
       this.relayListen(session);
       return published || before !== await seen() || ((await this.relayStateRead()).head?.sequence ?? "0") !== head;
     } catch { return false; }
@@ -284,13 +317,15 @@ export class VaultService {
     return {identity,pending,lastSyncedAt,live:this.bell?.door.state()??null};
   }
   async relay(request:Extract<import('./protocol').Request,{action:`relay${string}`}>,signal:AbortSignal){
+    // Set before anything can fail: one failed set-up call (a network blip, a 429) must not turn automation off until reload.
+    if(request.action==='relayAuto')this.relayOn=true;
     const session=await this.relaySession(signal);
     const result=await this.relayAction(session,request);
     await this.mirrorGrid(session,result as RelayView);
     // Team sharing S3: a key rotation by a publisher re-publishes every pack under the new keys (so nobody removed can
     // read what follows, and new holders can read it); a sync or join on a receiving seat applies newer packs.
     if(request.action==='relayRotate'&&session.isPublisher())await this.publishAll(session,true);
-    if((request.action==='relaySync'||request.action==='relayJoin')&&!session.isPublisher())await this.receiveAll(session,result as RelayView);
+    if((request.action==='relaySync'||request.action==='relayJoin'||(request.action==='relayAuto'&&(result as RelayView).joined))&&!session.isPublisher())await this.receiveAll(session,result as RelayView);
     // S4: a device that has just opened, joined, synced or rotated listens at once. Waiting for the first background
     // poll left up to two minutes in which a publish could only arrive by polling (CI runs 238 to 247 of PR #37).
     this.relayListen(session);
@@ -441,7 +476,7 @@ export class VaultService {
   /** Team sharing S2b: the grid an Owner or Pricing Owner signs, built from this vault's Team and roles. Anyone without a
    *  role here is a Sales Rep (least privilege, as in accessFor); the ticks are the "Recommended" preset until the
    *  Settings › Sharing grid (S3). Only an Owner changes the grid, so anyone else rotates with the previous grid unchanged. */
-  private async gridBuilder(){
+  private async gridBuilder(requireCode=false){
     const e=this.requireEngine(),me=this.identity.userId,state=await this.relayStateRead(),draft=state.gridDraft??null,draftBase=state.gridDraftBase??null;
     const roles=new Map((await e.conn.query('SELECT user_id,role FROM role_assignments')).toArray().map(r=>[String(r.user_id),String(r.role)]));
     const named=(await e.conn.query('SELECT owner_id FROM pricing_settings WHERE id=1')).toArray()[0]?.owner_id;
@@ -454,10 +489,29 @@ export class VaultService {
       if(draft&&previous&&draftBase!==this.signedHash(previous))throw new VaultError('SHARE',msg('share.grid.stale'));
       const base=draft??previous;
       if(base)return {v:'1',namedOwner:base.namedOwner&&users.includes(base.namedOwner)?base.namedOwner:null,
-        people:users.map(u=>base.people.find(p=>p.userId===u)??{userId:u,role:'sales_rep' as const,extras:[]}),ticks:base.ticks};
+        people:users.map(u=>base.people.find(p=>p.userId===u)??{userId:u,role:'sales_rep' as const,extras:[]}),ticks:base.ticks,...(base.requireCode?{requireCode:true as const}:{})};
       const role=(u:string)=>{const r=roles.get(u)??(roles.size===0&&u===me?'owner':'sales_rep');return isRole(r)?r:'sales_rep';};
-      return {v:'1',namedOwner:typeof named==='string'&&users.includes(named)?named:null,people:users.map(u=>({userId:u,role:role(u),extras:[]})),ticks:ROLE_IDS.map(r=>[r,[...RECOMMENDED[r]]]) as Grid['ticks']};
+      return {v:'1',namedOwner:typeof named==='string'&&users.includes(named)?named:null,people:users.map(u=>({userId:u,role:role(u),extras:[]})),ticks:ROLE_IDS.map(r=>[r,[...RECOMMENDED[r]]]) as Grid['ticks'],...(requireCode?{requireCode:true as const}:{})};
     };
+  }
+  /**
+   * Simple sharing, part 2b: the grid an automatic key renewal signs. It is the last signed grid with people new to the
+   * roster as Sales Reps and people who left dropped; the Owner's pending draft is neither signed nor cleared (rebaseDraft
+   * moves it onto the new grid afterwards), so a half-finished edit never goes out on its own.
+   */
+  private autoGridFor(){
+    const me=this.identity.userId;
+    return (users:string[],previous:Grid|null):Grid=>{
+      if(!previous||previous.people.find(p=>p.userId===me)?.role!=='owner')throw new VaultError('SHARE',msg('share.grid.ownerOnly'));
+      return {v:'1',namedOwner:previous.namedOwner&&users.includes(previous.namedOwner)?previous.namedOwner:null,
+        people:users.map(u=>previous.people.find(p=>p.userId===u)??{userId:u,role:'sales_rep' as const,extras:[]}),ticks:previous.ticks,...(previous.requireCode?{requireCode:true as const}:{})};
+    };
+  }
+  /** After an automatic key renewal, the Owner's draft follows the new roster: new people as signed, people who left dropped. */
+  private async rebaseDraft(){
+    const state=await this.relayStateRead(),signed=this.signedGrid(state),draft=state.gridDraft;if(!signed||!draft)return;
+    const people=signed.people.map(p=>draft.people.find(x=>x.userId===p.userId)??p);
+    await this.gridDraftSet({...draft,people,namedOwner:draft.namedOwner&&people.some(p=>p.userId===draft.namedOwner)?draft.namedOwner:null},'sharing.grid_rebased');
   }
   /**
    * Team sharing S2b: on a device whose person is not a grid Owner, the signed role table becomes this vault's Team and
@@ -521,10 +575,12 @@ export class VaultService {
   private async relayAction(session:RelaySession,request:Extract<import('./protocol').Request,{action:`relay${string}`}>){
     switch(request.action){
       case 'relayView':return session.view();case 'relayRegister':return session.register();case 'relayJoin':return session.join(request.data.fingerprint);
-      case 'relayRotate':{const view=await session.rotate(request.data.confirmations,await this.gridBuilder());await this.gridDraftSet(null,'sharing.grid_signed');return view;}case 'relaySync':return session.sync();
+      case 'relayRotate':{const view=await session.rotate(request.data.confirmations,await this.gridBuilder(request.data.requireCode===true));await this.gridDraftSet(null,'sharing.grid_signed');return view;}case 'relaySync':return session.sync();
       case 'relayShare':{const {amount,...input}=request.data.input;const currency=await workspaceCurrency(this.requireEngine());if(input.currency!==currency)throw new VaultError('CURRENCY',msg('fx.current',{code:currency}));let amountMinor:string;try{amountMinor=minorUnits(amount).toString();}catch{throw new RelayError('CONTENT',msg("vault.enterANonNegative"));}return session.share({...input,amountMinor});}
       case 'relayRequest':return session.request(request.data.id,request.data.approvers);case 'relayDecide':return session.decide(request.data.id,request.data.decision);
       case 'relayRetry':return session.retry();case 'relayDiscard':return session.discard();
+      // Simple sharing, part 2b: set up this device's key if the server does not list it yet, then join if keys are waiting.
+      case 'relayAuto':{let view=await session.view();if(!view.registered)view=await session.register();if(!view.joined&&await session.autoJoin())view=await session.view();return view;}
     }
   }
   engine: Engine | null = null;

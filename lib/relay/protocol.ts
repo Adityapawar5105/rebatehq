@@ -26,7 +26,10 @@ export const PackId = z.enum(ALL_PACKS);
 const packList = z.array(PackId).max(ALL_PACKS.length).refine(a => a.every((p,i)=>i===0||ALL_PACKS.indexOf(a[i-1])<ALL_PACKS.indexOf(p)));
 export const GridSchema = z.object({v:z.literal('1'),namedOwner:uuid.nullable(),
  people:z.array(z.object({userId:uuid,role:z.enum(VAULT_ROLES),extras:packList}).strict()).min(1).max(RELAY_LIMITS.devices).refine(a=>a.every((p,i)=>i===0||a[i-1].userId<p.userId)),
- ticks:z.array(z.tuple([z.enum(VAULT_ROLES),packList])).length(VAULT_ROLES.length).refine(a=>a.every(([r],i)=>r===VAULT_ROLES[i]))}).strict();
+ ticks:z.array(z.tuple([z.enum(VAULT_ROLES),packList])).length(VAULT_ROLES.length).refine(a=>a.every(([r],i)=>r===VAULT_ROLES[i])),
+ // Simple sharing, part 2b (15 Dec 2026): the Owner's "require a device code check". Present only when on, so a grid
+ // without it is unchanged; it is part of the signed body (gridBody), so the server can neither add nor remove it.
+ requireCode:z.literal(true).optional()}).strict();
 export type Grid = z.infer<typeof GridSchema>;
 export const PackWrapSchema = z.object({id:uuid,pack:PackId,deviceId:uuid,ephemeral:b64(65),iv:b64(12),wrappedKey:b64(48)}).strict();
 export type PackWrap = z.infer<typeof PackWrapSchema>;

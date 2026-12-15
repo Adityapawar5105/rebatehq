@@ -37,6 +37,7 @@ export function ShareGrid({ client, busy, operation }: { client: VaultClient; bu
     const before = gets(state.signed!, p.userId), after = gets(grid, p.userId), gain = after.filter(x => !before.includes(x)), lose = before.filter(x => !after.includes(x));
     return [...(gain.length ? [t("share.grid.gains", { name: name(p.userId), packs: list(gain) })] : []), ...(lose.length ? [t("share.grid.loses", { name: name(p.userId), packs: list(lose) })] : [])];
   }) : [];
+  if (state.signed && !!state.signed.requireCode !== !!grid.requireCode) changes.push(t(grid.requireCode ? "share.grid.codeOn" : "share.grid.codeOff"));
   const preview = grid.people.find(p => p.userId === who);
   return <Card headingId="share-grid-heading" title={t("share.grid.heading")} description={t("share.grid.body")} data-testid="share-grid">
     <p role="status">{say(note)}</p>
@@ -55,6 +56,10 @@ export function ShareGrid({ client, busy, operation }: { client: VaultClient; bu
             checked={fixed(r) || ticks[r]?.includes(p)} disabled={!edit || fixed(r) || !BUILT.includes(p)} onChange={e => toggle(r, p, e.target.checked)}/>}</td>)}</tr>)}</tbody>
     </table></div>
     <p className={styles.muted}>{t("share.grid.lockNote")}</p>
+    {/* Simple sharing, part 2b: the Owner's device code check, signed with the grid at the next key publication. */}
+    <label className={styles.row}><input type="checkbox" data-testid="share-grid-require-code" disabled={!edit} checked={!!grid.requireCode}
+      onChange={e => { const { requireCode: _was, ...rest } = grid; void _was; setGrid(e.target.checked ? { ...rest, requireCode: true } : rest); }}/>{t("relay.requireCode")}</label>
+    <p className={styles.muted}>{t("relay.requireCodeHint")}</p>
     <details><summary>{t("share.grid.extras")}</summary>{grid.people.filter(p => !fixed(p.role)).map(p => <fieldset key={p.userId}><legend>{name(p.userId)} · {say(ROLE_LABEL[p.role])}</legend>
       {BUILT.filter(x => !locked(p.role, x)).map(x => <label key={x} className={styles.row}><input type="checkbox" disabled={!edit} checked={p.extras.includes(x)} onChange={e => extra(p.userId, x, e.target.checked)}/>{t(PACK_NAME[x])}</label>)}</fieldset>)}</details>
     <Field label={t("share.grid.preview")}><select value={who} onChange={e => setWho(e.target.value)} data-testid="share-grid-preview"><option value="">—</option>{grid.people.map(p => <option key={p.userId} value={p.userId}>{name(p.userId)}</option>)}</select></Field>

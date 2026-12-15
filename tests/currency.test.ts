@@ -111,3 +111,14 @@ test('7C-3a mapping recipes never reuse a previous batch currency or FX rate',as
   assert.equal(studio.state([]).files[0].settings.fxRate,'1.25');
   const recipe=studio.recipeFor(id,'Supplier');assert.equal(recipe.settings.fxRate,undefined);assert.equal(recipe.settings.sourceCurrency,undefined);
 });
+test('simple sharing 2b: a device that only registered its sharing key can still choose the currency; a joined vault cannot',async()=>{
+  const {c,e}=await fresh();try{
+    c.query(`INSERT INTO relay_state VALUES(1,'${JSON.stringify({version:'1',identity:{device:{deviceId:'d'}},epochs:[],pendingEpoch:null})}')`);
+    c.query(await currencyChangeSql(e,'CAD'));assert.equal(await workspaceCurrency(e),'CAD');
+    c.query(`UPDATE relay_state SET payload='${JSON.stringify({version:'1',identity:{},epochs:[],pendingEpoch:{epoch:{}}})}'`);
+    await assert.rejects(currencyChangeSql(e,'EUR'),/cannot change/,'a key publication waiting to be sent');
+    c.query(`UPDATE relay_state SET payload='${JSON.stringify({version:'1',identity:{},epochs:[{epoch:{}}],pendingEpoch:null})}'`);
+    await assert.rejects(currencyChangeSql(e,'EUR'),/cannot change/,'joined sharing');
+    c.query("UPDATE relay_state SET payload='not json'");await assert.rejects(currencyChangeSql(e,'EUR'),/cannot change/,'unreadable state counts as data');
+  }finally{c.close();}
+});

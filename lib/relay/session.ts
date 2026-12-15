@@ -1,6 +1,6 @@
 import {admin,DirectorySchema,PageSchema,RelayError,ShareInputSchema,ZERO_HASH,levelsFor,fail,type Content,type Directory,type Epoch,type Grid,type RelayEvent,type ShareInput} from './protocol';
 import {ALL_PACKS} from '../sharing/catalog';
-import {generateIdentity,verifyDevice,fingerprint,newEpoch,verifyEpoch,unwrapEpoch,unwrapPacks,encryptEvent,verifyEvent,decryptEvent,encryptPackVersion,verifyPackVersion,decryptPackVersion,gridPublisher,base64,unbase64,type Identity} from './crypto';
+import {generateIdentity,verifyDevice,fingerprint,newEpoch,verifyEpoch,unwrapEpoch,unwrapPacks,encryptEvent,verifyEvent,decryptEvent,encryptPackVersion,verifyPackVersion,decryptPackVersion,gridPublisher,gridPerson,base64,unbase64,type Identity} from './crypto';
 import {PackPageSchema,type PackVersion} from './protocol';
 import {sealPack,openPack,openDelta} from '../sharing/publish';
 import type {DeltaData} from '../sharing/delta';
@@ -58,7 +58,7 @@ export type RelayState={version:'1';lastSyncedAt?:string;identity:Identity|null;
  packHeads?:Record<string,{version:string;hash:string}>;packApplied?:Record<string,string>;
  /** Review R2: the checkpoint the entries before `entries[0]` were folded into (see RELAY_TAIL). */
  base?:FoldBase};
-export type RelayView={sync:{status:'synced'|'pending'|'conflict';lastSyncedAt:string|null};registered:boolean;joined:boolean;deviceId:string;fingerprint:string;role:string;devices:{deviceId:string;userId:string;label:string;role:string;fingerprint:string;known:boolean}[];head:{sequence:string;hash:string;epoch:string};administratorFingerprint:string;canStart:boolean;rotationRequired:boolean;pending:boolean;objects:Shared[];rejected:string[];packs:string[];grid:{namedOwner:string|null;people:{userId:string;role:string}[]}|null;ownerDevices:number};
+export type RelayView={sync:{status:'synced'|'pending'|'conflict';lastSyncedAt:string|null};registered:boolean;joined:boolean;deviceId:string;fingerprint:string;role:string;devices:{deviceId:string;userId:string;label:string;role:string;fingerprint:string;known:boolean}[];head:{sequence:string;hash:string;epoch:string};administratorFingerprint:string;canStart:boolean;rotationRequired:boolean;pending:boolean;objects:Shared[];rejected:string[];requireCode:boolean;included:boolean;packs:string[];grid:{namedOwner:string|null;people:{userId:string;role:string}[]}|null;ownerDevices:number};
 export function emptyRelay():RelayState{return {version:'1',identity:null,retired:[],epochs:[],start:{sequence:'0',hash:ZERO_HASH},head:{sequence:'0',hash:ZERO_HASH},entries:[],pending:null,pendingEpoch:null};}
 export class RelaySession{
  private directory:Directory|null=null;
@@ -82,6 +82,10 @@ export class RelaySession{
   return {sync:syncStatus({head:this.state.head,remote:d.head,pending:this.state.pending,pendingEpoch:!!this.state.pendingEpoch,rejected:derived.rejected.length,lastSyncedAt:this.state.lastSyncedAt}),registered:!!identity&&identity.device.deviceId===this.scope.deviceId&&!!current,joined:!!last,deviceId:this.scope.deviceId,fingerprint:identity?await fingerprint(identity.device):'',role:current?.role??'',devices:await Promise.all(d.devices.map(async v=>({deviceId:v.deviceId,userId:v.userId,label:v.label??v.userId,role:v.role,fingerprint:await fingerprint(v),
    // Review R2 (flaw 3.2): the last signed epoch already carries these exact keys, so the server cannot have swapped them.
    known:!!last?.epoch.members.some(m=>m.deviceId===v.deviceId&&m.userId===v.userId&&m.ecdh===v.ecdh&&m.signing===v.signing)}))),head:{...this.state.head,epoch:last?.epoch.number??'0'},administratorFingerprint:signer?await fingerprint(signer):'',canStart:!d.latest&&!!current&&admin(current.role),rotationRequired:!!last&&!this.rosterMatches(d),pending:!!this.state.pending||!!this.state.pendingEpoch,objects:derived.objects.slice(0,100).map(o=>({...o,comments:o.comments.slice(-100)})),rejected:derived.rejected,
+   // Simple sharing, part 2b: whether the Owner requires a device code check (from the signed grid this device holds, or,
+   // before it joins, from the server's latest one, for the wording only), and whether that latest publication has keys for it.
+   requireCode:!!(last?last.epoch.v==='2'&&last.epoch.grid.requireCode:d.latest?.v==='2'&&d.latest.grid.requireCode),
+   included:!!d.latest?.members.some(m=>m.deviceId===this.scope.deviceId&&m.userId===this.scope.userId),
    packs:ALL_PACKS.filter(p=>!!last?.packs?.[p]),grid:last?.epoch.v==='2'?{namedOwner:last.epoch.grid.namedOwner,people:last.epoch.grid.people.map(p=>({userId:p.userId,role:p.role}))}:null,
    ownerDevices:d.devices.filter(v=>last?.epoch.v==='2'?last.epoch.grid.people.some(p=>p.userId===v.userId&&p.role==='owner'):v.role==='owner').length};
  }
@@ -115,6 +119,35 @@ export class RelaySession{
    return prior;
   }
   return verifyEpoch(latest,null,pin); // no Owner-signed root matches the pin: report the original refusal
+ }
+ /**
+  * Simple sharing, part 2b (15 Dec 2026): join without typing a code. Once the latest key publication carries this device,
+  * and the Owner does not require a device code check, the device trusts the key of a workspace Owner the server lists
+  * and walks the signed chain from that Owner's newest root, as join() does with a typed code. A forged publication could
+  * also leave the setting out, so the setting never protects a joiner: only typing the code does (SECURITY_REVIEW.md R29).
+  */
+ async autoJoin():Promise<boolean>{
+  if(this.last())return false;this.currentIdentity();const d=await this.loadDirectory(),latest=d.latest;
+  if(!latest||!latest.members.some(m=>m.deviceId===this.scope.deviceId&&m.userId===this.scope.userId))return false;
+  if(latest.v==='2'&&latest.grid.requireCode)return false;
+  for(const owner of d.devices.filter(v=>v.role==='owner')){
+   try{await this.join(await fingerprint(owner));return true;}catch(error){if(!(error instanceof RelayError))throw error;}
+  }
+  return false;
+ }
+ /**
+  * Simple sharing, part 2b: publish new keys by itself when the roster changed. Only a grid Owner's device does this (only
+  * an Owner may add people to the grid). With the Owner's code check on, it renews keys by itself only for removals, when
+  * every listed device already holds keys; a new device then waits for its code. A key publication of this device's own
+  * that never reached the server is dropped first, so it cannot block the screen. Returns true when new keys went out.
+  */
+ async autoRotate(gridFor:(userIds:string[],previous:Grid|null)=>Grid):Promise<boolean>{
+  if(!this.last())return false;await this.sync();
+  if(this.state.pendingEpoch){this.state.pendingEpoch=null;await this.persist('stale_key_publication_dropped');}
+  const d=this.directory!,last=this.last()!.epoch,you=d.devices.find(p=>p.deviceId===this.scope.deviceId);
+  if(this.state.pending||this.rosterMatches(d)||!you||!admin(you.role)||last.v!=='2'||gridPerson(last.grid,this.scope.userId)?.role!=='owner')return false;
+  if(last.grid.requireCode&&!d.devices.every(v=>last.members.some(m=>m.deviceId===v.deviceId&&m.userId===v.userId&&m.ecdh===v.ecdh&&m.signing===v.signing)))return false;
+  await this.rotate(await Promise.all(d.devices.map(async v=>({deviceId:v.deviceId,fingerprint:await fingerprint(v)}))),gridFor);return true;
  }
  /** Team sharing S2: this device's pack keys from a format 2 epoch (none from format 1). */
  private async packsFor(epoch:Epoch):Promise<Record<string,string>>{return epoch.v==='2'?await unwrapPacks(this.currentIdentity(),epoch) as Record<string,string>:{};}

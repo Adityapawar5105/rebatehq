@@ -50,13 +50,24 @@ export async function sourceFx(e: Engine, source: string) {
 }
 // Even non-monetary imported data blocks a change. Deleting one file cannot relabel
 // quotes, guardrails, receipts or relay objects that were derived from that data.
+/**
+ * A vault that has joined sharing (or has a key publication of its own waiting) holds shared amounts in its currency.
+ * Simple sharing, part 2b: a device registers its sharing key when the vault opens, so a relay state with only an
+ * identity is no data and must not block choosing the currency of a new vault. Unreadable state counts as data.
+ */
+async function relayJoined(e: Engine) {
+  const row = (await e.conn.query("SELECT payload FROM relay_state WHERE id=1")).toArray()[0] as { payload?: unknown } | undefined;
+  if (!row) return false;
+  try { const v = JSON.parse(String(row.payload)) as { epochs?: unknown[]; pendingEpoch?: unknown }; return !!v.epochs?.length || !!v.pendingEpoch; }
+  catch { return true; }
+}
 export async function currencyChangeSql(e: Engine, code: string) {
   currencyCode(code);
   if (code === await workspaceCurrency(e)) return '';
-  const tables = ['source_files','import_batches','products','customers','sales_lines','vendor_costs','price_matrix','price_guardrails','rules','rule_runs','price_versions','roi_ledger','quotes','quote_lines','competitor_prices','price_export_receipts','relay_state'];
+  const tables = ['source_files','import_batches','products','customers','sales_lines','vendor_costs','price_matrix','price_guardrails','rules','rule_runs','price_versions','roi_ledger','quotes','quote_lines','competitor_prices','price_export_receipts'];
   if(await hasRebates(e))tables.push('rebate_programs','rebate_tiers','rebate_accruals');
   if(await hasSupplier(e))tables.push('supplier_claims','purchases');
   const r = (await e.conn.query(`SELECT (${tables.map(t => `(SELECT count(*) FROM ${t})`).join('+')})::VARCHAR AS n`)).toArray()[0];
-  if (BigInt(r.n) > BigInt(0)) throw new VaultError('CURRENCY', msg('fx.changeBlocked'));
+  if (BigInt(r.n) > BigInt(0) || await relayJoined(e)) throw new VaultError('CURRENCY', msg('fx.changeBlocked'));
   return `UPDATE vault_meta SET currency=${Q(code)} WHERE id=1`;
 }

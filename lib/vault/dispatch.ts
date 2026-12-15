@@ -116,7 +116,7 @@ async function run(service: VaultService, request: Request, hooks: Hooks): Promi
     case "priceLandedCheck": return service.priceLandedCheck(request.data.receipt,request.data.file,hooks.signal());
     case "serviceOrders": return service.serviceOrders(request.data.offset,request.data.grid);
     case "serviceFlag": return service.serviceFlag(request.data.key,request.data.free);
-    case "relayView":case "relayRegister":case "relayJoin":case "relayRotate":case "relaySync":case "relayShare":case "relayRequest":case "relayDecide":case "relayRetry":case "relayDiscard":return service.relay(request,hooks.signal());
+    case "relayView":case "relayRegister":case "relayJoin":case "relayRotate":case "relaySync":case "relayShare":case "relayRequest":case "relayDecide":case "relayRetry":case "relayDiscard":case "relayAuto":return service.relay(request,hooks.signal());
     case "home": return service.home();
     case "checklist": return service.checklist();
     case "checklistMark": return service.checklistMark(request.data.step);

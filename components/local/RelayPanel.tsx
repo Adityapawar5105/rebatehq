@@ -61,11 +61,14 @@ export function RelaySetupLine({client,userId,tenantId,relayEnabled}:{client:Vau
  */
 export function RelayPanel({client,onChange}:{client:VaultClient;userId:string;tenantId:string;relayEnabled:boolean;onChange:()=>Promise<void>}){
  const [view,setView]=useState<RelayView|null>(null),[busy,setBusy]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
- const [pin,setPin]=useState(''),[codes,setCodes]=useState<Record<string,string>>({});
+ const [pin,setPin]=useState(''),[codes,setCodes]=useState<Record<string,string>>({}),[startCode,setStartCode]=useState(false);
  // Review R2 (flaw 3.2): a device is confirmed when the last signed epoch already carries its keys, when it is this device,
  // or when the code typed for it matches. A new or changed device's code is not shown here, so only the real device has it.
  const normal=(v:string)=>v.replace(/[\s-]/g,'').toLowerCase();
- const confirmed=view?view.devices.filter(d=>d.known||(d.deviceId===view.deviceId&&d.fingerprint===view.fingerprint)||normal(codes[d.deviceId]??'')===d.fingerprint).map(d=>d.deviceId):[];
+ // Simple sharing, part 2b: unless the Owner requires a device code check (or ticks it before starting), every device the
+ // server lists for this workspace, which the Owner has approved, gets keys without typing its code.
+ const auto=!!view&&(view.joined?!view.requireCode:!startCode);
+ const confirmed=view?view.devices.filter(d=>auto||d.known||(d.deviceId===view.deviceId&&d.fingerprint===view.fingerprint)||normal(codes[d.deviceId]??'')===d.fingerprint).map(d=>d.deviceId):[];
  const [local,setLocal]=useState<Local|null>(null);
  const readLocal=useCallback(async()=>{try{setLocal(await client.call("relayLocal",{}));}catch{setLocal(null);}},[client]);
  // The page shows this panel only while sharing is on (or in the lab), so it loads at once.
@@ -80,7 +83,9 @@ export function RelayPanel({client,onChange}:{client:VaultClient;userId:string;t
   finally{setBusy(false);void readLocal();}
  }
  const sync:Sync|null=view?.sync??(local?.identity?{status:local.pending||!local.lastSyncedAt?'pending':'synced',lastSyncedAt:local.lastSyncedAt}:null);
- const rotate=(note:MessageKey)=>void run('relayRotate',{confirmations:view!.devices.filter(d=>confirmed.includes(d.deviceId)).map(d=>({deviceId:d.deviceId,fingerprint:d.fingerprint}))},msg(note));
+ const rotate=(note:MessageKey)=>void run('relayRotate',{confirmations:view!.devices.filter(d=>confirmed.includes(d.deviceId)).map(d=>({deviceId:d.deviceId,fingerprint:d.fingerprint})),requireCode:startCode},msg(note));
+ const checks=<>{auto?<DeviceList view={view!}/>:<DeviceChecks view={view!} codes={codes} setCodes={setCodes} confirmed={confirmed} disabled={busy}/>}</>;
+ const joinForm=<form onSubmit={e=>{e.preventDefault();void run('relayJoin',{fingerprint:pin},msg("relay.note4"));}}><p>{t("relay.askATrustedAdministrator")}</p><Field label={t("relay.verifiedAdministratorFingerprint")}><input value={pin} onChange={e=>setPin(e.target.value)} autoComplete="off" required/></Field><Button variant="primary" type="submit" disabled={busy||!pin.trim()}>{t("relay.verifyAndJoinSharing")}</Button></form>;
  return <Card headingId="relay-title" title={t("relay.workspaceSharing2")} description={t("relay.shareAnEncryptedReference")}
   actions={sync&&<Badge tone={SYNC_TONE[sync.status]} data-testid="relay-card-status" title={sync.lastSyncedAt?t('monitor.lastSynced',{date:fmt.dateTime(sync.lastSyncedAt)}):t('monitor.neverSynced')}>{t(SYNC_TEXT[sync.status])}</Badge>}>
   <section className={styles.relayPanel} data-testid="relay-panel" aria-labelledby="relay-title" aria-busy={busy||(!view&&!error)}>
@@ -96,10 +101,15 @@ export function RelayPanel({client,onChange}:{client:VaultClient;userId:string;t
     {!view.registered?<><p>{t("relay.setUpASharing")}</p><Button variant="primary" disabled={busy} onClick={()=>void run('relayRegister',{},msg("relay.note2"))}>{t("relay.setUpThisSharing")}</Button></>:
     !view.joined?<>
      <p>{t("relay.yourDeviceFingerprint")}{" "}<code data-testid="relay-own-fingerprint">{view.fingerprint}</code></p>
-     {view.canStart?<><p>{t("relay.beforeStartingVerifyEach")}</p><DeviceChecks view={view} codes={codes} setCodes={setCodes} confirmed={confirmed} disabled={busy}/><Button variant="primary" disabled={busy||confirmed.length!==view.devices.length} onClick={()=>rotate("relay.note3")}>{t("relay.startWorkspaceSharing")}</Button></>:
-     view.administratorFingerprint?<form onSubmit={e=>{e.preventDefault();void run('relayJoin',{fingerprint:pin},msg("relay.note4"));}}><p>{t("relay.askATrustedAdministrator")}</p><Field label={t("relay.verifiedAdministratorFingerprint")}><input value={pin} onChange={e=>setPin(e.target.value)} autoComplete="off" required/></Field><Button variant="primary" type="submit" disabled={busy||!pin.trim()}>{t("relay.verifyAndJoinSharing")}</Button></form>:<><p>{t("relay.askYourAdministratorTo")}</p><Button variant="primary" disabled={busy} onClick={()=>void run('relayView',{},msg("relay.note5"))}>{t("relay.refreshSharingSetup")}</Button></>}
+     {view.canStart?<><label className={styles.row}><input type="checkbox" data-testid="relay-require-code" checked={startCode} disabled={busy} onChange={e=>setStartCode(e.target.checked)}/>{t("relay.requireCode")}</label>
+      <p className={styles.muted}>{t("relay.requireCodeHint")}</p>
+      <p>{t(startCode?"relay.beforeStartingVerifyEach":"relay.auto.startNoCodes")}</p>{checks}<Button variant="primary" disabled={busy||confirmed.length!==view.devices.length} onClick={()=>rotate("relay.note3")}>{t("relay.startWorkspaceSharing")}</Button></>:
+     view.administratorFingerprint&&view.requireCode?joinForm:
+     view.administratorFingerprint?<><p data-testid="relay-auto-waiting">{t(view.included?"relay.auto.joining":"relay.auto.waiting")}</p><Button variant="primary" disabled={busy} onClick={()=>void run('relayAuto',{},msg("relay.note5"))}>{t("relay.auto.checkNow")}</Button>
+      <details className={styles.small}><summary>{t("relay.auto.verifyInstead")}</summary>{joinForm}</details></>:
+     <><p>{t("relay.askYourAdministratorTo")}</p><Button variant="primary" disabled={busy} onClick={()=>void run('relayAuto',{},msg("relay.note5"))}>{t("relay.refreshSharingSetup")}</Button></>}
     </>:<>
-     {view.rotationRequired&&<Notice tone="warn" role="alert">{t("relay.theMemberDeviceList")}</Notice>}
+     {view.rotationRequired&&(auto?<Notice tone="info" data-testid="relay-auto-rotation">{t("relay.auto.newDevices")}</Notice>:<Notice tone="warn" role="alert">{t("relay.theMemberDeviceList")}</Notice>)}
      {view.pending&&<Notice tone={view.sync.status==='conflict'?'bad':'warn'} data-testid="relay-pending" actions={<>
       <Button size="sm" disabled={busy} onClick={()=>void run('relayRetry',{},msg("relay.note7"))}>{t("relay.retryPendingSend")}</Button>
       <Button size="sm" disabled={busy} onClick={()=>void run('relayDiscard',{},msg("relay.note8"))}>{t("relay.discardPendingCopy")}</Button></>}>{t("relay.aSendIsPending")}</Notice>}
@@ -108,11 +118,15 @@ export function RelayPanel({client,onChange}:{client:VaultClient;userId:string;t
      {view.grid&&<p className={styles.small} data-testid="relay-packs">{view.packs.length?t("relay.packsHeld",{packs:view.packs.map(p=>p in PACK_NAME?t(PACK_NAME[p]):p).join(', ')}):t("relay.packsNone")}</p>}
      <section aria-labelledby="relay-keys-heading"><h3 id="relay-keys-heading">{t("relay.deviceVerification")}</h3><p>{t("relay.yourFingerprint")}{" "}<code data-testid="relay-own-fingerprint">{view.fingerprint}</code></p>
       <details className={styles.small}><summary>{t("relay.techDetails")}</summary><p>{t("relay.currentVerificationHeadEpoch", { epoch: Number(view.head.epoch), sequence: Number(view.head.sequence) })}{" "}<code>{view.head.hash}</code>{t("relay.compareThisHeadWith")}</p></details>
-      <DeviceChecks view={view} codes={codes} setCodes={setCodes} confirmed={confirmed} disabled={busy}/>{['owner','manager'].includes(view.role)&&<Button variant="primary" disabled={busy||confirmed.length!==view.devices.length} onClick={()=>rotate("relay.note9")}>{t("relay.rotateWorkspaceKey")}</Button>}<p className={styles.muted}>{t("relay.revokeLostDevicesIn")}</p></section>
+      {checks}{['owner','manager'].includes(view.role)&&<Button variant="primary" disabled={busy||confirmed.length!==view.devices.length} onClick={()=>rotate("relay.note9")}>{t("relay.rotateWorkspaceKey")}</Button>}<p className={styles.muted}>{t("relay.revokeLostDevicesIn")}</p></section>
     </>}
    </>}
   </section>
  </Card>;
+}
+/** Simple sharing, part 2b: with no code check, the devices that get keys, by name. */
+function DeviceList({view}:{view:RelayView}){
+ return <ul className={styles.small} data-testid="relay-device-list">{view.devices.map(d=><li key={d.deviceId}>{t("relay.personRole",{name:d.label,role:relayRole(d.role)})}{d.deviceId===view.deviceId?" · "+t("relay.deviceThis"):""}</li>)}</ul>;
 }
 function DeviceChecks({view,codes,setCodes,confirmed,disabled}:{view:RelayView;codes:Record<string,string>;setCodes:(v:Record<string,string>)=>void;confirmed:string[];disabled:boolean}){
  return <fieldset className={styles.relayChecks} data-testid="relay-device-checks"><legend>{t("relay.verifiedDeviceFingerprints")}</legend><p>{t("relay.deviceCodeHelp")}</p>{view.devices.length>=DEVICE_WARN&&<p role="status" data-testid="relay-device-limit">{t("relay.deviceLimitNear",{count:String(view.devices.length),max:String(DEVICE_LIMIT)})}</p>}{view.devices.map(d=>{

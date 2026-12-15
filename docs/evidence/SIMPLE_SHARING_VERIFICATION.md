@@ -110,3 +110,110 @@ would remove this limit; it is not built.
 - TypeScript tests: 547 pass, 0 fail. JS tests: 83 pass. `tsc --noEmit`: pass.
 - Vault browser gate, lab mode in Chrome: passed, 78 check groups. Dispatch now wraps every command.
 - Not run locally: the signed-in relay gate (Realtime doorbell), Firefox, the Playground gate. CI is the record.
+
+## Part 2a in CI
+
+PR #125 passed all five checks, including `verify`, and merged as `b179b72`.
+
+# Part 2b: joining with one Approve (15 Dec 2026)
+
+Blueprint section 22, item 48. SECURITY_REVIEW.md R29.
+
+## What changed
+
+- **Set-up and joining.**
+  - The page calls the new worker command `relayAuto` when a vault unlocks with sharing on. In the lab it runs only
+    with a flag the relay gate sets.
+  - `relayAuto` registers this device's key if the server's directory does not list it. Then it joins with
+    `RelaySession.autoJoin`, once the latest key publication carries this device and its grid does not require a code.
+  - Joining trusts the key of an Owner the server lists, and walks the signed chain from that Owner's newest root.
+  - While the device is not joined, the background tick repeats this: every minute, or every five minutes while
+    registration is refused.
+- **Key renewal.**
+  - A grid Owner's device checks the roster every minute, even with the doorbell open. When the roster changed, it
+    runs `RelaySession.autoRotate`.
+  - It first drops any key publication of its own that never reached the server. It then refuses if the setting is on
+    and a listed device has never held keys.
+  - It signs `autoGridFor`: the last signed grid, with newcomers as Sales Reps. It then republishes every pack and moves
+    the Owner's draft onto the new grid (`rebaseDraft`).
+  - Renewals are at least five minutes apart, with back-off after a failure.
+  - Only a grid Owner may add people to a grid, so a Pricing Owner's device never renews keys by itself.
+- **The setting.**
+  - `Grid.requireCode` is an optional field. `gridBody` includes it only when it is on, so every existing signature still
+    verifies.
+  - On the Start card, unticked (the default) means no codes are typed. In Who receives what, a change is saved as a draft
+    and goes out with Publish new keys.
+  - Settings › Sharing shows the device list instead of code fields when the setting is off. A joiner waiting for keys
+    sees "joins by itself", with "Verify the Owner's device code instead" folded underneath.
+- **Vault gate.** It allows exactly the registration requests: a POST whose action is `register`, and directory GETs.
+
+## Local results (15 Dec 2026)
+
+- `tests/relay-auto-join.test.ts`, 5 new tests:
+  - joining with no code, then a second device of the rep keyed by the Owner's device on its own;
+  - with the setting on, nothing joins or gets keys by itself, the setting survives rotations, and a removal still
+    renews keys;
+  - a Pricing Owner's attempt to drop the setting is refused, and a grid without it has the same signed body as before;
+  - a stale pending publication is dropped;
+  - the automatic grid keeps the signed grid, adds newcomers as Sales Reps, keeps the setting and is refused to a
+    non-Owner.
+- Relay, sharing and quote tests: 74 pass, 0 fail.
+- Relay browser gate, lab mode in Chrome: **18 checks passed.**
+  - Owner and manager vaults set up their keys by themselves. The Owner started sharing with no code field shown, and
+    the manager joined by itself.
+  - The rep's vault was created after sharing started. The Owner's device published new keys, and the rep joined, with
+    nobody pressing anything.
+  - Later, the Owner ticked the code check, saved the draft and published new keys. Every device already held keys, so
+    no code was asked for, and the grid kept the setting.
+- TypeScript tests: 552 pass, 0 fail. JS tests: 83 pass. `tsc --noEmit`: pass.
+- Vault browser gate, lab mode in Chrome: passed, 78 check groups. The lab turns on no automatic set-up there.
+- Not run locally:
+  - the signed-in relay gate, where the manager's and rep's devices register against real Supabase;
+  - the signed-in vault gate's new registration allowance;
+  - Firefox and the Playground gate.
+
+  CI is the record for these.
+
+## Review fixes before the PR (15 Dec 2026)
+
+- **Automation could switch off.** One failed `relayAuto` call (a network blip, a 429) left automation off until reload,
+  because `relayOn` was set only after a successful call. It is now set before anything can fail. Test: a `relayAuto`
+  whose session throws still leaves `relayOn` set.
+- **A pending role edit could be lost.** After an automatic renewal, `mirrorGrid` ran while the Owner's draft still
+  counted as stale, which would overwrite a pending role edit in Team and roles. `rebaseDraft` now runs first. Test: the
+  edit survives in Team and roles and in the draft, the draft gains the newcomer, and its base is the new grid.
+- **The removal test.** It now always asserts: the server stops listing a revoked device, the automatic renewal runs,
+  and the new keys leave the revoked laptop out. `relay_directory` lists only devices whose approval is active, of
+  active members with a seat.
+- **Typed-code path in the browser.**
+  - With the check ticked before Start, the manager's device needs its code, which the Owner does not see, and Start
+    stays disabled until it is typed.
+  - Unticked again, sharing starts with no code.
+- **Wording.** The Home set-up card's steps now read "Your Owner approves this device · It joins by itself · Shared prices
+  and approvals arrive".
+- **Older tabs.** R29 notes that a tab or offline copy still on an older build refuses a grid carrying the setting, until
+  it reloads.
+- **No early requests.** A device with no packs makes no doorbell or token request, so the vault gate sees only
+  registration.
+
+After the fixes:
+- TypeScript tests: 554 pass. JS tests: 83 pass (one run started while the local server was shutting down had 8
+  failures; a clean rerun passed).
+- Relay gate, lab mode in Chrome: 18 checks passed.
+- The vault gate ran on the build before these fixes (78 groups). The fixes touch the relay path only, which the lab
+  vault gate does not reach.
+
+## CI #484 failure and fix (15 Dec 2026)
+
+**What failed.** The signed-in vault gate (job "database tests and Chromium privacy and relay gates") failed in
+`monitorUi`. Setting a new vault's currency to CAD was refused: "Currency cannot change after data exists."
+
+**Why.** CI runs that gate with sharing on, so the vault now registers its sharing key the moment it unlocks
+(`relayAuto`). That registration writes a `relay_state` row, and `currencyChangeSql` counted any `relay_state` row as
+data. The lab gates never register, which is why the local runs passed.
+
+**Fix.** `relay_state` blocks a currency change only once the device has joined: it holds an epoch or has a key
+publication of its own waiting. State that can't be read still blocks.
+
+**Tests.** A new test in `tests/currency.test.ts` covers four cases: registered only (CAD allowed), a pending key
+publication (refused), joined (refused) and unreadable state (refused). TypeScript tests: 555 pass.
