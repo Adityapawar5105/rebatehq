@@ -1,7 +1,7 @@
 import {admin,DirectorySchema,PageSchema,RelayError,ShareInputSchema,ZERO_HASH,levelsFor,fail,type Content,type Directory,type Epoch,type Grid,type RelayEvent,type ShareInput} from './protocol';
 import {ALL_PACKS} from '../sharing/catalog';
 import {generateIdentity,verifyDevice,fingerprint,newEpoch,verifyEpoch,unwrapEpoch,unwrapPacks,encryptEvent,verifyEvent,decryptEvent,encryptPackVersion,verifyPackVersion,decryptPackVersion,gridPublisher,gridPerson,base64,unbase64,type Identity} from './crypto';
-import {PackPageSchema,type PackVersion} from './protocol';
+import {PackPageSchema,autoJoinOn,type PackVersion} from './protocol';
 import {sealPack,openPack,openDelta} from '../sharing/publish';
 import type {DeltaData} from '../sharing/delta';
 import type {PackData,PackId} from '../sharing/packs';
@@ -84,7 +84,8 @@ export class RelaySession{
    known:!!last?.epoch.members.some(m=>m.deviceId===v.deviceId&&m.userId===v.userId&&m.ecdh===v.ecdh&&m.signing===v.signing)}))),head:{...this.state.head,epoch:last?.epoch.number??'0'},administratorFingerprint:signer?await fingerprint(signer):'',canStart:!d.latest&&!!current&&admin(current.role),rotationRequired:!!last&&!this.rosterMatches(d),pending:!!this.state.pending||!!this.state.pendingEpoch,objects:derived.objects.slice(0,100).map(o=>({...o,comments:o.comments.slice(-100)})),rejected:derived.rejected,
    // Simple sharing, part 2b: whether the Owner requires a device code check (from the signed grid this device holds, or,
    // before it joins, from the server's latest one, for the wording only), and whether that latest publication has keys for it.
-   requireCode:!!(last?last.epoch.v==='2'&&last.epoch.grid.requireCode:d.latest?.v==='2'&&d.latest.grid.requireCode),
+   // Stress test plan F3: the check is on unless the signed grid explicitly allows automatic joining (format 1 never did).
+   requireCode:last?!autoJoinOn(last.epoch.v==='2'?last.epoch.grid:null):!!d.latest&&!autoJoinOn(d.latest.v==='2'?d.latest.grid:null),
    included:!!d.latest?.members.some(m=>m.deviceId===this.scope.deviceId&&m.userId===this.scope.userId),
    packs:ALL_PACKS.filter(p=>!!last?.packs?.[p]),grid:last?.epoch.v==='2'?{namedOwner:last.epoch.grid.namedOwner,people:last.epoch.grid.people.map(p=>({userId:p.userId,role:p.role}))}:null,
    ownerDevices:d.devices.filter(v=>last?.epoch.v==='2'?last.epoch.grid.people.some(p=>p.userId===v.userId&&p.role==='owner'):v.role==='owner').length};
@@ -122,14 +123,15 @@ export class RelaySession{
  }
  /**
   * Simple sharing, part 2b (15 Dec 2026): join without typing a code. Once the latest key publication carries this device,
-  * and the Owner does not require a device code check, the device trusts the key of a workspace Owner the server lists
+  * and its signed grid explicitly allows automatic joining (stress test plan F3: autoJoin; a grid without it keeps the
+  * check), the device trusts the key of a workspace Owner the server lists
   * and walks the signed chain from that Owner's newest root, as join() does with a typed code. A forged publication could
   * also leave the setting out, so the setting never protects a joiner: only typing the code does (SECURITY_REVIEW.md R29).
   */
  async autoJoin():Promise<boolean>{
   if(this.last())return false;this.currentIdentity();const d=await this.loadDirectory(),latest=d.latest;
   if(!latest||!latest.members.some(m=>m.deviceId===this.scope.deviceId&&m.userId===this.scope.userId))return false;
-  if(latest.v==='2'&&latest.grid.requireCode)return false;
+  if(!autoJoinOn(latest.v==='2'?latest.grid:null))return false; // F3: only an explicit autoJoin lets a device join without a code
   for(const owner of d.devices.filter(v=>v.role==='owner')){
    try{await this.join(await fingerprint(owner));return true;}catch(error){if(!(error instanceof RelayError))throw error;}
   }
@@ -137,7 +139,7 @@ export class RelaySession{
  }
  /**
   * Simple sharing, part 2b: publish new keys by itself when the roster changed. Only a grid Owner's device does this (only
-  * an Owner may add people to the grid). With the Owner's code check on, it renews keys by itself only for removals, when
+  * an Owner may add people to the grid). With the code check on (any grid without autoJoin, F3), it renews keys by itself only for removals, when
   * every listed device already holds keys; a new device then waits for its code. A key publication of this device's own
   * that never reached the server is dropped first, so it cannot block the screen. Returns true when new keys went out.
   */
@@ -146,7 +148,7 @@ export class RelaySession{
   if(this.state.pendingEpoch){this.state.pendingEpoch=null;await this.persist('stale_key_publication_dropped');}
   const d=this.directory!,last=this.last()!.epoch,you=d.devices.find(p=>p.deviceId===this.scope.deviceId);
   if(this.state.pending||this.rosterMatches(d)||!you||!admin(you.role)||last.v!=='2'||gridPerson(last.grid,this.scope.userId)?.role!=='owner')return false;
-  if(last.grid.requireCode&&!d.devices.every(v=>last.members.some(m=>m.deviceId===v.deviceId&&m.userId===v.userId&&m.ecdh===v.ecdh&&m.signing===v.signing)))return false;
+  if(!autoJoinOn(last.grid)&&!d.devices.every(v=>last.members.some(m=>m.deviceId===v.deviceId&&m.userId===v.userId&&m.ecdh===v.ecdh&&m.signing===v.signing)))return false;
   await this.rotate(await Promise.all(d.devices.map(async v=>({deviceId:v.deviceId,fingerprint:await fingerprint(v)}))),gridFor);return true;
  }
  /** Team sharing S2: this device's pack keys from a format 2 epoch (none from format 1). */

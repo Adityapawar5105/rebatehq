@@ -4,6 +4,7 @@ import { serverT } from "@/lib/i18n/server";
 import { sample, spend, expected, credited, gap } from "@/lib/rebate/public-sample.mjs";
 import { PILOT_HONEYPOT, PILOT_REF, pilotRef, pilotState } from "@/lib/pilot-request";
 import { PLAYGROUND_URL } from "@/lib/vault/demo";
+import { LEGAL_URLS } from "@/lib/legal";
 import styles from "./public-walkthrough.module.css";
 
 export async function PublicWalkthrough({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
@@ -92,6 +93,8 @@ export async function PublicWalkthrough({ searchParams }: { searchParams?: Promi
           {ref && <input type="hidden" name={PILOT_REF} value={ref}/>}
           <div className={styles.trap} aria-hidden="true"><input name={PILOT_HONEYPOT} tabIndex={-1} autoComplete="off" defaultValue=""/></div>
           <p className={`${styles.note} ${styles.wide}`}>{t("walk.pilotPrivacy")}</p>
+          {/* Stress test plan F1: the privacy notice and pilot terms beside the form that collects work email and company. */}
+          <p className={`${styles.note} ${styles.wide}`} data-testid="pilot-legal"><a href={LEGAL_URLS.privacy} target="_blank" rel="noopener">{t("walk.privacyLink")}</a>{" · "}<a href={LEGAL_URLS.pilotTerms} target="_blank" rel="noopener">{t("walk.pilotTermsLink")}</a></p>
           <div className={styles.wide}><button className={styles.primary} type="submit">{t("walk.pilotSend")}</button></div>
         </form>
       </section>

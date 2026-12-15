@@ -29,8 +29,17 @@ export const GridSchema = z.object({v:z.literal('1'),namedOwner:uuid.nullable(),
  ticks:z.array(z.tuple([z.enum(VAULT_ROLES),packList])).length(VAULT_ROLES.length).refine(a=>a.every(([r],i)=>r===VAULT_ROLES[i])),
  // Simple sharing, part 2b (15 Dec 2026): the Owner's "require a device code check". Present only when on, so a grid
  // without it is unchanged; it is part of the signed body (gridBody), so the server can neither add nor remove it.
- requireCode:z.literal(true).optional()}).strict();
+ requireCode:z.literal(true).optional(),
+ // Stress test plan F3 (15 Dec 2026): automatic joining is opt-in. A grid that says neither (every grid signed before part
+ // 2b shipped, and the ones signed by its default) keeps the device code check; only an Owner's explicit choice, signed in
+ // the grid as autoJoin, lets approved devices join and receive keys by themselves. New builds always sign one of the two,
+ // and sign requireCode (which part 2b builds understand) rather than nothing when the check is on.
+ autoJoin:z.literal(true).optional()}).strict().refine(g=>!(g.requireCode&&g.autoJoin),{message:'requireCode and autoJoin together'});
 export type Grid = z.infer<typeof GridSchema>;
+/** Stress test plan F3: whether a signed grid lets approved devices join without a code. Only an explicit autoJoin does. */
+export const autoJoinOn = (g: Grid | null | undefined) => !!g && g.autoJoin === true && !g.requireCode;
+/** The explicit field a new grid carries for the Owner's choice; never neither, so the choice is always signed. */
+export const codeCheckField = (codeCheck: boolean): Pick<Grid, "requireCode" | "autoJoin"> => codeCheck ? { requireCode: true } : { autoJoin: true };
 export const PackWrapSchema = z.object({id:uuid,pack:PackId,deviceId:uuid,ephemeral:b64(65),iv:b64(12),wrappedKey:b64(48)}).strict();
 export type PackWrap = z.infer<typeof PackWrapSchema>;
 export const EpochV1Schema = z.object({v:z.literal('1'),...epochFields}).strict().refine(sortedMembers);

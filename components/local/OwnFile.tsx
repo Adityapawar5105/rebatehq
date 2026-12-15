@@ -22,6 +22,7 @@ import { Button, ButtonLink, Card, FilePick, Grid, Notice, StatTile } from "@/co
 import { MappingEditor, type Patch } from "./ImportStudio";
 import { MathView } from "./MarginView";
 import { PILOT_URL } from "./Playground";
+import { useNearError } from "./useNearError";
 import styles from "./vault.module.css";
 
 const ACCEPT = ".csv,.tsv,.txt,.xlsx,.xlsm,.xls,.xlsb,.ods";
@@ -58,6 +59,14 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
   const workspace = "USD"; // The public Playground always starts in USD.
   const [source, setSource] = useState("USD"), [rate, setRate] = useState("1");
   const patch = (id: string) => async (data: Patch) => { const s = await client.call("studioUpdate", { id, ...data }); setFile(s.files[0] ?? null); };
+  // Stress test plan F5: a refused check is shown under the Check button, with focus, not at the top of the page.
+  const checkError = useNearError(operation, "own-check-error");
+  /** Stress test plan F7: once the sample was taken out for a check that then failed, put it back (the staged file stays).
+   *  Returns the note to add to the error, or "" when nothing was put back. A failed restore never hides the real error. */
+  const restoreSample = async () => {
+    try { const out = await client.call("demoRestore", {}); onStatus(out.status); return out.restored ? msg("own.sampleBack") : ""; }
+    catch { return ""; }
+  };
 
   /** Read the file and match its columns as invoice lines. */
   const add = (picked: File | undefined) => { if (!picked) return; void operation(async () => {
@@ -84,6 +93,7 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
     keptRecipe = await client.call("recipeExport", { id: f.id, name: t("own.recipe.name") }).then(r => r.text, () => null);
     await client.call("demoClear", source !== workspace && provider.trim() && effective
       ? { rateEvidence: { provider: provider.trim(), effective } } : {});
+    // From here on the sample is out of the tab: every failure below puts it back (F7).
     // Phase 4: once the sample is out, a failed load would leave an empty tab with no way back but a reload, so say so.
     let done;
     try {
@@ -106,12 +116,13 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
       done = await client.call("studioCommit", { acknowledge: false });
       skipped = report.files[0]?.rowsSkipped ?? "0";
     } catch (e) {
+      const back = await restoreSample();
       if (e instanceof VaultClientError && e.code === "ROW_CAP") {
         setStage("big");
         if (!from) return;
-        throw new Error(t("own.split"));
+        throw new Error(t("own.split") + (back ? " " + back : ""));
       }
-      throw new Error(msg("own.failed", { reason: e instanceof Error && e.message ? e.message : msg("common.operationFailed") })); }
+      throw new Error(msg("own.failed", { reason: e instanceof Error && e.message ? e.message : msg("common.operationFailed") }) + (back ? " " + back : "")); }
     mappedCost = f.fields.some(field => field.field === "cost_amount" && field.source.kind !== "none");
     onStatus(done.status);
     setAudit(await client.call("demoAudit", {})); setStage("pick"); setFile(null);
@@ -180,21 +191,23 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
       <MappingEditor file={file} busy={busy} patch={patch(file.id)}/>
       <div className={styles.row}>
         <Button variant="primary" data-testid="own-check-go" disabled={busy || invalidRange || (source !== workspace && !!(provider.trim() || effective) &&
-            (!provider.trim() || isoDate(effective,"YYYY-MM-DD") !== effective)) || file.missing.length > 0 || !rate.trim()} onClick={() => void operation(async () => {
+            (!provider.trim() || isoDate(effective,"YYYY-MM-DD") !== effective)) || file.missing.length > 0 || file.noData || !rate.trim()} onClick={() => void checkError.run(async () => {
           const updated = await client.call("studioUpdate", { id: file.id, settings: { sourceCurrency: source, fxRate: rate } });
           setFile(updated.files[0]);
           await check(updated.files[0], start, end || null);
         })}>{t("own.check.go")}</Button>
-        <Button variant="ghost" disabled={busy} onClick={() => { setStage("pick"); setFile(null); void client.call("studioClear", {}); }}>{t("own.cancel")}</Button>
+        <Button variant="ghost" disabled={busy} onClick={() => { checkError.clear(); setStage("pick"); setFile(null); void client.call("studioClear", {}); }}>{t("own.cancel")}</Button>
       </div>
+      {checkError.node}
     </div>}
     {stage === "big" && file && <div data-testid="own-big">
       <h3 role="alert">{t("own.big.title")}</h3>
       <p>{t("own.big.body", { cap: fmt.int(String(CAP)) })}</p>
       {dates}
-      <Button variant="primary" data-testid="own-range-go" disabled={busy || invalidRange || !start || !end} onClick={() => void operation(() => check(file, start, end))}>{t("own.check.go")}</Button>
-      <div className={styles.row}>{[12, 6, 3].map(n => <Button key={n} disabled={busy} onClick={() => void operation(() => check(file, monthsBack(businessToday(), n)))}>{t("own.big.months", { count: n })}</Button>)}
-        <Button variant="ghost" disabled={busy} onClick={() => { setStage("pick"); setFile(null); void client.call("studioClear", {}); }}>{t("own.cancel")}</Button></div>
+      <Button variant="primary" data-testid="own-range-go" disabled={busy || invalidRange || !start || !end} onClick={() => void checkError.run(() => check(file, start, end))}>{t("own.check.go")}</Button>
+      <div className={styles.row}>{[12, 6, 3].map(n => <Button key={n} disabled={busy} onClick={() => void checkError.run(() => check(file, monthsBack(businessToday(), n)))}>{t("own.big.months", { count: n })}</Button>)}
+        <Button variant="ghost" disabled={busy} onClick={() => { checkError.clear(); setStage("pick"); setFile(null); void client.call("studioClear", {}); }}>{t("own.cancel")}</Button></div>
+      {checkError.node}
     </div>}
   </Card>;
 }

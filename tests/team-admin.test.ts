@@ -1,0 +1,84 @@
+// Stress test plan F2 (15 Dec 2026): remove a member, restore one, cancel a pending invitation. Runs the real migrations
+// in PGlite under the app role and the signed actor context, so row-level security and the licence triggers apply.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { testDatabase } from "./helpers/database";
+import { testIdentity } from "./helpers/signed-context";
+import { cancelInvite, removeMember, restoreMember } from "../lib/team-admin";
+import { HttpError } from "../lib/authz";
+
+async function workspace() {
+  const db: any = await testDatabase(), owner = randomUUID(), rep = randomUUID(), other = randomUUID(), tenantId = randomUUID(), device = randomUUID();
+  await db.exec("BEGIN");
+  for (const id of [owner, rep, other]) await db.query("INSERT INTO auth.users(id,email) VALUES($1,$2)", [id, id + "@example.test"]);
+  await db.query("INSERT INTO tenant(tenant_id,name) VALUES($1,'Team admin')", [tenantId]);
+  for (const [id, role] of [[owner, "owner"], [rep, "rep"], [other, "owner"]]) await db.query("INSERT INTO membership(tenant_id,user_id,email,role) VALUES($1,$2,$3,$4)", [tenantId, id, id + "@example.test", role]);
+  await db.query("INSERT INTO workspace_licence(tenant_id,tier,valid_until) VALUES($1,'professional',now()+interval '1 day')", [tenantId]);
+  for (const id of [owner, rep]) await db.query("INSERT INTO licence_seat(tenant_id,user_id) VALUES($1,$2)", [tenantId, id]);
+  await db.query("INSERT INTO licence_device(id,tenant_id,user_id,status) VALUES($1,$2,$3,'active')", [device, tenantId, rep]);
+  await db.exec("SET LOCAL ROLE rebatehq_app"); await testIdentity(db, owner);
+  return { db, ctx: { tenantId, userId: owner, actorId: owner }, owner, rep, other, device };
+}
+const status = (code: number) => (e: unknown) => e instanceof HttpError && e.status === code;
+
+test("F2: an Owner removes a member: membership suspended, devices revoked, seat released, audited", async () => {
+  const { db, ctx, rep, device } = await workspace();
+  try {
+    const out = await removeMember(db, ctx, rep);
+    assert.deepEqual({ ...out, userId: undefined }, { userId: undefined, email: rep + "@example.test", devicesRevoked: 1, seatReleased: true, seatKept: false });
+    assert.equal((await db.query("SELECT status FROM membership WHERE tenant_id=$1 AND user_id=$2", [ctx.tenantId, rep])).rows[0].status, "suspended");
+    assert.equal((await db.query("SELECT count(*)::int AS n FROM licence_seat WHERE tenant_id=$1 AND user_id=$2", [ctx.tenantId, rep])).rows[0].n, 0);
+    // The seat delete cascades to the person's devices; nothing of theirs stays active either way.
+    assert.equal((await db.query("SELECT count(*)::int AS n FROM licence_device WHERE id=$1 AND status='active'", [device])).rows[0].n, 0);
+    await assert.rejects(removeMember(db, ctx, rep), status(409), "a second removal is refused");
+    // Restore: active again with a seat; devices stay revoked until the Owner approves one again.
+    const back = await restoreMember(db, ctx, rep);
+    assert.equal(back.role, "rep");
+    assert.equal((await db.query("SELECT status FROM membership WHERE tenant_id=$1 AND user_id=$2", [ctx.tenantId, rep])).rows[0].status, "active");
+    assert.equal((await db.query("SELECT count(*)::int AS n FROM licence_seat WHERE tenant_id=$1 AND user_id=$2", [ctx.tenantId, rep])).rows[0].n, 1);
+    await assert.rejects(restoreMember(db, ctx, rep), status(409), "restoring an active member is refused");
+    await db.exec("RESET ROLE");
+    const actions = (await db.query("SELECT action FROM audit_log WHERE tenant_id=$1 AND action IN ('membership.removed','membership.restored') ORDER BY created_at", [ctx.tenantId])).rows.map((r: { action: string }) => r.action);
+    assert.deepEqual(actions, ["membership.removed", "membership.restored"]);
+    await db.exec("ROLLBACK");
+  } finally { await db.close(); }
+});
+
+test("F2: an Owner cannot remove themselves, and a missing member is a 404; another Owner can be removed", async () => {
+  const { db, ctx, owner, other } = await workspace();
+  try {
+    await assert.rejects(removeMember(db, ctx, owner), status(409));
+    await assert.rejects(removeMember(db, ctx, randomUUID()), status(404));
+    const out = await removeMember(db, ctx, other);
+    assert.equal(out.seatReleased, false, "this Owner had no seat to release");
+    await db.exec("ROLLBACK");
+  } finally { await db.close(); }
+});
+
+test("F2: cancelling an invitation revokes it once and frees its place under the seat cap", async () => {
+  const { db, ctx } = await workspace();
+  try {
+    const id = (await db.query("INSERT INTO invite(tenant_id,email,role,token_hash,invited_by,expires_at) VALUES($1,'new@example.test','rep',$2,$3,now()+interval '7 days') RETURNING id", [ctx.tenantId, randomUUID(), ctx.userId])).rows[0].id;
+    assert.deepEqual(await cancelInvite(db, ctx, id), { id, email: "new@example.test" });
+    assert.ok((await db.query("SELECT revoked_at FROM invite WHERE id=$1", [id])).rows[0].revoked_at);
+    await assert.rejects(cancelInvite(db, ctx, id), status(404), "a cancelled invitation cannot be cancelled again");
+    await db.exec("ROLLBACK");
+  } finally { await db.close(); }
+});
+
+test("F2: a seat held by a sharing device key is kept, and only that statement is rolled back", async () => {
+  // relay_device_key references licence_device without a cascade, so the seat delete fails with 23503 (review R1).
+  const log: string[] = [];
+  const db = { query: async (sql: string) => {
+    log.push(sql.split(" ").slice(0, 3).join(" "));
+    if (sql.startsWith("SELECT role")) return { rows: [{ role: "rep", email: "x@example.test", status: "active" }] };
+    if (sql.startsWith("DELETE FROM licence_seat")) throw Object.assign(new Error("fk"), { code: "23503" });
+    if (sql.startsWith("UPDATE licence_device")) return { rows: [{ id: "d" }] };
+    return { rows: [] };
+  } };
+  const out = await removeMember(db as any, { tenantId: randomUUID(), userId: randomUUID(), actorId: randomUUID() }, randomUUID());
+  assert.equal(out.seatKept, true); assert.equal(out.seatReleased, false); assert.equal(out.devicesRevoked, 1);
+  assert.ok(log.includes("ROLLBACK TO SAVEPOINT"), "the refused seat delete is rolled back to its savepoint");
+  assert.ok(log.some(s => s.startsWith("SELECT public.append_control_audit")), "the removal is still audited");
+});
