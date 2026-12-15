@@ -202,3 +202,18 @@ After the fixes:
 - Relay gate, lab mode in Chrome: 18 checks passed.
 - The vault gate ran on the build before these fixes (78 groups). The fixes touch the relay path only, which the lab
   vault gate does not reach.
+
+## CI #484 failure and fix (15 Dec 2026)
+
+**What failed.** The signed-in vault gate (job "database tests and Chromium privacy and relay gates") failed in
+`monitorUi`. Setting a new vault's currency to CAD was refused: "Currency cannot change after data exists."
+
+**Why.** CI runs that gate with sharing on, so the vault now registers its sharing key the moment it unlocks
+(`relayAuto`). That registration writes a `relay_state` row, and `currencyChangeSql` counted any `relay_state` row as
+data. The lab gates never register, which is why the local runs passed.
+
+**Fix.** `relay_state` blocks a currency change only once the device has joined: it holds an epoch or has a key
+publication of its own waiting. State that can't be read still blocks.
+
+**Tests.** A new test in `tests/currency.test.ts` covers four cases: registered only (CAD allowed), a pending key
+publication (refused), joined (refused) and unreadable state (refused). TypeScript tests: 555 pass.
