@@ -173,3 +173,32 @@ Blueprint section 22, item 48. SECURITY_REVIEW.md R29.
   - Firefox and the Playground gate.
 
   CI is the record for these.
+
+## Review fixes before the PR (15 Dec 2026)
+
+- **Automation could switch off.** One failed `relayAuto` call (a network blip, a 429) left automation off until reload,
+  because `relayOn` was set only after a successful call. It is now set before anything can fail. Test: a `relayAuto`
+  whose session throws still leaves `relayOn` set.
+- **A pending role edit could be lost.** After an automatic renewal, `mirrorGrid` ran while the Owner's draft still
+  counted as stale, which would overwrite a pending role edit in Team and roles. `rebaseDraft` now runs first. Test: the
+  edit survives in Team and roles and in the draft, the draft gains the newcomer, and its base is the new grid.
+- **The removal test.** It now always asserts: the server stops listing a revoked device, the automatic renewal runs,
+  and the new keys leave the revoked laptop out. `relay_directory` lists only devices whose approval is active, of
+  active members with a seat.
+- **Typed-code path in the browser.**
+  - With the check ticked before Start, the manager's device needs its code, which the Owner does not see, and Start
+    stays disabled until it is typed.
+  - Unticked again, sharing starts with no code.
+- **Wording.** The Home set-up card's steps now read "Your Owner approves this device · It joins by itself · Shared prices
+  and approvals arrive".
+- **Older tabs.** R29 notes that a tab or offline copy still on an older build refuses a grid carrying the setting, until
+  it reloads.
+- **No early requests.** A device with no packs makes no doorbell or token request, so the vault gate sees only
+  registration.
+
+After the fixes:
+- TypeScript tests: 554 pass. JS tests: 83 pass (one run started while the local server was shutting down had 8
+  failures; a clean rerun passed).
+- Relay gate, lab mode in Chrome: 18 checks passed.
+- The vault gate ran on the build before these fixes (78 groups). The fixes touch the relay path only, which the lab
+  vault gate does not reach.

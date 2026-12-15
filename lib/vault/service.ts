@@ -278,8 +278,10 @@ export class VaultService {
           const before = await this.relayStateRead(), draftFresh = !!before.gridDraft && !this.draftStale(before);
           if (await session.autoRotate(this.autoGridFor())) {
             this.autoRotateAt = Date.now() + 300_000; this.autoRotateWait = 300_000;
-            await this.mirrorGrid(session, await session.view());
+            // The draft first: until it is moved onto the new grid it counts as stale, and mirrorGrid would then overwrite
+            // the Owner's Team and roles, losing a pending role edit.
             if (draftFresh) await this.rebaseDraft();
+            await this.mirrorGrid(session, await session.view());
             await this.publishAll(session, true).catch(() => undefined);
             published = true;
           }
@@ -315,13 +317,14 @@ export class VaultService {
     return {identity,pending,lastSyncedAt,live:this.bell?.door.state()??null};
   }
   async relay(request:Extract<import('./protocol').Request,{action:`relay${string}`}>,signal:AbortSignal){
+    // Set before anything can fail: one failed set-up call (a network blip, a 429) must not turn automation off until reload.
+    if(request.action==='relayAuto')this.relayOn=true;
     const session=await this.relaySession(signal);
     const result=await this.relayAction(session,request);
     await this.mirrorGrid(session,result as RelayView);
     // Team sharing S3: a key rotation by a publisher re-publishes every pack under the new keys (so nobody removed can
     // read what follows, and new holders can read it); a sync or join on a receiving seat applies newer packs.
     if(request.action==='relayRotate'&&session.isPublisher())await this.publishAll(session,true);
-    if(request.action==='relayAuto')this.relayOn=true;
     if((request.action==='relaySync'||request.action==='relayJoin'||(request.action==='relayAuto'&&(result as RelayView).joined))&&!session.isPublisher())await this.receiveAll(session,result as RelayView);
     // S4: a device that has just opened, joined, synced or rotated listens at once. Waiting for the first background
     // poll left up to two minutes in which a publish could only arrive by polling (CI runs 238 to 247 of PR #37).

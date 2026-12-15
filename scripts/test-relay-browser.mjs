@@ -77,6 +77,13 @@ try{
  await until('The manager device did not set up its sharing key',async()=>{await open(owner);return (await owner.getByTestId('relay-device-list').locator('li').count())===2;});
  const pin=await owner.getByTestId('relay-own-fingerprint').innerText();
  assert.equal(await owner.getByTestId('relay-device-code').count(),0,'A device code is asked for with the check off');
+ // The typed-code path the owner kept: with the check ticked before starting, the manager's device needs its code (read on
+ // that device, never shown to the Owner) and Start waits for it. Unticked again, sharing starts with no code.
+ await owner.getByTestId('relay-require-code').check();assert.equal(await owner.getByTestId('relay-device-code').count(),1,'The new device asks for no code with the check on');
+ assert.ok(await owner.getByRole('button',{name:'Start workspace sharing',exact:true}).isDisabled(),'Sharing starts without the device code');
+ {await open(manager);const code=await manager.getByTestId('relay-own-fingerprint').first().innerText();assert.ok(!(await owner.getByTestId('relay-device-checks').innerText()).includes(code),'A new device code is shown to the Owner');
+  await owner.getByTestId('relay-device-code').fill(code);assert.ok(await owner.getByRole('button',{name:'Start workspace sharing',exact:true}).isEnabled(),'The typed code did not confirm the device');}
+ await owner.getByTestId('relay-require-code').uncheck();
  await click(owner,'Start workspace sharing');
  await until('The manager did not join by itself',async()=>{await open(manager);return (await manager.getByTestId('relay-packs').count())>0;});
  checks.autoJoinWithoutCodes=true;

@@ -13,6 +13,9 @@ import { RECOMMENDED } from "../lib/sharing/catalog";
 import { ROLE_IDS } from "../lib/vault/schema";
 import type { RoleId } from "../lib/roles/access";
 import { VaultService } from "../lib/vault/service";
+import { readFileSync } from "node:fs";
+import { schemaSql, SCHEMA_VERSION } from "../lib/vault/schema";
+import { duckdbConnection, rows as q } from "./helpers/duckdb-node";
 
 const ticks = () => ROLE_IDS.map(r => [r, [...RECOMMENDED[r]]]) as Grid["ticks"];
 /** The first grid from a role table; later ones keep the previous grid and add people new to the roster as Sales Reps. */
@@ -75,7 +78,7 @@ test("simple sharing 2b: with no code check, a device joins by itself and a devi
 test("simple sharing 2b: with the Owner's code check on, nothing joins or gets keys by itself; removals still renew keys", async () => {
   const db = await testDatabase();
   try {
-    const { owner, manager, rep, client, newDevice, start, roles } = await team(db);
+    const { owner, manager, rep, client, saved, newDevice, start, roles } = await team(db);
     for (const p of [owner, manager, rep]) await client(p).register();
     const root = await start(true);
     assert.equal(root.requireCode, true);
@@ -92,7 +95,10 @@ test("simple sharing 2b: with the Owner's code check on, nothing joins or gets k
     await client(laptop).join(root.fingerprint);
     // A removed device (revoked by the Owner) renews keys by itself: everyone left already holds keys.
     await db.query("UPDATE public.licence_device SET status='revoked' WHERE id=$1::uuid", [laptop.actor.deviceId]);
-    if ((await client(owner).view()).rotationRequired) assert.equal(await client(owner).autoRotate(gridOf(roles)), true, "a removal renews keys with the check on");
+    assert.equal((await client(owner).view()).rotationRequired, true, "the server stops listing a revoked device");
+    assert.equal(await client(owner).autoRotate(gridOf(roles)), true, "a removal renews keys with the check on");
+    const members = (saved.get(owner.actor.deviceId)!.epochs.at(-1)!.epoch.members).map(m => m.deviceId);
+    assert.ok(!members.includes(laptop.actor.deviceId) && members.length === 3, "the new keys leave the revoked laptop out");
   } finally { await db.close(); }
 });
 
@@ -146,4 +152,41 @@ test("simple sharing 2b: the automatic grid keeps the signed grid, adds new peop
   assert.equal(next.requireCode, true, "the Owner's code check carries forward");
   s.identity = { userId: pricing };
   assert.throws(() => s.autoGridFor()([owner, pricing], previous), "only a grid Owner builds the automatic grid");
+});
+
+test("simple sharing 2b: a failed set-up call keeps automation on, so the tick retries and an Owner's device still renews keys", async () => {
+  const s = new VaultService(() => undefined) as unknown as Record<string, unknown> & { relay(r: unknown, signal: AbortSignal): Promise<unknown> };
+  s.relaySession = async () => { throw new Error("network down"); };
+  await assert.rejects(s.relay({ id: "auto", action: "relayAuto", data: {} }, new AbortController().signal));
+  assert.equal(s.relayOn, true);
+});
+
+test("simple sharing 2b: after an automatic renewal the Owner's pending role edit survives, in Team and roles and in the draft", async () => {
+  const tag = Date.now().toString(36), c = await duckdbConnection();
+  c.query(`ATTACH ':memory:' AS rebase_${tag}; USE rebase_${tag};`); c.query(schemaSql(SCHEMA_VERSION));
+  c.query(`INSERT INTO vault_meta(id,schema_version,tier,scope,audit_tip,audit_count,pricing_revision) VALUES(1,${SCHEMA_VERSION},'professional','unit','tip',0,0)`);
+  try {
+    const owner = crypto.randomUUID(), rep = crypto.randomUUID(), newcomer = crypto.randomUUID();
+    const g0: Grid = { v: "1", namedOwner: null, people: [{ userId: owner, role: "owner", extras: [] }, { userId: rep, role: "sales_rep", extras: [] }], ticks: ticks() };
+    const g1: Grid = { ...g0, people: [...g0.people, { userId: newcomer, role: "sales_rep" as const, extras: [] }].sort((a, b) => a.userId < b.userId ? -1 : 1) };
+    const draft: Grid = { ...g0, people: g0.people.map(p => p.userId === rep ? { ...p, role: "sales_manager" as const } : p) };
+    // The vault after the renewal: the new grid is signed, the draft was edited from the old one, and Team and roles holds the edit.
+    const state = { ...emptyRelay(), epochs: [{ epoch: { v: "2", grid: g1 }, key: "k", packs: {} }], identity: {}, gridDraft: draft, gridDraftBase: JSON.stringify(gridBody(g0)) };
+    c.query(`INSERT INTO relay_state VALUES(1,'${JSON.stringify(state).replace(/'/g, "''")}')`);
+    c.query(`INSERT INTO role_assignments VALUES('${owner}','Olive','owner','${owner}','2025-01-01'),('${rep}','Raj','sales_manager','${owner}','2025-01-01')`);
+    const s = new VaultService(() => undefined) as unknown as Record<string, unknown> & { rebaseDraft(): Promise<void>; mirrorGrid(session: unknown, view: unknown): Promise<void> };
+    s.engine = { conn: { query: async (sql: string) => c.query(sql) } }; s.identity = { userId: owner, tenantId: "t" };
+    s.licence = { tier: "professional", assert() {}, guard() {}, view: () => null, claims: { tier: "professional" }, writable: true };
+    s.writable = async () => s.engine; s.save = async () => undefined; s.touch = () => undefined;
+    await s.rebaseDraft();
+    await s.mirrorGrid({ grid: () => g1 }, { devices: [] });
+    assert.equal(q(c, `SELECT role FROM role_assignments WHERE user_id='${rep}'`)[0].role, "sales_manager", "Team and roles keeps the pending edit");
+    const after = JSON.parse(String(q(c, "SELECT payload FROM relay_state")[0].payload)) as { gridDraft: Grid; gridDraftBase: string };
+    assert.equal(after.gridDraft.people.find(p => p.userId === rep)!.role, "sales_manager", "the draft keeps the edit");
+    assert.ok(after.gridDraft.people.some(p => p.userId === newcomer), "and gains the newcomer");
+    assert.equal(after.gridDraftBase, JSON.stringify(gridBody(g1)), "and is now based on the new grid");
+    // The background tick moves the draft before it mirrors the grid.
+    const src = readFileSync("lib/vault/service.ts", "utf8");
+    assert.ok(src.indexOf("if (draftFresh) await this.rebaseDraft();") < src.indexOf("await this.mirrorGrid(session, await session.view());"));
+  } finally { c.close(); }
 });
