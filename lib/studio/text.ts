@@ -18,6 +18,24 @@ export function detectEncoding(head: Uint8Array): { encoding: Encoding; bom: num
   try { new TextDecoder("utf-8", { fatal: true }).decode(head, { stream: true }); return { encoding: "utf-8", bom: 0 }; }
   catch { return { encoding: "windows-1252", bom: 0 }; }
 }
+/**
+ * Stress test F13: a PDF, workbook, archive or image renamed to .csv used to show binary garbage as column names. Known
+ * signatures are named; other files are binary when control bytes (other than tab, line breaks and form feed) make up
+ * more than 1% of the first 4 KiB. UTF-16 text has a zero in every other byte, so it is checked by its encoding first.
+ */
+const SIGNATURES: Array<[string, number[]]> = [
+  ["PDF", [0x25, 0x50, 0x44, 0x46]], ["XLSX / ZIP", [0x50, 0x4b, 0x03, 0x04]], ["XLS", [0xd0, 0xcf, 0x11, 0xe0]],
+  ["Parquet", [0x50, 0x41, 0x52, 0x31]], ["PNG", [0x89, 0x50, 0x4e, 0x47]], ["JPEG", [0xff, 0xd8, 0xff]], ["GIF", [0x47, 0x49, 0x46, 0x38]],
+  ["GZIP", [0x1f, 0x8b]], ["7Z", [0x37, 0x7a, 0xbc, 0xaf]], ["RAR", [0x52, 0x61, 0x72, 0x21]],
+];
+export function binaryFormat(head: Uint8Array, encoding: Encoding): string | null {
+  for (const [name, sig] of SIGNATURES) if (head.length >= sig.length && sig.every((b, i) => head[i] === b)) return name;
+  if (encoding === "utf-16le" || encoding === "utf-16be") return null;
+  const n = Math.min(head.length, 4096);
+  let control = 0;
+  for (let i = 0; i < n; i++) { const b = head[i]; if (b < 0x20 && b !== 0x09 && b !== 0x0a && b !== 0x0d && b !== 0x0c) control++; }
+  return n && control * 100 > n ? "" : null;
+}
 export function bomLength(head: Uint8Array, encoding: Encoding) {
   if (encoding === "utf-8") return head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf ? 3 : 0;
   if (encoding === "utf-16le") return head[0] === 0xff && head[1] === 0xfe ? 2 : 0;

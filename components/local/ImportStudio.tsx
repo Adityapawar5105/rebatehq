@@ -1,13 +1,13 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { VaultStatus } from "@/lib/vault/protocol";
-import { CURRENCIES } from '@/lib/vault/currency';
+import { currencyChoices } from '@/lib/vault/currency';
 import { DATE_FORMATS, ROLES, ROLE_LABELS, kindOf, normalizeHeader, type Role, type Settings, type SettingsPatch } from "@/lib/studio/formats";
 import { parseBoundaries } from "@/lib/studio/layout";
 import { RECIPE_FILE_MAX_BYTES } from "@/lib/studio/recipe-file";
 import { FolderReimport } from "./FolderReimport";
 import type { FileView, SourceView, StudioState } from "@/lib/studio/studio";
-import { currencyHeader, type ErpProfile, type FieldSource } from "@/lib/studio/mapper";
+import { columnOf, currencyHeader, type ErpProfile, type FieldSource } from "@/lib/studio/mapper";
 import type { FixGroup, FixRow } from "@/lib/studio/fixlater";
 import type { Health } from "@/lib/studio/health";
 import type { ReconSummary } from "@/lib/margin/aggregate";
@@ -230,6 +230,8 @@ export function MappingEditor({ file, busy, patch }: { file: FileView; busy: boo
   useEffect(() => { setConfirmed(file.confirmed); }, [file.confirmed, file.id]);
   const erp = file.erpOptions.find(o => o.id === file.erp);
   const columns = file.headers.map((h, i) => ({ i, label: `${file.columnLabels[i] && !file.fixedLayout ? file.columnLabels[i] + " · " : ""}${h}` }));
+  // Stress test F14: "× quantity", "% of list" and "share of list" only for number columns, plus whatever is chosen now.
+  const numeric = (m: FileView["fields"][number]) => columns.filter(c => file.numericColumns[c.i] !== false || (m.source.kind !== "column" && columnOf(m.source) === c.i));
   // Say at a glance what is left before Review can succeed (20 Nov 2026).
   const required = file.fields.filter(m => m.required), unmatched = required.filter(m => m.source.kind === "none");
   return <div>
@@ -255,9 +257,9 @@ export function MappingEditor({ file, busy, patch }: { file: FileView; busy: boo
           {m.options.includes("item_cost") && <option value="item_cost">{t("studio.notInFileQuantity")}</option>}
           {m.options.includes("generate") && <option value={m.source.kind === "generate" ? sourceValue(m.source) : "generate:"}>{t(m.source.kind === "generate" && m.source.lineNo !== null ? "studio.generateFromInvoiceAndLine" : "studio.generateFromInvoiceNumber")}</option>}
           {columns.map(c => <option key={`c${c.i}`} value={`column:${c.i}`}>{c.label}</option>)}
-          {m.options.includes("unit") && columns.map(c => <option key={`u${c.i}`} value={`unit:${c.i}`}>{t("studio.quantity", { label: c.label })}</option>)}
-          {m.options.includes("percent") && columns.map(c => <option key={`p${c.i}`} value={`percent:${c.i}`}>{t("studio.asOfList30", { label: c.label })}</option>)}
-          {m.options.includes("fraction") && columns.map(c => <option key={`f${c.i}`} value={`fraction:${c.i}`}>{t("studio.asShareOfList", { label: c.label })}</option>)}
+          {m.options.includes("unit") && numeric(m).map(c => <option key={`u${c.i}`} value={`unit:${c.i}`}>{t("studio.quantity", { label: c.label })}</option>)}
+          {m.options.includes("percent") && numeric(m).map(c => <option key={`p${c.i}`} value={`percent:${c.i}`}>{t("studio.asOfList30", { label: c.label })}</option>)}
+          {m.options.includes("fraction") && numeric(m).map(c => <option key={`f${c.i}`} value={`fraction:${c.i}`}>{t("studio.asShareOfList", { label: c.label })}</option>)}
         </select></td>
         <td><Badge tone={m.confidence >= 0.9 ? "ok" : "bad"}>{m.source.kind === "none" && m.required ? t("studio.missing") : fmt.percent(Math.round(m.confidence * 100))}</Badge></td>
         <td className={styles.wrap}>{say(m.reason)}</td>
@@ -278,7 +280,7 @@ function FilePanel({ currency, file, busy, studio, recipeName, setRecipeName, up
     {file.notices.map(n => <Notice key={n}>{say(n)}</Notice>)}
     <p>{t('fx.importHelp')}</p><p>{t('fx.rounding')}</p>
     <div className={styles.grid}>
-      <Field label={t('fx.source')}><select value={s.sourceCurrency ?? 'USD'} disabled={busy} onChange={e => set({ sourceCurrency: e.target.value, fxRate: e.target.value === currency ? "1" : "" })}>{CURRENCIES.map(code => <option key={code}>{code}</option>)}</select></Field>
+      <Field label={t('fx.source')}><select value={s.sourceCurrency ?? 'USD'} disabled={busy} onChange={e => set({ sourceCurrency: e.target.value, fxRate: e.target.value === currency ? "1" : "" })}>{currencyChoices(currency).map(code => <option key={code}>{code}</option>)}</select></Field>
       <Field label={t('fx.rate')}><input inputMode="decimal" value={rate} disabled={busy} onChange={e => { setRate(e.target.value); set({ fxRate: e.target.value }); }}/></Field>
       {file.sheets.length > 1 && <Field label={t("studio.sheet")}><select value={s.sheet ?? ""} disabled={busy} onChange={e => set({ sheet: e.target.value })}>{file.sheets.map(n => <option key={n} translate="no">{n}</option>)}</select></Field>}
       {!file.fixedLayout && <Field label={t("studio.headerRow")}><select value={s.headerRow} disabled={busy} onChange={e => set({ headerRow: Number(e.target.value) })}><option value={-1}>{t("studio.noHeaderRow")}</option>{file.headerRowOptions.map(o => <option key={o.index} value={o.index}>{t("studio.row3", { row: Number(o.row) })}</option>)}</select></Field>}

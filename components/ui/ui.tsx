@@ -6,6 +6,7 @@ import { cloneElement, isValidElement, useEffect, useId, useRef, useState, type 
 import { Icon, type IconName } from "./Icon";
 import { nextTabIndex } from "./tabKeys";
 import s from "./ui.module.css";
+import { readable } from "./readable";
 
 export type Tone = "ok" | "warn" | "bad" | "info" | "accent";
 const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(" ");
@@ -60,7 +61,7 @@ const NOTICE_ICON: Record<Tone, IconName> = { ok: "checkCircle", warn: "alert", 
 export function Notice({ tone = "info", title, actions, children, className, ...rest }: { tone?: Tone; title?: ReactNode; actions?: ReactNode; children?: ReactNode; className?: string } & HTMLAttributes<HTMLDivElement> & Record<`data-${string}`, string>) {
   return <div className={cx(s.notice, className)} data-tone={tone} {...rest}>
     <Icon name={NOTICE_ICON[tone]} size={18}/>
-    <div className={s.noticeBody}>{title && <strong>{title} </strong>}{children}{actions && <div className={s.noticeActions}>{actions}</div>}</div>
+    <div className={s.noticeBody}>{title && <strong>{readable(title)} </strong>}{readable(children)}{actions && <div className={s.noticeActions}>{actions}</div>}</div>
   </div>;
 }
 
@@ -77,7 +78,7 @@ export function Checkbox({ label, hint, className, ...rest }: { label: ReactNode
  *  (it must pass id and aria-* to its input); any other child keeps the label wrapped around it. */
 export function Field({ label, hint, error, children, className }: { label: ReactNode; hint?: ReactNode; error?: ReactNode; children: ReactNode; className?: string }) {
   const auto = useId(), hintId = `${auto}-hint`, errorId = `${auto}-error`;
-  const notes = <>{hint && <span id={hintId} className={s.fieldHint}>{hint}</span>}{error && <span id={errorId} className={s.fieldError} role="alert">{error}</span>}</>;
+  const notes = <>{hint && <span id={hintId} className={s.fieldHint}>{hint}</span>}{error && <span id={errorId} className={s.fieldError} role="alert">{readable(error)}</span>}</>;
   if (isValidElement(children) && (typeof children.type === "string" || (children.type as { fieldControl?: boolean }).fieldControl)) {
     const own = children.props as { id?: string; "aria-describedby"?: string };
     const id = own.id ?? auto, describedBy = [own["aria-describedby"], hint && hintId, error && errorId].filter(Boolean).join(" ") || undefined;
