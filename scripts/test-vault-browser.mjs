@@ -22,6 +22,8 @@ const fixturePublic=fixturePair.publicKey.export({format:'der',type:'spki'}).toS
 const fixturePrivate=fixturePair.privateKey.export({format:'der',type:'pkcs8'}).toString('base64');
 const failures = [], requests = [], headerChecks = [], pageErrors=[],consoleErrors=[];
 let dataPlaneActive = false;
+// The offline check's TCP relay origin and the benchmark click window; declared here because the request handler reads them.
+let relayOrigin=null,benchOpen=false;
 // Assert the actual issuer/HMAC secret is absent from every served client asset.
 async function checkBundleKeys(dir){for(const item of await readdir(dir,{withFileTypes:true})){const file=path.join(dir,item.name);if(item.isDirectory())await checkBundleKeys(file);else if(/\.(js|json|html)$/.test(item.name)){const text=await readFile(file,'utf8');for(const value of [process.env.LICENCE_SIGNING_KEY,process.env.ACTOR_SIGNING_SECRET].filter(Boolean))assert.ok(!text.includes(value),'A server signing secret was bundled into a served client asset');}}}
 await checkBundleKeys('public/spike');await checkBundleKeys('.next/static');
@@ -76,8 +78,10 @@ context.on("request", r => {
   // Simple sharing, part 2b (15 Dec 2026): with sharing on, the worker sets up this device's sharing key by itself: one POST
   // whose action is "register" (a public device key, no business data) and GETs of the sharing directory. Nothing else on
   // /api/relay is allowed here; the relay gate covers everything after registration, and every body is still scanned above.
-  const relaySetup = url.origin === new URL(base).origin && url.pathname === "/api/relay" && ((r.method() === "POST" && /^\{"action":"register",/.test(r.postData() || "")) || (r.method() === "GET" && url.searchParams.get("mode") === "directory" && [...url.searchParams.keys()].every(k => k === "device" || k === "mode")));
-  if (dataPlaneActive && !relaySetup && !(benchOpen && url.origin === new URL(base).origin && url.pathname === "/api/bench") && (![new URL(base).origin, relayOrigin].includes(url.origin) || !["GET", "HEAD"].includes(r.method()) || (url.pathname.startsWith("/api/") && !(url.pathname==="/api/licence"&&r.method()==="GET"&&[...url.searchParams.keys()].every(k=>k==="device")&&!r.postData()) && !(url.pathname==="/api/licence/devices"&&r.method()==="GET"&&![...url.searchParams.keys()].length&&!r.postData())))) failures.push("Vault flow made an unexpected external or API request");
+  // CI #486 (15 Dec 2026): the offline check opens the vault through the TCP relay (relayOrigin, the same app server on
+  // another port), so its set-up requests go there; when the background tick fired during that check, both were flagged.
+  const relaySetup = [new URL(base).origin, relayOrigin].includes(url.origin) && url.pathname === "/api/relay" && ((r.method() === "POST" && /^\{"action":"register",/.test(r.postData() || "")) || (r.method() === "GET" && url.searchParams.get("mode") === "directory" && [...url.searchParams.keys()].every(k => k === "device" || k === "mode")));
+  if (dataPlaneActive && !relaySetup && !(benchOpen && url.origin === new URL(base).origin && url.pathname === "/api/bench") && (![new URL(base).origin, relayOrigin].includes(url.origin) || !["GET", "HEAD"].includes(r.method()) || (url.pathname.startsWith("/api/") && !(url.pathname==="/api/licence"&&r.method()==="GET"&&[...url.searchParams.keys()].every(k=>k==="device")&&!r.postData()) && !(url.pathname==="/api/licence/devices"&&r.method()==="GET"&&![...url.searchParams.keys()].length&&!r.postData())))) failures.push("Vault flow made an unexpected external or API request: "+r.method()+" "+(url.origin===new URL(base).origin?"app":url.origin===relayOrigin?"app via TCP relay":"another origin")+" "+(markers.some(m=>url.pathname.includes(m))?"[path withheld]":url.pathname));
   requests.push(new URL(r.url()).pathname);
 });
 context.on("console", m => {
@@ -712,7 +716,6 @@ async function winLossUi(){
 // holds only shell paths and no business data (no import marker, no /api/). "Remove offline copy" empties it.
 // A TCP relay to the app server on another port of the same host. Closing it cuts every connection, including the
 // service worker's own fetches, which Playwright's offline emulation does not cover.
-let relayOrigin=null,benchOpen=false;
 async function tcpRelay(target){
  const t=new URL(target),sockets=new Set();
  const server=net.createServer(c=>{const u=net.connect(Number(t.port||80),t.hostname);for(const x of [c,u]){sockets.add(x);x.on('error',()=>x.destroy());x.on('close',()=>{sockets.delete(x);c.destroy();u.destroy();});}c.pipe(u);u.pipe(c);});
