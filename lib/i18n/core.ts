@@ -23,7 +23,10 @@ export const DEFAULT_LOCALE: Locale = "en";
 /** The Intl tag used for numbers and dates in each language. */
 export const INTL_TAG: Record<Locale, string> = { en: "en-US", es: "es-US", fr: "fr-FR", "fr-CA": "fr-CA", pseudo: "en-US" };
 /** Language names are shown in their own language, so they are not message keys. */
-export const LOCALE_NAMES: Record<Locale, string> = { en: "English", es: "Español", fr: "Français", "fr-CA": "Français (Canada)", pseudo: "Pseudo (test)" };
+// Stress test plan F12 (15 Dec 2026): Spanish and French were drafted with an AI assistant and no native speaker has
+// reviewed them yet, so they are offered labelled as drafts, in their own language, until a reviewer signs them off.
+export const UNREVIEWED: ReadonlySet<Locale> = new Set<Locale>(["es", "fr", "fr-CA"]);
+export const LOCALE_NAMES: Record<Locale, string> = { en: "English", es: "Español (borrador)", fr: "Français (brouillon)", "fr-CA": "Français (Canada, brouillon)", pseudo: "Pseudo (test)" };
 export const HTML_LANG: Record<Locale, string> = { en: "en", es: "es", fr: "fr", "fr-CA": "fr-CA", pseudo: "en-XA" };
 
 export function isLocale(value: unknown): value is Locale {

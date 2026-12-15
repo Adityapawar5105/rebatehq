@@ -2,12 +2,12 @@
 import { useEffect, useState } from "react";
 import type { VaultStatus } from "@/lib/vault/protocol";
 import { CURRENCIES } from '@/lib/vault/currency';
-import { DATE_FORMATS, ROLES, ROLE_LABELS, kindOf, type Role, type Settings, type SettingsPatch } from "@/lib/studio/formats";
+import { DATE_FORMATS, ROLES, ROLE_LABELS, kindOf, normalizeHeader, type Role, type Settings, type SettingsPatch } from "@/lib/studio/formats";
 import { parseBoundaries } from "@/lib/studio/layout";
 import { RECIPE_FILE_MAX_BYTES } from "@/lib/studio/recipe-file";
 import { FolderReimport } from "./FolderReimport";
 import type { FileView, SourceView, StudioState } from "@/lib/studio/studio";
-import type { ErpProfile, FieldSource } from "@/lib/studio/mapper";
+import { currencyHeader, type ErpProfile, type FieldSource } from "@/lib/studio/mapper";
 import type { FixGroup, FixRow } from "@/lib/studio/fixlater";
 import type { Health } from "@/lib/studio/health";
 import type { ReconSummary } from "@/lib/margin/aggregate";
@@ -236,6 +236,8 @@ export function MappingEditor({ file, busy, patch }: { file: FileView; busy: boo
     <h3>{t("studio.columnMapping")}</h3>
     {/* Stress test plan F6: say a header-only file has nothing to load, instead of "All required columns matched". */}
     {file.noData && <Notice tone="warn" role="alert" data-testid="studio-no-data">{t("studio.noDataRows")}</Notice>}
+    {/* Stress test plan F8: for sales lines, say which column each row's currency is read from. */}
+    {file.role === "sales_history" && (() => { const at = file.headers.map(normalizeHeader).findIndex(currencyHeader); return at >= 0 && <p className={styles.small} data-testid="studio-currency-column">{t("own.currencyColumn", { column: `${file.columnLabels[at] ?? ""} (${file.headers[at]})`, currency: file.settings.sourceCurrency ?? "USD" })}</p>; })()}
     {required.length > 0 && !file.noData && <p className={styles.small} data-testid="studio-mapping-summary" data-unmatched={unmatched.length}>{unmatched.length ? t("studio.mapping.summary", { matched: required.length - unmatched.length, total: required.length }) : t("studio.mapping.allMatched")}
       {unmatched.length > 0 && <>{" "}{t("studio.mapping.unmatched")}{" "}{unmatched.map(m => <Badge key={m.field} tone="bad" translate="no">{m.field}</Badge>)}</>}</p>}
     <div className={styles.grid}>

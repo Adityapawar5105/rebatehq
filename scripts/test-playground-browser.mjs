@@ -292,9 +292,20 @@ try {
     assert.equal(await tid("own-currency").inputValue(),"EUR");
     await tid("own-check-go").click();
     await page.getByRole("alert").filter({hasText:/Row 11 needs currency EUR/}).waitFor();
+    // Stress test plan F8: the refusal names the value found (or the empty cell) and the column it was read from.
+    assert.match(await tid("own-check-error").innerText(), last.endsWith("CAD") ? /column [A-Z]+ \(.*Currency\) says CAD/ : /cell in column [A-Z]+ \(.*Currency\) is empty/);
     assert.equal(await tid("own-results").count(),0);
     await tid("own-check").getByRole("button", {name:"Cancel", exact:true}).click();
   }
+  // F8: a currency the cent-based engine cannot convert is named, with its row and column.
+  await tid("own-pick").setInputFiles({name:"jpy.csv", mimeType:"text/csv", buffer:Buffer.from(rows("Extended Price","ISO Currency",i=>"100,110,"+(i===9?"JPY":"EUR")))});
+  assert.match(await tid("own-currency-column").innerText(), /read from column [A-Z]+ \(ISO Currency\) and must be EUR/);
+  await tid("own-rate").fill("1.1");
+  await tid("own-check-go").click();
+  await page.getByRole("alert").filter({hasText:/Row 11 is in JPY \(column [A-Z]+ \(ISO Currency\)\)/}).waitFor();
+  assert.equal(await tid("own-load-valid").count(), 0, "a currency refusal offers no partial check");
+  await tid("own-check").getByRole("button", {name:"Cancel", exact:true}).click();
+  results.checks.currencyNamed = { mismatch: true, blank: true, unsupported: "JPY", columnShown: true };
   const malformed = rows("Extended Price","Discount Amount",i=>i===9?"90,INVALID,10":"90,85,10");
   await tid("own-pick").setInputFiles({name:"bad.csv", mimeType:"text/csv", buffer:Buffer.from(malformed)});
   await tid("own-check-go").click();
@@ -315,7 +326,15 @@ try {
   assert.match(await nearError.innerText(), /The sample is back in this tab/);
   assert.ok(Number(await page.getByTestId("line-count").getAttribute("data-value")) > 0, "the sample did not come back after a refused check");
   results.checks.refusalInView = { nearButton: true, focused: true, sampleBack: true };
-  await tid("own-check").getByRole("button",{name:"Cancel",exact:true}).click();
+  // Stress test plan F4: the 9 valid rows can be checked on their own; the result says what was left out and why it adds up.
+  await tid("own-load-valid").click();
+  await tid("own-results").waitFor({ timeout: 60000 });
+  assert.match(await tid("own-scope").innerText(), /Checked 9 invoice lines/);
+  assert.match(await tid("own-left-out").innerText(), /Checked 9 of the 10 rows read\. One row was left out/);
+  const [leftOutCsv] = await Promise.all([page.waitForEvent("download"), tid("own-left-out-download").click()]);
+  assert.match(readFileSync(await leftOutCsv.path(), "utf8"), /"11","H",.*"9","1"/);
+  results.checks.validRowsChecked = { checked: 9, leftOut: 1, read: 10, correctionsInResults: true };
+  await page.getByRole("button", {name:"Check another file", exact:true}).click();
   // Stress test plan F6: a header-only export says it has no data rows and cannot be checked.
   await tid("own-pick").setInputFiles({name:"header-only.csv",mimeType:"text/csv",buffer:Buffer.from(rows("Extended Price","Freight",()=>"100,90,0").split("\n")[0])});
   await tid("own-check").getByText(/header-only\.csv has a header row but no data rows/).waitFor();

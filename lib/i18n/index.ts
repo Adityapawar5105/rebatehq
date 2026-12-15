@@ -5,7 +5,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import * as core from "./core";
 import type { Locale, MessageKey, Params } from "./core";
 export type { Locale, MessageKey, Params } from "./core";
-export { LOCALES, LOCALE_NAMES, isLocale, msg, plainText } from "./core";
+export { LOCALES, LOCALE_NAMES, UNREVIEWED, isLocale, msg, plainText } from "./core";
 
 export const LOCALE_STORAGE_KEY = "rebatehq.locale";
 export const LOCALE_COOKIE = "rebatehq_locale";

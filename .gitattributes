@@ -8,3 +8,4 @@
 *.yaml text eol=lf
 migrations.lock text eol=lf
 tests/fixtures/vault/*.enc binary
+*.tgz binary

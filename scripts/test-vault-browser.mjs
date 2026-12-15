@@ -348,8 +348,11 @@ async function guidanceUi(){
  try{
  dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic guidance owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
  // v2.6 gap 2: the relay set-up card appears only where the relay answers and this device has no key; "Not now" is remembered.
- await page.waitForTimeout(1500);let relayOnboarding='relay-unavailable';
- if(await page.getByTestId('relay-onboarding').count()){await page.getByTestId('relay-onboarding-dismiss').click();await page.getByTestId('relay-onboarding').waitFor({state:'detached'});await page.locator('nav a[href="#settings"]').click();await page.locator('nav a[href="#home"]').click();await page.waitForTimeout(1000);assert.equal(await page.getByTestId('relay-onboarding').count(),0,'The dismissed relay card came back');relayOnboarding='dismissed-and-remembered';}
+ // Stress test plan F19: wait for the card's decision (its hidden marker leaves "pending"), not a fixed sleep. Where the card
+ // is not offered at all (no sharing capability on this plan) the marker never renders, and the bounded wait says so.
+ const onboarding=()=>page.waitForFunction(()=>['shown','hidden'].includes(document.querySelector('[data-testid="relay-onboarding-state"]')?.getAttribute('data-state')),null,{timeout:20000}).then(()=>page.getByTestId('relay-onboarding-state').getAttribute('data-state'),()=>'absent');
+ let relayOnboarding='relay-unavailable';
+ if(await onboarding()==='shown'){await page.getByTestId('relay-onboarding-dismiss').click();await page.getByTestId('relay-onboarding').waitFor({state:'detached'});await page.locator('nav a[href="#settings"]').click();await page.locator('nav a[href="#home"]').click();assert.notEqual(await onboarding(),'shown','The dismissed relay card came back');assert.equal(await page.getByTestId('relay-onboarding').count(),0,'The dismissed relay card came back');relayOnboarding='dismissed-and-remembered';}
  const a=marker+'-GA',b=marker+'-GB',c=marker+'-GC',g1=marker+'-G1',g2=marker+'-G2',g3=marker+'-G3';
  // G1 bought A twice at 97.00 a unit (history median 9,700). A and B are on three invoices together; with seven invoices
  // in all (A on 5, B on 3) the lift of A -> B is 3 x 7 / (5 x 3) = 1.40 and confidence 3 / 5 = 60.00%.
