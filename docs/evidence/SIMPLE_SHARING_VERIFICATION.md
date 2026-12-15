@@ -66,3 +66,47 @@ Blueprint section 22, item 46. Plan: `docs/SIMPLE_SHARING_PLAN.md`, approved by 
 - Building locally with webpack (a worktree's linked `node_modules` stops Turbopack) fails on the bare `:global(...)`
   selectors already on `main` in `vault.module.css`. The local build patched them for the build only. CI builds with
   Turbopack and is unaffected.
+
+## Part 1 in CI
+
+PR #124 passed all five checks, including `verify`: unit tests, audit and build; database tests and the Chromium privacy
+and relay gates; the Firefox lab gate; the Playground static build and `tryUi`. It merged on 14 Dec 2026 (UTC) as `7efcf01`.
+
+# Part 2a: automatic publishing (15 Dec 2026)
+
+Blueprint section 22, item 47.
+
+## What changed
+
+- `VaultService.sharedChanged()` runs after every governed write. Dispatch wraps every command; the folder pickup calls
+  it after its own import. On a publisher's device under the signed grid, with sharing started, it schedules a publish
+  for whichever is later: one minute after this change, or five minutes after the last automatic publish. On any other
+  device it does nothing.
+- `relayBackground` runs a due publish on the next 60-second tick, even when the doorbell is open and the safety poll
+  would otherwise wait about ten minutes. It calls `publishAll(session, false, true)`, which sends nothing when nothing
+  changed. Publish now keeps sending a fresh full copy in that case.
+- A failed automatic publish falls back to the existing retry with back-off (review R2, R26).
+- Settings › Team › Who receives what explains this beside Publish now (en, es, fr).
+
+## Why five minutes
+
+Each workspace may publish 256 MB of data over its whole life (`20261129120000_review_r2_relay_quotas.sql`), and old
+versions are never compacted. Every 50 deltas, or a change to more than a quarter of a pack, sends a full snapshot. Five
+minutes between automatic publishes keeps a busy day of edits to a few snapshots of the packs that changed. Compaction
+would remove this limit; it is not built.
+
+## Local results (15 Dec 2026)
+
+- `tests/sharing-delta.test.ts`: 11 pass, including three new tests:
+  - an automatic publish sends only the changed pack, and nothing when nothing changed;
+  - only a publisher schedules, about a minute after the change and five minutes apart, and nothing before sharing
+    starts;
+  - dispatch and the folder pickup both call the hook.
+- Relay browser gate, lab mode in Chrome: **18 checks passed.**
+  - The live-update step saves one guardrail and presses nothing. The Owner's device uploaded the guards pack by itself,
+    and the rep received it 9 s later (lab poll).
+  - Only the guards pack was published or fetched.
+  - Publish now is checked on its own: with nothing changed, it sent a fresh full copy.
+- TypeScript tests: 547 pass, 0 fail. JS tests: 83 pass. `tsc --noEmit`: pass.
+- Vault browser gate, lab mode in Chrome: passed, 78 check groups. Dispatch now wraps every command.
+- Not run locally: the signed-in relay gate (Realtime doorbell), Firefox, the Playground gate. CI is the record.

@@ -207,6 +207,26 @@ export class VaultService {
    *  1 minute, then 2, 4 and so on up to an hour, until one succeeds. Kept in memory: reopening the vault starts again. */
   private republishAt = 0;
   private republishWait = 60_000;
+  /**
+   * Simple sharing, part 2a (15 Dec 2026): a change to shared data on a publisher's device is published by itself. A
+   * governed write sets the time it may go out: about a minute after the last such change, and at least five minutes after
+   * the previous automatic publish, so quick edits go out together and the workspace's lifetime storage (256 MB, no
+   * compaction yet) is spent slowly. Only packs that changed are sent. Kept in memory: a change made just before the vault
+   * locks goes out with the next change or Publish now.
+   */
+  private publishDueAt = 0;
+  private lastAutoPublish = 0;
+  static readonly AUTO_PUBLISH_QUIET_MS = 60_000;
+  static readonly AUTO_PUBLISH_GAP_MS = 300_000;
+  /** Called after a write that changes data a shared pack carries (dispatch, and the folder pickup's own import). */
+  async sharedChanged() {
+    if (!this.engine || this.demo) return;
+    const state = await this.relayStateRead(), signed = this.signedGrid(state);
+    if (!state.epochs.length || !signed || !gridPublisher(signed, this.identity.userId)) return;
+    this.publishDueAt = Math.max(Date.now() + VaultService.AUTO_PUBLISH_QUIET_MS, this.lastAutoPublish + VaultService.AUTO_PUBLISH_GAP_MS);
+  }
+  /** For the browser gate and tests: when the pending automatic publish may go out (0 when none is pending). */
+  autoPublishDue() { return this.publishDueAt; }
   private ringHook: (() => void) | null = null;
   /** The worker passes how to queue an immediate sync when the doorbell rings. */
   onRelayRing(hook: () => void) { this.ringHook = hook; }
@@ -217,7 +237,9 @@ export class VaultService {
     const state = await this.relayStateRead();
     if (!state.epochs.length || !state.identity) { this.stopBell(); return false; }
     // With the doorbell joined, a slow safety poll is enough; without it, every minute.
-    if (!ring && Date.now() - this.lastBackground < (this.bell?.door.open() ? 595_000 : 55_000)) return false;
+    // An automatic publish that is due runs on this tick, whatever the poll interval.
+    const publishDue = this.publishDueAt > 0 && Date.now() >= this.publishDueAt;
+    if (!ring && !publishDue && Date.now() - this.lastBackground < (this.bell?.door.open() ? 595_000 : 55_000)) return false;
     this.lastBackground = Date.now();
     const seen = async () => JSON.stringify((await this.requireEngine().conn.query("SELECT pack,version FROM shared_books ORDER BY pack")).toArray().map(r => [String(r.pack), String(r.version)]));
     const before = await seen(), head = state.head?.sequence ?? "0";
@@ -225,10 +247,15 @@ export class VaultService {
     try {
       const session = await this.relaySession(new AbortController().signal), view = await session.sync();
       await this.mirrorGrid(session, view);
-      if (!session.isPublisher()) await this.receiveAll(session, view, true);
+      let published = false;
+      if (!session.isPublisher()) { this.publishDueAt = 0; await this.receiveAll(session, view, true); }
+      else if (publishDue) {
+        this.publishDueAt = 0; this.lastAutoPublish = Date.now();
+        published = await this.publishAll(session, false, true).then(r => r.published.length > 0, () => false);
+      }
       else if (this.republishAt && Date.now() >= this.republishAt) await this.publishAll(session, false).catch(() => undefined);
       this.relayListen(session);
-      return before !== await seen() || ((await this.relayStateRead()).head?.sequence ?? "0") !== head;
+      return published || before !== await seen() || ((await this.relayStateRead()).head?.sequence ?? "0") !== head;
     } catch { return false; }
     finally { this.quiet = false; }
   }
@@ -310,14 +337,15 @@ export class VaultService {
    *   failed recovers.
    * The publisher's record is written only once the version and all its chunks are on the server.
    */
-  private async publishAll(session:RelaySession,rotated:boolean){
-    try { const r = await this.publishAllOnce(session, rotated); this.republishAt = 0; this.republishWait = 60_000; return r; }
+  /** `auto` (simple sharing, part 2a): send nothing when nothing changed, instead of Publish now's fresh full copy. */
+  private async publishAll(session:RelaySession,rotated:boolean,auto=false){
+    try { const r = await this.publishAllOnce(session, rotated, auto); this.republishAt = 0; this.republishWait = 60_000; return r; }
     catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) { this.republishAt = Date.now() + this.republishWait; this.republishWait = Math.min(this.republishWait * 2, 3_600_000); }
       throw error;
     }
   }
-  private async publishAllOnce(session:RelaySession,rotated:boolean){
+  private async publishAllOnce(session:RelaySession,rotated:boolean,auto=false){
     const e=this.requireEngine(),out:{pack:string;version:string;rows:string;kind:'snapshot'|'delta'}[]=[];
     const plans=[],epoch=session.epochId()??'';
     for(const p of sharing.PACK_IDS){
@@ -330,6 +358,7 @@ export class VaultService {
       plans.push({p,full,next,last,forced,d:last&&!forced?await delta.diffPack(p,await this.packRows(e,p),next,last.version):null});
     }
     const fresh=plans.every(x=>!x.forced&&x.d&&x.d.size===0);
+    if(auto&&fresh)return {published:out,fresh:false};
     for(const {p,full,next,last,forced,d} of plans){
       if(!forced&&!fresh&&d&&d.size===0)continue;
       const snapshot=forced||fresh||!d||delta.needsSnapshot({rotated:forced,last,size:d.size,total:d.total});
@@ -819,7 +848,7 @@ export class VaultService {
       const shared = added && c.auto && this.licence.writable ? await this.sharedGuard("studioCommit").then(() => false, () => true) : false;
       if (added && c.auto && this.licence.writable && !shared) {
         const planned = await this.studioPlan(new AbortController().signal, () => undefined);
-        if (cleanForAuto(planned.report, planned.files.map(f => f.role))) { await this.studioCommit(false, () => undefined); imported = true; }
+        if (cleanForAuto(planned.report, planned.files.map(f => f.role))) { await this.studioCommit(false, () => undefined); imported = true; await this.sharedChanged(); }
       }
       result = { at, added, skipped, imported, review: added > 0 && !imported, error: false };
     } catch { result = { at, added: 0, skipped: 0, imported: false, review: (await this.studioState()).files.length > 0, error: true }; }

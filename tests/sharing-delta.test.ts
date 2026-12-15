@@ -268,3 +268,44 @@ test("S4b repeated keys: rows that share a pack key keep separate identities, so
   assert.throws(() => checkDelta("book", { ...d, parts: [{ ...d.parts[0], keys: [] }] }), (e: any) => e.code === "CONTENT", "one identity per row");
   assert.throws(() => checkDelta("book", { ...d, parts: [{ ...d.parts[0], keys: d.parts[0].keys.map(k => [...k.slice(0, -1), "x"]) }] }), (e: any) => e.code === "CONTENT", "the ordinal is a number");
 });
+
+test("simple sharing, part 2a: an automatic publish sends only what changed and nothing at all when nothing changed", async () => {
+  const db = await testDatabase();
+  const tag = Date.now().toString(36), pub = await vault("apub_" + tag);
+  try {
+    const { owner, client } = await sharing(db);
+    pub.query(`INSERT INTO role_assignments VALUES('${owner.actor.userId}','Olive','owner','${owner.actor.userId}','2025-01-01');
+INSERT INTO products(product_id,description,category,uom,current_cost,list_price,notes,barcode) VALUES('P1','Ball valve','Valves','EA',4321,12000,NULL,NULL);
+INSERT INTO price_matrix(id,product_id,category,customer_id,tier,qty_break,price,valid_from,valid_to) VALUES('m1','P1','Valves',NULL,'T01',0,10500,'2025-01-01',NULL);`);
+    const P = service(pub, owner.actor.userId) as unknown as { publishAll(s: RelaySession, rotated: boolean, auto?: boolean): ReturnType<Svc["publishAll"]> };
+    await P.publishAll(client(owner), true);
+    const quiet = await P.publishAll(client(owner), false, true);
+    assert.deepEqual(quiet, { published: [], fresh: false }, "nothing changed: an automatic publish sends nothing (Publish now would send a fresh copy)");
+    pub.query("UPDATE price_matrix SET price=10400 WHERE id='m1'");
+    const changed = await P.publishAll(client(owner), false, true);
+    assert.deepEqual(changed.published.map(x => x.pack), ["book"], "only the changed pack goes (in full here: its one row is more than a quarter of it)");
+  } finally { pub.close(); await db.close(); }
+});
+
+test("simple sharing, part 2a: only a publisher's governed writes schedule an automatic publish, after a quiet minute and five minutes apart", async () => {
+  const s = new VaultService(() => undefined) as unknown as Record<string, unknown> & { sharedChanged(): Promise<void>; autoPublishDue(): number };
+  const owner = "00000000-0000-4000-8000-000000000001", rep = "00000000-0000-4000-8000-000000000002";
+  const signed = grid({ [owner]: "owner", [rep]: "sales_rep" })([owner, rep], null);
+  s.engine = {}; s.relayStateRead = async () => ({ epochs: [{}] }); s.signedGrid = () => signed;
+  s.identity = { userId: rep, tenantId: "t" };
+  await s.sharedChanged(); assert.equal(s.autoPublishDue(), 0, "a receiving seat never publishes");
+  s.identity = { userId: owner, tenantId: "t" };
+  const before = Date.now(); await s.sharedChanged();
+  const due = s.autoPublishDue();
+  assert.ok(due >= before + VaultService.AUTO_PUBLISH_QUIET_MS && due <= Date.now() + VaultService.AUTO_PUBLISH_QUIET_MS, "about a minute after the last change");
+  s.lastAutoPublish = Date.now(); await s.sharedChanged();
+  assert.ok(s.autoPublishDue() >= (s.lastAutoPublish as number) + VaultService.AUTO_PUBLISH_GAP_MS, "at least five minutes after the last automatic publish");
+  s.relayStateRead = async () => ({ epochs: [] }); s.publishDueAt = 0; await s.sharedChanged();
+  assert.equal(s.autoPublishDue(), 0, "nothing is scheduled before sharing starts");
+});
+
+test("simple sharing, part 2a: every governed write passes through dispatch's automatic-publish hook, and so does the folder pickup's import", () => {
+  const dispatch = readFileSync("lib/vault/dispatch.ts", "utf8"), service = readFileSync("lib/vault/service.ts", "utf8");
+  assert.match(dispatch, /const result = await run\(service, request, hooks\);\s*\/\/[^\n]*\n\s*if \(GOVERNED\[request\.action\]\) await service\.sharedChanged\(\);/);
+  assert.match(service, /await this\.studioCommit\(false, \(\) => undefined\); imported = true; await this\.sharedChanged\(\);/);
+});
