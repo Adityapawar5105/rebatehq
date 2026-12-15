@@ -33,4 +33,5 @@ With the vendored library installed, the five spreadsheet tests that failed loca
 
 ## CI
 
-Recorded in the PR and, after the merge, here.
+- PR #129 on `683cdff`: all five checks passed in [CI #491](https://github.com/Adityapawar5105/rebatehq/actions/runs/49614513650), including `verify`. The Playground gate ran `validRowsChecked` and `currencyNamed` (16 check groups) in Chromium and in Firefox; the Cloudflare Pages preview installed the vendored spreadsheet library.
+- Merged at the owner's instruction to merge each green phase (`7003046`). `main` then passed [CI #492](https://github.com/Adityapawar5105/rebatehq/actions/runs/49618857772) and [deploy smoke test #70](https://github.com/Adityapawar5105/rebatehq/actions/runs/49618857895).
