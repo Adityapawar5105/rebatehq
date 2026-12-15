@@ -562,8 +562,11 @@ export class Studio {
           for (const i of currencies) {
             const currencyCell = (cells[i] ?? "").trim().toUpperCase();
             if (currencyCell === e.settings.sourceCurrency) continue;
-            if (currencyCell && !CURRENCIES.includes(currencyCell)) throw new StudioError(msg("fx.invalidCurrency"));
-            throw new StudioError(msg("own.currencyMismatch", { currency: e.settings.sourceCurrency ?? currency, row }));
+            // Stress test plan F8 (15 Dec 2026): name the row, the value found and the column, not only "choose a currency".
+            const want = e.settings.sourceCurrency ?? currency, column = `${letter(i)} (${clip(this.headers(e)[i] ?? "")})`, found = currencyCell.slice(0, 12);
+            if (!currencyCell) throw new StudioError(msg("own.currencyBlank", { currency: want, row, column }));
+            if (!CURRENCIES.includes(currencyCell)) throw new StudioError(msg("own.currencyUnsupported", { currency: want, row, column, found }));
+            throw new StudioError(msg("own.currencyMismatch", { currency: want, row, column, found }));
           }
           const out = canonicalRow(role, mapping, e.settings, cells, row, invoiceLines, notes);
           // Rows outside the chosen dates are skipped; an unreadable date still goes to validation (and Fix Later).

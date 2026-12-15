@@ -32,6 +32,8 @@ type Props = { client: VaultClient; busy: boolean; own: boolean; operation: (wor
 
 /** The column recipe of the last file checked in this tab. Kept in memory only, so it is gone when the tab closes. */
 let skipped = "0";
+/** Stress test plan F4: the counts of the last check that left rows out (read = loaded + rejected; skipped rows are blank). */
+let leftOut: { read: string; loaded: string; rejected: string; skipped: string } | null = null;
 let mappedCost = false;
 let keptRecipe: string | null = null;
 const RECIPE_FILE_NAME = "rebatehq-column-recipe.json";
@@ -53,6 +55,8 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
     </div>
     {invalidRange && <p role="alert">{t("import.chooseARealStart")}</p>}
   </fieldset>;
+  /** F4: a refused file that still has valid rows can be checked on those rows alone, with the rest left out. */
+  const [partial, setPartial] = useState<{ loaded: string; rejected: string } | null>(null);
   const [file, setFile] = useState<FileView | null>(null), [stage, setStage] = useState<"pick" | "check" | "big">("pick"), [audit, setAudit] = useState<DemoAudit | null>(null), [lines, setLines] = useState<Finding | null>(null), [over, setOver] = useState(false);
   // Coming back to this page after a check shows the same results, read again from the tab's vault.
   useEffect(() => { if (own && !audit) void client.call("demoAudit", {}).then(setAudit).catch(() => undefined); }, [own]);
@@ -83,8 +87,8 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
     setStage("check");
   }); };
   /** Empty the tab, load the file, and read what it shows. `from` limits a large file to its recent months. */
-  async function check(f: FileView, from?: string, to: string | null = null) {
-    setCorrections(null);
+  async function check(f: FileView, from?: string, to: string | null = null, acceptRejected = false) {
+    setCorrections(null); setPartial(null);
     if (f.needsConfirmation && !f.confirmed) { f = (await client.call("studioUpdate", { id: f.id, confirmed: true })).files[0]; setFile(f); }
     if (!f.loadable) { setStage("check"); return; }
     // The normalizer enforces the exact cap after date filtering. Samples can overestimate.
@@ -109,12 +113,16 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
           }
         }
         if (csv.rows) setCorrections(new Blob(["\uFEFF", csv.blob()], {type:"text/csv;charset=utf-8"}));
+      }
+      if (report.rejected !== "0" && !acceptRejected) {
+        if (report.loaded !== "0") setPartial({ loaded: report.loaded, rejected: report.rejected });
         const issues = report.files.flatMap(r => r.issues).slice(0, 5)
           .map(i => "#" + i.row + " " + i.column + " · " + say(i.message)).join(" / ");
         throw new Error(t("own.rejected", { loaded: report.loaded, rejected: report.rejected, issues }));
       }
-      done = await client.call("studioCommit", { acknowledge: false });
+      done = await client.call("studioCommit", { acknowledge: acceptRejected });
       skipped = report.files[0]?.rowsSkipped ?? "0";
+      leftOut = report.rejected !== "0" ? { read: report.files[0]?.rowsRead ?? "0", loaded: report.loaded, rejected: report.rejected, skipped } : null;
     } catch (e) {
       const back = await restoreSample();
       if (e instanceof VaultClientError && e.code === "ROW_CAP") {
@@ -133,6 +141,8 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
     <Card headingId="own-results-heading" title={t("own.result.title")} data-testid="own-results">
       <p data-testid="own-scope">{audit.from && audit.to ? t("own.result.scope", { lines: fmt.int(audit.lines), from: fmt.date(audit.from), to: fmt.date(audit.to) }) : t("own.result.empty")}</p>
       {skipped !== "0" && <Notice tone="warn">{t("studio.skipped")} · {fmt.int(skipped)}</Notice>}
+      {leftOut && <Notice tone="warn" data-testid="own-left-out" actions={corrections && <Button size="sm" icon="download" data-testid="own-left-out-download" onClick={() => saveText("rebatehq-corrections.csv", corrections)}>{t("own.corrections")}</Button>}>
+        {t("own.leftOut", { read: fmt.int(leftOut.read), loaded: fmt.int(leftOut.loaded), count: Number(leftOut.rejected) })}</Notice>}
       {audit.fx && <p data-testid="own-fx">{t("fx.provenance", { source: audit.fx.source, rate: audit.fx.rate, workspace: audit.fx.workspace })} · {audit.fx.at}
         {audit.fx.source !== audit.fx.workspace && <> · {audit.fx.evidence ? t("own.evidence", { ...audit.fx.evidence }) : t("own.unverified")}</>}</p>}
       <StatTile label={t("own.total")} value={fmt.currency(audit.dedupedCents)} valueProps={{ "data-testid": "own-total" }}/>
@@ -179,6 +189,8 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
       {file.reason && <Notice tone="warn">{say(file.reason)}</Notice>}
       {file.headers.map(normalizeHeader).some(isNetHeader) && <Notice tone="warn">{t("own.net")}</Notice>}
       {file.headers.map(normalizeHeader).some(billedHeader) && <Notice tone="warn">{t("own.billed")}</Notice>}
+      {/* Stress test plan F8: say which column each row's currency is read from, before the check. */}
+      {(() => { const at = file.headers.map(normalizeHeader).findIndex(currencyHeader); return at >= 0 && <p className={styles.small} data-testid="own-currency-column">{t("own.currencyColumn", { column: `${file.columnLabels[at] ?? ""} (${file.headers[at]})`, currency: source })}</p>; })()}
       <>
         <label>{t("fx.source")}<select data-testid="own-currency" disabled={busy} value={source} onChange={e => {setSource(e.target.value); setRate(e.target.value === workspace ? "1" : "");}}>{CURRENCIES.map(c => <option key={c}>{c}</option>)}</select></label>
         {source !== workspace && <label>{t("fx.rate")} ({source} → {workspace})<input data-testid="own-rate" disabled={busy} inputMode="decimal" value={rate} onChange={e => setRate(e.target.value)}/></label>}
@@ -196,9 +208,14 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
           setFile(updated.files[0]);
           await check(updated.files[0], start, end || null);
         })}>{t("own.check.go")}</Button>
-        <Button variant="ghost" disabled={busy} onClick={() => { checkError.clear(); setStage("pick"); setFile(null); void client.call("studioClear", {}); }}>{t("own.cancel")}</Button>
+        <Button variant="ghost" disabled={busy} onClick={() => { checkError.clear(); setPartial(null); setStage("pick"); setFile(null); void client.call("studioClear", {}); }}>{t("own.cancel")}</Button>
       </div>
       {checkError.node}
+      {partial && <div className={styles.row}><Button data-testid="own-load-valid" disabled={busy} onClick={() => void checkError.run(async () => {
+          const updated = await client.call("studioUpdate", { id: file.id, settings: { sourceCurrency: source, fxRate: rate } });
+          setFile(updated.files[0]);
+          await check(updated.files[0], start, end || null, true);
+        })}>{t("own.loadValid", { loaded: fmt.int(partial.loaded), rejected: fmt.int(partial.rejected) })}</Button></div>}
     </div>}
     {stage === "big" && file && <div data-testid="own-big">
       <h3 role="alert">{t("own.big.title")}</h3>

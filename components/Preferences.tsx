@@ -1,7 +1,7 @@
 "use client";
 // Language and theme pickers (chunk 7U). Both are display settings kept in this browser only.
 import { useEffect, useState } from "react";
-import { LOCALES, LOCALE_NAMES, isLocale, setLocale, t, useLocale, type Locale } from "@/lib/i18n";
+import { LOCALES, LOCALE_NAMES, UNREVIEWED, isLocale, setLocale, t, useLocale, type Locale } from "@/lib/i18n";
 import { ACCENTS, THEMES, applyAccent, applyTheme, currentAccent, currentTheme, isTheme, restoreAccent, type Accent, type Theme } from "@/lib/ui/theme";
 import type { MessageKey } from "@/lib/i18n";
 import styles from "./Preferences.module.css";
@@ -34,6 +34,7 @@ export function Preferences({ pseudo = false, className, demo = false }: { pseud
     <label>{t("prefs.language")}<select value={locale} data-testid="language" onChange={e => { if (isLocale(e.target.value)) setLocale(e.target.value, !demo); }}>
       {locales.map(l => <option key={l} value={l} lang={l === "pseudo" ? undefined : l}>{LOCALE_NAMES[l]}</option>)}
     </select></label>
+    {UNREVIEWED.has(locale) && <p className={styles.hint} data-testid="language-draft">{t("prefs.unreviewed")}</p>}
     <label>{t("prefs.theme")}<select value={theme} data-testid="theme" onChange={e => { if (isTheme(e.target.value)) { applyTheme(e.target.value, !demo); setTheme(e.target.value); } }}>
       {THEMES.map(v => <option key={v} value={v}>{t(THEME_LABEL[v])}</option>)}
     </select></label>

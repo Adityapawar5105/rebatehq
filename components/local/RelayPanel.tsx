@@ -29,12 +29,15 @@ type Local={identity:boolean;pending:boolean;lastSyncedAt:string|null;live?:{joi
 /** 8.5: "Turn on sharing" card, shown under the Home work tabs on Professional or Scale when the server has sharing on,
  *  this device has no key and the card was not dismissed. Both checks are local: the server flag comes from the page. */
 export function RelayOnboarding({client,userId,tenantId,relayEnabled}:{client:VaultClient;userId:string;tenantId:string;relayEnabled:boolean}){
- const [show,setShow]=useState(false);
- useEffect(()=>{if(!relayEnabled||dismissed(tenantId,userId)){setShow(false);return;}let active=true;
+ // Stress test plan F19 (15 Dec 2026): the decision is exposed on a hidden marker (pending, shown, hidden), so a test waits
+ // for the decision itself instead of sleeping and hoping the local check has answered.
+ const [state,setState]=useState<'pending'|'shown'|'hidden'>('pending'),show=state==='shown',setShow=(v:boolean)=>setState(v?'shown':'hidden');
+ useEffect(()=>{if(!relayEnabled||dismissed(tenantId,userId)){setShow(false);return;}let active=true;setState('pending');
   void client.call("relayLocal",{}).then(v=>{if(active)setShow(!v.identity);}).catch(()=>{if(active)setShow(false);});return()=>{active=false;};},[client,tenantId,userId,relayEnabled]);
- if(!show)return null;
+ const marker=<span hidden data-testid="relay-onboarding-state" data-state={state}/>;
+ if(!show)return marker;
  const later=()=>{try{localStorage.setItem(onboardKey(tenantId,userId),"yes");}catch{}setShow(false);};
- return <Card data-testid="relay-onboarding" headingId="relay-onboarding-heading" title={<span className={styles.row}><Icon name="users"/>{t("relay.onboard.title")}</span>}>
+ return <>{marker}<Card data-testid="relay-onboarding" headingId="relay-onboarding-heading" title={<span className={styles.row}><Icon name="users"/>{t("relay.onboard.title")}</span>}>
   <p>{t("relay.onboard.body")}</p>
   <p className={styles.muted}>{t("relay.onboard.notShared")}</p>
   <p className={styles.small}>{t("relay.onboard.steps")}</p>
@@ -42,7 +45,7 @@ export function RelayOnboarding({client,userId,tenantId,relayEnabled}:{client:Va
    <Button variant="primary" data-testid="relay-onboarding-start" onClick={()=>{setShow(false);location.hash='settings-sharing';}}>{t("relay.onboard.start")}</Button>
    <Button variant="ghost" data-testid="relay-onboarding-dismiss" onClick={later}>{t("relay.onboard.later")}</Button>
   </div>
- </Card>;
+ </Card></>;
 }
 
 /** 8.5: after "Not now", Settings › Team and roles keeps one muted line with a link to Settings › Sharing. */

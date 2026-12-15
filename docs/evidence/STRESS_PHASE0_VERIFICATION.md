@@ -45,4 +45,4 @@ The browser gates need the local Supabase stack (Docker), which this machine doe
 - the walkthrough gate: the privacy notice and pilot terms links inside the pilot form;
 - the relay gate, unchanged: sharing starts with the Start card's default, which now signs `autoJoin` explicitly.
 
-The CI result is recorded in the PR.
+**Result.** PR #128 passed all CI jobs in [CI #489](https://github.com/Adityapawar5105/rebatehq/actions/runs/49602863452) on `e90d141`: unit tests, audit and build; database tests and the Chromium privacy and relay gates (invitation gate 9 checks, walkthrough gate with the legal links); the Firefox lab gate; the Playground gate (14 check groups in Chromium and in Firefox); and `verify`. The owner merged it (`feae1a5`), and `main` passed [CI #490](https://github.com/Adityapawar5105/rebatehq/actions/runs/49607702604) and [deploy smoke test #69](https://github.com/Adityapawar5105/rebatehq/actions/runs/49607702586).
