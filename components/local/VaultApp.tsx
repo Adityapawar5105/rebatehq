@@ -160,6 +160,11 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
   // Approval inbox. Someone who opens Settings only for Sharing (a Sales Rep) does not see Settings while sharing is off.
   const sharing = (relayEnabled || lab) && caps.includes("collaborate") && status?.licence?.tier !== "starter" && !!status?.licence?.tier && !demo;
   const settingsAdmin = caps.includes("roles") || caps.includes("backup") || caps.includes("audit");
+  // Simple sharing, part 2b (15 Dec 2026): with sharing on, the worker sets up this device's key, joins and, on an Owner's
+  // device, publishes new keys by itself. Nothing reaches the relay while sharing is off; the lab turns this on only for the
+  // relay gate (a lab-only flag in this browser's storage).
+  const autoSharing = sharing && (relayEnabled || (lab && (() => { try { return localStorage.getItem("rebatehq.lab.relayAuto") === "1"; } catch { return false; } })()));
+  useEffect(() => { if (unlocked && autoSharing && client.current) void client.current.call("relayAuto", {}).catch(() => undefined); }, [unlocked, autoSharing]);
   const visible = (access?.sections ?? [...sections]).filter(s => s !== "Settings" || settingsAdmin || sharing), shown: Section = visible.includes(section) ? section : "Home";
   const primary = unlocked ? primarySection(caps) : null;
   const navItems = sections.filter(item => !unlocked || visible.includes(item)).sort((a, b) => (a === "Home" ? -2 : a === primary ? -1 : 0) - (b === "Home" ? -2 : b === primary ? -1 : 0));

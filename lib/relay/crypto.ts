@@ -35,14 +35,14 @@ const wrapHeader=(tenant:string,epoch:string,sender:string,w:Wrap)=>['rehq.relay
 async function hkdf(raw:Uint8Array,salt:Uint8Array,info:unknown){const key=await crypto.subtle.importKey('raw',bytes(raw),'HKDF',false,['deriveKey']);return crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:bytes(salt),info:bytes(canonical(info))},key,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);}
 const uuidBytes=(id:string)=>Uint8Array.from(id.replaceAll('-','').match(/../g)!,s=>parseInt(s,16));
 async function wrappingKey(privateValue:CryptoKey,publicValue:string,epoch:string,header:unknown){const raw=new Uint8Array(await crypto.subtle.deriveBits({name:'ECDH',public:await importPoint(publicValue,'ECDH')},privateValue,256));try{return await hkdf(raw,uuidBytes(epoch),header);}finally{raw.fill(0);}}
-export const gridBody=(g:Grid)=>['rehq.relay.grid.v1',g.v,g.namedOwner,g.people.map(p=>[p.userId,p.role,p.extras]),g.ticks];
+export const gridBody=(g:Grid)=>['rehq.relay.grid.v1',g.v,g.namedOwner,g.people.map(p=>[p.userId,p.role,p.extras]),g.ticks,...(g.requireCode?['requireCode']:[])];
 export const epochBody=(e:Epoch)=>{
  const base=['rehq.relay.epoch.v1',e.v,e.id,e.tenantId,e.number,e.previousHash,e.baseSequence,e.baseHash,e.signerUser,e.signerDevice,e.createdAt,e.members.map(w=>[w.id,w.deviceId,w.userId,w.role,w.ecdh,w.signing,w.ephemeral,w.iv,w.wrappedKey])];
  return e.v==='2'?[...base,gridBody(e.grid),e.packWraps.map(w=>[w.id,w.pack,w.deviceId,w.ephemeral,w.iv,w.wrappedKey])]:base;
 };
 /** The packs one person receives under a signed grid (none when they are not in it). */
 export function personPacks(g:Grid,userId:string):AnyPack[]{const p=g.people.find(x=>x.userId===userId);return p?packsFor(p.role,g.namedOwner===userId,Object.fromEntries(g.ticks),p.extras):[];}
-const gridPerson=(g:Grid,userId:string)=>g.people.find(x=>x.userId===userId);
+export const gridPerson=(g:Grid,userId:string)=>g.people.find(x=>x.userId===userId);
 export const gridPublisher=(g:Grid,userId:string)=>{const p=gridPerson(g,userId);return !!p&&publisherRole(p.role,g.namedOwner===userId);};
 /** A grid that ticks a cost pack for a role (or person) without cost is refused outright, never silently trimmed (D18). */
 export function checkGrid(g:Grid,members:{userId:string}[]){

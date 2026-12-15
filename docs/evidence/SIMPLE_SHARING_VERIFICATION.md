@@ -110,3 +110,66 @@ would remove this limit; it is not built.
 - TypeScript tests: 547 pass, 0 fail. JS tests: 83 pass. `tsc --noEmit`: pass.
 - Vault browser gate, lab mode in Chrome: passed, 78 check groups. Dispatch now wraps every command.
 - Not run locally: the signed-in relay gate (Realtime doorbell), Firefox, the Playground gate. CI is the record.
+
+## Part 2a in CI
+
+PR #125 passed all five checks, including `verify`, and merged as `b179b72`.
+
+# Part 2b: joining with one Approve (15 Dec 2026)
+
+Blueprint section 22, item 48. SECURITY_REVIEW.md R29.
+
+## What changed
+
+- **Set-up and joining.**
+  - The page calls the new worker command `relayAuto` when a vault unlocks with sharing on. In the lab it runs only
+    with a flag the relay gate sets.
+  - `relayAuto` registers this device's key if the server's directory does not list it. Then it joins with
+    `RelaySession.autoJoin`, once the latest key publication carries this device and its grid does not require a code.
+  - Joining trusts the key of an Owner the server lists, and walks the signed chain from that Owner's newest root.
+  - While the device is not joined, the background tick repeats this: every minute, or every five minutes while
+    registration is refused.
+- **Key renewal.**
+  - A grid Owner's device checks the roster every minute, even with the doorbell open. When the roster changed, it
+    runs `RelaySession.autoRotate`.
+  - It first drops any key publication of its own that never reached the server. It then refuses if the setting is on
+    and a listed device has never held keys.
+  - It signs `autoGridFor`: the last signed grid, with newcomers as Sales Reps. It then republishes every pack and moves
+    the Owner's draft onto the new grid (`rebaseDraft`).
+  - Renewals are at least five minutes apart, with back-off after a failure.
+  - Only a grid Owner may add people to a grid, so a Pricing Owner's device never renews keys by itself.
+- **The setting.**
+  - `Grid.requireCode` is an optional field. `gridBody` includes it only when it is on, so every existing signature still
+    verifies.
+  - On the Start card, unticked (the default) means no codes are typed. In Who receives what, a change is saved as a draft
+    and goes out with Publish new keys.
+  - Settings › Sharing shows the device list instead of code fields when the setting is off. A joiner waiting for keys
+    sees "joins by itself", with "Verify the Owner's device code instead" folded underneath.
+- **Vault gate.** It allows exactly the registration requests: a POST whose action is `register`, and directory GETs.
+
+## Local results (15 Dec 2026)
+
+- `tests/relay-auto-join.test.ts`, 5 new tests:
+  - joining with no code, then a second device of the rep keyed by the Owner's device on its own;
+  - with the setting on, nothing joins or gets keys by itself, the setting survives rotations, and a removal still
+    renews keys;
+  - a Pricing Owner's attempt to drop the setting is refused, and a grid without it has the same signed body as before;
+  - a stale pending publication is dropped;
+  - the automatic grid keeps the signed grid, adds newcomers as Sales Reps, keeps the setting and is refused to a
+    non-Owner.
+- Relay, sharing and quote tests: 74 pass, 0 fail.
+- Relay browser gate, lab mode in Chrome: **18 checks passed.**
+  - Owner and manager vaults set up their keys by themselves. The Owner started sharing with no code field shown, and
+    the manager joined by itself.
+  - The rep's vault was created after sharing started. The Owner's device published new keys, and the rep joined, with
+    nobody pressing anything.
+  - Later, the Owner ticked the code check, saved the draft and published new keys. Every device already held keys, so
+    no code was asked for, and the grid kept the setting.
+- TypeScript tests: 552 pass, 0 fail. JS tests: 83 pass. `tsc --noEmit`: pass.
+- Vault browser gate, lab mode in Chrome: passed, 78 check groups. The lab turns on no automatic set-up there.
+- Not run locally:
+  - the signed-in relay gate, where the manager's and rep's devices register against real Supabase;
+  - the signed-in vault gate's new registration allowance;
+  - Firefox and the Playground gate.
+
+  CI is the record for these.

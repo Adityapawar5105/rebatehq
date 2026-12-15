@@ -131,8 +131,8 @@ export type Commands = {
   pricePlan:{input:PlanInput};
   priceRollback:{version:string};
   priceLetter:{id:string;locale:import("../i18n/core").Locale};
-  relayView:Record<string,never>;relayRegister:Record<string,never>;relayJoin:{fingerprint:string};relayRotate:{confirmations:{deviceId:string;fingerprint:string}[]};relaySync:Record<string,never>;
-  relayShare:{input:Omit<ShareInput,'amountMinor'>&{amount:string}};relayRequest:{id:string;approvers:string[]};relayDecide:{id:string;decision:'approve'|'reject'};relayRetry:Record<string,never>;relayDiscard:Record<string,never>;
+  relayView:Record<string,never>;relayRegister:Record<string,never>;relayJoin:{fingerprint:string};relayRotate:{confirmations:{deviceId:string;fingerprint:string}[];requireCode?:boolean};relaySync:Record<string,never>;
+  relayShare:{input:Omit<ShareInput,'amountMinor'>&{amount:string}};relayRequest:{id:string;approvers:string[]};relayDecide:{id:string;decision:'approve'|'reject'};relayRetry:Record<string,never>;relayDiscard:Record<string,never>;relayAuto:Record<string,never>;
   home: Record<string, never>;
   checklist: Record<string, never>;
   checklistMark: { step: Step };
@@ -300,7 +300,7 @@ export type Results = {
   pricePlan:Awaited<ReturnType<VaultService["pricePlan"]>>;
   priceRollback:Awaited<ReturnType<VaultService["priceRollback"]>>;
   priceLetter:Awaited<ReturnType<VaultService["priceLetter"]>>;
-  relayView:RelayView;relayRegister:RelayView;relayJoin:RelayView;relayRotate:RelayView;relaySync:RelayView;relayShare:RelayView;relayRequest:RelayView;relayDecide:RelayView;relayRetry:RelayView;relayDiscard:RelayView;
+  relayView:RelayView;relayRegister:RelayView;relayJoin:RelayView;relayRotate:RelayView;relaySync:RelayView;relayShare:RelayView;relayRequest:RelayView;relayDecide:RelayView;relayRetry:RelayView;relayDiscard:RelayView;relayAuto:RelayView;
   capacityUpgrade: VaultStatus;
   licenceSet: VaultStatus;
   search: SearchHit[];

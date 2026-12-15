@@ -48,6 +48,8 @@ try{
   else{
    const actor=local.actors[i];actors.push(actor);
    await context.addInitScript(a=>localStorage.setItem('rebatehq-device-v1:'+a.tenantId+':'+a.userId,a.deviceId),actor);
+   // Simple sharing, part 2b: the lab's RELAY_ENABLED is off, so this lab-only flag turns on the automatic set-up and joining.
+   await context.addInitScript(()=>localStorage.setItem('rebatehq.lab.relayAuto','1'));
    // Only the lab response is replaced in this test; no production auth bypass.
    await context.route('**/lab/vault',async r=>{const response=await r.fetch();const text=(await response.text()).replaceAll('synthetic-lab-user',actor.userId).replaceAll('synthetic-lab-workspace',actor.tenantId);await r.fulfill({response,body:text});});
    await context.route('**/api/licence?device=*',async r=>{const issued=Math.floor(Date.now()/1000),payload=JSON.stringify({v:1,sub:actor.userId,workspace:actor.tenantId,device:actor.deviceId,tier:'professional',state:'active',issued,expires:issued+3600,offlineUntil:issued+86400,reason:''});const key=createPrivateKey({key:Buffer.from(process.env.LICENCE_SIGNING_KEY,'base64'),format:'der',type:'pkcs8'});await r.fulfill({json:{payload,signature:sign(null,Buffer.from(payload),key).toString('base64')}});});
@@ -56,9 +58,11 @@ try{
   }
  }
  active=true;
- for(const page of pages){await page.goto(base+route);await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic local owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();await open(page);await click(page,'Set up this sharing device');}
- checks.threeWorkerDeviceKeys=true;
+ // Simple sharing, part 2b (15 Dec 2026): a device sets up its own sharing key when its vault opens; nobody presses Set up.
+ const createVault=async page=>{await page.goto(base+route);await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic local owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();};
+ const until=async(what,ok,ms=300000)=>{const t=Date.now();while(!(await ok())){if(Date.now()-t>ms)throw new Error(what);await pages[0].waitForTimeout(3000);}};
  const [owner,manager,rep]=pages;
+ for(const page of [owner,manager])await createVault(page);
  // Simple sharing (15 Dec 2026): before sharing starts, the Owner loads the Playground (items, customers and prices for a
  // real quote), sets a T08/Valves floor of 80.00 and makes the manager a Sales Manager, who may approve quotes.
  await owner.evaluate(()=>{location.hash='home';});await owner.getByTestId('home-start').getByRole('button',{name:'Try the Playground',exact:true}).click();await owner.getByTestId('home-start').waitFor({state:'detached',timeout:240000});
@@ -68,18 +72,19 @@ try{
  if(auth){const who=String(actors[1].email??actors[1].userId).split('@')[0];await owner.getByRole('button',{name:'Assign a role to '+who,exact:true}).click();await owner.getByTestId('people-dialog-role').selectOption('sales_manager');await owner.getByTestId('people-dialog-save').click();}
  else{await owner.getByText('Add someone by sign-in ID',{exact:true}).click();const f=owner.locator('form').filter({has:owner.getByRole('button',{name:'Assign role',exact:true})});await f.getByLabel('Name',{exact:true}).fill('Synthetic manager');await f.getByLabel('Sign-in ID (from Team and invitations)',{exact:true}).fill(actors[1].userId);await f.getByLabel('Role',{exact:true}).selectOption('sales_manager');await f.getByRole('button',{name:'Assign role',exact:true}).click();}
  await owner.getByTestId('people-toast').waitFor();await noAlert(owner,'Team and roles');
- // Reopen after all registrations so the creator verifies the complete roster.
- await open(owner);const pin=await owner.getByTestId('relay-own-fingerprint').innerText();
- // Review R2: the Owner's own device is confirmed; each new device's code is typed from that device and is not shown here.
- const checks3=owner.getByTestId('relay-device-checks');assert.equal(await checks3.getByTestId('relay-device-known').count(),1);assert.equal(await checks3.getByTestId('relay-device-code').count(),2);
- assert.ok(await owner.getByRole('button',{name:'Start workspace sharing',exact:true}).isDisabled(),'Sharing starts without the new device codes');
- const escape=v=>v.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
- for(const i of [1,2]){const page=pages[i];await open(page);const code=await page.getByTestId('relay-own-fingerprint').innerText();
-  assert.ok(!(await checks3.innerText()).includes(code),'A new device code is shown to the Owner');
-  await checks3.getByLabel(new RegExp(escape(actors[i].email??actors[i].userId))).fill(code);}
+ // With no device code check (the default), the Owner starts sharing without typing any code; the manager's device, which
+ // set itself up when its vault opened, joins by itself on its next check.
+ await until('The manager device did not set up its sharing key',async()=>{await open(owner);return (await owner.getByTestId('relay-device-list').locator('li').count())===2;});
+ const pin=await owner.getByTestId('relay-own-fingerprint').innerText();
+ assert.equal(await owner.getByTestId('relay-device-code').count(),0,'A device code is asked for with the check off');
  await click(owner,'Start workspace sharing');
- for(const page of [manager,rep]){await close(page);await open(page);await page.getByLabel("Owner's device code").fill(pin);await click(page,'Verify and join sharing');}
- checks.verifiedFingerprintJoin=true;
+ await until('The manager did not join by itself',async()=>{await open(manager);return (await manager.getByTestId('relay-packs').count())>0;});
+ checks.autoJoinWithoutCodes=true;
+ // A device approved later: the rep opens a vault after sharing started. The Owner's device notices it, publishes new keys
+ // by itself, and the rep's device joins, with nobody typing a code or pressing a button.
+ await createVault(rep);
+ await until('The rep did not receive keys by itself',async()=>{await open(rep);return (await rep.getByTestId('relay-packs').count())>0;},480000);
+ checks.threeWorkerDeviceKeys=true;
  // Team sharing S2b: "Start workspace sharing" signs a format 2 grid. The Owner device holds every pack key; the rep's
  // device (a Sales Rep under the grid: no role in the Owner's vault) holds none with cost, in the UI and in the database.
  for(const page of pages)await page.getByTestId('relay-packs').waitFor();
@@ -181,6 +186,13 @@ try{
  await owner.getByRole('button',{name:'Discard draft',exact:true}).click();await owner.getByTestId('share-grid-draft').waitFor({state:'detached'});
  // Publish now stays: with nothing changed it sends a fresh full copy (how a seat whose copy failed recovers).
  await owner.getByTestId('share-publish').click();await owner.getByText(/^Nothing had changed, so a fresh full copy of \d+ kinds of data was sent\.$/).waitFor({timeout:120000});
+ // Simple sharing, part 2b: the Owner's device code check, ticked and published with new keys. Devices that already hold
+ // keys need no code; from now on a new device would wait for its code.
+ await owner.getByTestId('share-grid-require-code').check();await owner.getByTestId('share-grid-changes').filter({hasText:'need their device code typed'}).waitFor();
+ await owner.getByTestId('share-grid-save').click();await owner.getByTestId('share-grid-draft').waitFor();
+ await open(owner);await click(owner,'Publish new keys');await owner.getByTestId('relay-device-checks').waitFor();
+ assert.equal(await owner.getByTestId('relay-device-code').count(),0,'A device that already holds keys asks for its code');assert.equal(await owner.getByTestId('relay-device-list').count(),0);
+ await owner.evaluate(()=>{location.hash='settings-grid';});await owner.getByTestId('share-grid-require-code').and(owner.locator(':checked')).waitFor();
  await owner.evaluate(()=>{location.hash='home';});checks.sharingGridUi=true;
  result.serverRows=await scanRelayDatabase(db,actors[0].tenantId,markers);checks.everyRelayColumnScanned=true;
  // An injected leak must trip the same scanner, including binary and base64.
