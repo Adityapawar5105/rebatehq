@@ -88,7 +88,9 @@ test("7B credit signal from AR aging: green, amber and red thresholds", () => {
   assert.ok(plainText(p({ d90plus: BigInt(12000) }).reasons[0]).includes("90 days"));
 });
 
-test("7B quote lifecycle: soft warnings, a red line needs a reason, nobody approves their own quote", async (context) => {
+// Stress test F18: a per-test limit turns a hang (reported once on a QA machine, not reproduced on Node 22 or 24) into
+// a named failure; the crypto.randomUUID mock is restored by the test context either way.
+test("7B quote lifecycle: soft warnings, a red line needs a reason, nobody approves their own quote", { timeout: 120_000 }, async (context) => {
   // Fixed quote IDs: a random UUID can contain a price the audit scan below looks for (e.g. '80007'), which made this flaky.
   let fixtureId = 0;
   context.mock.method(globalThis.crypto, "randomUUID", () => `91000000-0000-4000-9000-${String(++fixtureId).padStart(12, "0")}` as ReturnType<Crypto["randomUUID"]>);
@@ -214,7 +216,9 @@ const REVIEWED: Record<string, string> = {
   relayView: "7A relay: only what a member chose to share", relayRegister: "7A relay", relayJoin: "7A relay", relayRotate: "7A relay", relaySync: "7A relay", relayShare: "7A relay: the sharer types the amount",
   relayRequest: "7A relay", relayDecide: "7A relay", relayRetry: "7A relay", relayDiscard: "7A relay", relayAuto: "7A relay: this device's own sharing set-up",
 };
-test("decision 16: no Sales Rep payload contains cost or margin", async (context) => {
+// Stress test F18: a per-test limit turns a hang (reported once on a QA machine, not reproduced on Node 22 or 24) into
+// a named failure; the crypto.randomUUID mock is restored by the test context either way.
+test("decision 16: no Sales Rep payload contains cost or margin", { timeout: 120_000 }, async (context) => {
   // Keep the strict value scan: a random UUID can otherwise contain the short cost sentinel.
   // Deterministic valid fixture IDs remove that collision without exempting any payload field.
   let fixtureId=0;

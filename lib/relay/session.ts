@@ -281,6 +281,12 @@ export class RelaySession{
   await this.persist('pack_published');return {pack,epoch:last.epoch.id,version:version.version,hash:version.hash,kind:asDelta?'delta' as const:'snapshot' as const,rows:manifest.rows};
  }
  /**
+  * Stress test F10 (15 Dec 2026): after a snapshot, drop the pack's versions older than it on the server, so the
+  * workspace's lifetime pack limits count only what devices can still use. The server checks that this device publishes
+  * the pack and that `keep` is a snapshot of the latest epoch; receivers whose walk stopped before it start again from it.
+  */
+ async packCompact(pack:PackId,keep:string){await this.transport.post({action:'compact',deviceId:this.currentIdentity().device.deviceId,pack,keep});}
+ /**
   * Read one pack's chain from the version this vault last applied, checked end to end, and return what to apply: the
   * newest snapshot this device can open (when there is one after that point) and the contiguous chain of deltas after it
   * (S4b). A device anchors at the first version signed under an epoch it holds (versions before it joined cannot be
@@ -298,6 +304,10 @@ export class RelaySession{
    if(page.received&&page.now){offset=Date.parse(page.now)-Date.now();for(const [id,at] of Object.entries(page.received))received.set(id,Date.parse(at));}
    for(const raw of page.versions){
     const entry=this.state.epochs.find(e=>e.epoch.id===raw.epochId);
+    // Stress test F10: a gap after what this device applied means the versions in between were compacted away. The
+    // first version after the gap is the snapshot they were dropped for; the walk anchors there as a new device would.
+    // A delta after a gap cannot be applied and is refused; a version at or below the head never arrives (after=head).
+    if(head&&BigInt(raw.version)>BigInt(head.version)+BigInt(1)){if(raw.kind!=='snapshot')fail();head=null;}
     if(!entry){if(head)fail();after=raw.version;continue;}
     const v=await verifyPackVersion(raw,entry.epoch,head??{version:(BigInt(raw.version)-BigInt(1)).toString(),hash:raw.previousHash});
     head={version:v.version,hash:v.hash};after=v.version;seen.push({v,key:entry.packs?.[pack]??null});

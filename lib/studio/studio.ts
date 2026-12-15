@@ -17,7 +17,7 @@ import {
 } from "./formats";
 import { ALTERNATIVES, PROFILES, PROFILE_IDS, columnOf, detectProfile, detectRole, lineIdFor, mappingProblems, needsConfirmation, suggestMapping, type ErpProfile, type FieldSource, type MappedField } from "./mapper";
 import { NOTE_TEXT, cleanDate, cleanId, cleanNumber, lineTotal, shareOf, toCents, type CleanNote } from "./clean";
-import { bomLength, detectDelimiter, detectEncoding, detectLayout, sampleFixed, sampleRows } from "./text";
+import { binaryFormat, bomLength, detectDelimiter, detectEncoding, detectLayout, sampleFixed, sampleRows } from "./text";
 import { PDF_MIN_GAP, checkBoundaries, detectBoundaries, pdfGrid, type Line } from "./layout";
 import { readParquet, type ParquetReader } from "./parquet";
 import { MAX_DOC_BYTES, MAX_SHEET_BYTES, MAX_SHEET_ROWS, checkZip, jsonGrid, sheetGrid, sheetNames, xmlGrid, type Grid } from "./sheets";
@@ -45,7 +45,21 @@ export type FileView = {
   range: { from: string | null; to: string | null };
   /** 8.6: pages of a PDF with no text layer (scanned), left out of the import; 0 for every other file. */
   skippedPages: number;
+  /** Stress test F14: per column, false when the sampled data rows hold values that are not numbers ("× quantity" and "% of list" are offered only for the others). */
+  numericColumns: boolean[];
 };
+/** A cell that reads as an amount or quantity: signs, brackets, a currency sign or code, grouping, a trailing %. Dates are not numbers. */
+const NUMBER_CELL = /^[-+(]?\s*(?:[A-Za-z]{3}\s?)?[$€£¥₹]?\s*[-+]?(?:\d[\d.,' \u00a0]*|[.,]\d+)\s*%?\)?-?$/;
+const DATE_CELL = /^\d{1,4}[./-]\d{1,2}[./-]\d{1,4}$/;
+export function isNumberCell(value: string) { const v = value.trim(); return NUMBER_CELL.test(v) && !DATE_CELL.test(v) && /\d/.test(v); }
+/** Stress test F14: a column counts as numeric when at least 90% of its filled sample cells are numbers (a stray "N/A" is tolerated); an empty column counts as numeric. */
+export function numericColumns(width: number, rows: string[][]) {
+  return Array.from({ length: width }, (_, i) => {
+    let filled = 0, numbers = 0;
+    for (const r of rows) { const v = (r[i] ?? "").trim(); if (v) { filled++; if (isNumberCell(v)) numbers++; } }
+    return numbers * 10 >= filled * 9;
+  });
+}
 export type FileReport = { id: string; name: string; role: Role; rowsRead: string; rowsLoaded: string; rowsRejected: string; rowsSkipped: string; issueCount: string; issues: StudioIssue[]; dateRange: { from: string; to: string } | null; fx: {sourceCurrency:string;workspaceCurrency:string;fxRate:string}; cleaned: { field: string; note: string; count: string }[] };
 export type BatchReport = { rebateTerms?:boolean; /** 8.6: a PDF in the batch had scanned pages; their rows are not imported. */ skippedPages?: boolean; files: FileReport[]; warnings: string[]; loaded: string; rejected: string; capOk: boolean; capMessage: string | null; replaces: string | null };
 export type StudioState = { files: FileView[]; report: BatchReport | null; recipes: { id: string; name: string; role: Role | null }[] };
@@ -189,6 +203,8 @@ export class Studio {
       if (TEXT.includes(kind)) {
         const head = new Uint8Array(await file.slice(0, 4096).arrayBuffer());
         entry.settings.encoding = detectEncoding(head).encoding;
+        const binary = binaryFormat(head, entry.settings.encoding);
+        if (binary !== null) throw new StudioError(binary ? msg("import.notTextKnown", { format: binary }) : msg("import.notText"));
         const text = await this.sampleText(entry);
         entry.settings.delimiter = detectDelimiter(text, kind === "tsv" ? "\t" : undefined);
         // 7F-2: a print-to-file report has no delimiter; aligned blank gaps give its columns.
@@ -421,6 +437,7 @@ export class Studio {
       fields: role ? mapped.map(m => { const i = idx(m.source); return { field: m.field, required: !!ROLE_FIELDS[role].find(f => f.name === m.field)?.required, source: m.source, header: i === null ? null : headers[i] ?? null, column: i === null ? null : letter(i), confidence: m.confidence, reason: m.reason, options: ALTERNATIVES[role]?.[m.field] ?? [] }; }) : [],
       erp: entry.erp, erpOptions: PROFILE_IDS.map(p => ({ id: p, label: PROFILES[p].label, note: PROFILES[p].note })), needsConfirmation: confirm, confirmed: entry.confirmed,
       headerRowOptions: rows.slice(0, 40).map((_, i) => ({ index: i, row: this.rowNumber(entry, i) })),
+      numericColumns: numericColumns(headers.length, rows.slice(entry.settings.headerRow + 1, entry.settings.headerRow + 201)),
       preview: rows.slice(start, start + 22).map((cells, i) => ({ row: this.rowNumber(entry, start + i), cells: cells.slice(0, 30).map(clip) })),
       notices: [...(entry.grid?.notices ?? []), ...entry.notices, ...this.structureNotices(entry, headers), ...(entry.appliedRecipe ? [msg("import.recipeWasApplied", { appliedRecipe: entry.appliedRecipe })] : [])],
       issues: (entry.grid?.issues ?? []).slice(0, 50), loadable: reason === null, reason, noData: empty, estimatedRows: String(Math.max(0, dataRows)),

@@ -64,10 +64,15 @@ test("snapshot rejects wrong keys, tampering, truncation, reordering and unsuppo
  const unsupported=new Uint8Array(data);unsupported.set(new TextEncoder().encode(text.replace('600000','600001')),12);
  await assert.rejects(decryptSnapshot(new Blob([unsupported]),sink().stream,"unit-test-snapshot-passphrase"));
 });
+test("spike boundary: the old import path gives the moved money helpers themselves (stress test F18: by behaviour)",async()=>{
+ const old=await import("../lib/spike/exact"),moved=await import("../lib/money/exact");
+ assert.ok(Object.keys(moved).length>0);
+ for(const name of Object.keys(moved))assert.equal((old as Record<string,unknown>)[name],(moved as Record<string,unknown>)[name],name);
+ assert.equal(old.sqlText("O'Brien"),moved.sqlText("O'Brien"));
+});
 test("spike boundary: the lab is retired (13.4), money helpers moved, and the engine loader stays self-hosted",()=>{
  for(const gone of ["app/lab/spike/page.tsx","app/lab/spike/SpikeClient.tsx","lib/spike/worker.ts","scripts/test-spike-browser.mjs"])assert.ok(!existsSync(gone),gone+" should be gone");
  assert.ok(!readFileSync("scripts/build-spike.mjs","utf8").includes("spike-worker.js"),"the lab worker is no longer built");
- assert.match(readFileSync("lib/spike/exact.ts","utf8"),/export \* from "\.\.\/money\/exact";/,"the old import path re-exports the moved helpers");
  const db=readFileSync("lib/spike/db.ts","utf8");
  assert.ok(db.includes('verifiedAssetUrl(`duckdb-'));assert.ok(readFileSync("lib/vault/asset-integrity.ts","utf8").includes('new URL("/spike/"'));assert.ok(!db.includes("getJsDelivrBundles"));assert.ok(db.includes("VoidLogger"));
  const dependency=JSON.parse(readFileSync("package.json","utf8")).dependencies["@duckdb/duckdb-wasm"];assert.equal(dependency,"1.32.0");

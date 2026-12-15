@@ -10,10 +10,21 @@ import { VaultError } from './protocol';
 
 // This engine reconciles cents. Zero/three-minor-unit ISO currencies need a future
 // scale migration; accepting them today would silently misstate stored amounts.
-export const CURRENCIES = Intl.supportedValuesOf('currency').filter(code =>
+const CENT_CODES = Intl.supportedValuesOf('currency').filter(code =>
   new Intl.NumberFormat('en', { style: 'currency', currency: code }).resolvedOptions().maximumFractionDigits === 2);
-export function currencyCode(code: string) {
-  if (!CURRENCIES.includes(code)) throw new VaultError('CURRENCY', msg('fx.invalidCurrency'));
+/**
+ * Stress test F15: the browser's list still carries codes no distributor invoices in. Left out: currencies withdrawn
+ * from circulation (HRK became EUR, CUC was withdrawn, SLL became SLE, ZWL became ZWG, ANG became XCG) and the
+ * "X" units that are not cash (XDR, XSU, XUA, the precious metals and the test codes). The cash "X" currencies stay.
+ */
+const WITHDRAWN = new Set(['HRK', 'CUC', 'SLL', 'ZWL', 'ANG']);
+const CASH_X = new Set(['XAF', 'XCD', 'XCG', 'XOF', 'XPF']);
+/** Currencies offered in pickers and accepted for a new choice (a workspace currency, a file's source currency). */
+export const CURRENCIES = CENT_CODES.filter(code => !WITHDRAWN.has(code) && (!code.startsWith('X') || CASH_X.has(code)));
+/** Every cent currency the engine can store: a workspace set to a code later withdrawn keeps working. */
+export const STORED_CURRENCIES = CENT_CODES;
+export function currencyCode(code: string, list: readonly string[] = CURRENCIES) {
+  if (!list.includes(code)) throw new VaultError('CURRENCY', msg('fx.invalidCurrency'));
   return code;
 }
 export function rateParts(rate: string) {
@@ -23,7 +34,7 @@ export function rateParts(rate: string) {
   return { numerator, denominator, rate: whole + (fraction.replace(/0+$/, '') ? '.' + fraction.replace(/0+$/, '') : '') };
 }
 export function batchFx(source: string, workspace: string, rate: string) {
-  currencyCode(source); currencyCode(workspace);
+  currencyCode(workspace, STORED_CURRENCIES); currencyCode(source, source === workspace ? STORED_CURRENCIES : CURRENCIES);
   const parts = rateParts(rate);
   if (source === workspace && parts.numerator !== parts.denominator) throw new VaultError('CURRENCY', msg('fx.sameRate'));
   return { sourceCurrency: source, workspaceCurrency: workspace, fxRate: parts.rate };
@@ -71,3 +82,5 @@ export async function currencyChangeSql(e: Engine, code: string) {
   if (BigInt(r.n) > BigInt(0) || await relayJoined(e)) throw new VaultError('CURRENCY', msg('fx.changeBlocked'));
   return `UPDATE vault_meta SET currency=${Q(code)} WHERE id=1`;
 }
+/** Picker options: the offered list, plus a stored code that is no longer offered so the current value still shows. */
+export const currencyChoices = (current?: string | null) => !current || CURRENCIES.includes(current) || !STORED_CURRENCIES.includes(current) ? CURRENCIES : [current, ...CURRENCIES];

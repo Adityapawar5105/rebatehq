@@ -46,6 +46,6 @@ export async function POST(request:Request){try{
  const ctx=await getAppContext(request.headers);if(!ctx)throw new HttpError(401,msg("api.relay.signInToYour"));
  if(!(await rateLimit(request,'relay-write',WRITES_PER_MINUTE,60_000,{subject:ctx.userId,memoryFallback:true})).ok)return limited();
  const parsed=PostSchema.safeParse(await readJsonLimited(request,1024*1024));if(!parsed.success)throw new HttpError(400,msg("api.relay.theSharingRequestHas"));
- const p=parsed.data,deviceId=p.action==='register'?p.device.deviceId:p.action==='epoch'?p.epoch.signerDevice:p.action==='pack'?p.pack.senderDevice:p.event.senderDevice;
+ const p=parsed.data,deviceId=p.action==='register'?p.device.deviceId:p.action==='epoch'?p.epoch.signerDevice:p.action==='pack'?p.pack.senderDevice:p.action==='compact'?p.deviceId:p.event.senderDevice;
  return json(await withDatabase(databaseContext(ctx,request.headers),db=>relayPost(db,{tenantId:ctx.tenantId,userId:ctx.userId,deviceId},p)));
  }catch(e){return failure(e);}}

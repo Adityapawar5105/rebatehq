@@ -404,8 +404,18 @@ export class VaultService {
         await w.conn.query(`DELETE FROM shared_published WHERE pack=${sqlText(p)};INSERT INTO shared_published VALUES(${[p,r.epoch,r.version,r.hash,snap?r.version:last!.snapshotVersion,snap?at:last!.snapshotAt].map(v=>sqlText(v)).join(',')},${snap?0:last!.deltas+1})`);
       });
       out.push({pack:p,version:r.version,rows:r.rows,kind:r.kind});
+      if(snap)await this.compactPack(session,p,r.version);
     }
     return {published:out,fresh};
+  }
+  /**
+   * Stress test F10 (15 Dec 2026): after a snapshot, the versions before it are dropped on the server. It is housekeeping:
+   * the snapshot is already published and recorded, so a failure here (a database without the migration answers
+   * "nothing removed"; a network error) is left for the next snapshot to retry, and only a cancel stops the publish.
+   */
+  private async compactPack(session:RelaySession,p:sharing.PackId,version:string){
+    try{await session.packCompact(p,version);}
+    catch(error){if(error instanceof DOMException&&error.name==='AbortError')throw error;}
   }
   /**
    * S4b: what one pack's chain gives this vault, rebuilt into full rows. A chain that starts with a delta applies to the

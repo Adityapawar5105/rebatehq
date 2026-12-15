@@ -3885,6 +3885,8 @@ export const es: Catalog = {
   "demo.tour.claim.body": "El reembolso esperado de las compras, menos la nota de crédito recibida, da lo que el proveedor aún debe.",
   "demo.tour.sim.title": "Repita un cambio de precio sobre ventas pasadas",
   "demo.tour.sim.body": "El simulador vuelve a calcular meses completos de ventas con un precio o coste nuevo, en esta pestaña.",
+  "import.notTextKnown": "no es un archivo CSV ni de texto: empieza como un archivo {format}. Añada el archivo original con su propia extensión o guárdelo antes como CSV o Excel.",
+  "import.notText": "no es un archivo CSV ni de texto: contiene datos binarios. Guárdelo como CSV o Excel y vuelva a añadirlo.",
   "prefs.unreviewed": "Este idioma es un borrador que aún no ha revisado un hablante nativo. Las cifras son las mismas en todos los idiomas.",
   "own.currencyBlank": "La fila {row} requiere {currency}, pero su celda de la columna {column} está vacía. Indique la moneda o separe el archivo por moneda.",
   "own.currencyUnsupported": "La fila {row} está en {found} (columna {column}) y este archivo está configurado en {currency}. RebateHQ solo convierte monedas ISO con dos decimales, así que un código como JPY, KWD o US$ todavía no se puede cargar. Mueva esas filas a un archivo aparte.",

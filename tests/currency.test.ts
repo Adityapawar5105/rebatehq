@@ -102,7 +102,8 @@ test('7C-3a every UI amount uses the workspace formatter; large and negative amo
     assert.equal(fmt.currency('-1'),currency('en','-1','EUR'),type);
   }
   for(const file of readdirSync('components/local').filter(f=>f.endsWith('.tsx')))assert.ok(!readFileSync('components/local/'+file,'utf8').includes('fmt.money('),file);
-  assert.ok(readFileSync('lib/vault/service.ts','utf8').includes('currency: await workspaceCurrency(this.requireEngine())'));
+  // Stress test F18: that a shared quote carries the workspace currency is proved by behaviour in quotes.test.ts
+  // ("7B exception through the 7A relay": a CAD vault shares currency CAD), not by reading service.ts.
   }finally{setWorkspaceCurrency('USD');}
 });
 test('7C-3a mapping recipes never reuse a previous batch currency or FX rate',async()=>{

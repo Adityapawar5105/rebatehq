@@ -3962,6 +3962,8 @@ export const en = {
   "demo.tour.claim.body": "Expected rebate from purchases, less the credit memo received, gives what the supplier still owes.",
   "demo.tour.sim.title": "Replay a price change on past sales",
   "demo.tour.sim.body": "The simulator reruns whole months of sales with a new price or cost, in this tab.",
+  "import.notTextKnown": "this is not a CSV or text file: it starts like a {format} file. Add the original file with its own extension, or save it as CSV or Excel first.",
+  "import.notText": "this is not a CSV or text file: it holds binary data. Save it as CSV or Excel and add it again.",
   "prefs.unreviewed": "This language is a draft that a native speaker has not reviewed yet.",
   "own.currencyBlank": "Row {row} needs currency {currency}, but its cell in column {column} is empty. Fill in the currency or split the file by currency.",
   "own.currencyUnsupported": "Row {row} is in {found} (column {column}), and this file is set to {currency}. RebateHQ converts only ISO currencies with two decimal places, so a code like JPY, KWD or US$ cannot be loaded yet. Move those rows to a file of their own.",

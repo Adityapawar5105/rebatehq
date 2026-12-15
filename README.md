@@ -5,7 +5,7 @@ RebateHQ is pricing, margin and rebate software for wholesale distributors with 
 ## How it works
 
 - **Business data stays in the browser.** Prices, costs, invoices, rules and results live in an encrypted vault on the user's device: DuckDB-Wasm in a Web Worker, saved to the browser's private file storage (OPFS) with AES-GCM. There is no passphrase recovery; encrypted backups are the way back.
-- **A small server (the control plane).** A Next.js app on Netlify, with Supabase for:
+- **A small server (the control plane).** A Next.js app on Vercel, with Supabase for:
   - sign-in by email link;
   - workspaces, members and invitations;
   - signed licences, seats and device approval;
@@ -13,7 +13,7 @@ RebateHQ is pricing, margin and rebate software for wholesale distributors with 
   - opt-in anonymous benchmarks.
 - **Team sharing (Professional and Scale, behind `RELAY_ENABLED`).** The Owner chooses which roles receive which kinds of data. Sales reps never receive cost.
   - The data travels encrypted per kind: Supabase Storage holds only ciphertext, and a Realtime "doorbell" tells devices a new version exists.
-  - Comments, approvals, threads and tasks ride the same encrypted relay.
+  - Quote approvals ride the same encrypted relay (team chat, threads, tasks and comments were retired on 14 and 15 Dec 2026).
 - **Plans:** Starter, Professional and Scale. They limit features and data volume (`lib/licence-policy.ts`).
 
 Supported browsers: Chrome and Edge, and Firefox. Safari is not claimed.
@@ -73,6 +73,10 @@ The browser gates are `scripts/test-vault-browser.mjs` and `scripts/test-relay-b
 
 ## Operations
 
-`OPERATIONS.md` (what runs where, settings, keys), `NETLIFY_DEPLOYMENT.md` (staging) and `RESTORE_RUNBOOK.md` (restore drills).
+`OPERATIONS.md` (what runs where, settings, keys), `PRODUCTION_SETUP.md` and `VERCEL_DEPLOYMENT.md` (production and staging on Vercel), `NETLIFY_DEPLOYMENT.md` (the earlier Netlify staging site, history only) and `RESTORE_RUNBOOK.md` (restore drills).
 
-Staging is https://rebatehq.netlify.app, and the permanent address is https://app.rebatehq.app. Staging is not production.
+Production is https://app.rebatehq.app (Vercel project `rebatehq-production`, Supabase `rebatehq-production`). Staging is https://staging.rebatehq.app (Vercel project `rebatehq`, Supabase `rebatehq-staging`); staging is not production. The open Playground is https://try.rebatehq.app (Cloudflare Pages, static, no sign-in).
+
+## Pull requests
+
+Every pull request has a description: what changed and why, how it was checked (tests, gates, CI run), and what is not verified. `.github/pull_request_template.md` holds the headings, and `tests/pr-template.test.js` keeps them.
