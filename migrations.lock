@@ -54,8 +54,12 @@
     "20261129120000_review_r2_relay_quotas.sql",
     "20261130120000_r3_tenant_purge.sql"
   ],
-  "pendingOrder": [],
-  "pendingMigrations": {},
+  "pendingOrder": [
+    "20261216120000_stress_f10_pack_compaction.sql"
+  ],
+  "pendingMigrations": {
+    "20261216120000_stress_f10_pack_compaction.sql": "4f12131ce0f667bc00ed1610c96a33471a819be8db4ae1e697045c6ff940a54f"
+  },
   "appliedMigrationEvidence": {
     "202610250001_revoke_platform_public_privileges.sql": {
       "date": "2026-10-26",

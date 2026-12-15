@@ -56,7 +56,7 @@ export async function relayPage(db:RelayDb,actor:RelayActor,after:string,epochAf
  const latest=await db.query("SELECT COALESCE(max(epoch_number),0)::text AS n FROM public.relay_epoch WHERE tenant_id=$1::uuid",[actor.tenantId]);
  return {epochs,events:result.rows.map(eventFrom),latestEpoch:latest.rows[0].n,head};
 }
-export async function relayPost(db:RelayDb,actor:RelayActor,input:unknown):Promise<{ok:true;id:string}>{
+export async function relayPost(db:RelayDb,actor:RelayActor,input:unknown):Promise<{ok:true;id:string;removed?:string}>{
  const parsed=PostSchema.safeParse(input);if(!parsed.success)throw new RelayError('REQUEST',msg("relay.store.theSharingRequestHas"));
  const p:Post=parsed.data;await authorizeRelay(db,actor,p.action==='epoch');await lockRelay(db,actor.tenantId);
  if(p.action==='register'){
@@ -83,6 +83,7 @@ export async function relayPost(db:RelayDb,actor:RelayActor,input:unknown):Promi
   return {ok:true,id:e.id};
  }
  if(p.action==='pack')return relayPackPost(db,actor,p.pack);
+ if(p.action==='compact')return relayPackCompact(db,actor,p.deviceId,p.pack,p.keep);
  const e=p.event;
  if(e.tenantId!==actor.tenantId||e.senderUser!==actor.userId||e.senderDevice!==actor.deviceId)throw new RelayError('ACCESS',msg("relay.store.theSharedItemBelongs"));
  const found=await db.query('SELECT * FROM public.relay_event WHERE tenant_id=$1::uuid AND id=$2::uuid',[actor.tenantId,e.id]);
@@ -104,6 +105,18 @@ export async function relayPackPage(db:RelayDb,actor:RelayActor,pack:string,afte
  const page:PackPage={versions:rows.rows.map(packFrom),head:await packHead(db,actor.tenantId,pack)};
  if(times){page.received=Object.fromEntries(rows.rows.map(r=>[String(r.id).toLowerCase(),iso(r.received_at)]));page.now=new Date().toISOString();}
  return page;
+}
+/**
+ * Stress test F10 (15 Dec 2026): drop one pack's versions older than `keep`, a snapshot of the latest epoch. The database
+ * function checks the publisher and the snapshot; a database without the function yet (the migration not applied) removes
+ * nothing, so a publish never fails for it.
+ */
+async function relayPackCompact(db:RelayDb,actor:RelayActor,deviceId:string,pack:string,keep:string):Promise<{ok:true;id:string;removed:string}>{
+ if(deviceId!==actor.deviceId)throw new RelayError('ACCESS',msg("relay.store.theSharedItemBelongs"));
+ const ready=await db.query("SELECT to_regprocedure('public.relay_pack_compact(uuid,uuid,text,bigint)') IS NOT NULL AS ok",[]);
+ if(!ready.rows[0]?.ok)return {ok:true,id:pack,removed:'0'};
+ const r=await db.query('SELECT public.relay_pack_compact($1::uuid,$2::uuid,$3::text,$4::bigint)::text AS removed',[actor.tenantId,actor.deviceId,pack,keep]);
+ return {ok:true,id:pack,removed:String(r.rows[0].removed)};
 }
 async function relayPackPost(db:RelayDb,actor:RelayActor,p:PackVersion):Promise<{ok:true;id:string}>{
  if(p.tenantId!==actor.tenantId||p.senderUser!==actor.userId||p.senderDevice!==actor.deviceId)throw new RelayError('ACCESS',msg("relay.store.theSharedItemBelongs"));

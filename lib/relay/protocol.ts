@@ -72,6 +72,8 @@ export const PostSchema = z.discriminatedUnion('action',[
  z.object({action:z.literal('epoch'),epoch:EpochSchema}).strict(),
  z.object({action:z.literal('pack'),pack:PackVersionSchema}).strict(),
  z.object({action:z.literal('event'),event:EventSchema}).strict(),
+ // Stress test F10 (15 Dec 2026): a publisher drops one pack's versions older than its newest snapshot (`keep`).
+ z.object({action:z.literal('compact'),deviceId:uuid,pack:PackId,keep:positive}).strict(),
 ]);
 export type Post = z.infer<typeof PostSchema>;
 export type Directory = {devices:DirectoryDevice[];latest:Epoch|null;head:{sequence:string;hash:string}};
