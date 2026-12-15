@@ -217,3 +217,21 @@ publication of its own waiting. State that can't be read still blocks.
 
 **Tests.** A new test in `tests/currency.test.ts` covers four cases: registered only (CAD allowed), a pending key
 publication (refused), joined (refused) and unreadable state (refused). TypeScript tests: 555 pass.
+
+## CI #486 failure and fix (15 Dec 2026)
+
+**What failed.** The PR's own run on `f3b6fd5` passed every check. After the merge, CI #486 on `main` (`ee8a806`) failed the
+signed-in vault gate at its last check: "Vault flow made an unexpected external or API request", twice.
+
+**Why.** The gate's offline check opens the vault through a TCP relay: the same app server on another port
+(`relayOrigin`). With sharing on, the worker registers the device key and reads the sharing directory by itself. When
+its background tick fires during that check, those two requests go to the relay address, and part 2b's allowance
+accepted them only on the main address. Whether the tick fires during that check depends on timing, so the PR run
+passed.
+
+**Fix (gate only, no app change).** The same two set-up requests are allowed on either address. `relayOrigin` is now
+declared at the top of the script, because the request handler reads it on every request. A flagged request now names
+its method, which address it used and its path (withheld if it contains a fixture marker).
+
+**Checks.** Syntax check, and the focused offline check (`--offline-ui-only`) passed in Chrome on a local lab build.
+Automatic sharing is off in the lab, so only CI exercises the fix itself.
