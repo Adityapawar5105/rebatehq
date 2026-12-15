@@ -115,8 +115,49 @@ try {
   await until(async () => (await tone(inviteePage)) === 'ok', 'The colleague\'s licence did not turn active after approval');
   checks.inviteeLicensed = { tone: 'ok' };
 
+  // 7. Stress test plan F2 (15 Dec 2026): the Owner removes the colleague in Account › Users and invitations, after a
+  //    confirm step. Their membership is suspended, no device of theirs stays active, and their own session can no longer
+  //    reach the workspace: the next API call answers 401 (every app context requires an active membership).
+  assert.equal((await inviteePage.request.get(new URL('/api/licence/devices', base).href)).status(), 200, 'The colleague could not reach the workspace before removal');
+  await ownerPage.goto(new URL('/account/users', base).href);
+  const memberRow = ownerPage.locator(`[data-testid="users-row"][data-email="${invitee}"]`);
+  await memberRow.getByTestId('users-remove').click();
+  const [removal] = await Promise.all([
+    ownerPage.waitForResponse(r => new URL(r.url()).pathname.startsWith('/api/users/') && r.request().method() === 'DELETE'),
+    memberRow.getByTestId('users-remove-confirm').click(),
+  ]);
+  assert.ok(removal.ok(), `Removing the colleague answered ${removal.status()}`);
+  await until(async () => (await memberRow.getAttribute('data-status')) === 'suspended', 'The removed colleague still shows as active');
+  const removed = await db.query("SELECT m.status,(SELECT count(*)::int FROM public.licence_seat s WHERE s.tenant_id=m.tenant_id AND s.user_id=m.user_id) AS seats,(SELECT count(*)::int FROM public.licence_device d WHERE d.tenant_id=m.tenant_id AND d.user_id=m.user_id AND d.status='active') AS devices FROM public.membership m WHERE m.tenant_id=$1::uuid AND m.email=$2", [owner.tenantId, invitee]);
+  assert.equal(removed.rows[0]?.status, 'suspended', 'Removing did not suspend the membership');
+  assert.equal(removed.rows[0]?.devices, 0, 'A removed member kept an active device');
+  assert.equal((await inviteePage.request.get(new URL('/api/licence/devices', base).href)).status(), 401, 'A removed member still reaches the workspace');
+  const audited = await db.query("SELECT count(*)::int AS n FROM public.audit_log WHERE tenant_id=$1::uuid AND action='membership.removed'", [owner.tenantId]);
+  assert.equal(audited.rows[0].n, 1, 'The removal was not audited');
+  checks.memberRemoved = { suspended: true, activeDevices: 0, seatReleased: removed.rows[0].seats === 0, apiAfter: 401, audited: true };
+
+  // 8. Stress test plan F2: the Owner cancels a pending invitation; its row goes and the invitation is revoked.
+  const second = `invite-gate-cancel-${randomUUID()}@example.test`;
+  await ownerPage.locator('#invite-email').fill(second); await ownerPage.locator('#invite-role').selectOption('sales_rep');
+  const [sent] = await Promise.all([
+    ownerPage.waitForResponse(r => new URL(r.url()).pathname === '/api/invites' && r.request().method() === 'POST'),
+    ownerPage.getByRole('button', { name: 'Invite user', exact: true }).click(),
+  ]);
+  assert.ok(sent.ok(), `The second invitation answered ${sent.status()}`);
+  await ownerPage.reload();
+  const inviteRow = ownerPage.locator(`[data-testid="invite-row"][data-email="${second}"]`);
+  const [cancelled] = await Promise.all([
+    ownerPage.waitForResponse(r => new URL(r.url()).pathname.startsWith('/api/invites/') && r.request().method() === 'DELETE'),
+    inviteRow.getByTestId('invite-cancel').click(),
+  ]);
+  assert.ok(cancelled.ok(), `Cancelling the invitation answered ${cancelled.status()}`);
+  await inviteRow.waitFor({ state: 'detached' });
+  const revoked = await db.query('SELECT revoked_at IS NOT NULL AS revoked FROM public.invite WHERE tenant_id=$1::uuid AND email=$2', [owner.tenantId, second]);
+  assert.equal(revoked.rows[0]?.revoked, true, 'Cancelling did not revoke the invitation');
+  checks.invitationCancelled = { rowGone: true, revoked: true };
+
   const count = Object.keys(checks).length;
-  assert.equal(count, 7, 'The invite gate ran fewer checks than planned');
+  assert.equal(count, 9, 'The invite gate ran fewer checks than planned');
   await writeFile(`test-results/invite-gate-${channel}.json`, JSON.stringify({ date: new Date().toISOString(), browser: browser.version(), checks }, null, 2));
   console.log(`Invite gate: ${count} checks passed (${channel}, real authenticated local Supabase).`);
 } finally {

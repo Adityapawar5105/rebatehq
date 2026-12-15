@@ -38,7 +38,7 @@ export type FileView = {
   roleScores: Record<Role, number>; headers: string[]; mapped: { field: string; header: string; column: string }[]; missing: string[]; ignored: string[];
   fields: FieldMapView[]; erp: ErpProfile; erpOptions: { id: ErpProfile; label: string; note: string }[]; needsConfirmation: boolean; confirmed: boolean;
   preview: { row: number; cells: string[] }[]; headerRowNumber: number; headerRowOptions: { index: number; row: number }[]; notices: string[];
-  issues: StudioIssue[]; loadable: boolean; reason: string | null; estimatedRows: string; recipe: { id: string; name: string } | null;
+  issues: StudioIssue[]; loadable: boolean; reason: string | null; /** F6: a header and no data rows. */ noData: boolean; estimatedRows: string; recipe: { id: string; name: string } | null;
   appliedRecipe: string | null; replaces: string | null; fixedLayout: boolean; textFormat: boolean; columnLabels: string[];
   /** 7F-2: column layout of a text file or PDF; raw lines of a fixed-width file for the boundary ruler. */
   layout: { mode: "delimited" | "fixed" | "pdf"; boundaries: number[]; raw: string[] } | null;
@@ -145,6 +145,9 @@ export class Studio {
   timings: Record<string, number> = {};
 
   clear() { this.entries.clear(); this.order = []; this.report = null; this.staged = null; }
+  /** Stress test plan F7: set the staged files aside while something else uses the Studio; the returned function puts them
+   *  back, unreviewed (a plan made before the vault changed is never reused). */
+  hold() { const entries = new Map(this.entries), order = [...this.order]; return () => { this.entries = entries; this.order = order; this.invalidate(); }; }
   private invalidate() { this.report = null; this.staged = null; }
   private get(fileId: string) { const e = this.entries.get(fileId); if (!e) throw new StudioError(msg("import.thatFileIsNo2")); return e; }
 
@@ -225,6 +228,16 @@ export class Studio {
     return text;
   }
   private rows(entry: Entry) { return entry.grid ? entry.grid.rows : entry.sample; }
+  /**
+   * Stress test plan F6 (15 Dec 2026): a file with a header and no data rows below it. A header-only file used to match every
+   * column and then fail at review with "No valid rows. Fix the issues listed" and no issue to fix. Text files are judged only
+   * when the sample read the whole file; sheets by their row count. Blank rows do not count as data.
+   */
+  private noData(entry: Entry) {
+    const below = (rows: string[][]) => rows.slice(entry.settings.headerRow + 1).every(r => r.every(c => !String(c ?? "").trim()));
+    if (entry.grid) return entry.grid.streamed ? entry.grid.streamed.totalRows - entry.settings.headerRow - 1 <= 0 : below(entry.grid.rows);
+    return TEXT.includes(entry.kind) && entry.sampleBytes >= entry.file.size && below(entry.sample);
+  }
   /** The preview rows of a text file in its current layout. */
   private sampleOf(entry: Entry) { return entry.settings.layout === "fixed" ? sampleFixed(entry.text, entry.settings.boundaries ?? [], 60) : sampleRows(entry.text, entry.settings.delimiter, 60); }
   /** Re-slice after a layout or boundary change (text sample, or the PDF's grid). */
@@ -394,7 +407,8 @@ export class Studio {
     const letter = (i: number) => entry.grid?.keyed ? headers[i] : columnLetter((entry.grid?.colOffset ?? 0) + i);
     const start = Math.max(0, entry.settings.headerRow - entry.settings.headerDepth + 1 - 2);
     const confirm = needsConfirmation(mapped);
-    const reason = !role ? msg("import.chooseWhatThisFile2") : !USABLE.includes(role) ? msg("import.filesCanBeConverted", { value: ROLE_LABELS[role] })
+    const empty = this.noData(entry);
+    const reason = empty ? msg("import.noDataRowsIn", { name: entry.file.name }) : !role ? msg("import.chooseWhatThisFile2") : !USABLE.includes(role) ? msg("import.filesCanBeConverted", { value: ROLE_LABELS[role] })
       : missing.length ? msg("import.mapTheseFieldS", { missing: missing.join(", ") }) : confirm && !entry.confirmed ? msg("import.checkTheColumnMapping2") : null;
     // Text files: records in the 256 KiB sample scaled to the file size (exact for small files).
     const dataRows = entry.grid ? (entry.grid.streamed?.totalRows ?? entry.grid.rows.length) - entry.settings.headerRow - 1 : Math.round(entry.file.size * entry.sampleRecords / Math.max(1, entry.sampleBytes)) - entry.settings.headerRow - 1;
@@ -409,7 +423,7 @@ export class Studio {
       headerRowOptions: rows.slice(0, 40).map((_, i) => ({ index: i, row: this.rowNumber(entry, i) })),
       preview: rows.slice(start, start + 22).map((cells, i) => ({ row: this.rowNumber(entry, start + i), cells: cells.slice(0, 30).map(clip) })),
       notices: [...(entry.grid?.notices ?? []), ...entry.notices, ...this.structureNotices(entry, headers), ...(entry.appliedRecipe ? [msg("import.recipeWasApplied", { appliedRecipe: entry.appliedRecipe })] : [])],
-      issues: (entry.grid?.issues ?? []).slice(0, 50), loadable: reason === null, reason, estimatedRows: String(Math.max(0, dataRows)),
+      issues: (entry.grid?.issues ?? []).slice(0, 50), loadable: reason === null, reason, noData: empty, estimatedRows: String(Math.max(0, dataRows)),
       recipe: recipe && recipe.name !== entry.appliedRecipe ? { id: recipe.id, name: recipe.name } : null, appliedRecipe: entry.appliedRecipe,
       replaces: entry.replaces, fixedLayout: !!entry.grid?.keyed, textFormat: TEXT.includes(entry.kind),
       layout: entry.positioned ? { mode: "pdf", boundaries: entry.settings.boundaries ?? [], raw: [] }
@@ -493,6 +507,7 @@ export class Studio {
       e.settings = {...e.settings, sourceCurrency: fx.sourceCurrency, fxRate: fx.fxRate};
       if (!e.role) throw new StudioError(msg("import.chooseWhatThisFile", { name: e.file.name }));
       if (!USABLE.includes(e.role)) continue;
+      if (this.noData(e)) throw new StudioError(msg("import.noDataRowsIn", { name: e.file.name }));
       const mapped = this.mapping(e), missing = mappingProblems(e.role, this.mappingOf(e));
       if (missing.length) throw new StudioError(msg("import.mapInPreviewAnd", { name: e.file.name, missing: missing.join(", ") }));
       if (needsConfirmation(mapped) && !e.confirmed) throw new StudioError(msg("import.checkTheColumnMapping", { name: e.file.name }));

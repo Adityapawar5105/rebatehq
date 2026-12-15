@@ -11,6 +11,8 @@ import { ROLE_LABEL } from "@/lib/roles/access";
 import { Button, ButtonLink, Card, Field, Notice } from "@/components/ui/ui";
 import { msg, say, t, type MessageKey } from "@/lib/i18n";
 import styles from "./vault.module.css";
+/** Stress test plan F3: the device code check is on unless the grid explicitly allows automatic joining (autoJoinOn). */
+const codeCheck = (g: Grid) => !(g.autoJoin === true && !g.requireCode);
 
 const PACK_NAME: Record<AnyPack, MessageKey> = { items: "share.pack.items", customers: "share.pack.customers", book: "share.pack.book", contracts: "share.pack.contracts", guards: "share.pack.guards", cost: "share.pack.cost", cost_floors: "share.pack.cost_floors", supplier: "share.pack.supplier", rules: "share.pack.rules", competitors: "share.pack.competitors", documents: "share.pack.documents", results: "share.pack.results" };
 /** Packs a release has built (S1); the rest are shown but cannot be changed yet. */
@@ -37,7 +39,7 @@ export function ShareGrid({ client, busy, operation }: { client: VaultClient; bu
     const before = gets(state.signed!, p.userId), after = gets(grid, p.userId), gain = after.filter(x => !before.includes(x)), lose = before.filter(x => !after.includes(x));
     return [...(gain.length ? [t("share.grid.gains", { name: name(p.userId), packs: list(gain) })] : []), ...(lose.length ? [t("share.grid.loses", { name: name(p.userId), packs: list(lose) })] : [])];
   }) : [];
-  if (state.signed && !!state.signed.requireCode !== !!grid.requireCode) changes.push(t(grid.requireCode ? "share.grid.codeOn" : "share.grid.codeOff"));
+  if (state.signed && codeCheck(state.signed) !== codeCheck(grid)) changes.push(t(codeCheck(grid) ? "share.grid.codeOn" : "share.grid.codeOff"));
   const preview = grid.people.find(p => p.userId === who);
   return <Card headingId="share-grid-heading" title={t("share.grid.heading")} description={t("share.grid.body")} data-testid="share-grid">
     <p role="status">{say(note)}</p>
@@ -56,9 +58,10 @@ export function ShareGrid({ client, busy, operation }: { client: VaultClient; bu
             checked={fixed(r) || ticks[r]?.includes(p)} disabled={!edit || fixed(r) || !BUILT.includes(p)} onChange={e => toggle(r, p, e.target.checked)}/>}</td>)}</tr>)}</tbody>
     </table></div>
     <p className={styles.muted}>{t("share.grid.lockNote")}</p>
-    {/* Simple sharing, part 2b: the Owner's device code check, signed with the grid at the next key publication. */}
-    <label className={styles.row}><input type="checkbox" data-testid="share-grid-require-code" disabled={!edit} checked={!!grid.requireCode}
-      onChange={e => { const { requireCode: _was, ...rest } = grid; void _was; setGrid(e.target.checked ? { ...rest, requireCode: true } : rest); }}/>{t("relay.requireCode")}</label>
+    {/* Simple sharing, part 2b: the Owner's device code check, signed with the grid at the next key publication. Stress test
+        plan F3: it is on unless the grid explicitly allows automatic joining, so turning it off is always the Owner's choice. */}
+    <label className={styles.row}><input type="checkbox" data-testid="share-grid-require-code" disabled={!edit} checked={codeCheck(grid)}
+      onChange={e => { const { requireCode: _a, autoJoin: _b, ...rest } = grid; void _a; void _b; setGrid({ ...rest, ...(e.target.checked ? { requireCode: true as const } : { autoJoin: true as const }) }); }}/>{t("relay.requireCode")}</label>
     <p className={styles.muted}>{t("relay.requireCodeHint")}</p>
     <details><summary>{t("share.grid.extras")}</summary>{grid.people.filter(p => !fixed(p.role)).map(p => <fieldset key={p.userId}><legend>{name(p.userId)} · {say(ROLE_LABEL[p.role])}</legend>
       {BUILT.filter(x => !locked(p.role, x)).map(x => <label key={x} className={styles.row}><input type="checkbox" disabled={!edit} checked={p.extras.includes(x)} onChange={e => extra(p.userId, x, e.target.checked)}/>{t(PACK_NAME[x])}</label>)}</fieldset>)}</details>

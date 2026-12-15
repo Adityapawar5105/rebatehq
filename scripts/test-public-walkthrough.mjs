@@ -36,6 +36,9 @@ try {
     assert.equal(await trap.getAttribute("tabindex"), "-1");
     assert.equal(await trap.evaluate(el => el.closest("[aria-hidden='true']") !== null), true);
     for (const label of ["Your name", "Work email", "Company"]) assert.equal(await request.getByLabel(label).isVisible(), true);
+    // Stress test plan F1: the privacy notice and pilot terms are linked inside the form that collects these details.
+    assert.equal(await request.getByRole("link", { name: "Privacy notice" }).getAttribute("href"), "https://rebatehq.app/legal/privacy");
+    assert.equal(await request.getByRole("link", { name: "Pilot terms" }).getAttribute("href"), "https://rebatehq.app/legal/pilot-terms");
     assert.equal(await page.getByRole("link", { name: "Email us instead" }).getAttribute("href"), "mailto:support@rebatehq.app");
     assert.equal(await page.getByText("Ask about a pilot").count(), 0);
     // A plain visit carries no link tag; a pitch or test link's tag rides along in a hidden field, and a malformed one is dropped.

@@ -8,7 +8,7 @@ import { relayFixture, asRelay } from "./helpers/relay-fixtures";
 import { relayPost, relayPage, relayDirectory } from "../lib/relay/store";
 import { RelaySession, emptyRelay, type RelayState } from "../lib/relay/session";
 import { gridBody } from "../lib/relay/crypto";
-import type { Grid } from "../lib/relay/protocol";
+import { GridSchema, type Grid } from "../lib/relay/protocol";
 import { RECOMMENDED } from "../lib/sharing/catalog";
 import { ROLE_IDS } from "../lib/vault/schema";
 import type { RoleId } from "../lib/roles/access";
@@ -19,9 +19,9 @@ import { duckdbConnection, rows as q } from "./helpers/duckdb-node";
 
 const ticks = () => ROLE_IDS.map(r => [r, [...RECOMMENDED[r]]]) as Grid["ticks"];
 /** The first grid from a role table; later ones keep the previous grid and add people new to the roster as Sales Reps. */
-const gridOf = (people: Record<string, RoleId>, requireCode = false) => (users: string[], previous: Grid | null): Grid => previous
+const gridOf = (people: Record<string, RoleId>, requireCode = false, legacy = false) => (users: string[], previous: Grid | null): Grid => previous
   ? { ...previous, people: users.map(u => previous.people.find(p => p.userId === u) ?? { userId: u, role: "sales_rep" as const, extras: [] }) }
-  : { v: "1", namedOwner: null, people: users.map(u => ({ userId: u, role: people[u] ?? "sales_rep", extras: [] })), ticks: ticks(), ...(requireCode ? { requireCode: true as const } : {}) };
+  : { v: "1", namedOwner: null, people: users.map(u => ({ userId: u, role: people[u] ?? "sales_rep", extras: [] })), ticks: ticks(), ...(legacy ? {} : requireCode ? { requireCode: true as const } : { autoJoin: true as const }) };
 type Actor = { actor: { tenantId: string; userId: string; deviceId: string } };
 
 async function team(db: any) {
@@ -123,6 +123,25 @@ test("simple sharing 2b: a Pricing Owner's rotation cannot drop the Owner's code
   const plain: Grid = { v: "1", namedOwner: null, people: [{ userId: crypto.randomUUID(), role: "owner", extras: [] }], ticks: ticks() };
   assert.deepEqual(gridBody(plain), ["rehq.relay.grid.v1", "1", null, plain.people.map(p => [p.userId, p.role, p.extras]), plain.ticks]);
   assert.deepEqual(gridBody({ ...plain, requireCode: true }).at(-1), "requireCode");
+  assert.deepEqual(gridBody({ ...plain, autoJoin: true }).at(-1), "autoJoin", "stress test plan F3: the explicit choice is signed");
+  assert.equal(GridSchema.safeParse({ ...plain, requireCode: true, autoJoin: true }).success, false, "a grid cannot say both");
+});
+
+test("stress test plan F3: a workspace whose grid has no explicit choice keeps the code check; nothing joins or is keyed by itself", async () => {
+  const db = await testDatabase();
+  try {
+    const { owner, manager, rep, client, newDevice, roles } = await team(db);
+    for (const p of [owner, manager, rep]) await client(p).register();
+    // A grid signed before the choice was explicit (every workspace that started sharing before 15 Dec 2026).
+    const v = await client(owner).view();
+    const root = await client(owner).rotate(v.devices.map(d => ({ deviceId: d.deviceId, fingerprint: d.fingerprint })), gridOf(roles, false, true));
+    assert.equal(root.requireCode, true, "the Owner sees the code check as on");
+    assert.equal(await client(rep).autoJoin(), false, "a device does not trust the server-listed Owner key by itself");
+    await client(rep).join(root.fingerprint); await client(manager).join(root.fingerprint);
+    const laptop = await newDevice(rep); await client(laptop).register();
+    assert.equal(await client(owner).autoRotate(gridOf(roles, false, true)), false, "a new device is not keyed without its code");
+    assert.equal(await client(laptop).autoJoin(), false);
+  } finally { await db.close(); }
 });
 
 test("simple sharing 2b: an automatic renewal drops this device's own key publication that never reached the server", async () => {
@@ -150,6 +169,11 @@ test("simple sharing 2b: the automatic grid keeps the signed grid, adds new peop
   assert.deepEqual(next.people.map(p => [p.userId, p.role]), [[owner, "owner"], [pricing, "pricing_owner"], [newcomer, "sales_rep"]]);
   assert.equal(next.namedOwner, null, "a named Pricing Owner who left is dropped");
   assert.equal(next.requireCode, true, "the Owner's code check carries forward");
+  // Stress test plan F3: a grid with no explicit choice is renewed with the code check written out; automatic joining carries
+  // forward only when an Owner chose it.
+  const { requireCode: _r, ...legacy } = previous; void _r;
+  assert.deepEqual([s.autoGridFor()([owner, pricing], legacy).requireCode, s.autoGridFor()([owner, pricing], legacy).autoJoin], [true, undefined]);
+  assert.deepEqual([s.autoGridFor()([owner, pricing], { ...legacy, autoJoin: true }).autoJoin, s.autoGridFor()([owner, pricing], { ...legacy, autoJoin: true }).requireCode], [true, undefined]);
   s.identity = { userId: pricing };
   assert.throws(() => s.autoGridFor()([owner, pricing], previous), "only a grid Owner builds the automatic grid");
 });

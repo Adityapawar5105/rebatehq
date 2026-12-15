@@ -299,11 +299,28 @@ try {
   await tid("own-pick").setInputFiles({name:"bad.csv", mimeType:"text/csv", buffer:Buffer.from(malformed)});
   await tid("own-check-go").click();
   await page.getByRole("alert").filter({hasText:/9 valid, 1 rejected/}).waitFor();
+  // Stress test plan F5: the refusal beside the Check button takes focus (checked before the gate clicks anything else).
+  // Focus moves in an effect after paint, so wait for it rather than read it once.
+  const focused = await page.waitForFunction(() => document.querySelector('[data-testid="own-check-error"]')?.contains(document.activeElement), null, { timeout: 5000 }).then(() => true, () => false);
+  assert.ok(focused, "the refusal beside the Check button does not have focus (focus is on " + await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120)) + ")");
   assert.equal(await tid("own-results").count(),0);
   const [correctionDownload] = await Promise.all([page.waitForEvent("download"),tid("own-corrections").click()]);
   const issueCsv = readFileSync(await correctionDownload.path(),"utf8");
   assert.match(issueCsv,/"11","H",.*"9","1"/);
   assert.ok(!issueCsv.includes("INVALID"));
+  // Stress test plan F5 and F7 (15 Dec 2026): the refusal sits under the Check button with focus, not only at the top of
+  // the page, and the sample is back in the tab (it used to stay at 0 lines until a reload).
+  const nearError = tid("own-check").getByTestId("own-check-error");
+  await nearError.waitFor();
+  assert.match(await nearError.innerText(), /The sample is back in this tab/);
+  assert.ok(Number(await page.getByTestId("line-count").getAttribute("data-value")) > 0, "the sample did not come back after a refused check");
+  results.checks.refusalInView = { nearButton: true, focused: true, sampleBack: true };
+  await tid("own-check").getByRole("button",{name:"Cancel",exact:true}).click();
+  // Stress test plan F6: a header-only export says it has no data rows and cannot be checked.
+  await tid("own-pick").setInputFiles({name:"header-only.csv",mimeType:"text/csv",buffer:Buffer.from(rows("Extended Price","Freight",()=>"100,90,0").split("\n")[0])});
+  await tid("own-check").getByText(/header-only\.csv has a header row but no data rows/).waitFor();
+  assert.ok(await tid("own-check-go").isDisabled(), "a header-only file can still be checked");
+  results.checks.headerOnly = { flagged: true, checkDisabled: true };
   await tid("own-check").getByRole("button",{name:"Cancel",exact:true}).click();
   const duplicate = rows("Net Amount","Discount Amount",()=>"90,85,10").replace(",009,1,C9,IT9,",",008,1,C8,IT8,");
   await tid("own-pick").setInputFiles({name:"duplicate.csv",mimeType:"text/csv",buffer:Buffer.from(duplicate)});

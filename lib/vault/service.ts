@@ -97,7 +97,7 @@ import { ROLE_IDS } from "./schema";
 import { capsFor } from "../roles/access";
 import { RECOMMENDED, packsFor, type AnyPack } from "../sharing/catalog";
 import { GOVERNED, lockedPacks } from "../sharing/governed";
-import { GridSchema, type Grid } from "../relay/protocol";
+import { GridSchema, autoJoinOn, codeCheckField, type Grid } from "../relay/protocol";
 import { checkGrid, gridBody, gridPublisher } from "../relay/crypto";
 import { DEMO_BLOCKED, DEMO_SCOPE, demoClaims, demoOriginAllowed, demoStorage, splitAudit, type DemoAudit } from "./demo";
 import { setPdfWatermark } from "../margin/pdf";
@@ -489,14 +489,15 @@ export class VaultService {
       if(draft&&previous&&draftBase!==this.signedHash(previous))throw new VaultError('SHARE',msg('share.grid.stale'));
       const base=draft??previous;
       if(base)return {v:'1',namedOwner:base.namedOwner&&users.includes(base.namedOwner)?base.namedOwner:null,
-        people:users.map(u=>base.people.find(p=>p.userId===u)??{userId:u,role:'sales_rep' as const,extras:[]}),ticks:base.ticks,...(base.requireCode?{requireCode:true as const}:{})};
+        people:users.map(u=>base.people.find(p=>p.userId===u)??{userId:u,role:'sales_rep' as const,extras:[]}),ticks:base.ticks,...codeCheckField(!autoJoinOn(base))};
       const role=(u:string)=>{const r=roles.get(u)??(roles.size===0&&u===me?'owner':'sales_rep');return isRole(r)?r:'sales_rep';};
-      return {v:'1',namedOwner:typeof named==='string'&&users.includes(named)?named:null,people:users.map(u=>({userId:u,role:role(u),extras:[]})),ticks:ROLE_IDS.map(r=>[r,[...RECOMMENDED[r]]]) as Grid['ticks'],...(requireCode?{requireCode:true as const}:{})};
+      return {v:'1',namedOwner:typeof named==='string'&&users.includes(named)?named:null,people:users.map(u=>({userId:u,role:role(u),extras:[]})),ticks:ROLE_IDS.map(r=>[r,[...RECOMMENDED[r]]]) as Grid['ticks'],...codeCheckField(requireCode)};
     };
   }
   /**
    * Simple sharing, part 2b: the grid an automatic key renewal signs. It is the last signed grid with people new to the
-   * roster as Sales Reps and people who left dropped; the Owner's pending draft is neither signed nor cleared (rebaseDraft
+   * roster as Sales Reps and people who left dropped (stress test plan F3: a grid with no explicit choice is signed with
+   * the code check, the reading it already had); the Owner's pending draft is neither signed nor cleared (rebaseDraft
    * moves it onto the new grid afterwards), so a half-finished edit never goes out on its own.
    */
   private autoGridFor(){
@@ -504,7 +505,7 @@ export class VaultService {
     return (users:string[],previous:Grid|null):Grid=>{
       if(!previous||previous.people.find(p=>p.userId===me)?.role!=='owner')throw new VaultError('SHARE',msg('share.grid.ownerOnly'));
       return {v:'1',namedOwner:previous.namedOwner&&users.includes(previous.namedOwner)?previous.namedOwner:null,
-        people:users.map(u=>previous.people.find(p=>p.userId===u)??{userId:u,role:'sales_rep' as const,extras:[]}),ticks:previous.ticks,...(previous.requireCode?{requireCode:true as const}:{})};
+        people:users.map(u=>previous.people.find(p=>p.userId===u)??{userId:u,role:'sales_rep' as const,extras:[]}),ticks:previous.ticks,...codeCheckField(!autoJoinOn(previous))};
     };
   }
   /** After an automatic key renewal, the Owner's draft follows the new roster: new people as signed, people who left dropped. */
@@ -1059,6 +1060,20 @@ export class VaultService {
     this.dirty = true; await this.derived(engine); await this.save();
     setPdfWatermark(plainText(msg("demo.uploadWatermark")));
     return { status: await this.status(), removed: String(sources.length) };
+  }
+  /**
+   * Stress test plan F7 (15 Dec 2026): a refused own-file check used to leave the tab empty (0 lines) until a reload, because
+   * the sample is taken out before the file is checked. This puts the sample back when nothing else is loaded, and keeps
+   * the person's staged file in the Studio so they can fix its columns and check it again. Demo workers only.
+   */
+  async demoRestore(progress: Progress) {
+    if (!this.demo) throw new VaultError("DEMO", msg("demo.onlyPlayground"));
+    const engine = await this.writable(progress);
+    if ((await listSources(engine)).length) return { status: await this.status(), restored: false };
+    const putBack = this.studio.hold();
+    try { await this.playgroundLoad(progress); } finally { putBack(); }
+    this.demoRateEvidence = undefined; setPdfWatermark(plainText(msg("demo.pdfWatermark")));
+    return { status: await this.status(), restored: true };
   }
   /** What the owner's own file shows: its dates, its lines, and the finder's findings split into definite losses and
    *  worth reviewing (lib/vault/demo.ts). Demo workers only. */

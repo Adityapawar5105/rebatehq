@@ -9,7 +9,7 @@ import type {Action,Commands} from '@/lib/vault/protocol';
 import type {RelayView} from '@/lib/relay/session';
 import { fmt, msg, say, t, type MessageKey } from "@/lib/i18n";
 import styles from './vault.module.css';
-import {Badge,Button,Card,Field,Notice,type Tone} from '@/components/ui/ui';
+import {Badge,Button,ButtonLink,Card,Field,Notice,type Tone} from '@/components/ui/ui';
 import {Icon} from '@/components/ui/Icon';
 // Review R2 (R25): a key publication holds at most RELAY_LIMITS.devices (60) devices; warn from 50.
 const DEVICE_LIMIT = 60, DEVICE_WARN = 50;
@@ -114,6 +114,10 @@ export function RelayPanel({client,onChange}:{client:VaultClient;userId:string;t
       <Button size="sm" disabled={busy} onClick={()=>void run('relayRetry',{},msg("relay.note7"))}>{t("relay.retryPendingSend")}</Button>
       <Button size="sm" disabled={busy} onClick={()=>void run('relayDiscard',{},msg("relay.note8"))}>{t("relay.discardPendingCopy")}</Button></>}>{t("relay.aSendIsPending")}</Notice>}
      {view.rejected.length>0&&<Notice tone="bad" role="alert">{t("relay.signedOperationsWereRejected", { count: view.rejected.length })}</Notice>}
+     {/* Stress test plan F3: an Owner always sees how new devices join, and where to change it. Automatic joining is only
+         ever on because an Owner chose it in Who receives what; a grid without that choice keeps the code check. */}
+     {view.grid&&view.grid.people.some(p=>p.userId===view.devices.find(d=>d.deviceId===view.deviceId)?.userId&&p.role==='owner')&&<Notice tone="info" data-testid="relay-join-mode" data-mode={view.requireCode?'code':'auto'}
+      actions={<ButtonLink size="sm" href="#settings-grid">{t("relay.joinMode.change")}</ButtonLink>}>{t(view.requireCode?"relay.joinMode.code":"relay.joinMode.auto")}</Notice>}
      {view.grid&&view.grid.people.some(p=>p.userId===view.devices.find(d=>d.deviceId===view.deviceId)?.userId&&p.role==='owner')&&view.ownerDevices<2&&<Notice tone="warn" data-testid="relay-recovery-kit" title={t("relay.recoveryTitle")}>{t("relay.recoveryBody")}</Notice>}
      {view.grid&&<p className={styles.small} data-testid="relay-packs">{view.packs.length?t("relay.packsHeld",{packs:view.packs.map(p=>p in PACK_NAME?t(PACK_NAME[p]):p).join(', ')}):t("relay.packsNone")}</p>}
      <section aria-labelledby="relay-keys-heading"><h3 id="relay-keys-heading">{t("relay.deviceVerification")}</h3><p>{t("relay.yourFingerprint")}{" "}<code data-testid="relay-own-fingerprint">{view.fingerprint}</code></p>

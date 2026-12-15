@@ -21,6 +21,7 @@ import { VaultClientError, type VaultClient } from "@/lib/vault/client";
 import type { Cap } from "@/lib/roles/access";
 import { useSharedLock } from "./sharedLock";
 import { scrollToHeading } from "./scroll";
+import { useNearError } from "./useNearError";
 type Props = { client: VaultClient; status: VaultStatus; caps?: Cap[]; busy: boolean; operation: (work: () => Promise<void>) => Promise<void>; onStatus: (status: VaultStatus) => void; setMessage: (message: string) => void };
 const ACCEPT = ".csv,.tsv,.txt,.prn,.xlsx,.xlsm,.xls,.xlsb,.ods,.json,.xml,.parquet,.pdf";
 const DELIMITER_LABELS: Record<string, MessageKey> = { ",": "studio.comma", ";": "studio.semicolon", "\t": "studio.tab", "|": "studio.pipe" };
@@ -71,6 +72,9 @@ export function ImportStudio({ part = "import", client, status, caps = [], busy,
   const [scanned, setScanned] = useState<{ name: string; others: boolean } | null>(null);
   const [version, setVersion] = useState(0), bump = () => setVersion(v => v + 1);
   const shared = { client, busy, operation, onStatus, setMessage, version, bump };
+  // Stress test plan F5: a refused review or import is shown beside its button, with focus, not only at the top of the page.
+  const planError = useNearError(operation, "studio-plan-error"), commitError = useNearError(operation, "studio-commit-error");
+  const refreshStatus = async () => onStatus(await client.call("status", {}));
   async function add(files: File[], replaces: string | null = null) {
     const supported = files.filter(f => kindOf(f.name)), skipped = files.length - supported.length;
     if (!supported.length) { await operation(async () => { throw new Error(msg("studio.noneOfTheseFiles")); }); return; }
@@ -150,10 +154,11 @@ export function ImportStudio({ part = "import", client, status, caps = [], busy,
           </div> },
       ]}/>
       <div className={styles.row}>
-        <UiButton variant="primary" disabled={busy || !!importLock} title={importLock ?? undefined} data-testid="studio-plan" onClick={() => void operation(async () => { const next = await client.call("studioPlan", {}); setStudio(next); setAck(false); setMessage(msg("studio.batchReviewedCheckThe")); })}>{t("studio.reviewImport")}</UiButton>
+        <UiButton variant="primary" disabled={busy || !!importLock} title={importLock ?? undefined} data-testid="studio-plan" onClick={() => void planError.run(async () => { const next = await client.call("studioPlan", {}); setStudio(next); setAck(false); setMessage(msg("studio.batchReviewedCheckThe")); }, refreshStatus)}>{t("studio.reviewImport")}</UiButton>
         <UiButton disabled={busy} onClick={() => void operation(async () => { const out = await client.call("studioZip", {}); save(out.blob, out.name); setMessage(msg("studio.downloadedConvertedCsvFile", { count: files.length, name: out.name })); })}>{t("studio.downloadAllAsZip")}</UiButton>
         <UiButton disabled={busy} onClick={() => void operation(async () => { setStudio(await client.call("studioClear", {})); setOpen(null); })}>{t("studio.clearBatch")}</UiButton>
       </div>
+      {planError.node}
     </Card>}
     {current && <FilePanel currency={status.currency} file={current} busy={busy} studio={studio!} recipeName={recipeName} setRecipeName={setRecipeName} update={update}
       patch={data => operation(async () => { setStudio(await client.call("studioUpdate", { id: current.id, ...data })); setAck(false); })}
@@ -182,11 +187,12 @@ export function ImportStudio({ part = "import", client, status, caps = [], busy,
       </details>)}
       {(report.rejected !== "0" || report.rebateTerms || report.skippedPages) && report.loaded !== "0" && <label className={styles.row}><input type="checkbox" data-testid="studio-ack" style={{ width: "auto" }} checked={ack} onChange={event => setAck(event.target.checked)}/>{" "}<span>{report.rejected!=="0"&&<span>{t("studio.ackRejected", { loaded: fmt.int(report.loaded), rejected: fmt.int(report.rejected) })} </span>}{report.rebateTerms&&<span>{t("rebate.confirm")}</span>}{report.skippedPages&&<span> {t("studio.skippedPagesAck")}</span>}</span></label>}
       {report.loaded === "0" && <Notice tone="bad" role="alert">{t("studio.noValidRowsTo")}</Notice>}
-      <UiButton variant="primary" disabled={busy || !canCommit || status.dirty || !!importLock} title={importLock ?? undefined} onClick={() => void operation(async () => {
+      <UiButton variant="primary" disabled={busy || !canCommit || status.dirty || !!importLock} title={importLock ?? undefined} onClick={() => void commitError.run(async () => {
         const out = await client.call("studioCommit", { acknowledge: ack }); onStatus(out.status); setStudio(out.studio); setAck(false); setOpen(null); await refreshSources(); bump();
         setAfter({ loaded: out.result.loaded, rejected: out.result.rejected }); window.scrollTo({ top: 0 });
         setMessage(msg("studio.imported", { rows: fmt.int(out.result.loaded), count: Number(out.result.files) }) + (out.result.cleanup ? "" : " " + msg("studio.cleanupHarmless")) + (out.result.totalsStale ? " " + msg("studio.totalsStale") : ""));
-      })}>{t("studio.confirmAndImportLocally")}</UiButton>
+      }, refreshStatus)}>{t("studio.confirmAndImportLocally")}</UiButton>
+      {commitError.node}
     </Card>}
     <Playground {...shared} sources={sources} onSources={refreshSources}/>
     <Card headingId="sources-heading" title={t("studio.importedFiles")}>
@@ -228,7 +234,9 @@ export function MappingEditor({ file, busy, patch }: { file: FileView; busy: boo
   const required = file.fields.filter(m => m.required), unmatched = required.filter(m => m.source.kind === "none");
   return <div>
     <h3>{t("studio.columnMapping")}</h3>
-    {required.length > 0 && <p className={styles.small} data-testid="studio-mapping-summary" data-unmatched={unmatched.length}>{unmatched.length ? t("studio.mapping.summary", { matched: required.length - unmatched.length, total: required.length }) : t("studio.mapping.allMatched")}
+    {/* Stress test plan F6: say a header-only file has nothing to load, instead of "All required columns matched". */}
+    {file.noData && <Notice tone="warn" role="alert" data-testid="studio-no-data">{t("studio.noDataRows")}</Notice>}
+    {required.length > 0 && !file.noData && <p className={styles.small} data-testid="studio-mapping-summary" data-unmatched={unmatched.length}>{unmatched.length ? t("studio.mapping.summary", { matched: required.length - unmatched.length, total: required.length }) : t("studio.mapping.allMatched")}
       {unmatched.length > 0 && <>{" "}{t("studio.mapping.unmatched")}{" "}{unmatched.map(m => <Badge key={m.field} tone="bad" translate="no">{m.field}</Badge>)}</>}</p>}
     <div className={styles.grid}>
       <Field label={t("studio.erpProfile")}><select value={file.erp} disabled={busy} onChange={e => void patch({ erp: e.target.value as ErpProfile })}>{file.erpOptions.map(o => <option key={o.id} value={o.id}>{say(o.label)}</option>)}</select></Field>

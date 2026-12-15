@@ -200,6 +200,7 @@ async function run(service: VaultService, request: Request, hooks: Hooks): Promi
     case "playgroundLoad": return service.playgroundLoad(progress);
     case "playgroundRemove": return service.playgroundRemove();
     case "demoClear": return service.demoClear(request.data.rateEvidence);
+    case "demoRestore": return service.demoRestore(progress);
     case "demoAudit": return service.demoAudit();
     case "creditsLoad": return service.creditsLoad(request.data.sourceId);
     case "marginWaterfall": return service.marginWaterfall(request.data.filters);
