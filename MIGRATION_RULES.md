@@ -151,9 +151,12 @@ Two checks were rewritten for tables that remain:
 - **pgTAP:** four checks at the end of `supabase/tests/sharing_s4.sql` (closed ACL; the three refusals; a real purge of relay tenant B leaving zero rows in 14 tables with its audit rows kept; tenant A unchanged). Plans: **164** fresh, **167** restore.
 - **Storage:** chunks cannot be deleted from SQL. `scripts/purge-deleted-tenants.ts` deletes the workspace's `relay-packs/<tenant>/` objects through the Storage API first, and calls the function only once none are left.
 
-## Stress test F10 pack compaction (pending, 15 December 2026)
+## Stress test F10 pack compaction (locked 16 December 2026)
 
-`20261216120000_stress_f10_pack_compaction.sql` is **pending**: 20 applied, 1 pending. It is hash-pinned in `migrations.lock` (`pendingMigrations`) and must not be locked until green CI and a **user-run** Restore Drill pass.
+`20261216120000_stress_f10_pack_compaction.sql` is **locked**: 21 applied, 0 pending.
+- **CI:** [CI #493](https://github.com/Adityapawar5105/rebatehq/actions/runs/49626133792) passed on `d52ffd7` (PR #130) with the three new pgTAP checks (167 fresh, twice); [CI #494](https://github.com/Adityapawar5105/rebatehq/actions/runs/49630377378) passed on `main` at `49bea6f`.
+- **Restore Drill:** [Restore Drill #31](https://github.com/Adityapawar5105/rebatehq/actions/runs/49749737877) (local target, started at the owner's request on 16 Dec 2026) passed on `main` at `0803bbf` with `1..170` restore-mode checks twice; application and per-tenant row counts (15 tenant tables) and the restore sentinel matched the source.
+- **Staging and production:** not applied yet. The owner applies it with `supabase db push`; until then the relay answers a compaction with "nothing removed".
 - **What it adds:** `public.relay_pack_compact(uuid, uuid, text, bigint)`, SECURITY DEFINER with `search_path = public, pg_temp`, EXECUTE for `rebatehq_app` only (listed in `config/function-acl-allowlist.sql`). The caller must pass `relay_allowed`, be a publisher under the latest signed grid (Owner, Pricing Owner or the named Pricing Owner) and name their own active device holding the pack in the latest epoch. The kept version must be a snapshot signed under the latest epoch. It deletes that pack's versions below the kept one, under the same advisory lock as `relay_check_insert`, and writes one audit row through `append_control_audit` (`relay_pack_version.compact`: pack, kept version, rows removed).
 - **No table, policy or table grant changes.** The quota trigger is unchanged: its counts now cover only the versions that remain.
 - **pgTAP:** three checks in `supabase/tests/sharing_compact.sql` (pinned definer and closed ACL; a Sales Rep, another person's device, a delta, a missing version and another workspace refused with nothing removed; the grid Owner keeps only the newest book snapshot, cost untouched, one audit row). Plans: **167** fresh, **170** restore.
