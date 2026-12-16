@@ -1,0 +1,59 @@
+# QA retest, Phase 1: a unit test file can no longer stall a run (16 Dec 2026)
+
+Built by Claude Code on the owner's instruction, after the QA retest of 16 Dec 2026 (items F18 and N9). Test and CI
+changes only: no app code, vault schema, migration or blueprint change.
+
+## What QA saw
+
+On Node 22.23.5, `tests/quotes.test.ts` stopped at its 7th test, "decision 16: no Sales Rep payload contains cost or
+margin", and that test's own 120-second limit never fired; QA cancelled the file at 200 seconds. Their count of 574
+TypeScript tests is the suite's 580 less the 6 tests that follow decision 16 in that file, so the file really did stop
+there.
+
+## What was found here
+
+- **Not reproduced.** On this machine's Node 22.23.5: the file alone 3 times (5 to 8 s each), in four time zones
+  (Asia/Kolkata, America/Los_Angeles, Pacific/Kiritimati, Pacific/Pago_Pago), and the full TypeScript suite in parallel
+  (580 of 580 in 170 s). It had also passed 5 times on Node 22 and 3 times on Node 24 during the stress test plan.
+- **Why the limit never fired.** The unit tests run DuckDB-Wasm through its blocking Node build
+  (`tests/helpers/duckdb-node.ts`), so every query is synchronous. A query that never returns holds the thread, and no
+  timer on that thread can fire: a test's own `timeout` cannot stop it.
+- **The runner's limit is not enough.** `--test-timeout` is measured by the runner, outside the test process. On Node
+  22.23.5 it cancels and names a file that spins forever (5 s with a 5 s limit). On Node 24.22.1, the version CI pins,
+  it does not: with or without process isolation, and through `tsx`, the same file ran until it was killed from outside
+  (25, 60 and 100 s runs).
+
+## The change
+
+- **Watchdog** (`tests/helpers/watchdog.mjs`), loaded into every test process with `--import` by `pnpm test` and
+  `pnpm test:unit`. Its timer runs on a worker thread, which keeps going while the main thread is blocked. A file still
+  running after `TEST_FILE_LIMIT_MS` (default 180 s; the slowest file, `tests/simulator.test.ts`, takes about 35 s
+  alone) is named on stderr and its process is killed, so the run fails with the file's name and the other files still
+  run. Only test processes (`NODE_TEST_CONTEXT` set) are watched, never the runner.
+- **Trace.** `TEST_TRACE=1` makes `tests/quotes.test.ts` print each command and each query before it runs; the last
+  line before a stopped file names the step that blocked. Off by default (1,109 lines when on).
+- **Node 22 in CI.** A new job, "unit tests on Node 22" (`unit-node22`, Node 22.23.5, QA's version), runs `pnpm test`;
+  `verify` needs it. pnpm only warns that `package.json` asks for Node 24.
+- **Comments corrected.** The two quote tests' comments no longer say the per-test limit turns a hang into a named
+  failure.
+- **Guard.** `tests/test-runner-limit.test.js`: every unit test command loads the watchdog; on the Node version running
+  it, the watchdog stops a file that never yields (`tests/fixtures/blocking-test.fixture.mjs`) within 30 s, names it,
+  and the other file's tests still pass; and it never stops the runner or a file that finishes. `tests/vault.test.ts`
+  now expects the Node 22 job in `verify`.
+
+## Local checks
+
+- Watchdog on Node 22.23.5 and 24.22.1, through `node --test` and `tsx --test`: the spinning file stopped in 3 to 4 s
+  with a 3 s limit and named; the other file's 2 tests passed.
+- `tests/test-runner-limit.test.js`: 3 passed on Node 22.23.5 and on 24.22.1. With the watchdog removed from its run,
+  the guard fails ("the watchdog did not fire").
+- Full `pnpm test` on Node 24.22.1: 88 of 88 JavaScript and 580 of 580 TypeScript tests passed; the watchdog never fired.
+- Full `pnpm test` on Node 22.23.5: 88 of 88 JavaScript tests passed and 579 of 580 TypeScript tests; the one failure
+  was `tests/vault.test.ts` expecting the old `verify` job list, then corrected and passed alone (8 of 8).
+- `pnpm typecheck`: passed.
+
+## Not verified
+
+- **The cause of the QA hang is still unknown.** The change makes any such hang fail quickly with the file's name;
+  it does not explain it. On the QA machine, `TEST_TRACE=1 pnpm test` names the last command and query before the stop.
+- The new Node 22 job's first CI run.

@@ -33,15 +33,20 @@ INSERT INTO price_matrix(id,product_id,category,customer_id,tier,qty_break,price
 INSERT INTO credit_profiles VALUES('C1','2025-05-31',100000,0,0,0,20000,500000,30,'s1',1),('C2','2025-05-31',100000,0,0,0,0,500000,20,'s1',2);`);
   return { c, e: { conn: c } as unknown as Engine };
 }
+// QA retest N9 (16 Dec 2026): DuckDB runs here through its blocking build, so a query that never returns holds the
+// thread and no timer, the per-test `timeout` included, can fire. The runner's --test-timeout (package.json) cancels the
+// file instead. TEST_TRACE=1 writes each command and query to stderr before it runs, so the last line printed before a
+// cancelled file names the step that blocked.
+const trace = process.env.TEST_TRACE ? (line: string) => { process.stderr.write(`[trace] ${line.replace(/\s+/g, " ").slice(0, 160)}\n`); } : () => undefined;
 function serviceFor(c: Conn, userId: string, tier = "professional") {
   const s = new VaultService(() => undefined) as unknown as Record<string, unknown>;
-  s.engine = { conn: { query: async (sql: string) => c.query(sql) } }; s.identity = { userId, tenantId: "t" }; // async, like the worker
+  s.engine = { conn: { query: async (sql: string) => { trace(`${userId} sql ${sql}`); return c.query(sql); } } }; s.identity = { userId, tenantId: "t" }; // async, like the worker
   s.licence = { tier, assert() {}, guard() {}, view: () => null, claims: { tier } };
   s.writable = async () => s.engine; s.save = async () => undefined; s.touch = () => undefined;
   return s as unknown as VaultService;
 }
 const call = <A extends Request["action"]>(s: VaultService, action: A, data: Extract<Request, { action: A }>["data"]) =>
-  dispatch(s, { id: "1", action, data } as Request, { signal: () => new AbortController().signal, progress: () => undefined }) as Promise<never>;
+  (trace(`action ${action}`), dispatch(s, { id: "1", action, data } as Request, { signal: () => new AbortController().signal, progress: () => undefined })) as Promise<never>;
 const code = (c: string) => (e: unknown) => e instanceof VaultError && e.code === c;
 
 /** Every key and string in a payload, for the decision 16 scan. */
@@ -88,8 +93,8 @@ test("7B credit signal from AR aging: green, amber and red thresholds", () => {
   assert.ok(plainText(p({ d90plus: BigInt(12000) }).reasons[0]).includes("90 days"));
 });
 
-// Stress test F18: a per-test limit turns a hang (reported once on a QA machine, not reproduced on Node 22 or 24) into
-// a named failure; the crypto.randomUUID mock is restored by the test context either way.
+// Stress test F18 and QA retest N9: the per-test limit catches an asynchronous wait; a blocking query is cut off by the
+// runner's file limit instead (see `trace` above). The crypto.randomUUID mock is restored by the test context either way.
 test("7B quote lifecycle: soft warnings, a red line needs a reason, nobody approves their own quote", { timeout: 120_000 }, async (context) => {
   // Fixed quote IDs: a random UUID can contain a price the audit scan below looks for (e.g. '80007'), which made this flaky.
   let fixtureId = 0;
@@ -216,8 +221,8 @@ const REVIEWED: Record<string, string> = {
   relayView: "7A relay: only what a member chose to share", relayRegister: "7A relay", relayJoin: "7A relay", relayRotate: "7A relay", relaySync: "7A relay", relayShare: "7A relay: the sharer types the amount",
   relayRequest: "7A relay", relayDecide: "7A relay", relayRetry: "7A relay", relayDiscard: "7A relay", relayAuto: "7A relay: this device's own sharing set-up",
 };
-// Stress test F18: a per-test limit turns a hang (reported once on a QA machine, not reproduced on Node 22 or 24) into
-// a named failure; the crypto.randomUUID mock is restored by the test context either way.
+// Stress test F18 and QA retest N9: the per-test limit catches an asynchronous wait; a blocking query is cut off by the
+// runner's file limit instead (see `trace` above). The crypto.randomUUID mock is restored by the test context either way.
 test("decision 16: no Sales Rep payload contains cost or margin", { timeout: 120_000 }, async (context) => {
   // Keep the strict value scan: a random UUID can otherwise contain the short cost sentinel.
   // Deterministic valid fixture IDs remove that collision without exempting any payload field.

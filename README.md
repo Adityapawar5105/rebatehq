@@ -60,7 +60,7 @@ pnpm test
 pnpm test:db
 ```
 
-`pnpm test` runs the migration lock, schema and service-role checks plus every unit test. `pnpm test:db` runs the pgTAP suite against local Supabase.
+`pnpm test` runs the migration lock, schema and service-role checks plus every unit test. `pnpm test:db` runs the pgTAP suite against local Supabase. A watchdog (`tests/helpers/watchdog.mjs`) stops any unit test file still running after 180 seconds (`TEST_FILE_LIMIT_MS`) and names it, so a test that blocks the thread fails the run instead of hanging it; `TEST_TRACE=1` makes `tests/quotes.test.ts` print each command and query before it runs. CI runs the unit tests on Node 24 and on Node 22.
 
 The browser gates are `scripts/test-vault-browser.mjs` and `scripts/test-relay-browser.mjs`. They need a production build (`next build`, `next start`), because they assert the strict CSP. CI (`.github/workflows/ci.yml`) runs all of these, with the authenticated privacy and relay gates against real local Supabase, and `verify` passes only when every job passes.
 
