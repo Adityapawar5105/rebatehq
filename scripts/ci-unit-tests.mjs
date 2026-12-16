@@ -2,15 +2,16 @@
 // CI's unit test step (both Node versions). It runs `pnpm test` as before. Since CI #194 (22 Nov 2026), V8 on Node 24
 // sometimes aborts while a test process that used WebAssembly (PGlite, DuckDB) exits, after every test in it has passed:
 // "Check failed: jit_page_->allocations_.erase(addr) == 1" in ThreadIsolation::UnregisterWasmAllocation. CI #240 saw the
-// same family as a glibc heap abort ("corrupted size vs. prev_size"). Pinning Node did not stop it, and it does not
-// reproduce on a machine whose CPU lacks memory protection keys (pku), which V8 uses for that bookkeeping.
+// same family as a glibc heap abort ("corrupted size vs. prev_size"). Pinning Node did not stop it. Its cause is not
+// known: it did not reproduce on a development machine (an Intel Xeon), and the first CI run with the CPU line below
+// (PR #138) ran on AMD EPYC machines; neither CPU had memory protection keys (pku), so pku alone does not explain it.
 //
 // Until 16 Dec 2026 the step reran the whole suite once; CI #506 crashed in both runs (another file the second time) and
 // failed. Now, when the only failures are whole files that crashed with that signature and no test failed, only those
 // files run again, at most twice. A crashed file still has to pass every test in it. If a JavaScript file crashed, the
 // TypeScript suite (which `pnpm test` runs after it) never started, so it runs too. Any test failure fails the step at
-// once, and every crash stays visible as a warning. The CPU model and whether it has pku are printed, so crashes can be
-// matched to the machines they ran on.
+// once, and every crash stays visible as a warning. The CPU model and whether it has pku are printed, so the machines
+// that crash can be compared with those that do not.
 import { spawn } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { pathToFileURL } from "node:url";
