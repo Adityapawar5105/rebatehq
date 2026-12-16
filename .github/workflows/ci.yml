@@ -33,22 +33,13 @@ jobs:
       - name: Verify applied migration hashes
         run: pnpm check:migrations-lock
       - run: pnpm typecheck
-      - name: Unit tests (one rerun only after the known V8 exit crash)
+      - name: Unit tests (crashed files rerun only after the known V8 exit crash)
         # CI #194 (Node 24.22.3) and PR #22 (Node 24.22.1, 22 Nov 2026): V8 aborts while a test process that used
-        # WebAssembly exits ("jit_page_->allocations_.erase"), after every test in it has passed. Pinning Node did not
-        # stop it. The suite is rerun once only when that signature is present and no assertion failed; any real
-        # failure still fails the job, and the crash stays visible as a warning. CI #240 (25 Nov 2026) hit the same
-        # family as a glibc heap abort ("corrupted size vs. prev_size") inside a PGlite test file, before its other
-        # tests ran; the rerun runs the whole suite again, so nothing goes untested.
-        shell: bash
-        run: |
-          set +e
-          pnpm test 2>&1 | tee test-output.log; code=${PIPESTATUS[0]}
-          if [ "$code" != 0 ] && grep -qE "jit_page_->allocations_.erase|corrupted size vs. prev_size" test-output.log && ! grep -qE "AssertionError|not ok [0-9]" test-output.log; then
-            echo "::warning::A test process crashed natively (V8 or the C heap) with no assertion failure; rerunning the unit tests once."
-            pnpm test; code=$?
-          fi
-          exit $code
+        # WebAssembly exits ("jit_page_->allocations_.erase"), after every test in it has passed; CI #240 saw the same
+        # family as a glibc heap abort. CI #506 (16 Dec 2026) crashed in the run and in its one full rerun. The script
+        # runs `pnpm test`; when the only failures are whole files that crashed with that signature, it reruns those
+        # files (at most twice). Any test failure fails the step, and each crash stays visible as a warning.
+        run: node scripts/ci-unit-tests.mjs
       - run: pnpm build
   unit-node22:
     name: unit tests on Node 22
@@ -69,22 +60,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Generate disposable signing keys (masked)
         run: node scripts/control-plane-keys.mjs --ci-env
-      - name: Unit tests on Node 22 (one rerun only after the known V8 exit crash)
-        # CI #194 (Node 24.22.3) and PR #22 (Node 24.22.1, 22 Nov 2026): V8 aborts while a test process that used
-        # WebAssembly exits ("jit_page_->allocations_.erase"), after every test in it has passed. Pinning Node did not
-        # stop it. The suite is rerun once only when that signature is present and no assertion failed; any real
-        # failure still fails the job, and the crash stays visible as a warning. CI #240 (25 Nov 2026) hit the same
-        # family as a glibc heap abort ("corrupted size vs. prev_size") inside a PGlite test file, before its other
-        # tests ran; the rerun runs the whole suite again, so nothing goes untested.
-        shell: bash
-        run: |
-          set +e
-          pnpm test 2>&1 | tee test-output.log; code=${PIPESTATUS[0]}
-          if [ "$code" != 0 ] && grep -qE "jit_page_->allocations_.erase|corrupted size vs. prev_size" test-output.log && ! grep -qE "AssertionError|not ok [0-9]" test-output.log; then
-            echo "::warning::A test process crashed natively (V8 or the C heap) with no assertion failure; rerunning the unit tests once."
-            pnpm test; code=$?
-          fi
-          exit $code
+      - name: Unit tests on Node 22 (crashed files rerun only after the known V8 exit crash)
+        # The same step as the Node 24 job (scripts/ci-unit-tests.mjs).
+        run: node scripts/ci-unit-tests.mjs
   chromium:
     name: database tests and Chromium privacy and relay gates
     runs-on: ubuntu-24.04

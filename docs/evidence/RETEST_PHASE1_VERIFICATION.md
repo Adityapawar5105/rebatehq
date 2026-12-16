@@ -26,8 +26,7 @@ there.
 ## The change
 
 - **Watchdog** (`tests/helpers/watchdog.mjs`), loaded into every test process with `--import` by `pnpm test` and
-  `pnpm test:unit`. Its timer ran on a worker thread, which keeps going while the main thread is blocked (moved to a
-  small child process after CI #506; see the last section). A file still
+  `pnpm test:unit`. Its timer runs on a worker thread, which keeps going while the main thread is blocked. A file still
   running after `TEST_FILE_LIMIT_MS` (default 180 s; the slowest file, `tests/simulator.test.ts`, takes about 35 s
   alone) is named on stderr and its process is killed, so the run fails with the file's name and the other files still
   run. Only test processes (`NODE_TEST_CONTEXT` set) are watched, never the runner.
@@ -65,27 +64,32 @@ there.
   580 of 580 TypeScript tests; the watchdog printed nothing in either.
 - Merged as PR #135 (`74b506a`); `main` then passed [CI #504](https://github.com/Adityapawar5105/rebatehq/actions/runs/49834483198) and [deploy smoke test #76](https://github.com/Adityapawar5105/rebatehq/actions/runs/49834483303).
 
-## CI #506: the watchdog's worker thread and Node 24's native crash (16 Dec 2026)
+## CI #506: Node 24's native exit crash in the run and in its rerun (16 Dec 2026)
 
 - **What failed.** [CI #506](https://github.com/Adityapawar5105/rebatehq/actions/runs/49848252879) on `main` at `22d3eb0`
-  (the merge of PR #136): "unit tests, audit and build" on Node 24.22.1. No assertion failed. A test process crashed
-  inside Node, `Check failed: jit_page_->allocations_.erase(addr) == 1` in
-  `v8::internal::ThreadIsolation::UnregisterWasmAllocation`, while freeing WebAssembly code: in
-  `tests/relay-sharing.test.ts` (585 others passed), then on the one automatic rerun in `tests/control-plane.test.ts`.
-  Both files run PGlite. The Node 22 job, the browser gates and the Playground gate passed.
-- **Why it is put on the watchdog.** The crash is a known one on Node 24 (the rerun for it dates from PR #16). The
-  native-crash warning of the unit job, counted over the 40 runs #469 to #508: once in the 34 runs before the watchdog
-  (#489, recovered by the rerun), then three times in the five attempts after it (both attempts of #506, and #508, which
-  recovered). The watchdog put a second V8 isolate, its worker thread, in every test process, and the failing check is
-  V8's process-wide record of compiled code pages. This is a strong correlation, not a proof: the crash did not
-  reproduce on this machine (24 runs of the two files on Node 24.22.1, with and without the watchdog, all passed).
-- **The change.** The watchdog's timer now runs in a small child process (`node -e`, a clean environment, its argv
-  marked `rebatehq-test-watchdog`) instead of a worker thread, so the test process has one isolate again. The child
-  ends when its stdin pipe closes, which happens when the test process exits for any reason, and it still kills a file
-  past `TEST_FILE_LIMIT_MS` and names it.
-- **Guard.** `tests/test-runner-limit.test.js` adds a fourth test: the watchdog imports no worker thread, and its watcher
-  does not outlive the test file it watched.
-- **Local checks.** The guard: 4 of 4 on Node 22.23.5 and on 24.22.1. Full `pnpm test`: 89 of 89 JavaScript and 591 of
-  591 TypeScript tests on Node 24.22.1 and on Node 22.23.5, with no watcher process left afterwards.
-- **Not verified.** That the crash rate on CI's runners falls back: that needs the next CI runs on Node 24.
-
+  (the merge of PR #136): "unit tests, audit and build" on Node 24.22.1. No test failed. A test process aborted inside
+  Node, `Check failed: jit_page_->allocations_.erase(addr) == 1` in `ThreadIsolation::UnregisterWasmAllocation`, while
+  freeing WebAssembly code after its tests had passed: in `tests/relay-sharing.test.ts` (586 of 587 passed), then on
+  the step's one full rerun in `tests/control-plane.test.ts`. Both run PGlite. Every other job passed.
+- **The crash is not new.** The step has rerun the suite once on this signature since CI #194 (22 Nov 2026; pinning
+  Node did not stop it). Over runs #469 to #508 its warning appeared in #489, #506 (twice) and #508; the rerun
+  recovered all but #506.
+- **A first guess was wrong.** The crashes since #503 came after the Phase 1 watchdog put a worker thread (a second V8
+  isolate) in every test process, so the watchdog's timer was moved to a child process (PR #138, first commit). The
+  same crash then hit that PR's own run, in `tests/sharing-delta.test.ts`, with no worker thread. That change was undone;
+  the watchdog is as Phase 1 built it.
+- **Not reproduced here.** 24 runs of the two files on Node 24.22.1 and two full suites passed on this machine. Its CPU
+  (an Intel Xeon) has no memory protection keys (`pku`), which V8 uses for the bookkeeping that fails; whether the CI
+  machines that crash have them is not known yet.
+- **The change.** `scripts/ci-unit-tests.mjs` is now both unit steps (Node 24 and Node 22). It runs `pnpm test` and
+  prints the CPU model and whether it has `pku`. When the only failures are whole files that crashed with the native
+  signature and no test failed (`classify`), it reruns only those files, at most twice; a crashed file still has to
+  pass every test in it, and a crashed JavaScript file also runs the TypeScript suite, which `pnpm test` had not
+  reached. Any test failure fails the step at once, and each crash is a warning.
+- **Tests.** `tests/ci-unit-tests.test.js`, from real CI output: a crash is rerun, a failed test never is (even with a
+  crash in the same run), and a failed file without the signature is not.
+- **Local checks.** The script with a temporary test file that passes and then aborts with the signature on its first
+  run only: on Node 22.23.5 (TAP) and on 24.22.1 (spec) it named that file, reran only it, and passed. Full suite:
+  92 of 92 JavaScript and 591 of 591 TypeScript tests, beside the temporary file.
+- **Not verified.** The cause inside V8, and whether it depends on the CI machine's CPU: the `pku` line in the next
+  crashes will show it. The rerun keeps CI green through the crash; it does not remove it.
