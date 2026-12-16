@@ -40,4 +40,17 @@
 
 ## CI
 
-Recorded in the PR and, after the merge, here.
+- PR #130 on `d52ffd7`: all five checks passed in [CI #493](https://github.com/Adityapawar5105/rebatehq/actions/runs/49626133792), including `verify`. The pgTAP suite applied the pending migration and ran `1..167` twice with the three F10 checks (165 to 167) passing; the relay gate passed 18 checks and the invitation gate 9.
+- Merged at the owner's instruction to merge each green phase (`49bea6f`). `main` then passed [CI #494](https://github.com/Adityapawar5105/rebatehq/actions/runs/49630377378) and [deploy smoke test #71](https://github.com/Adityapawar5105/rebatehq/actions/runs/49630377468).
+- Still owed for the migration: a user-run Restore Drill (expected `1..170` restore-mode checks), then the lock, then `supabase db push` on staging and production by the owner.
+
+## Phase 3: what each item needs before it can start
+
+The plan's gate for Phase 3 is "a pilot runs 30 days of weekly imports without a support message", which has not happened. Each item also needs a decision or access that only the owner has:
+
+| Item | Needs from the owner |
+| --- | --- |
+| First live connector (NetSuite or Prophet 21) | Which ERP the first pilot runs; a sandbox account and API credentials (NetSuite token-based auth or Prophet 21 API access); whether the connector runs in the browser (data stays local) or through a server (a change to blueprint decision D11 and the privacy gates). Blueprint section 22 defers connectors until a pilot asks. |
+| Zero- and three-decimal currencies | Which currencies pilots need (JPY, KRW, KWD, BHD...). The engine stores cents everywhere, so this is a vault schema migration to a per-currency scale with golden-case re-validation, best done as its own planned chunk. |
+| Single sign-on and a written security policy | Which identity providers (Google Workspace, Microsoft Entra, Okta); Supabase SSO needs a paid plan; the policy text is the owner's (`SECURITY_WHITEPAPER.md` and `SECURITY_REVIEW.md` are inputs, not a policy). The independent security review (R02, D16) is still owed. |
+| Supplier claim submission and tracking | How claims are sent: email with the claim PDF and CSV attached, a supplier portal upload, or EDI; whether sending goes through RebateHQ's server (it would carry claim data) or stays a download the user sends. Tracking already exists (payments, settlement, exceptions). |
