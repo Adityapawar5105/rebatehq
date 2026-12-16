@@ -587,7 +587,7 @@ See `docs/evidence/SECOND_AUDIT_PASS.md`. The independent security review (R02, 
 
 **QA retest, Phase 1: a test file can no longer stall a run (16 Dec 2026; built by Claude Code on the owner's instruction after the QA retest of that date, items F18 and N9).**
 - **Cause of the missed limit:** the unit tests run DuckDB-Wasm's blocking build, so a query that never returns holds the thread and a test's own `timeout` cannot fire. The runner's `--test-timeout` stops such a file on Node 22.23.5 but not on Node 24.22.1 (measured).
-- **Watchdog:** `tests/helpers/watchdog.mjs`, loaded with `--import` by `pnpm test` and `pnpm test:unit`, stops a test file still running after `TEST_FILE_LIMIT_MS` (180 s) from a worker thread and names it. `TEST_TRACE=1` prints each command and query in `tests/quotes.test.ts`.
+- **Watchdog:** `tests/helpers/watchdog.mjs`, loaded with `--import` by `pnpm test` and `pnpm test:unit`, stops a test file still running after `TEST_FILE_LIMIT_MS` (180 s) and names it; its timer runs in a small child process (a worker thread until CI #506, whose Node 24 crash it likely made frequent; see the Phase 1 evidence file). `TEST_TRACE=1` prints each command and query in `tests/quotes.test.ts`.
 - **Node 22 in CI:** the `unit-node22` job (Node 22.23.5, QA's version) runs `pnpm test`, and `verify` needs it.
 - **Guard:** `tests/test-runner-limit.test.js` with `tests/fixtures/blocking-test.fixture.mjs`. The QA hang itself is not reproduced (Node 22 and 24, four time zones, the full suite); its cause is not known. No app code, schema, migration or blueprint change. See docs/evidence/RETEST_PHASE1_VERIFICATION.md.
 

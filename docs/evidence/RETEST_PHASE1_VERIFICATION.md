@@ -26,7 +26,8 @@ there.
 ## The change
 
 - **Watchdog** (`tests/helpers/watchdog.mjs`), loaded into every test process with `--import` by `pnpm test` and
-  `pnpm test:unit`. Its timer runs on a worker thread, which keeps going while the main thread is blocked. A file still
+  `pnpm test:unit`. Its timer ran on a worker thread, which keeps going while the main thread is blocked (moved to a
+  small child process after CI #506; see the last section). A file still
   running after `TEST_FILE_LIMIT_MS` (default 180 s; the slowest file, `tests/simulator.test.ts`, takes about 35 s
   alone) is named on stderr and its process is killed, so the run fails with the file's name and the other files still
   run. Only test processes (`NODE_TEST_CONTEXT` set) are watched, never the runner.
@@ -63,3 +64,28 @@ there.
   including the new "unit tests on Node 22" job and `verify`. Node 22.23.5 and 24.22.1 each ran 88 of 88 JavaScript and
   580 of 580 TypeScript tests; the watchdog printed nothing in either.
 - Merged as PR #135 (`74b506a`); `main` then passed [CI #504](https://github.com/Adityapawar5105/rebatehq/actions/runs/49834483198) and [deploy smoke test #76](https://github.com/Adityapawar5105/rebatehq/actions/runs/49834483303).
+
+## CI #506: the watchdog's worker thread and Node 24's native crash (16 Dec 2026)
+
+- **What failed.** [CI #506](https://github.com/Adityapawar5105/rebatehq/actions/runs/49848252879) on `main` at `22d3eb0`
+  (the merge of PR #136): "unit tests, audit and build" on Node 24.22.1. No assertion failed. A test process crashed
+  inside Node, `Check failed: jit_page_->allocations_.erase(addr) == 1` in
+  `v8::internal::ThreadIsolation::UnregisterWasmAllocation`, while freeing WebAssembly code: in
+  `tests/relay-sharing.test.ts` (585 others passed), then on the one automatic rerun in `tests/control-plane.test.ts`.
+  Both files run PGlite. The Node 22 job, the browser gates and the Playground gate passed.
+- **Why it is put on the watchdog.** The crash is a known one on Node 24 (the rerun for it dates from PR #16). The
+  native-crash warning of the unit job, counted over the 40 runs #469 to #508: once in the 34 runs before the watchdog
+  (#489, recovered by the rerun), then three times in the five attempts after it (both attempts of #506, and #508, which
+  recovered). The watchdog put a second V8 isolate, its worker thread, in every test process, and the failing check is
+  V8's process-wide record of compiled code pages. This is a strong correlation, not a proof: the crash did not
+  reproduce on this machine (24 runs of the two files on Node 24.22.1, with and without the watchdog, all passed).
+- **The change.** The watchdog's timer now runs in a small child process (`node -e`, a clean environment, its argv
+  marked `rebatehq-test-watchdog`) instead of a worker thread, so the test process has one isolate again. The child
+  ends when its stdin pipe closes, which happens when the test process exits for any reason, and it still kills a file
+  past `TEST_FILE_LIMIT_MS` and names it.
+- **Guard.** `tests/test-runner-limit.test.js` adds a fourth test: the watchdog imports no worker thread, and its watcher
+  does not outlive the test file it watched.
+- **Local checks.** The guard: 4 of 4 on Node 22.23.5 and on 24.22.1. Full `pnpm test`: 89 of 89 JavaScript and 591 of
+  591 TypeScript tests on Node 24.22.1 and on Node 22.23.5, with no watcher process left afterwards.
+- **Not verified.** That the crash rate on CI's runners falls back: that needs the next CI runs on Node 24.
+
