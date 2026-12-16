@@ -38,7 +38,8 @@ test("F14: only number columns are offered for \"× quantity\" and \"% of list\"
   // One stray "N/A" in twenty filled cells is tolerated; an empty column counts as numeric.
   assert.deepEqual(numericColumns(2, [...Array.from({ length: 19 }, () => ["1", ""]), ["N/A", ""]]), [true, true]);
   const s = new Studio(); await s.add([new File(["Invoice Date,Customer,Item,Qty,Unit Price\n2026-10-01,C1,P1,2,5.00\n2026-10-02,C2,P2,1,7.50\n"], "sales.csv")], []);
-  assert.deepEqual(s.state([]).files[0].numericColumns, [false, false, false, true, true]);
+  // QA retest N2: a quantity heading ("Qty") is a number column but not a money amount, so only "Unit Price" is offered.
+  assert.deepEqual(s.state([]).files[0].moneyColumns, [false, false, false, false, true]);
 });
 
 test("F15: withdrawn currencies and non-cash units are not offered; a stored one keeps working", () => {

@@ -118,9 +118,20 @@ for (const [field, names] of Object.entries(LOCALIZED)) {
   s.column.push(...n(...unaccented(names.column ?? [])));
   if (names.unit) (s.unit ??= []).push(...n(...unaccented(names.unit)));
 }
-const LINE_NO = n("line no", "line number", "line", "line num", "lineno", "seq", "sequence", "position", "pos", "zeile", "zeilennr", "ligne", "linea", "línea", "regel");
+// QA retest N6 (16 Dec 2026): short forms of the line number ("Ln", "Ln #", "Line Nbr") too.
+const LINE_NO = n("line no", "line number", "line", "line num", "lineno", "seq", "sequence", "position", "pos", "zeile", "zeilennr", "ligne", "linea", "línea", "regel",
+  "ln", "ln no", "ln num", "ln nbr", "line nbr", "seq no", "seq num", "sequence no", "line seq");
 /** A master list's own key column often has a bare name ("No." in Business Central). */
 const LIST_KEY = n("no", "nr", "number", "id", "code", "key", "nummer", "numero", "numéro", "número", "codigo", "código");
+/**
+ * QA retest N2 (16 Dec 2026): headings that name an identifier, a quantity, a date or a grouping. Such a column is never
+ * offered as a money amount for "× quantity", "% of list" or "share of list", even when its values are numbers
+ * (invoice and line numbers are). The mapper's own synonyms are used rather than word matching, which misreads joined
+ * headings such as "Cost Center" or "Total Qty".
+ */
+const NOT_MONEY = new Set([...["invoice_id", "line_id", "product_id", "customer_id", "sale_date", "quantity", "barcode", "uom", "tier", "category", "receipt_ref", "receipt_date", "program_id", "party"]
+  .flatMap(field => SYNONYMS[field]?.column ?? []), ...LINE_NO, ...LIST_KEY]);
+export function identifierHeader(header: string) { return NOT_MONEY.has(normalizeHeader(header)); }
 const LIST_KEY_FIELD: Partial<Record<Role, string>> = { customer_list: "customer_id", item_master: "product_id", ar_aging: "customer_id" };
 /** When no customer ID column exists, the customer's name is the key (NetSuite and QuickBooks use "Name"). */
 const CUSTOMER_NAME = n("name", "customer name", "company", "company name", "account name", "customer full name", "kundenname", "nom client", "nombre cliente", "klantnaam");

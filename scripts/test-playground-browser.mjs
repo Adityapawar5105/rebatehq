@@ -280,32 +280,49 @@ try {
     assert.equal(await tid("own-total").innerText(), "$0.00");
   }
   await page.getByRole("button", {name:"Check another file", exact:true}).click();
-  for (const [header, valid, last] of [
-    ["Document Currency", "EUR", "CAD"],
-    ["ISO Currency", "EUR", "CAD"],
-    ["ISO Currency", "EUR", ""],
-    ["ISO Currency,Currency", "EUR,EUR", "EUR,CAD"],
+  // Stress test plan F8 and QA retest F8 (16 Dec 2026): a row in another currency is left out with its row, column and
+  // reason, and the other rows can still be checked; only a file with no row in its own currency is refused whole.
+  for (const [header, valid, last, reason] of [
+    ["Document Currency", "EUR", "CAD", /This row is in CAD, and this file is set to EUR/],
+    ["ISO Currency", "EUR", "CAD", /This row is in CAD, and this file is set to EUR/],
+    ["ISO Currency", "EUR", "", /This row's currency cell is empty, and this file is set to EUR/],
+    ["ISO Currency,Currency", "EUR,EUR", "EUR,CAD", /This row is in CAD, and this file is set to EUR/],
   ]) {
     await tid("own-pick").setInputFiles({name:"mixed.csv", mimeType:"text/csv",
       buffer:Buffer.from(rows("Extended Price",header,i=>"100,110,"+(i===9?last:valid)))});
     await tid("own-rate").fill("1.1");
     assert.equal(await tid("own-currency").inputValue(),"EUR");
     await tid("own-check-go").click();
-    await page.getByRole("alert").filter({hasText:/Row 11 needs currency EUR/}).waitFor();
-    // Stress test plan F8: the refusal names the value found (or the empty cell) and the column it was read from.
-    assert.match(await tid("own-check-error").innerText(), last.endsWith("CAD") ? /column [A-Z]+ \(.*Currency\) says CAD/ : /cell in column [A-Z]+ \(.*Currency\) is empty/);
+    await page.getByRole("alert").filter({hasText:/9 valid, 1 rejected/}).waitFor();
+    const refusal = await tid("own-check-error").innerText();
+    assert.match(refusal, /#11 [A-Z]+ · /, "the left-out row is named with its row and column");
+    assert.match(refusal, reason);
+    assert.equal(await tid("own-load-valid").count(), 1, "the rows in the file's own currency can still be checked");
     assert.equal(await tid("own-results").count(),0);
     await tid("own-check").getByRole("button", {name:"Cancel", exact:true}).click();
   }
-  // F8: a currency the cent-based engine cannot convert is named, with its row and column.
+  // A currency the cent-based engine cannot convert is named; the 9 rows in EUR are then checked on their own.
   await tid("own-pick").setInputFiles({name:"jpy.csv", mimeType:"text/csv", buffer:Buffer.from(rows("Extended Price","ISO Currency",i=>"100,110,"+(i===9?"JPY":"EUR")))});
   assert.match(await tid("own-currency-column").innerText(), /read from column [A-Z]+ \(ISO Currency\) and must be EUR/);
   await tid("own-rate").fill("1.1");
   await tid("own-check-go").click();
-  await page.getByRole("alert").filter({hasText:/Row 11 is in JPY \(column [A-Z]+ \(ISO Currency\)\)/}).waitFor();
-  assert.equal(await tid("own-load-valid").count(), 0, "a currency refusal offers no partial check");
+  await page.getByRole("alert").filter({hasText:/9 valid, 1 rejected/}).waitFor();
+  assert.match(await tid("own-check-error").innerText(), /This row is in JPY\. RebateHQ converts only ISO currencies with two decimal places/);
+  await tid("own-load-valid").click();
+  await tid("own-results").waitFor({ timeout: 60000 });
+  assert.match(await tid("own-scope").innerText(), /Checked 9 invoice lines/);
+  assert.match(await tid("own-left-out").innerText(), /Checked 9 of the 10 rows read\. One row was left out/);
+  await page.getByRole("button", {name:"Check another file", exact:true}).click();
+  // A file with no row in the chosen currency is still refused whole (its currency setting is likely wrong), naming row 2.
+  await tid("own-pick").setInputFiles({name:"all-cad.csv", mimeType:"text/csv", buffer:Buffer.from(rows("Extended Price","ISO Currency",()=>"100,110,CAD"))});
+  await tid("own-currency").selectOption("EUR");
+  await tid("own-rate").fill("1.1");
+  await tid("own-check-go").click();
+  await page.getByRole("alert").filter({hasText:/Row 2 needs currency EUR, but column [A-Z]+ \(ISO Currency\) says CAD/}).waitFor();
+  assert.equal(await tid("own-load-valid").count(), 0, "a file with no row in its own currency offers no partial check");
+  assert.equal(await tid("own-results").count(),0);
   await tid("own-check").getByRole("button", {name:"Cancel", exact:true}).click();
-  results.checks.currencyNamed = { mismatch: true, blank: true, unsupported: "JPY", columnShown: true };
+  results.checks.currencyNamed = { rowLeftOut: true, blank: true, unsupported: "JPY", validRowsChecked: 9, wholeFileRefused: true, columnShown: true };
   const malformed = rows("Extended Price","Discount Amount",i=>i===9?"90,INVALID,10":"90,85,10");
   await tid("own-pick").setInputFiles({name:"bad.csv", mimeType:"text/csv", buffer:Buffer.from(malformed)});
   await tid("own-check-go").click();
@@ -347,6 +364,18 @@ try {
   await page.getByRole("alert").filter({hasText:/9 valid, 1 rejected/}).waitFor();
   assert.equal(await tid("own-results").count(),0);
   results.checks.invoiceBasis = true;
+  // QA retest N8 (16 Dec 2026): a 1900 date, a 2099 date and a line of $1 trillion load, with a warning that counts them.
+  const extreme = rows("Extended Price", "Freight", i => i === 2 ? "1000000000000.00,110,0" : "100,110,0").split("\n")
+    .map((line, i) => i === 1 ? line.replace("2026-10-11", "1900-01-01") : i === 2 ? line.replace("2026-10-11", "2099-01-01") : line).join("\n");
+  await tid("own-check").getByRole("button", {name:"Cancel", exact:true}).click();
+  await tid("own-pick").setInputFiles({name:"extreme.csv", mimeType:"text/csv", buffer:Buffer.from(extreme)});
+  await tid("own-check-go").click();
+  await tid("own-results").waitFor({ timeout: 60000 });
+  const warned = await tid("own-warnings").innerText();
+  assert.match(warned, /2 rows are dated before \d{4}-01-01 or after \d{4}-\d{2}-\d{2}\. They are not refused/);
+  assert.match(warned, /one row has an amount of 100 million or more on a single line/);
+  await page.getByRole("button", {name:"Check another file", exact:true}).click();
+  results.checks.rangeWarnings = { dates: 2, amounts: 1, loaded: true };
 
   // ---- Network and cookies: nothing but this origin, no cookie.
   const foreign = requests.filter(u => !own(u));

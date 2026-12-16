@@ -56,4 +56,10 @@ there.
 
 - **The cause of the QA hang is still unknown.** The change makes any such hang fail quickly with the file's name;
   it does not explain it. On the QA machine, `TEST_TRACE=1 pnpm test` names the last command and query before the stop.
-- The new Node 22 job's first CI run.
+
+## CI
+
+- [CI #503](https://github.com/Adityapawar5105/rebatehq/actions/runs/49830010873) on `21019c8` (PR #135): all six checks passed,
+  including the new "unit tests on Node 22" job and `verify`. Node 22.23.5 and 24.22.1 each ran 88 of 88 JavaScript and
+  580 of 580 TypeScript tests; the watchdog printed nothing in either.
+- Merged as PR #135 (`74b506a`); `main` then passed [CI #504](https://github.com/Adityapawar5105/rebatehq/actions/runs/49834483198) and [deploy smoke test #76](https://github.com/Adityapawar5105/rebatehq/actions/runs/49834483303).

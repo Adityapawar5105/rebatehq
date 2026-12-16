@@ -4,6 +4,7 @@ import {rebuildAccruals} from '../rebate/store';
 import {hasSupplier} from '../rebate/input';
 import {hasRebates} from '../rebate/input';
 import { fitsLicenceCapacity } from "../licence-policy";
+import { addDays, businessToday } from "../vault/today";
 // Import Studio orchestration inside the vault worker. Files stay in worker memory
 // (File handles; bounded grids for spreadsheets/JSON/XML) and nothing is uploaded.
 import JSZip from "jszip";
@@ -15,7 +16,7 @@ import {
   DATE_FORMATS, DELIMITERS, LOADABLE, USABLE, ROLES, ROLE_FIELDS, ROLE_LABELS, SPREADSHEET, StudioError, TEXT, canonicalValue, columnLetter, detectDateFormat, detectDecimal,
   NO_HEADER, detectHeader, fingerprint, headerNames, isoDate, kindOf, normalizeHeader, type FieldType, type Kind, type Role, type Settings, type SettingsPatch, type StudioIssue,
 } from "./formats";
-import { ALTERNATIVES, PROFILES, PROFILE_IDS, columnOf, detectProfile, detectRole, lineIdFor, mappingProblems, needsConfirmation, suggestMapping, type ErpProfile, type FieldSource, type MappedField } from "./mapper";
+import { ALTERNATIVES, PROFILES, PROFILE_IDS, columnOf, detectProfile, detectRole, identifierHeader, lineIdFor, mappingProblems, needsConfirmation, suggestMapping, type ErpProfile, type FieldSource, type MappedField } from "./mapper";
 import { NOTE_TEXT, cleanDate, cleanId, cleanNumber, lineTotal, shareOf, toCents, type CleanNote } from "./clean";
 import { binaryFormat, bomLength, detectDelimiter, detectEncoding, detectLayout, sampleFixed, sampleRows } from "./text";
 import { PDF_MIN_GAP, checkBoundaries, detectBoundaries, pdfGrid, type Line } from "./layout";
@@ -45,8 +46,9 @@ export type FileView = {
   range: { from: string | null; to: string | null };
   /** 8.6: pages of a PDF with no text layer (scanned), left out of the import; 0 for every other file. */
   skippedPages: number;
-  /** Stress test F14: per column, false when the sampled data rows hold values that are not numbers ("× quantity" and "% of list" are offered only for the others). */
-  numericColumns: boolean[];
+  /** Stress test F14 and QA retest N2: per column, whether it can be a money amount ("× quantity", "% of list" and
+   *  "share of list" are offered only for these): its sampled values are numbers and its heading is not an identifier. */
+  moneyColumns: boolean[];
 };
 /** A cell that reads as an amount or quantity: signs, brackets, a currency sign or code, grouping, a trailing %. Dates are not numbers. */
 const NUMBER_CELL = /^[-+(]?\s*(?:[A-Za-z]{3}\s?)?[$€£¥₹]?\s*[-+]?(?:\d[\d.,' \u00a0]*|[.,]\d+)\s*%?\)?-?$/;
@@ -59,6 +61,25 @@ export function numericColumns(width: number, rows: string[][]) {
     for (const r of rows) { const v = (r[i] ?? "").trim(); if (v) { filled++; if (isNumberCell(v)) numbers++; } }
     return numbers * 10 >= filled * 9;
   });
+}
+/** Amounts of 100 million or more (in cents) on one line: a typo or a unit mix-up rather than a sale (QA retest N8). */
+export const UNLIKELY_LINE_CENTS = BigInt(10_000_000_000);
+/**
+ * QA retest N8 (16 Dec 2026): per staged sales file, the valid rows dated more than 20 years back (before 1 January of
+ * that year) or more than a year ahead, and the rows with any amount of 100 million or more. They load: one bad row can
+ * swamp a period's totals, so the review warns with a count instead of refusing (and a folder pickup waits for review).
+ */
+export async function unlikelyValues(engine: Engine, today = businessToday()) {
+  const from = `${Number(today.slice(0, 4)) - 20}-01-01`, to = addDays(today, 366);
+  const big = ["list_cents", "discount_cents", "freight_cents", "rebate_cents", "cost_cents"].map(c => `abs(coalesce(${c}, 0)::HUGEINT) >= ${UNLIKELY_LINE_CENTS}`).join(" OR ");
+  const rows = (await engine.conn.query(`SELECT file_ord, count(*) FILTER (WHERE sale_date < DATE ${sqlText(from)} OR sale_date > DATE ${sqlText(to)})::VARCHAR AS dates,
+ count(*) FILTER (WHERE ${big})::VARCHAR AS amounts FROM ty_sales_history WHERE err IS NULL GROUP BY file_ord ORDER BY file_ord`)).toArray();
+  return rows.map(r => ({ ord: Number(r.file_ord), dates: Number(r.dates), amounts: Number(r.amounts), from, to }));
+}
+/** QA retest N2 (16 Dec 2026): number columns whose heading does not name an identifier, quantity or date ("Invoice
+ *  Number", "Line", "Qty"), so "Invoice Number × quantity" and "% of list" on an ID column are never offered. */
+export function moneyColumns(headers: string[], rows: string[][]) {
+  return numericColumns(headers.length, rows).map((numeric, i) => numeric && !identifierHeader(headers[i] ?? ""));
 }
 export type FileReport = { id: string; name: string; role: Role; rowsRead: string; rowsLoaded: string; rowsRejected: string; rowsSkipped: string; issueCount: string; issues: StudioIssue[]; dateRange: { from: string; to: string } | null; fx: {sourceCurrency:string;workspaceCurrency:string;fxRate:string}; cleaned: { field: string; note: string; count: string }[] };
 export type BatchReport = { rebateTerms?:boolean; /** 8.6: a PDF in the batch had scanned pages; their rows are not imported. */ skippedPages?: boolean; files: FileReport[]; warnings: string[]; loaded: string; rejected: string; capOk: boolean; capMessage: string | null; replaces: string | null };
@@ -437,7 +458,7 @@ export class Studio {
       fields: role ? mapped.map(m => { const i = idx(m.source); return { field: m.field, required: !!ROLE_FIELDS[role].find(f => f.name === m.field)?.required, source: m.source, header: i === null ? null : headers[i] ?? null, column: i === null ? null : letter(i), confidence: m.confidence, reason: m.reason, options: ALTERNATIVES[role]?.[m.field] ?? [] }; }) : [],
       erp: entry.erp, erpOptions: PROFILE_IDS.map(p => ({ id: p, label: PROFILES[p].label, note: PROFILES[p].note })), needsConfirmation: confirm, confirmed: entry.confirmed,
       headerRowOptions: rows.slice(0, 40).map((_, i) => ({ index: i, row: this.rowNumber(entry, i) })),
-      numericColumns: numericColumns(headers.length, rows.slice(entry.settings.headerRow + 1, entry.settings.headerRow + 201)),
+      moneyColumns: moneyColumns(headers, rows.slice(entry.settings.headerRow + 1, entry.settings.headerRow + 201)),
       preview: rows.slice(start, start + 22).map((cells, i) => ({ row: this.rowNumber(entry, start + i), cells: cells.slice(0, 30).map(clip) })),
       notices: [...(entry.grid?.notices ?? []), ...entry.notices, ...this.structureNotices(entry, headers), ...(entry.appliedRecipe ? [msg("import.recipeWasApplied", { appliedRecipe: entry.appliedRecipe })] : [])],
       issues: (entry.grid?.issues ?? []).slice(0, 50), loadable: reason === null, reason, noData: empty, estimatedRows: String(Math.max(0, dataRows)),
@@ -570,21 +591,28 @@ export class Studio {
             mapping.discount_amount && mapping.discount_amount.kind !== "zero") throw new StudioError(msg("own.net"));
         const invoiceLines = new Map<string, number>(), notes: Notes = new Map();
         writer.header(canonical);
-        let nonItem = 0, outside = 0;
+        let nonItem = 0, outside = 0, otherCurrency = 0, firstCurrency = "";
         const used = new Set(Object.values(mapping).flatMap(s => { const i = s.kind === "generate" ? s.lineNo : columnOf(s); return i === null ? [] : [i]; }));
         const range = role === "sales_history" && (e.range.from || e.range.to) ? e.range : null;
         const normalizer: Normalizer = new Normalizer(e.settings, (cells, row) => {
           // A mapped line type skips G/L account, charge and comment lines: they are not product sales.
           if (nonItemLine(role, mapping, cells)) { nonItem++; normalizer.stats.read--; normalizer.stats.skipped++; return; }
+          // Stress test plan F8 (15 Dec 2026): name the row, the value found and the column, not only "choose a currency".
+          // QA retest F8 (16 Dec 2026): a row in another currency is left out with that reason, and the other rows still
+          // load; only a file with no row in its own currency is refused whole (its currency setting is likely wrong).
+          let refused = false;
           for (const i of currencies) {
             const currencyCell = (cells[i] ?? "").trim().toUpperCase();
             if (currencyCell === e.settings.sourceCurrency) continue;
-            // Stress test plan F8 (15 Dec 2026): name the row, the value found and the column, not only "choose a currency".
             const want = e.settings.sourceCurrency ?? currency, column = `${letter(i)} (${clip(this.headers(e)[i] ?? "")})`, found = currencyCell.slice(0, 12);
-            if (!currencyCell) throw new StudioError(msg("own.currencyBlank", { currency: want, row, column }));
-            if (!CURRENCIES.includes(currencyCell)) throw new StudioError(msg("own.currencyUnsupported", { currency: want, row, column, found }));
-            throw new StudioError(msg("own.currencyMismatch", { currency: want, row, column, found }));
+            const [whole, issue] = !currencyCell ? [msg("own.currencyBlank", { currency: want, row, column }), msg("issue.row.currencyBlank", { currency: want })]
+              : !CURRENCIES.includes(currencyCell) ? [msg("own.currencyUnsupported", { currency: want, row, column, found }), msg("issue.row.currencyUnsupported", { found })]
+              : [msg("own.currencyMismatch", { currency: want, row, column, found }), msg("issue.row.currencyOther", { currency: want, found })];
+            if (!otherCurrency++) firstCurrency = whole;
+            normalizer.rejectRow(row, { row, column: letter(i), message: issue });
+            refused = true; break;
           }
+          if (refused) return;
           const out = canonicalRow(role, mapping, e.settings, cells, row, invoiceLines, notes);
           // Rows outside the chosen dates are skipped; an unreadable date still goes to validation (and Fix Later).
           const day = range ? out[dateAt] : "";
@@ -593,6 +621,7 @@ export class Studio {
           writer.row(out, row);
         }, emptyStats(), letter, cut => cut.every(i => !used.has(i)));
         const read = await this.run(e, normalizer, signal, bytes => progress(msg("import.convertingOf", { name: e.file.name, value: ord + 1, length: load.length }), String(bytes), String(e.file.size)));
+        if (otherCurrency && !writer.rows) throw new StudioError(firstCurrency);
         const headers = normalizer.headers ?? [];
         for (const issue of read?.issues ?? e.grid?.issues ?? []) normalizer.stats.issues.push(issue);
         normalizer.stats.issueCount += read?.count ?? e.grid?.issues.length ?? 0;
@@ -683,6 +712,10 @@ export class Studio {
           const a = ranges.batch[i];
           for (const b of ranges.batch.slice(i + 1)) if (a.from <= b.to && b.from <= a.to) warnings.push(msg("import.andCoverOverlappingDates", { name: files[a.ord].name, name2: files[b.ord].name, from: a.from, to: a.to, from2: b.from, to2: b.to }));
           for (const v of ranges.vault) if (a.from <= v.to && v.from <= a.to) warnings.push(msg("import.overlapsTheDatesOf", { name: files[a.ord].name, name2: v.name, from: v.from, to: v.to }));
+        }
+        for (const r of await unlikelyValues(engine)) {
+          if (r.dates) warnings.push(msg("import.datesOutOfRange", { name: files[r.ord].name, count: r.dates, from: r.from, to: r.to }));
+          if (r.amounts) warnings.push(msg("import.amountsOutOfRange", { name: files[r.ord].name, count: r.amounts }));
         }
       }
       const prints = files.map(f => sqlText(f.fingerprint)).join(",");
