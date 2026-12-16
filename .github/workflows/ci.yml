@@ -50,6 +50,41 @@ jobs:
           fi
           exit $code
       - run: pnpm build
+  unit-node22:
+    name: unit tests on Node 22
+    runs-on: ubuntu-24.04
+    # QA retest N9 (16 Dec 2026): the QA machine runs Node 22, and a unit test file stopped a run there (not reproduced on
+    # 22 or 24 here). Every other job uses the pinned Node 24, so this runs the same unit tests on QA's version. pnpm only
+    # warns that package.json asks for Node 24.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+        with:
+          version: 10
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.23.5
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Generate disposable signing keys (masked)
+        run: node scripts/control-plane-keys.mjs --ci-env
+      - name: Unit tests on Node 22 (one rerun only after the known V8 exit crash)
+        # CI #194 (Node 24.22.3) and PR #22 (Node 24.22.1, 22 Nov 2026): V8 aborts while a test process that used
+        # WebAssembly exits ("jit_page_->allocations_.erase"), after every test in it has passed. Pinning Node did not
+        # stop it. The suite is rerun once only when that signature is present and no assertion failed; any real
+        # failure still fails the job, and the crash stays visible as a warning. CI #240 (25 Nov 2026) hit the same
+        # family as a glibc heap abort ("corrupted size vs. prev_size") inside a PGlite test file, before its other
+        # tests ran; the rerun runs the whole suite again, so nothing goes untested.
+        shell: bash
+        run: |
+          set +e
+          pnpm test 2>&1 | tee test-output.log; code=${PIPESTATUS[0]}
+          if [ "$code" != 0 ] && grep -qE "jit_page_->allocations_.erase|corrupted size vs. prev_size" test-output.log && ! grep -qE "AssertionError|not ok [0-9]" test-output.log; then
+            echo "::warning::A test process crashed natively (V8 or the C heap) with no assertion failure; rerunning the unit tests once."
+            pnpm test; code=$?
+          fi
+          exit $code
   chromium:
     name: database tests and Chromium privacy and relay gates
     runs-on: ubuntu-24.04
@@ -415,14 +450,15 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [unit, chromium, firefox, playground]
+    needs: [unit, unit-node22, chromium, firefox, playground]
     if: always()
     steps:
       - name: Every job passed
         shell: bash
         run: |
-          echo "unit=${{ needs.unit.result }} chromium=${{ needs.chromium.result }} firefox=${{ needs.firefox.result }} playground=${{ needs.playground.result }}"
+          echo "unit=${{ needs.unit.result }} unit-node22=${{ needs.unit-node22.result }} chromium=${{ needs.chromium.result }} firefox=${{ needs.firefox.result }} playground=${{ needs.playground.result }}"
           test "${{ needs.unit.result }}" = success
+          test "${{ needs.unit-node22.result }}" = success
           test "${{ needs.chromium.result }}" = success
           test "${{ needs.firefox.result }}" = success
           test "${{ needs.playground.result }}" = success
