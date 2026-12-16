@@ -17,7 +17,7 @@ async function addError(file: File) {
 
 test("F13: a PDF or workbook renamed .csv is refused by name, not shown as columns", async () => {
   const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0x0a, 0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a, 0x31, 0x20, 0x30, 0x20, 0x6f, 0x62, 0x6a]);
-  assert.match(await addError(new File([pdf], "report.csv")), /report\.csv: this is not a CSV or text file: it starts like a PDF file/);
+  assert.match(await addError(new File([pdf], "report.csv")), /^report\.csv is not a CSV or text file: it starts like a PDF file/);
   assert.match(await addError(new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3, 4])], "book.txt")), /starts like a XLSX \/ ZIP file/);
   const noise = new Uint8Array(4096).map((_, i) => (i * 7919) % 256);
   assert.match(await addError(new File([noise], "dump.csv")), /it holds binary data/);

@@ -21,7 +21,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Button, ButtonLink, Card, FilePick, Grid, Notice, StatTile } from "@/components/ui/ui";
 import { MappingEditor, type Patch } from "./ImportStudio";
 import { MathView } from "./MarginView";
-import { PILOT_URL } from "./Playground";
+import { PILOT_URL, closeTour } from "./Playground";
 import { useNearError } from "./useNearError";
 import styles from "./vault.module.css";
 
@@ -67,6 +67,8 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
   const patch = (id: string) => async (data: Patch) => { const s = await client.call("studioUpdate", { id, ...data }); setFile(s.files[0] ?? null); };
   // Stress test plan F5: a refused check is shown under the Check button, with focus, not at the top of the page.
   const checkError = useNearError(operation, "own-check-error");
+  // QA retest N4: a file refused as it is read (a PDF renamed .csv) is shown under the drop zone, not at the top of the page.
+  const pickError = useNearError(operation, "own-pick-error");
   /** Stress test plan F7: once the sample was taken out for a check that then failed, put it back (the staged file stays).
    *  Returns the note to add to the error, or "" when nothing was put back. A failed restore never hides the real error. */
   const restoreSample = async () => {
@@ -75,7 +77,7 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
   };
 
   /** Read the file and match its columns as invoice lines. */
-  const add = (picked: File | undefined) => { if (!picked) return; void operation(async () => {
+  const add = (picked: File | undefined) => { if (!picked) return; closeTour(); void pickError.run(async () => {
     setCorrections(null); setProvider(""); setEffective(""); setStart(""); setEnd(""); setAudit(null); setLines(null); await client.call("studioClear", {});
     let s = await client.call("studioAdd", { files: [picked] }), f = s.files[0];
     if (f && f.role !== "sales_history") { s = await client.call("studioUpdate", { id: f.id, role: "sales_history" }); f = s.files[0]; }
@@ -185,6 +187,7 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
       <FilePick primary label={t("own.choose")} data-testid="own-pick" accept={ACCEPT} disabled={busy} onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; add(f); }}/>
       <p className={styles.small} data-testid="own-privacy"><Icon name="shield" size={14}/> {t("own.privacy")}</p>
     </div>}
+    {stage === "pick" && pickError.node}
     {stage === "pick" && <p className={styles.muted}>{t("own.replaces")}</p>}
     {corrections && stage !== "pick" && <Notice tone="warn" actions={<Button data-testid="own-corrections" icon="download" onClick={() => saveText("rebatehq-corrections.csv", corrections)}>{t("own.corrections")}</Button>}>{t("own.correctionScope")}</Notice>}
     {stage === "check" && file && <div data-testid="own-check">
@@ -219,7 +222,7 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
           const updated = await client.call("studioUpdate", { id: file.id, settings: { sourceCurrency: source, fxRate: rate } });
           setFile(updated.files[0]);
           await check(updated.files[0], start, end || null, true);
-        })}>{t("own.loadValid", { loaded: fmt.int(partial.loaded), rejected: fmt.int(partial.rejected) })}</Button></div>}
+        })}>{t("own.loadValid", { loaded: fmt.int(partial.loaded), rejected: fmt.int(partial.rejected), count: Number(partial.rejected) })}</Button></div>}
     </div>}
     {stage === "big" && file && <div data-testid="own-big">
       <h3 role="alert">{t("own.big.title")}</h3>

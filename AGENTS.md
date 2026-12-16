@@ -597,3 +597,10 @@ See `docs/evidence/SECOND_AUDIT_PASS.md`. The independent security review (R02, 
 - **N2:** `FileView.moneyColumns` (was `numericColumns`) leaves out number columns whose heading is an identifier (`identifierHeader` in `lib/studio/mapper.ts`).
 - **N6:** Ln, Ln no, Line nbr, Seq no and similar are line-number aliases.
 - Tests: `tests/retest-phase2-import.test.ts`; Playground gate `currencyNamed` (rewritten) and `rangeWarnings`. No schema, migration or licence change. See docs/evidence/RETEST_PHASE2_VERIFICATION.md.
+
+**QA retest, Phase 3: copy and polish (16 Dec 2026; built by Claude Code; QA items N3, N4, N5, N7).**
+- **N3:** the Playground points to Back to the sample instead of "Reload the page" (`own.replaces`, `own.home.role`).
+- **N4:** a file refused as it is read names itself ("report.csv is not a CSV or text file…", code `NOT_TEXT`, no repeated prefix) and shows under the drop zone with focus (`own-pick-error`; `studio-add-error` in the full Import Studio).
+- **N5:** the column help and `issue.useANonNegative` say currency signs, codes and thousands separators are removed, as `cleanNumber` does.
+- **N7:** `own.loadValid` is plural ("leave out the one row that failed"); picking an own file closes the Playground tour for the tab (`closeTour`), so a refused check that puts the sample back does not reopen it.
+- F12 unchanged (es and fr stay labelled drafts). Tests: `tests/retest-phase3-copy.test.ts`; Playground gate `tourStaysClosed`, `pdfRefusalInView`. No schema, migration, command, licence or blueprint change. See docs/evidence/RETEST_PHASE3_VERIFICATION.md.

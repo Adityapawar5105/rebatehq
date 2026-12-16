@@ -74,12 +74,15 @@ export function ImportStudio({ part = "import", client, status, caps = [], busy,
   const shared = { client, busy, operation, onStatus, setMessage, version, bump };
   // Stress test plan F5: a refused review or import is shown beside its button, with focus, not only at the top of the page.
   const planError = useNearError(operation, "studio-plan-error"), commitError = useNearError(operation, "studio-commit-error");
+  // QA retest N4 (16 Dec 2026): a file refused as it is read (a PDF renamed .csv, a file type it cannot read) is shown under
+  // the drop zone, beside the button that added it, not at the top of the page.
+  const addError = useNearError(operation, "studio-add-error");
   const refreshStatus = async () => onStatus(await client.call("status", {}));
   async function add(files: File[], replaces: string | null = null) {
     const supported = files.filter(f => kindOf(f.name)), skipped = files.length - supported.length;
-    if (!supported.length) { await operation(async () => { throw new Error(msg("studio.noneOfTheseFiles")); }); return; }
+    if (!supported.length) { await addError.run(async () => { throw new Error(msg("studio.noneOfTheseFiles")); }); return; }
     setAfter(null); setScanned(null);
-    await operation(async () => {
+    await addError.run(async () => {
       let next: StudioState;
       try { next = await client.call("studioAdd", { files: supported, replaces }); }
       catch (error) {
@@ -124,6 +127,7 @@ export function ImportStudio({ part = "import", client, status, caps = [], busy,
         </div>
         <details className={styles.small}><summary>{t("studio.formatsSummary")}</summary><p className={styles.muted}>{t("studio.csvTsvTxtXlsx")}</p><p className={styles.muted}>{t("layout.formats")}</p></details>
       </div>
+      {addError.node}
       {scanned && <Notice tone="bad" role="alert" data-testid="scanned-pdf" title={t("studio.scanned.title", { name: scanned.name })}
         actions={<UiButton size="sm" onClick={() => setScanned(null)}>{t("studio.scanned.remove")}</UiButton>}>
         <p>{t("studio.scanned.body")}</p>

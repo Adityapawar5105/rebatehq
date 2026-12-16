@@ -343,6 +343,11 @@ try {
   assert.match(await nearError.innerText(), /The sample is back in this tab/);
   assert.ok(Number(await page.getByTestId("line-count").getAttribute("data-value")) > 0, "the sample did not come back after a refused check");
   results.checks.refusalInView = { nearButton: true, focused: true, sampleBack: true };
+  // QA retest N7 (16 Dec 2026): the sample came back, but the tour closed when the own file was picked stays closed, and
+  // the button counts one left-out row in the singular.
+  assert.equal(await page.getByTestId("demo-tour").count(), 0, "the tour reopened over the import page after a refused check");
+  assert.match(await tid("own-load-valid").innerText(), /^Check the 9 valid rows and leave out the one row that failed$/);
+  results.checks.tourStaysClosed = { afterRefusal: true, singular: true };
   // Stress test plan F4: the 9 valid rows can be checked on their own; the result says what was left out and why it adds up.
   await tid("own-load-valid").click();
   await tid("own-results").waitFor({ timeout: 60000 });
@@ -376,6 +381,19 @@ try {
   assert.match(warned, /one row has an amount of 100 million or more on a single line/);
   await page.getByRole("button", {name:"Check another file", exact:true}).click();
   results.checks.rangeWarnings = { dates: 2, amounts: 1, loaded: true };
+  // QA retest N3 and N4 (16 Dec 2026): the page points to Back to the sample, not a reload; a PDF renamed .csv is refused
+  // by name, starting with a capital, under the drop zone with focus (not at the top of the page).
+  const replaces = await tid("own-file").innerText();
+  assert.match(replaces, /After the check, Back to the sample puts the sample back\./);
+  assert.ok(!/Reload the page/.test(replaces), "the import page still says to reload the page");
+  await tid("own-pick").setInputFiles({ name: "report.csv", mimeType: "text/csv", buffer: Buffer.from("%PDF-1.7\n%\xe2\xe3\xcf\xd3\n1 0 obj\n") });
+  const pickError = tid("own-file").getByTestId("own-pick-error");
+  await pickError.waitFor();
+  assert.match(await pickError.innerText(), /^report\.csv is not a CSV or text file: it starts like a PDF file/);
+  const pickFocused = await page.waitForFunction(() => document.querySelector('[data-testid="own-pick-error"]')?.contains(document.activeElement), null, { timeout: 5000 }).then(() => true, () => false);
+  assert.ok(pickFocused, "the refused file's message beside the drop zone does not have focus");
+  assert.equal(await tid("own-check").count(), 0, "a refused file opened the check step");
+  results.checks.pdfRefusalInView = { named: true, nearDropZone: true, focused: true, noReloadAdvice: true };
 
   // ---- Network and cookies: nothing but this origin, no cookie.
   const foreign = requests.filter(u => !own(u));

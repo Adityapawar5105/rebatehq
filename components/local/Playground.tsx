@@ -54,6 +54,9 @@ const STEPS: Step[] = [
 ];
 // The tour's place lives in memory only, like everything in the Playground: a reload or a closed tab starts it again.
 const tour = { step: 0, open: true, small: false };
+/** QA retest N7 (16 Dec 2026): once the person picks their own file the tour is closed for the rest of the tab, so a
+ *  refused check that puts the sample back does not bring the tour back over the import page. */
+export function closeTour() { tour.open = false; }
 /** Open the step's page, wait for its target to mount (up to five seconds), bring it to the middle of the screen and
  *  outline it until the next step. */
 function show(step: Step, navigate = true) {

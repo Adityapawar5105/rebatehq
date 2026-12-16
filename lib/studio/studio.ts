@@ -225,7 +225,8 @@ export class Studio {
         const head = new Uint8Array(await file.slice(0, 4096).arrayBuffer());
         entry.settings.encoding = detectEncoding(head).encoding;
         const binary = binaryFormat(head, entry.settings.encoding);
-        if (binary !== null) throw new StudioError(binary ? msg("import.notTextKnown", { format: binary }) : msg("import.notText"));
+        // QA retest N4 (16 Dec 2026): the message names the file itself and starts with it, so it is not prefixed again below.
+        if (binary !== null) throw new StudioError(binary ? msg("import.notTextKnown", { name: file.name, format: binary }) : msg("import.notText", { name: file.name }), "NOT_TEXT");
         const text = await this.sampleText(entry);
         entry.settings.delimiter = detectDelimiter(text, kind === "tsv" ? "\t" : undefined);
         // 7F-2: a print-to-file report has no delimiter; aligned blank gaps give its columns.
@@ -249,7 +250,7 @@ export class Studio {
         entry.grid = kind === "json" ? jsonGrid(text) : xmlGrid(text);
       }
     } catch (error) {
-      if (error instanceof StudioError) throw new StudioError(`${file.name}: ${error.message}`, error.code);
+      if (error instanceof StudioError) throw new StudioError(error.code === "NOT_TEXT" ? error.message : `${file.name}: ${error.message}`, error.code);
       throw new StudioError(msg("import.theFileCouldNot", { name: file.name, kind: kind.toUpperCase() }));
     }
     this.detect(entry);
