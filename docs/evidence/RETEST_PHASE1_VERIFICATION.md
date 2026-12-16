@@ -63,3 +63,33 @@ there.
   including the new "unit tests on Node 22" job and `verify`. Node 22.23.5 and 24.22.1 each ran 88 of 88 JavaScript and
   580 of 580 TypeScript tests; the watchdog printed nothing in either.
 - Merged as PR #135 (`74b506a`); `main` then passed [CI #504](https://github.com/Adityapawar5105/rebatehq/actions/runs/49834483198) and [deploy smoke test #76](https://github.com/Adityapawar5105/rebatehq/actions/runs/49834483303).
+
+## CI #506: Node 24's native exit crash in the run and in its rerun (16 Dec 2026)
+
+- **What failed.** [CI #506](https://github.com/Adityapawar5105/rebatehq/actions/runs/49848252879) on `main` at `22d3eb0`
+  (the merge of PR #136): "unit tests, audit and build" on Node 24.22.1. No test failed. A test process aborted inside
+  Node, `Check failed: jit_page_->allocations_.erase(addr) == 1` in `ThreadIsolation::UnregisterWasmAllocation`, while
+  freeing WebAssembly code after its tests had passed: in `tests/relay-sharing.test.ts` (586 of 587 passed), then on
+  the step's one full rerun in `tests/control-plane.test.ts`. Both run PGlite. Every other job passed.
+- **The crash is not new.** The step has rerun the suite once on this signature since CI #194 (22 Nov 2026; pinning
+  Node did not stop it). Over runs #469 to #508 its warning appeared in #489, #506 (twice) and #508; the rerun
+  recovered all but #506.
+- **A first guess was wrong.** The crashes since #503 came after the Phase 1 watchdog put a worker thread (a second V8
+  isolate) in every test process, so the watchdog's timer was moved to a child process (PR #138, first commit). The
+  same crash then hit that PR's own run, in `tests/sharing-delta.test.ts`, with no worker thread. That change was undone;
+  the watchdog is as Phase 1 built it.
+- **Not reproduced here.** 24 runs of the two files on Node 24.22.1 and two full suites passed on this machine. Its CPU
+  (an Intel Xeon) has no memory protection keys (`pku`), which V8 uses for the bookkeeping that fails; whether the CI
+  machines that crash have them is not known yet.
+- **The change.** `scripts/ci-unit-tests.mjs` is now both unit steps (Node 24 and Node 22). It runs `pnpm test` and
+  prints the CPU model and whether it has `pku`. When the only failures are whole files that crashed with the native
+  signature and no test failed (`classify`), it reruns only those files, at most twice; a crashed file still has to
+  pass every test in it, and a crashed JavaScript file also runs the TypeScript suite, which `pnpm test` had not
+  reached. Any test failure fails the step at once, and each crash is a warning.
+- **Tests.** `tests/ci-unit-tests.test.js`, from real CI output: a crash is rerun, a failed test never is (even with a
+  crash in the same run), and a failed file without the signature is not.
+- **Local checks.** The script with a temporary test file that passes and then aborts with the signature on its first
+  run only: on Node 22.23.5 (TAP) and on 24.22.1 (spec) it named that file, reran only it, and passed. Full suite:
+  92 of 92 JavaScript and 591 of 591 TypeScript tests, beside the temporary file.
+- **Not verified.** The cause inside V8, and whether it depends on the CI machine's CPU: the `pku` line in the next
+  crashes will show it. The rerun keeps CI green through the crash; it does not remove it.
