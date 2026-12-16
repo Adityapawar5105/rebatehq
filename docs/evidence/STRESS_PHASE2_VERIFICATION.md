@@ -42,7 +42,8 @@
 
 - PR #130 on `d52ffd7`: all five checks passed in [CI #493](https://github.com/Adityapawar5105/rebatehq/actions/runs/49626133792), including `verify`. The pgTAP suite applied the pending migration and ran `1..167` twice with the three F10 checks (165 to 167) passing; the relay gate passed 18 checks and the invitation gate 9.
 - Merged at the owner's instruction to merge each green phase (`49bea6f`). `main` then passed [CI #494](https://github.com/Adityapawar5105/rebatehq/actions/runs/49630377378) and [deploy smoke test #71](https://github.com/Adityapawar5105/rebatehq/actions/runs/49630377468).
-- Still owed for the migration: a user-run Restore Drill (expected `1..170` restore-mode checks), then the lock, then `supabase db push` on staging and production by the owner.
+- [Restore Drill #31](https://github.com/Adityapawar5105/rebatehq/actions/runs/49749737877) (local target, started at the owner's request on 16 Dec 2026) passed on `main` at `0803bbf`: `1..170` restore-mode checks twice (the F10 checks are 168 to 170), with application and per-tenant row counts and the sentinel matching the source. The migration was then locked (21 applied, 0 pending).
+- Still owed: `supabase db push` on staging and production by the owner.
 
 ## Phase 3: what each item needs before it can start
 
