@@ -79,8 +79,9 @@ there.
   same crash then hit that PR's own run, in `tests/sharing-delta.test.ts`, with no worker thread. That change was undone;
   the watchdog is as Phase 1 built it.
 - **Not reproduced here.** 24 runs of the two files on Node 24.22.1 and two full suites passed on this machine. Its CPU
-  (an Intel Xeon) has no memory protection keys (`pku`), which V8 uses for the bookkeeping that fails; whether the CI
-  machines that crash have them is not known yet.
+  (an Intel Xeon) has no memory protection keys (`pku`), which V8 uses for the bookkeeping that fails. The first CI run
+  with the CPU line, PR #138 on `54b1ba8`, ran on an AMD EPYC 7763 and an EPYC 9V45, also without `pku`, and did not
+  crash; so `pku` alone does not explain the crash. Which machines crash is still not known.
 - **The change.** `scripts/ci-unit-tests.mjs` is now both unit steps (Node 24 and Node 22). It runs `pnpm test` and
   prints the CPU model and whether it has `pku`. When the only failures are whole files that crashed with the native
   signature and no test failed (`classify`), it reruns only those files, at most twice; a crashed file still has to
