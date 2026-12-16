@@ -10,25 +10,27 @@ import { LOCALES, LOCALE_NAMES, UNREVIEWED, plainText } from "../lib/i18n/core";
 
 const HEADER = "Invoice Date,Invoice Number,Line,Customer Number,Item Number,Quantity,Extended Price,Extended Cost,ISO Currency";
 const engine = { conn: { query: async () => ({ toArray: () => [{ currency: "USD" }] }) } };
-async function refusal(lastCurrency: string) {
-  const rows = [HEADER, ...Array.from({ length: 4 }, (_, i) => `2026-10-0${i + 1},${i},1,C1,P1,1,100.00,80.00,${i === 3 ? lastCurrency : "EUR"}`)].join("\n");
+// QA retest F8 (16 Dec 2026): a row in another currency is now left out and the rest load (tests/retest-phase2-import);
+// the whole file is refused only when no row is in its own currency, and that refusal names its first row.
+async function refusal(currency: string) {
+  const rows = [HEADER, ...Array.from({ length: 4 }, (_, i) => `2026-10-0${i + 1},${i},1,C1,P1,1,100.00,80.00,${currency}`)].join("\n");
   const s = new Studio(); await s.add([new File([rows], "mixed.csv")], []);
   const f = s.state([]).files[0];
   await s.update(f.id, { sourceCurrency: "EUR", fxRate: "1.1", confirmed: true });
   try { await s.plan(engine as never, "scale", new AbortController().signal, () => undefined); }
   catch (e) { assert.ok(e instanceof StudioError, String(e)); return plainText(e.message); }
-  assert.fail("the mixed-currency file was not refused");
+  assert.fail("a file with no row in its own currency was not refused");
 }
 
 test("F8: a row in another ISO currency names the row, the value found and the column", async () => {
-  assert.match(await refusal("CAD"), /^Row 5 needs currency EUR, but column I \(ISO Currency\) says CAD\./);
+  assert.match(await refusal("CAD"), /^Row 2 needs currency EUR, but column I \(ISO Currency\) says CAD\./);
 });
 test("F8: a currency the cent-based engine cannot convert is named, with its row and column", async () => {
-  assert.match(await refusal("jpy"), /^Row 5 is in JPY \(column I \(ISO Currency\)\), and this file is set to EUR\./);
-  assert.match(await refusal("US$"), /^Row 5 is in US\$ /);
+  assert.match(await refusal("jpy"), /^Row 2 is in JPY \(column I \(ISO Currency\)\), and this file is set to EUR\./);
+  assert.match(await refusal("US$"), /^Row 2 is in US\$ /);
 });
 test("F8: an empty currency cell names the row and the column", async () => {
-  assert.match(await refusal(""), /^Row 5 needs currency EUR, but its cell in column I \(ISO Currency\) is empty\./);
+  assert.match(await refusal(""), /^Row 2 needs currency EUR, but its cell in column I \(ISO Currency\) is empty\./);
 });
 
 test("F9: the spreadsheet library installs from the repository, with the integrity the CDN copy had", () => {

@@ -34,6 +34,8 @@ type Props = { client: VaultClient; busy: boolean; own: boolean; operation: (wor
 let skipped = "0";
 /** Stress test plan F4: the counts of the last check that left rows out (read = loaded + rejected; skipped rows are blank). */
 let leftOut: { read: string; loaded: string; rejected: string; skipped: string } | null = null;
+/** QA retest N8: the last check's warnings (dates or amounts outside a sensible range, and the like), shown with the results. */
+let checkWarnings: string[] = [];
 let mappedCost = false;
 let keptRecipe: string | null = null;
 const RECIPE_FILE_NAME = "rebatehq-column-recipe.json";
@@ -123,6 +125,7 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
       done = await client.call("studioCommit", { acknowledge: acceptRejected });
       skipped = report.files[0]?.rowsSkipped ?? "0";
       leftOut = report.rejected !== "0" ? { read: report.files[0]?.rowsRead ?? "0", loaded: report.loaded, rejected: report.rejected, skipped } : null;
+      checkWarnings = report.warnings;
     } catch (e) {
       const back = await restoreSample();
       if (e instanceof VaultClientError && e.code === "ROW_CAP") {
@@ -143,6 +146,7 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
       {skipped !== "0" && <Notice tone="warn">{t("studio.skipped")} · {fmt.int(skipped)}</Notice>}
       {leftOut && <Notice tone="warn" data-testid="own-left-out" actions={corrections && <Button size="sm" icon="download" data-testid="own-left-out-download" onClick={() => saveText("rebatehq-corrections.csv", corrections)}>{t("own.corrections")}</Button>}>
         {t("own.leftOut", { read: fmt.int(leftOut.read), loaded: fmt.int(leftOut.loaded), count: Number(leftOut.rejected) })}</Notice>}
+      {checkWarnings.length > 0 && <Notice tone="warn" data-testid="own-warnings"><ul>{checkWarnings.map(w => <li key={w}>{say(w)}</li>)}</ul></Notice>}
       {audit.fx && <p data-testid="own-fx">{t("fx.provenance", { source: audit.fx.source, rate: audit.fx.rate, workspace: audit.fx.workspace })} · {audit.fx.at}
         {audit.fx.source !== audit.fx.workspace && <> · {audit.fx.evidence ? t("own.evidence", { ...audit.fx.evidence }) : t("own.unverified")}</>}</p>}
       <StatTile label={t("own.total")} value={fmt.currency(audit.dedupedCents)} valueProps={{ "data-testid": "own-total" }}/>

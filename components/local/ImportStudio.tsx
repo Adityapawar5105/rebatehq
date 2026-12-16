@@ -230,8 +230,9 @@ export function MappingEditor({ file, busy, patch }: { file: FileView; busy: boo
   useEffect(() => { setConfirmed(file.confirmed); }, [file.confirmed, file.id]);
   const erp = file.erpOptions.find(o => o.id === file.erp);
   const columns = file.headers.map((h, i) => ({ i, label: `${file.columnLabels[i] && !file.fixedLayout ? file.columnLabels[i] + " · " : ""}${h}` }));
-  // Stress test F14: "× quantity", "% of list" and "share of list" only for number columns, plus whatever is chosen now.
-  const numeric = (m: FileView["fields"][number]) => columns.filter(c => file.numericColumns[c.i] !== false || (m.source.kind !== "column" && columnOf(m.source) === c.i));
+  // Stress test F14 and QA retest N2: "× quantity", "% of list" and "share of list" only for money columns (numbers, not
+  // an identifier, quantity or date heading), plus whatever is chosen now.
+  const numeric = (m: FileView["fields"][number]) => columns.filter(c => file.moneyColumns[c.i] !== false || (m.source.kind !== "column" && columnOf(m.source) === c.i));
   // Say at a glance what is left before Review can succeed (20 Nov 2026).
   const required = file.fields.filter(m => m.required), unmatched = required.filter(m => m.source.kind === "none");
   return <div>

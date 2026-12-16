@@ -81,6 +81,9 @@ export class Normalizer {
     this.onData(out.map(v => v.trim()), row);
   }
   private reject(row: number) { this.stats.rejected++; if (this.stats.rejectedRows.length < MAX_STORED_ISSUES) this.stats.rejectedRows.push(row); }
+  /** QA retest F8 (16 Dec 2026): a data row the caller refuses after reading it (a row in another currency). It counts as
+   *  rejected, with its issue, and goes to Fix Later like a row with too many values; the other rows still load. */
+  rejectRow(row: number, issue: StudioIssue) { this.reject(row); addIssue(this.stats, issue); }
 }
 export async function streamText(file: Blob, settings: Settings, normalizer: Normalizer, signal?: AbortSignal, progress?: (bytes: number) => void) {
   let index = 0;
