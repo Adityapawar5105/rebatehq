@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { testDatabase } from "./helpers/database";
 import { testIdentity } from "./helpers/signed-context";
-import { cancelInvite, removeMember, restoreMember } from "../lib/team-admin";
+import { cancelInvite, changeRole, hasLiveWorkspace, removeMember, restoreMember } from "../lib/team-admin";
 import { HttpError } from "../lib/authz";
 
 async function workspace() {
@@ -69,16 +69,54 @@ test("F2: cancelling an invitation revokes it once and frees its place under the
 
 test("F2: a seat held by a sharing device key is kept, and only that statement is rolled back", async () => {
   // relay_device_key references licence_device without a cascade, so the seat delete fails with 23503 (review R1).
-  const log: string[] = [];
+  const log: string[] = [], actor = randomUUID();
   const db = { query: async (sql: string) => {
     log.push(sql.split(" ").slice(0, 3).join(" "));
+    if (sql.startsWith("SELECT user_id FROM membership")) return { rows: [{ user_id: actor }] }; // S1: the active Owners, locked
     if (sql.startsWith("SELECT role")) return { rows: [{ role: "rep", email: "x@example.test", status: "active" }] };
     if (sql.startsWith("DELETE FROM licence_seat")) throw Object.assign(new Error("fk"), { code: "23503" });
     if (sql.startsWith("UPDATE licence_device")) return { rows: [{ id: "d" }] };
     return { rows: [] };
   } };
-  const out = await removeMember(db as any, { tenantId: randomUUID(), userId: randomUUID(), actorId: randomUUID() }, randomUUID());
+  const out = await removeMember(db as any, { tenantId: randomUUID(), userId: actor, actorId: actor }, randomUUID());
   assert.equal(out.seatKept, true); assert.equal(out.seatReleased, false); assert.equal(out.devicesRevoked, 1);
   assert.ok(log.includes("ROLLBACK TO SAVEPOINT"), "the refused seat delete is rolled back to its savepoint");
   assert.ok(log.some(s => s.startsWith("SELECT public.append_control_audit")), "the removal is still audited");
+});
+
+test("S1: the last active Owner can never be demoted; the person acting must still be an Owner when the change is made", async () => {
+  const { db, ctx, owner, rep, other } = await workspace();
+  try {
+    await assert.rejects(changeRole(db, ctx, owner, "manager"), status(409), "an Owner cannot demote themselves");
+    assert.equal((await changeRole(db, ctx, other, "manager")).role, "manager", "one of two Owners can be demoted");
+    // The only Owner left is the actor. Promote the rep, then the rep is a second Owner and can be demoted again.
+    assert.equal((await changeRole(db, ctx, rep, "owner")).role, "owner");
+    assert.equal((await changeRole(db, ctx, rep, "rep")).role, "rep");
+    await assert.rejects(changeRole(db, ctx, randomUUID(), "rep"), status(404));
+    // Seen from a person who is no longer an Owner (as after another Owner demoted them while their request waited).
+    await testIdentity(db, other);
+    await assert.rejects(changeRole(db, { ...ctx, userId: other, actorId: other }, owner, "manager"), (e: unknown) => e instanceof HttpError && e.status === 409 && /role changed/.test(e.message));
+    await assert.rejects(removeMember(db, { ...ctx, userId: other, actorId: other }, owner), status(409));
+    await db.exec("RESET ROLE");
+    assert.equal((await db.query("SELECT count(*)::int AS n FROM membership WHERE tenant_id=$1 AND role='owner' AND status='active'", [ctx.tenantId])).rows[0].n, 1);
+    await db.exec("ROLLBACK");
+  } finally { await db.close(); }
+});
+
+test("S4: an Owner who deleted their only workspace can create a new one; a live workspace still blocks a second", async () => {
+  const { db, ctx, owner } = await workspace();
+  try {
+    assert.equal(await hasLiveWorkspace(db, owner), true, "a live workspace counts");
+    await db.exec("RESET ROLE");
+    await db.query("UPDATE auth.users SET email_confirmed_at=now() WHERE id=$1", [owner]);
+    await db.query("UPDATE tenant SET deleted_at=now() WHERE tenant_id=$1", [ctx.tenantId]); // as POST /api/tenant/delete does
+    await db.exec("SET LOCAL ROLE rebatehq_app"); await testIdentity(db, owner);
+    assert.equal(await hasLiveWorkspace(db, owner), false, "a deleted workspace no longer counts");
+    const created = (await db.query("SELECT public.create_tenant_with_owner('Second start') AS id")).rows[0].id;
+    assert.ok(created && created !== ctx.tenantId);
+    assert.equal(await hasLiveWorkspace(db, owner), true, "the new workspace counts, so a third is refused");
+    await db.exec("RESET ROLE");
+    assert.equal((await db.query("SELECT role FROM membership WHERE tenant_id=$1 AND user_id=$2", [created, owner])).rows[0].role, "owner");
+    await db.exec("ROLLBACK");
+  } finally { await db.close(); }
 });

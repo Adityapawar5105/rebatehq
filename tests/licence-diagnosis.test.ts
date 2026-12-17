@@ -25,18 +25,33 @@ test('a saved licence tolerates a device clock up to 5 minutes behind (it was 60
 
 test('a fresh licence is checked on the server clock, so a device hours behind or ahead stays writable', async () => {
   // Device 3 hours behind the server: the signed issue time is 3 hours in the device's future.
-  const behind = new VaultLicence(key); await behind.set(envelope(claims(now() + 3 * H)), scope, 'd', false);
+  // The server's clock is the reply's Date header (stress test S5), which a real reply sends with the licence it signs.
+  const behind = new VaultLicence(key); await behind.set(envelope(claims(now() + 3 * H)), scope, 'd', false, '', (now() + 3 * H) * 1000);
   assert.equal(behind.writable, true); assert.equal(behind.view().problem, '');
   // Device 2 hours ahead: by its own clock the one-hour assertion already ran out.
-  const ahead = new VaultLicence(key); await ahead.set(envelope(claims(now() - 2 * H)), scope, 'd', false);
+  const ahead = new VaultLicence(key); await ahead.set(envelope(claims(now() - 2 * H)), scope, 'd', false, '', (now() - 2 * H) * 1000);
   assert.equal(ahead.writable, true, 'a device two hours ahead is corrected');
   // The same 3-hours-ahead licence read from the saved copy after a reload has no measurement: it is a clock problem.
   const saved = new VaultLicence(key); await saved.set(envelope(claims(now() + 3 * H)), scope, 'd', true);
   assert.equal(saved.writable, false); assert.equal(saved.view().problem, 'clock');
   assert.match(text(saved), /date and time/);
   // More than a day off is not corrected: the device is told to fix its clock.
-  const far = new VaultLicence(key); await far.set(envelope(claims(now() + 30 * H)), scope, 'd', false);
+  const far = new VaultLicence(key); await far.set(envelope(claims(now() + 30 * H)), scope, 'd', false, '', (now() + 30 * H) * 1000);
   assert.equal(far.writable, false); assert.equal(far.view().problem, 'clock');
+});
+
+test('S5: an expired licence is read-only online; its own issue time never moves the clock back', async () => {
+  // QA's case: issued two hours ago, ran out an hour ago, handed to the vault as a fresh online reply.
+  const old = envelope(claims(now() - 2 * H));
+  const withServer = new VaultLicence(key); await withServer.set(old, scope, 'd', false, '', Date.now());
+  assert.equal(withServer.writable, false); assert.equal(withServer.view().problem, 'expired');
+  const noHeader = new VaultLicence(key); await noHeader.set(old, scope, 'd', false);
+  assert.equal(noHeader.writable, false, 'with no server time the device clock is used'); assert.equal(noHeader.view().problem, 'expired');
+  // Up to the last second of its hour the same kind of licence is writable, and not after.
+  const edge = new VaultLicence(key); await edge.set(envelope(claims(now() - H + 5)), scope, 'd', false, '', Date.now());
+  assert.equal(edge.writable, true);
+  const gone = new VaultLicence(key); await gone.set(envelope(claims(now() - H - 1)), scope, 'd', false, '', Date.now());
+  assert.equal(gone.writable, false);
 });
 
 test('each read-only cause has its own code and message', async () => {

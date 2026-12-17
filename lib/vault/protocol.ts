@@ -169,7 +169,7 @@ export type Commands = {
   demoStart: Record<string, never>;
   /** ownerName is required: a vault always starts with a named Pricing Owner. */
   capacityUpgrade: Record<string, never>;
-  licenceSet: { envelope: import("../licence-policy").LicenceEnvelope | null; device:string; offline:boolean; problem?: import("../licence-policy").LicenceProblem | "" };
+  licenceSet: { envelope: import("../licence-policy").LicenceEnvelope | null; device:string; offline:boolean; problem?: import("../licence-policy").LicenceProblem | ""; serverTime?: number };
   create: { passphrase: string; tier: Tier; ownerName: string };
   unlock: { passphrase: string };
   lock: Record<string, never>;

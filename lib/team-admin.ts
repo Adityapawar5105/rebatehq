@@ -22,15 +22,40 @@ async function attempt<T>(db: Db, name: string, work: () => Promise<T>, refused:
   catch (e) { await db.query(`ROLLBACK TO SAVEPOINT ${name}`); if (refused(e)) return null; throw e; }
 }
 
+/** Stress test S1 (17 Dec 2026): locks every active Owner of the workspace, always in the same order, and returns how many
+ *  there are. Each change that can take an Owner away calls this first, before it locks the person it changes. Locking
+ *  only that person let two Owners demote each other at the same moment: each saw two Owners and the workspace was left
+ *  with none. Now the second change waits for the first to commit and then counts the Owners that remain (a row the
+ *  first one demoted or removed no longer matches when the lock is granted). One order for every caller: no deadlock.
+ *  The person acting must still be an active Owner once the lock is granted. */
+export async function lockOwners(db: Db, ctx: AdminContext): Promise<number> {
+  const locked = (await db.query<{ user_id: string }>("SELECT user_id FROM membership WHERE tenant_id=$1 AND role='owner' AND status='active' ORDER BY user_id FOR UPDATE", [ctx.tenantId])).rows;
+  // The route checked the person's permission before this wait. If another Owner demoted or removed them meanwhile, they
+  // may no longer change the team: refuse plainly (row-level security would otherwise hide the rows, a misleading 404).
+  if (!locked.some(r => r.user_id === ctx.userId)) throw new HttpError(409, msg("api.users.noLongerOwner"));
+  return locked.length;
+}
+
+/** Changes a member's workspace role. The last active Owner can never be demoted, even by two requests at once. */
+export async function changeRole(db: Db, ctx: AdminContext, userId: string, role: "owner" | "manager" | "analyst" | "rep") {
+  if (userId === ctx.userId) throw new HttpError(409, msg("api.users.askAnotherOwnerTo"));
+  const owners = await lockOwners(db, ctx);
+  const target = (await db.query<{ role: string; email: string; status: string }>("SELECT role,email,status FROM membership WHERE tenant_id=$1 AND user_id=$2 FOR UPDATE", [ctx.tenantId, userId])).rows[0];
+  if (!target) throw new HttpError(404, msg("api.users.workspaceMemberNotFound"));
+  if (target.role === "owner" && target.status === "active" && role !== "owner" && owners <= 1) throw new HttpError(409, msg("api.users.aWorkspaceMustKeep"));
+  await db.query("UPDATE membership SET role=$3 WHERE tenant_id=$1 AND user_id=$2", [ctx.tenantId, userId, role]);
+  await appendAudit(db as PoolClient, { tenantId: ctx.tenantId, actorId: ctx.actorId, action: "membership.role_changed", entityType: "membership", entityId: userId,
+    before: { role: target.role }, after: { role, email: target.email } });
+  return { userId, email: target.email, role };
+}
+
 export async function removeMember(db: Db, ctx: AdminContext, userId: string) {
   if (userId === ctx.userId) throw new HttpError(409, msg("api.users.cannotRemoveSelf"));
+  const owners = await lockOwners(db, ctx);
   const target = (await db.query<{ role: string; email: string; status: string }>("SELECT role,email,status FROM membership WHERE tenant_id=$1 AND user_id=$2 FOR UPDATE", [ctx.tenantId, userId])).rows[0];
   if (!target) throw new HttpError(404, msg("api.users.workspaceMemberNotFound"));
   if (target.status !== "active") throw new HttpError(409, msg("api.users.alreadyRemoved", { email: target.email }));
-  if (target.role === "owner") {
-    const owners = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM membership WHERE tenant_id=$1 AND role='owner' AND status='active'", [ctx.tenantId]);
-    if (Number(owners.rows[0]?.n) <= 1) throw new HttpError(409, msg("api.users.aWorkspaceMustKeep"));
-  }
+  if (target.role === "owner" && owners <= 1) throw new HttpError(409, msg("api.users.aWorkspaceMustKeep"));
   await db.query("UPDATE membership SET status='suspended' WHERE tenant_id=$1 AND user_id=$2", [ctx.tenantId, userId]);
   // Revoking a device needs an active licence (enforce_licence_limits). The suspension alone already shuts the person out,
   // so an expired licence must not block a removal: the devices then stay as they are and drop out with the membership.
@@ -66,4 +91,11 @@ export async function cancelInvite(db: Db, ctx: AdminContext, inviteId: string) 
   if (!row) throw new HttpError(404, msg("api.invite.notPending"));
   await appendAudit(db as PoolClient, { tenantId: ctx.tenantId, actorId: ctx.actorId, action: "invite.revoked", entityType: "invite", entityId: inviteId, after: { email: row.email, role: row.role } });
   return { id: inviteId, email: row.email };
+}
+
+/** Stress test S4 (17 Dec 2026): whether the person already belongs to a workspace, for "Create workspace". A workspace
+ *  its Owner deleted (tenant.deleted_at set; purged after 30 days) no longer counts, as it does not count anywhere else
+ *  (lib/context.ts), so an Owner who deleted their only workspace can start again. */
+export async function hasLiveWorkspace(db: Db, userId: string): Promise<boolean> {
+  return (await db.query("SELECT 1 FROM membership m JOIN tenant t ON t.tenant_id=m.tenant_id WHERE m.user_id=$1 AND m.status='active' AND t.deleted_at IS NULL LIMIT 1", [userId])).rows.length > 0;
 }

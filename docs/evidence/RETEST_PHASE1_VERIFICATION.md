@@ -54,7 +54,7 @@ there.
 
 ## Not verified
 
-- **The cause of the QA hang is still unknown.** The change makes any such hang fail quickly with the file's name;
+- **Found on 17 Dec 2026 (stress test S3):** the test helper let DuckDB download its ICU extension for `current_date`, a request that never returns without network access. See STRESS_DEC17_PHASE0A_VERIFICATION.md. Written on 16 Dec: **The cause of the QA hang is still unknown.** The change makes any such hang fail quickly with the file's name;
   it does not explain it. On the QA machine, `TEST_TRACE=1 pnpm test` names the last command and query before the stop.
 
 ## CI

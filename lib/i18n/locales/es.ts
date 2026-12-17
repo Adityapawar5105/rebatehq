@@ -3242,6 +3242,7 @@ export const es: Catalog = {
   "api.users.askAnotherOwnerTo": "Pida a otro propietario que cambie su propio rol.",
   "api.users.workspaceMemberNotFound": "No se encontró al miembro del espacio de trabajo.",
   "api.users.aWorkspaceMustKeep": "Un espacio de trabajo debe conservar al menos un propietario activo.",
+  "api.users.noLongerOwner": "Su propio rol cambió antes de que esto se guardara, así que no se cambió nada. Vuelva a cargar la página para ver el equipo actual.",
   "api.authz.pleaseSignInTo": "Inicie sesión para continuar.",
   "api.authz.youDonTHave": "No tiene permiso para hacer eso. Pídaselo a un propietario o gerente.",
   "api.authz.licenceLimitReachedAsk": "Se alcanzó el límite de la licencia. Pida al propietario de su espacio de trabajo que mejore o renueve la licencia.",

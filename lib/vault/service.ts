@@ -643,7 +643,7 @@ export class VaultService {
     const rows = (await this.requireEngine().conn.query("SELECT pack,publisher_name FROM shared_books WHERE via='relay'")).toArray();
     return rows.length ? new Map(rows.map(r => [String(r.pack), String(r.publisher_name)])) : null;
   }
-  async licenceSet(envelope:import("../licence-policy").LicenceEnvelope|null,device:string,offline:boolean,problem:import("../licence-policy").LicenceProblem|""=""){try{await this.licence.set(envelope,this.identity,device,offline,problem);}catch{/* Invalid assertions clear authority but never prevent read-only unlock/recovery. */}this.tier=this.licence.effective(this.vaultTier);return this.status();}
+  async licenceSet(envelope:import("../licence-policy").LicenceEnvelope|null,device:string,offline:boolean,problem:import("../licence-policy").LicenceProblem|""="",serverTime?:number){try{await this.licence.set(envelope,this.identity,device,offline,problem,serverTime);}catch{/* Invalid assertions clear authority but never prevent read-only unlock/recovery. */}this.tier=this.licence.effective(this.vaultTier);return this.status();}
   private identity!: Scope;
   storage!: VaultStorage;
   private key: Key | null = null;

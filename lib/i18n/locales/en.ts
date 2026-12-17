@@ -3010,6 +3010,7 @@ const api = {
   "api.users.askAnotherOwnerTo": "Ask another owner to change your own role.",
   "api.users.workspaceMemberNotFound": "Workspace member not found.",
   "api.users.aWorkspaceMustKeep": "A workspace must keep at least one active owner.",
+  "api.users.noLongerOwner": "Your own role changed before this could be saved, so nothing was changed. Reload the page to see the team as it is now.",
   "api.authz.pleaseSignInTo": "Please sign in to continue.",
   "api.authz.youDonTHave": "You don't have permission to do that. Ask an owner or manager.",
   "api.authz.licenceLimitReachedAsk": "Licence limit reached. Ask your workspace owner to upgrade or renew the licence.",
