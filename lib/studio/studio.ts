@@ -17,11 +17,11 @@ import {
   NO_HEADER, detectHeader, fingerprint, headerNames, isoDate, kindOf, normalizeHeader, type FieldType, type Kind, type Role, type Settings, type SettingsPatch, type StudioIssue,
 } from "./formats";
 import { ALTERNATIVES, PROFILES, PROFILE_IDS, columnOf, detectProfile, detectRole, identifierHeader, lineIdFor, mappingProblems, needsConfirmation, suggestMapping, type ErpProfile, type FieldSource, type MappedField } from "./mapper";
-import { NOTE_TEXT, cleanDate, cleanId, cleanNumber, lineTotal, shareOf, toCents, type CleanNote } from "./clean";
+import { NOTE_TEXT, cleanDate, cleanId, cleanNumber, cleanPercent, lineTotal, shareOf, toCents, type CleanNote } from "./clean";
 import { binaryFormat, bomLength, detectDelimiter, detectEncoding, detectLayout, sampleFixed, sampleRows } from "./text";
 import { PDF_MIN_GAP, checkBoundaries, detectBoundaries, pdfGrid, type Line } from "./layout";
 import { readParquet, type ParquetReader } from "./parquet";
-import { MAX_DOC_BYTES, MAX_SHEET_BYTES, MAX_SHEET_ROWS, checkZip, jsonGrid, sheetGrid, sheetNames, xmlGrid, type Grid } from "./sheets";
+import { MAX_DOC_BYTES, MAX_SHEET_BYTES, MAX_SHEET_ROWS, checkZip, jsonGrid, sheetGrid, sheetList, xmlGrid, type Grid } from "./sheets";
 import { sampleSheet, sheetSize, streamSheet } from "./xlsxstream";
 import { CsvWriter, Normalizer, emptyStats, headingColumns, headingLevel, streamGrid, streamText, type Stats } from "./rows";
 /** Line types that are product lines; with a line type column mapped, other lines (G/L accounts, charges, comments) are skipped. */
@@ -35,7 +35,7 @@ export type Recipe = { id: string; name: string; profile: string; settings: Sett
 /** One canonical field's mapping as shown to the user. `options` lists allowed non-column sources. */
 export type FieldMapView = { field: string; required: boolean; source: FieldSource; header: string | null; column: string | null; confidence: number; reason: string; options: FieldSource["kind"][] };
 export type FileView = {
-  id: string; name: string; bytes: string; kind: Kind; sheets: string[]; settings: Settings; role: Role | null; roleConfidence: number;
+  id: string; name: string; bytes: string; kind: Kind; sheets: string[]; hiddenSheets: string[]; settings: Settings; role: Role | null; roleConfidence: number;
   roleScores: Record<Role, number>; headers: string[]; mapped: { field: string; header: string; column: string }[]; missing: string[]; ignored: string[];
   fields: FieldMapView[]; erp: ErpProfile; erpOptions: { id: ErpProfile; label: string; note: string }[]; needsConfirmation: boolean; confirmed: boolean;
   preview: { row: number; cells: string[] }[]; headerRowNumber: number; headerRowOptions: { index: number; row: number }[]; notices: string[];
@@ -90,7 +90,7 @@ export type SourceView = { id: string; name: string; role: string; importedAt: s
 export type ProgressKind = "save" | "sim" | "check";
 export type Progress = (stage: string, done: string, total: string, kind?: ProgressKind) => void;
 type Entry = {
-  id: string; file: File; kind: Kind; settings: Settings; role: Role | null; roleManual: boolean; sheets: string[]; zipNotices: string[];
+  id: string; file: File; kind: Kind; settings: Settings; role: Role | null; roleManual: boolean; sheets: string[]; hiddenSheets: string[]; zipNotices: string[];
   bytes: Uint8Array | null; grid: Grid | null; sample: string[][]; sampleBytes: number; sampleRecords: number; notices: string[]; replaces: string | null; appliedRecipe: string | null;
   erp: ErpProfile; overrides: Record<string, FieldSource>; confirmed: boolean;
   /** Leading unnamed columns that carry report section headings in the sample (6A). */
@@ -111,7 +111,7 @@ function note(notes: Notes, field: string, list: CleanNote[]) {
   for (const n of list) m.set(n, (m.get(n) ?? 0) + 1);
 }
 function clean(type: FieldType, value: string, settings: Settings, notes: Notes, field: string) {
-  const r = type === "date" ? cleanDate(value, settings.dateFormat) : type === "amount" || type === "rate" || type.startsWith("quantity") ? cleanNumber(value, settings.decimal) : type === "id" || type === "line_id" ? cleanId(value) : { value, notes: [] };
+  const r = type === "date" ? cleanDate(value, settings.dateFormat) : type === "rate" ? cleanPercent(value, settings.decimal) : type === "amount" || type.startsWith("quantity") ? cleanNumber(value, settings.decimal) : type === "id" || type === "line_id" ? cleanId(value) : { value, notes: [] };
   note(notes, field, r.notes); return r.value;
 }
 /**
@@ -147,8 +147,9 @@ export function canonicalRow(role: Role, mapping: Record<string, FieldSource>, s
       const unit = clean("amount", cell(s), settings, notes, f.name), total = lineTotal(unit, values.get("quantity") ?? "");
       values.set(f.name, total ?? unit);
     } else if (s.kind === "percent" || s.kind === "fraction") {
-      const rate = clean("quantity0", cell(s), settings, notes, f.name);
-      values.set(f.name, rate === "" ? "" : shareOf(values.get("list_amount") ?? "", rate, s.kind === "percent" ? 100 : 1) ?? rate);
+      // Stress test S13: "5%" is five percent whether the column is mapped as a percent or as a 0-1 fraction.
+      const r = cleanPercent(cell(s), settings.decimal); note(notes, f.name, r.notes);
+      values.set(f.name, r.value === "" ? "" : shareOf(values.get("list_amount") ?? "", r.value, s.kind === "percent" || r.sign ? 100 : 1) ?? r.value);
     } else {
       const invoice = values.get("invoice_id") ?? "";
       let key: string;
@@ -171,6 +172,12 @@ export async function fileFingerprint(file: Blob) {
 const clip = (v: string) => v.length > 120 ? v.slice(0, 117) + "..." : v;
 export function safeName(name: string) { return name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "_").slice(0, 120) || "converted"; }
 
+/** Stress test S12: say which sheets Excel hides, and say so when the person opens one of them. */
+function withHiddenNotice(grid: Grid, entry: Entry, sheet: string): Grid {
+  if (!entry.hiddenSheets.length) return grid;
+  grid.notices.unshift(entry.hiddenSheets.includes(sheet) ? msg("sheet.hiddenChosen", { sheet }) : msg("sheet.hiddenSkipped", { sheets: entry.hiddenSheets.join(", "), sheet }));
+  return grid;
+}
 export class Studio {
   private entries = new Map<string, Entry>();
   private order: string[] = [];
@@ -218,7 +225,7 @@ export class Studio {
     if (file.name.length > 200 || file.size < 1) throw new StudioError(msg("import.chooseANonEmpty", { name: file.name }));
     const limit = TEXT.includes(kind) ? MAX_TEXT_BYTES : SPREADSHEET.includes(kind) ? MAX_SHEET_BYTES : MAX_DOC_BYTES;
     if (file.size > limit) throw new StudioError(msg(TEXT.includes(kind) ? "import.tooLargeText" : "import.tooLargeSheet", { name: file.name, value: Math.round(limit / 1048576) }));
-    const entry: Entry = { id: id(), file, kind, role: null, roleManual: false, sheets: [], zipNotices: [], bytes: null, grid: null, sample: [], sampleBytes: 0, sampleRecords: 1, notices: [], replaces, appliedRecipe: null, erp: "generic", overrides: {}, confirmed: false, headings: [], range: { from: null, to: null }, text: "", positioned: null, pages: 0, blankPages: [],
+    const entry: Entry = { id: id(), file, kind, role: null, roleManual: false, sheets: [], hiddenSheets: [], zipNotices: [], bytes: null, grid: null, sample: [], sampleBytes: 0, sampleRecords: 1, notices: [], replaces, appliedRecipe: null, erp: "generic", overrides: {}, confirmed: false, headings: [], range: { from: null, to: null }, text: "", positioned: null, pages: 0, blankPages: [],
       settings: { sheet: null, headerRow: 0, headerDepth: 1, delimiter: kind === "tsv" ? "\t" : ",", encoding: "utf-8", decimal: "dot", dateFormat: "YYYY-MM-DD" } };
     try {
       if (TEXT.includes(kind)) {
@@ -236,8 +243,10 @@ export class Studio {
       } else if (SPREADSHEET.includes(kind)) {
         entry.bytes = new Uint8Array(await file.arrayBuffer());
         if (kind !== "xls") entry.zipNotices = await checkZip(entry.bytes, kind);
-        entry.sheets = sheetNames(entry.bytes); entry.settings.sheet = entry.sheets[0];
-        entry.grid = await this.loadSheet(entry, entry.sheets[0]);
+        const list = sheetList(entry.bytes);
+        entry.sheets = list.names; entry.hiddenSheets = list.hidden;
+        entry.settings.sheet = list.names.find(n => !list.hidden.includes(n)) ?? list.names[0];
+        entry.grid = await this.loadSheet(entry, entry.settings.sheet);
       } else if (kind === "pdf") {
         const { pdfLines } = await import("./pdf"); // pdf.js loads only when a PDF is added
         const read = await pdfLines(new Uint8Array(await file.arrayBuffer()));
@@ -337,7 +346,8 @@ export class Studio {
         return { field: m.field, source: { kind: "item_cost" }, confidence: 0.7, reason: msg("import.notInThisFile") };
     }
     // Only a loosely named column ("discount"), never "discount_amount" or "Disc Amt": small amounts are real amounts.
-    if (m.field === "discount_amount" && m.source.kind === "column" && m.confidence < 1 && !/amount|amt|value|total|\$/i.test(this.headers(entry)[m.source.index] ?? "")) {
+    // Stress test S13: a "Discount %" column whose values are all 0-1 shares (0.05) is a fraction of list, not 0.05 percent.
+    if (m.field === "discount_amount" && (m.source.kind === "column" || m.source.kind === "percent") && m.confidence < 1 && !/amount|amt|value|total|\$/i.test(this.headers(entry)[m.source.index] ?? "")) {
       const at = m.source.index, values = this.rows(entry).slice(entry.settings.headerRow + 1, entry.settings.headerRow + 200)
         .map(r => cleanNumber(r[at] ?? "", entry.settings.decimal).value).filter(v => /^-?\d+(\.\d+)?$/.test(v)).map(Number);
       if (values.length >= 3 && values.every(v => v >= 0 && v <= 1) && values.some(v => v > 0 && v < 1))
@@ -452,7 +462,7 @@ export class Studio {
     const dataRows = entry.grid ? (entry.grid.streamed?.totalRows ?? entry.grid.rows.length) - entry.settings.headerRow - 1 : Math.round(entry.file.size * entry.sampleRecords / Math.max(1, entry.sampleBytes)) - entry.settings.headerRow - 1;
     const recipe = this.matchRecipe(entry, recipes);
     return {
-      id: entry.id, name: entry.file.name, bytes: String(entry.file.size), kind: entry.kind, sheets: entry.sheets, settings: entry.settings, role,
+      id: entry.id, name: entry.file.name, bytes: String(entry.file.size), kind: entry.kind, sheets: entry.sheets, hiddenSheets: entry.hiddenSheets, settings: entry.settings, role,
       roleConfidence: role ? detected.scores[role] : 0, roleScores: detected.scores, headers,
       mapped: mapped.flatMap(m => m.source.kind === "column" ? [{ field: m.field, header: headers[m.source.index], column: letter(m.source.index) }] : []), missing,
       ignored: headers.filter((_, i) => !used.has(i)), headerRowNumber: this.rowNumber(entry, entry.settings.headerRow),
@@ -496,9 +506,9 @@ export class Studio {
   private async loadSheet(entry: Entry, sheet: string): Promise<Grid> {
     if (entry.kind === "xlsx" || entry.kind === "xlsm") {
       const size = await sheetSize(entry.bytes!, sheet).catch(() => null);
-      if (size && size.lastRow - size.firstRow + 1 > MAX_SHEET_ROWS) { const grid = await sampleSheet(entry.bytes!, sheet); grid.notices.unshift(...entry.zipNotices); return grid; }
+      if (size && size.lastRow - size.firstRow + 1 > MAX_SHEET_ROWS) { const grid = await sampleSheet(entry.bytes!, sheet); grid.notices.unshift(...entry.zipNotices); return withHiddenNotice(grid, entry, sheet); }
     }
-    return sheetGrid(entry.bytes!, sheet, entry.zipNotices);
+    return withHiddenNotice(sheetGrid(entry.bytes!, sheet, entry.zipNotices), entry, sheet);
   }
   /** Feed every row to the normalizer. Returns the cell issues found while reading (null: they are in the grid). */
   private async run(entry: Entry, normalizer: Normalizer, signal: AbortSignal, progress?: (bytes: number) => void): Promise<{ issues: StudioIssue[]; count: number } | null> {

@@ -3,9 +3,9 @@
 // so the import rejects it with a location instead of guessing. Pure functions.
 import { isoDate, type DateFormat } from "./formats";
 import { msg } from "../i18n/core";
-export type CleanNote = "symbols" | "grouping" | "placeholder" | "negative" | "time" | "short_year" | "month_name" | "id_decimal" | "apostrophe" | "spaces" | "rounded";
+export type CleanNote = "symbols" | "grouping" | "placeholder" | "negative" | "time" | "short_year" | "month_name" | "id_decimal" | "apostrophe" | "spaces" | "rounded" | "percent";
 export const NOTE_TEXT: Record<CleanNote, string> = {
-  rounded: msg("cleaned.roundedAmountsWithMore"),
+  rounded: msg("cleaned.roundedAmountsWithMore"), percent: msg("cleaned.readPercentSigns"),
   symbols: msg("cleaned.removedCurrencySymbolsOr"), grouping: msg("cleaned.removedThousandsSeparators"), placeholder: msg("cleaned.treatedPlaceholdersTbdCall"),
   negative: msg("cleaned.readParenthesesOrA"), time: msg("cleaned.droppedTheTimeOf"), short_year: msg("cleaned.expandedTwoDigitYears"),
   month_name: msg("cleaned.readMonthNames"), id_decimal: msg("cleaned.removedASpreadsheet0"), apostrophe: msg("cleaned.removedALeadingText"), spaces: msg("cleaned.collapsedRepeatedSpaces"),
@@ -36,6 +36,25 @@ export function cleanNumber(raw: string, decimal: "dot" | "comma"): Out {
   const int = m[1].replace(/^0+(?=\d)/, ""), frac = m[2] ?? "";
   const zero = /^0+$/.test(int + frac);
   return { value: (negative && !zero ? "-" : "") + int + (frac ? "." + frac : ""), notes };
+}
+/**
+ * Stress test S13 (17 Dec 2026): a percent as people write it. A trailing "%" is read ("5%" is 5, in percent), and the
+ * caller learns that the sign was there, so a column mapped as a 0-1 fraction still reads "5%" as five percent.
+ */
+export function cleanPercent(raw: string, decimal: "dot" | "comma"): Out & { sign: boolean } {
+  const m = /^(.*?)\s*%$/.exec(raw.replace(/[\u00a0\u202f]/g, " ").trim());
+  if (!m) return { ...cleanNumber(raw, decimal), sign: false };
+  const r = cleanNumber(m[1], decimal);
+  return /^-?\d+(\.\d+)?$/.test(r.value) ? { value: r.value, notes: [...r.notes, "percent"], sign: true } : { value: raw.trim(), notes: [], sign: false };
+}
+/** A spreadsheet number format shows a percent: a "%" outside quoted text and not escaped (built-in 9 "0%", 10 "0.00%"). */
+export function isPercentFormat(code: string | number | undefined) { return typeof code === "number" ? code === 9 || code === 10 : !!code && /%/.test(code.replace(/"[^"]*"/g, "").replace(/\\./g, "")); }
+/** The text a percent-formatted cell shows: the stored fraction times 100, exactly ("0.05" -> "5%", "0.125" -> "12.5%"). */
+export function percentText(stored: string) {
+  const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(stored);
+  if (!m) return stored;
+  const frac = (m[3] ?? "").padEnd(2, "0"), int = (m[2] + frac.slice(0, 2)).replace(/^0+(?=\d)/, ""), rest = frac.slice(2).replace(/0+$/, "");
+  return `${m[1]}${int}${rest ? "." + rest : ""}%`;
 }
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const month = (s: string) => { const i = MONTHS.indexOf(s.slice(0, 3).toLowerCase()); return i < 0 ? 0 : i + 1; };

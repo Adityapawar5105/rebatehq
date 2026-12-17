@@ -638,3 +638,10 @@ See `docs/evidence/SECOND_AUDIT_PASS.md`. The independent security review (R02, 
 - **S14:** `tests/worker-fuzz.test.ts` sends eight malformed shapes to every worker command; refusals must be our own errors. Fixed: `sqlText` refuses non-text (`vault.badInput`), grid paging falls back on a non-number (`whole` in `lib/grid/sql.ts`), `competitorAdd`, `marginBridge` and `pricePlan` check their `input` after the plan check (`inputObject`), `benchShared` refuses a malformed payload plainly. Five commands that need browser storage are not fuzzed.
 - **S11:** quantities up to 999,999,999.9999, typed (quotes, Price Check) or imported (`MAX_QUANTITY_DIGITS`); a quote line under a trillion (`MAX_LINE_CENTS`, `quote.lineTooLarge`); report SQL widens quantities to `DECIMAL(38,4)` before scaling, so older vaults still total.
 - Tests: `tests/worker-fuzz.test.ts`, `tests/stress-dec17-phase1b.test.ts`. No vault schema, migration or blueprint change. See docs/evidence/STRESS_DEC17_PHASE1B_VERIFICATION.md.
+
+**Stress test of 17 Dec 2026, Phase 1b merged (17 Dec 2026).** PR #144 merged as `d508b75`; CI #521 and deploy smoke test #85 passed, and production serves `d508b75`.
+
+**Stress test of 17 Dec 2026, Phase 1c (17 Dec 2026; built by Claude Code; items S12 and S13).**
+- **S12:** `sheetList` in `lib/studio/sheets.ts` finds the sheets Excel hides; Import Studio opens the first visible sheet, names the hidden ones (`sheet.hiddenSkipped`, `sheet.hiddenChosen`) and labels them in the sheet picker.
+- **S13:** a percent-formatted Excel cell is read as shown (`isPercentFormat`, `percentText`, in `sheetGrid` and the streamed reader); `cleanPercent` reads "5%" in the rebate rate and in a discount mapped as a percent or a fraction of list; a "%" discount column of 0-1 shares is suggested as a fraction.
+- Tests: `tests/stress-dec17-phase1c.test.ts`. No vault schema, migration or blueprint change. See docs/evidence/STRESS_DEC17_PHASE1C_VERIFICATION.md.
