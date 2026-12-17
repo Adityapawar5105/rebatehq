@@ -96,11 +96,15 @@ export function CreateNew({ items }: { items: { href: string; label: string; ico
     const away = (e: PointerEvent) => { if (ref.current?.open && !ref.current.contains(e.target as Node)) ref.current.open = false; };
     window.addEventListener("pointerdown", away); return () => window.removeEventListener("pointerdown", away);
   }, []);
+  // Stress test S19 (17 Dec 2026): on a narrow screen the header wraps and the button sits at the left edge, where a menu
+  // aligned to the button's right edge ran off the screen. On opening, the menu takes the side that has room.
+  const [start, setStart] = useState(false);
+  const place = () => { const d = ref.current; if (!d?.open) return; const button = d.querySelector("summary")?.getBoundingClientRect(), menu = d.querySelector("ul")?.getBoundingClientRect(); if (button && menu) setStart(button.right - menu.width < 8); };
   if (!items.length) return null;
   const close = () => { if (ref.current) ref.current.open = false; };
-  return <details ref={ref} className={hs.create} data-testid="home-create" onKeyDown={e => { if (e.key === "Escape" && ref.current?.open) { e.stopPropagation(); close(); ref.current.querySelector("summary")?.focus(); } }}>
+  return <details ref={ref} className={hs.create} data-testid="home-create" onToggle={place} onKeyDown={e => { if (e.key === "Escape" && ref.current?.open) { e.stopPropagation(); close(); ref.current.querySelector("summary")?.focus(); } }}>
     <summary className={`${ui.btn} ${ui.primary}`}><Icon name="plus" size={17}/>{t("home.create.button")}</summary>
-    <ul className={hs.menu}>{items.map(i => <li key={i.href}><a href={i.href} onClick={close}><Icon name={i.icon} size={16}/>{i.label}</a></li>)}</ul>
+    <ul className={hs.menu} data-align={start ? "start" : "end"}>{items.map(i => <li key={i.href}><a href={i.href} onClick={close}><Icon name={i.icon} size={16}/>{i.label}</a></li>)}</ul>
   </details>;
 }
 

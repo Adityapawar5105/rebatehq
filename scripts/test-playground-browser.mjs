@@ -77,6 +77,45 @@ try {
   for (const hidden of ["#settings-backup", "#settings-passphrase", "#settings-team", "#settings-storage", "#settings-offline", "#settings-handoff", "#settings-grid", "#reports-benchmarks", "#settings-sharing", "#inbox", "#inbox-for-you", "#inbox-team", "#inbox-sharing"]) assert.ok(!hrefs.includes(hidden), `${hidden} is in the Playground sidebar`);
   results.checks.screen = { bar: true, price: true, tour: true, noLock: true, noSignOut: true, hiddenPages: true };
 
+  // ---- Stress test S15 (17 Dec 2026): another page opens at the top, not at the scroll position of the page before,
+  // and a link to a section of the new page (the Home leak button) still lands on that section.
+  const homeLink = page.locator('#app-sidebar a[href="#home"]').first();
+  const scrolled = () => page.evaluate(() => Math.round(scrollY));
+  for (const href of ["#margin-waterfall", "#rebates-customer", "#pricing"]) {
+    await homeLink.click();
+    await page.getByTestId("cash-leak-value").waitFor();
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    assert.ok(await scrolled() > 100, "Home is too short to scroll down");
+    const link = page.locator(`#app-sidebar a[href="${href}"]`).first();
+    if (await link.count()) await link.click(); else await page.evaluate(h => { location.hash = h; }, href);
+    await page.waitForFunction(h => location.hash === h, href);
+    await page.waitForTimeout(300);
+    assert.equal(await scrolled(), 0, `${href} opened mid-page`);
+  }
+  await homeLink.click();
+  await page.getByTestId("cash-leak-open").click();
+  await page.waitForFunction(() => { const r = document.getElementById("leaks-heading")?.getBoundingClientRect(); return !!r && r.top >= 0 && r.top < innerHeight; }, null, { timeout: 10_000 });
+  assert.ok(await scrolled() > 0, "the leak button no longer brings the findings into view");
+  await homeLink.click();
+  await page.getByTestId("cash-leak-value").waitFor();
+  assert.equal(await scrolled(), 0);
+  results.checks.openAtTop = { pages: 3, anchorKept: true };
+
+  // ---- Stress test S19: the Create new menu stays inside the screen on a narrow window (the button wraps to the left).
+  const create = page.getByTestId("home-create"), menu = create.locator("ul");
+  for (const [width, height] of [[500, 800], [320, 700], [1280, 900]]) {
+    await page.setViewportSize({ width, height });
+    await create.locator("summary").click();
+    await menu.waitFor();
+    const inside = () => menu.evaluate(m => { const r = m.getBoundingClientRect(); return r.left >= 0 && r.right <= document.documentElement.clientWidth; });
+    let ok = false;
+    for (let i = 0; i < 20 && !(ok = await inside()); i++) await page.waitForTimeout(100);
+    assert.ok(ok, `the Create new menu leaves the screen at ${width}px`);
+    await page.keyboard.press("Escape");
+    await menu.waitFor({ state: "hidden" });
+  }
+  results.checks.createMenuInView = { widths: [500, 320, 1280] };
+
   // The tour must leave the leak column available at desktop and zoomed viewport widths.
   await page.getByTestId("demo-tour-next").click();
   const amounts = page.getByTestId("leak-amount");

@@ -26,7 +26,8 @@
 .create{position:relative}
 .create > summary{list-style:none}
 .create > summary::-webkit-details-marker{display:none}
-.menu{position:absolute;right:0;top:calc(100% + var(--space-1));z-index:20;min-width:220px;margin:0;padding:var(--space-1);list-style:none;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-md);box-shadow:var(--shadow-2)}
+.menu{position:absolute;right:0;top:calc(100% + var(--space-1));z-index:20;min-width:220px;max-width:calc(100vw - 2 * var(--space-4));margin:0;padding:var(--space-1);list-style:none;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-md);box-shadow:var(--shadow-2)}
+.menu[data-align=start]{left:0;right:auto}
 .menu a{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2) var(--space-3);border-radius:var(--radius-sm);color:var(--text);text-decoration:none}
 .menu a:hover{background:var(--surface-2)}.menu a:focus-visible{background:var(--surface-2);outline:3px solid var(--focus);outline-offset:-3px}
 .headerActions{display:flex;gap:var(--space-2);align-items:center;flex-wrap:wrap}
