@@ -951,7 +951,6 @@ export const es: Catalog = {
   "supplier.requested":"Importe solicitado (vacío = rebaja calculada)",
   "supplier.manualHelp":"Ship-and-debit se evalúa con autorización del proveedor; las recepciones no prueban el derecho de reventa. Rebajas según niveles aprobados. Un caso por proveedor/programa/tipo y período superpuesto.",
   "supplier.due":"Fecha de vencimiento",
-  "supplier.overdue":"Vencida",
   "supplier.daysPastDue":"Días de atraso",
   "supplier.status":"Estado del reclamo",
   "supplier.draft":"Borrador",

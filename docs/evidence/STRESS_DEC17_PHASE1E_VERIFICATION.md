@@ -23,9 +23,11 @@ test of 17 Dec 2026. No vault schema, migration, licence or blueprint change.
     the due date has passed. It is empty for drafts, cancelled claims, claims settled in full, and on the due date
     itself.
   - **The grid:**
-    - an **Overdue** badge beside the status (`supplier.overdue`);
-    - a **Days past due** column (`supplier.daysPastDue`) that sorts and filters like the others, with text such as
-      "139 days past due" (`payment.pastDue`);
+    - a **Days past due** column (`supplier.daysPastDue`) that sorts and filters like the others; an overdue claim shows
+      a warning badge such as "139 days past due" (`payment.pastDue`);
+    - the status cell is unchanged. The first version put an "Overdue" badge beside the status, which changed that
+      cell's text. The Firefox lab gate caught it: it looks for the status "Sent to the supplier" exactly, on a claim
+      due 30 Apr 2026 with money owed;
     - en/es/fr.
 - **Tests:**
   - `tests/stress-dec17-phase1e.test.ts`, on the Playground's two claims:
@@ -34,8 +36,10 @@ test of 17 Dec 2026. No vault schema, migration, licence or blueprint change.
     - sorting puts the most overdue first;
     - drafts and cancelled claims are never past due;
     - a malformed date is refused.
-  - Playground gate `overdueFlagged`: HAR-2026-Q2 has the badge, and "139 days past due" matches the browser's local
+  - Playground gate `overdueFlagged`: HAR-2026-Q2's badge reads "139 days past due", matching the browser's local
     date.
+  - Vault gate supplier step: the gate's own claim, due 30 Apr 2026, shows the badge, and its status cell still reads
+    "Sent to the supplier".
 
 ## S17: "Exception lines 0" beside $68,516.67 of leakage
 
@@ -70,7 +74,8 @@ test of 17 Dec 2026. No vault schema, migration, licence or blueprint change.
 - `pnpm test`: 92 JavaScript and 624 TypeScript tests pass.
 - The Playground gate in Chromium, on a local build: 25 check groups pass, including `overdueFlagged` and
   `leakLinesShown`.
-- Not run here: Firefox, the vault gate (with its new S17 step), the relay gate and the database steps. CI runs them.
+- Not run here: Firefox, the vault gate (with its new S16 and S17 steps), the relay gate and the database steps. CI
+  runs them. CI's first run (Firefox lab gate) failed on the first version of S16, as described above.
 
 ## Not verified
 

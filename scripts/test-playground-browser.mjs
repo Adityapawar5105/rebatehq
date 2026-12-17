@@ -164,11 +164,11 @@ try {
   assert.match(guide, /Reload to reset/);
   assert.doesNotMatch(guide, /Remove sample data/);
   results.checks.supplierCase = { claim: "HAR-2026-Q3", owed: "$350.00", planBadge: true };
-  // Stress test S16 (17 Dec 2026): a claim with money still owed after its due date is flagged in the grid with its days
-  // past due. HAR-2026-Q2 ($1,100, nothing received) was due 31 Jul 2026; days are counted to the browser's local date.
+  // Stress test S16 (17 Dec 2026): a claim with money still owed after its due date is flagged in the grid with a
+  // days-past-due badge (the status cell itself is unchanged). HAR-2026-Q2 ($1,100, nothing received) was due 31 Jul 2026; days are counted to the browser's local date.
   {
     const q2 = page.getByTestId("supplier-claims-grid").getByRole("row").filter({ hasText: "HAR-2026-Q2" });
-    await q2.getByTestId("claim-overdue").waitFor();
+    await q2.getByTestId("claim-days-past-due").waitFor();
     const days = await page.evaluate(() => { const d = new Date(); return Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(2026, 6, 31)) / 86_400_000); });
     assert.ok(days > 1);
     assert.equal(await q2.getByTestId("claim-days-past-due").innerText(), `${days} days past due`);

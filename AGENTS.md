@@ -656,6 +656,6 @@ See `docs/evidence/SECOND_AUDIT_PASS.md`. The independent security review (R02, 
 **Stress test of 17 Dec 2026, Phase 1d merged (17 Dec 2026).** PR #146 merged as `7c85951`; CI #525 and deploy smoke test #87 passed, and production serves `7c85951`.
 
 **Stress test of 17 Dec 2026, Phase 1e (17 Dec 2026; built by Claude Code; items S16 and S17).**
-- **S16:** the supplier claims grid shows an Overdue badge and a sortable Days past due column (`days_past_due` in `claims`, `lib/rebate/supplier.ts`) when money is still owed after the due date, counted from the business date as the finance exports do.
+- **S16:** the supplier claims grid has a sortable Days past due column, with a warning badge on an overdue claim (`days_past_due` in `claims`, `lib/rebate/supplier.ts`) when money is still owed after the due date, counted from the business date as the finance exports do.
 - **S17:** the Review pack's "Exception lines" is now "Lines below floor or contract price"; the leakage has its own "Lines with leakage" tile (`affectedLines` in `LeakResult`) and a note says the two are different checks, on screen and in the PDF.
-- Tests: `tests/stress-dec17-phase1e.test.ts`, `tests/leak-passes.test.ts`; Playground gate `overdueFlagged` and `leakLinesShown`; the vault gate's review pack step. No vault schema, migration or blueprint change. See docs/evidence/STRESS_DEC17_PHASE1E_VERIFICATION.md.
+- Tests: `tests/stress-dec17-phase1e.test.ts`, `tests/leak-passes.test.ts`; Playground gate `overdueFlagged` and `leakLinesShown`; the vault gate's supplier and review pack steps. No vault schema, migration or blueprint change. See docs/evidence/STRESS_DEC17_PHASE1E_VERIFICATION.md.

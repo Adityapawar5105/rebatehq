@@ -876,6 +876,8 @@ assert.ok(d.suggestedFilename().endsWith('.'+format)&&bytes.length>100,'Empty cl
  for(const [name,status] of [['Mark submitted','Sent to the supplier'],['Mark approved','Approved by supplier']]){
    await claim.getByRole('button',{name,exact:true}).click();
    await page.getByTestId('supplier-claims-grid').getByRole('cell',{name:status,exact:true}).waitFor();
+   // Stress test S16 (17 Dec 2026): the claim was due 30 Apr 2026 with money owed, so it carries a days-past-due badge; its status cell above is unchanged.
+   if(status==='Sent to the supplier')assert.match(await page.getByTestId('supplier-claims-grid').getByRole('row').filter({hasText:ref}).getByTestId('claim-days-past-due').innerText(),/^\d[\d,]* days past due$/,'Stress test S16: an overdue claim is not flagged');
  }
  const recon=page.getByTestId('credit-reconciliation');
  await recon.getByText('Review a credit statement',{exact:true}).click();

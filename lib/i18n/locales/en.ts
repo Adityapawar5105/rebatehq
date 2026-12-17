@@ -3419,7 +3419,6 @@ const supplier={
   "supplier.requested":"Requested amount (blank = calculated rebate)",
   "supplier.manualHelp":"Ship-and-debit is operator-assessed, with supplier authorization. PO receipts alone do not establish resale entitlement. Rebates use the approved tier terms. One case per supplier/program/type and overlapping period.",
   "supplier.due":"Due date",
-  "supplier.overdue":"Overdue",
   "supplier.daysPastDue":"Days past due",
   "supplier.status":"Claim status",
   "supplier.draft":"Draft",

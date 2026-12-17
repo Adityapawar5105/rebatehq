@@ -951,7 +951,6 @@ export const fr: Catalog = {
   "supplier.requested":"Montant demandé (vide = ristourne calculée)",
   "supplier.manualHelp":"Ship-and-debit évalué avec autorisation fournisseur ; les réceptions ne prouvent pas le droit lié à la revente. Ristournes selon paliers approuvés. Un dossier par fournisseur/programme/type et période chevauchante.",
   "supplier.due":"Date d’échéance",
-  "supplier.overdue":"En retard",
   "supplier.daysPastDue":"Jours de retard",
   "supplier.status":"État du dossier",
   "supplier.draft":"Brouillon",
