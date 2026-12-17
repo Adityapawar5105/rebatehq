@@ -1785,7 +1785,15 @@ export class VaultService {
     name=pricing.label(name);userId=pricing.label(userId);
     if(!Number.isInteger(backupDays)||backupDays<1||backupDays>90)throw new VaultError('PRICING',msg("vault.chooseABackupReminder"));
     await this.seedRoles();
-    await this.pricingWrite('pricing.owner_set',async e=>{if((await pricing.pricingState(e)).owner)await pricing.owner(e,this.identity.userId);else if(userId!==this.identity.userId)throw new VaultError('PRICING',msg("vault.firstNameYourselfAs"));await e.conn.query(`DELETE FROM pricing_settings WHERE id=1;INSERT INTO pricing_settings VALUES(1,${sqlText(userId)},${sqlText(name)},${backupDays});UPDATE vault_meta SET pricing_revision=pricing_revision+1 WHERE id=1`);});
+    await this.pricingWrite('pricing.owner_set',async e=>{
+      // Stress test S9: a Sales Rep (or someone with no role, who counts as one) is never named Pricing Owner.
+      if(await roles.roleOf(e,userId)==='sales_rep')throw new VaultError('ROLES',msg("vault.pricingOwnerIsRep",{name}));
+      const current=(await pricing.pricingState(e)).owner;
+      // Only the named Pricing Owner hands the role on; a vault Owner may too when the one named is a Sales Rep, who has no rights to do it.
+      if(current){const named=(await e.conn.query("SELECT owner_id FROM pricing_settings WHERE id=1")).toArray()[0]?.owner_id;
+        const repair=(await this.access()).role==='owner'&&typeof named==='string'&&await roles.roleOf(e,named)==='sales_rep';
+        if(!repair)await pricing.owner(e,this.identity.userId);}
+      else if(userId!==this.identity.userId)throw new VaultError('PRICING',msg("vault.firstNameYourselfAs"));await e.conn.query(`DELETE FROM pricing_settings WHERE id=1;INSERT INTO pricing_settings VALUES(1,${sqlText(userId)},${sqlText(name)},${backupDays});UPDATE vault_meta SET pricing_revision=pricing_revision+1 WHERE id=1`);});
     this.accessCache=null;
     return this.pricingState();
   }

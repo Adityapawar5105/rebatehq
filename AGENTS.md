@@ -621,3 +621,13 @@ See `docs/evidence/SECOND_AUDIT_PASS.md`. The independent security review (R02, 
 - **S6:** `useNearError` on Pricing guardrails, Price Check (a new check clears the old result), quote line changes, Submit and decisions; supplier payment and write-off errors in their own form, with focus.
 - **S7:** "Check my file" no longer ticks "I checked this mapping" (`own.confirmFirst`).
 - Playground gate `mappingLeftToYou` and `errorsInView`. No vault schema, migration or licence change. See docs/evidence/STRESS_DEC17_PHASE0B_VERIFICATION.md.
+
+**Stress test of 17 Dec 2026, Phase 0b merged (17 Dec 2026).** PR #142 merged as `7e6c512`; CI #517 and deploy smoke test #83 passed, and production and staging serve `7e6c512`.
+
+**Stress test of 17 Dec 2026, Phase 1a (17 Dec 2026; built by Claude Code; items S8, S23, S9, S10, S22, S26).**
+- **S8, S23:** `errorResponse` answers a failed input check or an unreadable value with 400 and a duplicate, a row in use or a simultaneous change with 409 (`api.request.*`); the licence routes use `safeParse`, answer an unknown device with 404, a removed device approved again and a seat for a non-member with 409 (`api.licenceAdmin.revokedStays`, `notAMember`); sign-in and create workspace keep the request reader's 400 and 413.
+- **S9:** `pricingOwner` refuses a Sales Rep or a person with no role (`vault.pricingOwnerIsRep`); `capsFor`, `publisherRole` and `checkGrid` never give a named Sales Rep the Pricing Owner's rights, publishing or cost (decision 16); a vault Owner may rename a Pricing Owner who is a Sales Rep.
+- **S10:** a licence reason that is a code is read as that code, and a bare identifier is never shown.
+- **S22:** off Vercel `clientIp` no longer reads `x-real-ip`; `originVerdict` compares the scheme too (`X-Forwarded-Proto`, else the server's).
+- **S26:** fast-xml-parser 5.12.1 (lockfile edited by hand for it, `fast-xml-builder` 1.3.2 and `is-unsafe` 2.0.3).
+- Tests: `tests/stress-dec17-phase1a.test.ts`; `tests/subtabs.test.ts` and `tests/relay-sharing.test.ts` changed on purpose for S9. No vault schema, migration or blueprint change. See docs/evidence/STRESS_DEC17_PHASE1A_VERIFICATION.md.

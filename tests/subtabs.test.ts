@@ -156,5 +156,7 @@ test("UI audit L01: a role's main section comes straight after Home (4 Dec 2026)
   assert.equal(primarySection(capsFor("sales_manager", false)), "Quotes");
   assert.equal(primarySection(capsFor("accountant", false)), "Rebates & Contracts");
   for (const role of ["owner", "pricing_owner", "pricing_manager", "admin"] as const) assert.equal(primarySection(capsFor(role, false)), null, role);
-  assert.equal(primarySection(capsFor("sales_rep", true)), null, "a rep named Pricing Owner works like a Pricing Owner");
+  // Stress test S9 (17 Dec 2026): a Sales Rep named Pricing Owner gains nothing (decision 16), so Quotes stays first.
+  assert.equal(primarySection(capsFor("sales_rep", true)), "Quotes", "a rep named Pricing Owner still works as a Sales Rep");
+  assert.equal(primarySection(capsFor("sales_manager", true)), null, "another role named Pricing Owner works like a Pricing Owner");
 });

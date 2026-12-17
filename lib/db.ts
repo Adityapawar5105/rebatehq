@@ -73,7 +73,9 @@ export async function closeDatabasePool(): Promise<void> {
  * - Vercel (`VERCEL=1`, which Vercel sets at run time): `x-real-ip`, then `x-vercel-forwarded-for`, both set by
  *   Vercel; never the Netlify header, which on Vercel would come from the caller.
  * - Otherwise (Netlify, local, CI; Netlify documents `NETLIFY=true` for builds only): Netlify's own
- *   `x-nf-client-connection-ip`, then `x-real-ip`, then the last `x-forwarded-for` hop, unchanged from 21 Nov.
+ *   `x-nf-client-connection-ip`, then the last `x-forwarded-for` hop. Stress test S22 (17 Dec 2026): `x-real-ip` is
+ *   no longer read off Vercel, where nothing guarantees the platform set it. Production runs on Vercel (VERCEL_DEPLOYMENT.md);
+ *   on a server with no proxy in front, every header is the caller's and the limiter is only a best effort.
  * For `x-forwarded-for` the LAST entry is used: a proxy appends the address it saw, so only earlier entries can be
  * supplied by the caller. Neither platform's behaviour was observed on a live site yet.
  */
@@ -81,7 +83,7 @@ export function clientIp(headers?: Headers, env: Record<string, string | undefin
   const get = (name: string) => headers?.get(name)?.trim();
   const forwarded = headers?.get("x-forwarded-for")?.split(",").map(part => part.trim()).filter(Boolean) ?? [];
   const order = env.VERCEL === "1" ? [get("x-real-ip"), get("x-vercel-forwarded-for")]
-    : [get("x-nf-client-connection-ip"), get("x-real-ip"), forwarded.at(-1)];
+    : [get("x-nf-client-connection-ip"), forwarded.at(-1)];
   for (const value of order) if (value && isIP(value)) return value;
   return "";
 }

@@ -5,6 +5,7 @@ import { LoginSchema } from "@/lib/validators";
 import { rateLimit } from "@/lib/rate-limit";
 import { clientIp, withDatabase } from "@/lib/db";
 import { logSecurityEvent } from "@/lib/secure-logger";
+import { HttpError, errorResponse } from "@/lib/authz";
 import { msg } from "../../../../lib/i18n/core";
 export const runtime="nodejs";
 export async function POST(request:Request){
@@ -20,5 +21,5 @@ export async function POST(request:Request){
   // The invite also rides in a short-lived cookie, for email links that cannot carry it (token-hash template links).
   if(parsed.data.inviteToken)ok.cookies.set("md-invite",parsed.data.inviteToken,{httpOnly:true,secure:process.env.NODE_ENV==="production",sameSite:"lax",path:"/auth/callback",maxAge:60*60});
   return ok;
- }catch(error){const message=error instanceof Error?error.message:"";if(message.includes("rate limiter"))return NextResponse.json({error:msg("api.login.signInIsTemporarily")},{status:503});console.error(JSON.stringify({event:"auth.request_error",name:error instanceof Error?error.name:"unknown"}));return NextResponse.json({error:msg("api.login.weCouldnTSend")},{status:500});}
+ }catch(error){if(error instanceof HttpError)return errorResponse(error);const message=error instanceof Error?error.message:"";if(message.includes("rate limiter"))return NextResponse.json({error:msg("api.login.signInIsTemporarily")},{status:503});console.error(JSON.stringify({event:"auth.request_error",name:error instanceof Error?error.name:"unknown"}));return NextResponse.json({error:msg("api.login.weCouldnTSend")},{status:500});}
 }

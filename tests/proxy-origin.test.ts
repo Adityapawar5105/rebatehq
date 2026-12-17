@@ -16,6 +16,11 @@ test("cross-site, wrong-port and malformed origins are denied", () => {
   assert.equal(originVerdict("not a url", h({ host: "localhost:3000" }), "localhost:3000"), "invalid");
   assert.equal(originVerdict("null", h({ host: "localhost:3000" }), "localhost:3000"), "invalid");
   assert.equal(originVerdict("file:///etc/passwd", h({ host: "localhost:3000" }), "localhost:3000"), "invalid");
+  // Stress test S22: the scheme counts too.
+  assert.equal(originVerdict("http://app.example.test", h({ host: "app.example.test", "x-forwarded-proto": "https" }), "x"), "cross", "an http page cannot post to the https app");
+  assert.equal(originVerdict("https://app.example.test", h({ host: "app.example.test", "x-forwarded-proto": "https" }), "x", "http:"), "same", "the platform's scheme wins over the server's own");
+  assert.equal(originVerdict("http://localhost:3000", h({ host: "localhost:3000" }), "x", "http:"), "same");
+  assert.equal(originVerdict("https://localhost:3000", h({ host: "localhost:3000" }), "x", "http:"), "cross");
 });
 test("proxy applies the guard: 0.0.0.0-bound same-origin POST passes, cross-site POST is refused", async () => {
   const same = await proxy(new NextRequest("http://0.0.0.0:3000/api/relay", { method: "POST", headers: { origin: "http://localhost:3000", host: "localhost:3000" } }));

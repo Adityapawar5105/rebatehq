@@ -24,7 +24,8 @@ const REASON_TEXT: Record<LicenceReason, () => string> = {
   deviceRevoked: () => msg("licence.reason.deviceRevoked"),
   renew: () => msg("licence.reason.renew"),
 };
-function readonlyText(reason: string | undefined) { const code = licenceReasonCode(reason); return code ? REASON_TEXT[code]() : reason || msg("licence.yourLicenceIsUnavailable"); }
+/** A reason this device does not know is shown in the server's words, but never as a bare identifier such as "seatMissing" (stress test S10). */
+function readonlyText(reason: string | undefined) { const code = licenceReasonCode(reason); return code ? REASON_TEXT[code]() : reason && !/^[A-Za-z0-9_.:-]+$/.test(reason.trim()) ? reason : msg("licence.yourLicenceIsUnavailable"); }
 export class VaultLicence {
   claims: LicenceClaims | null = null;
   offline = false;
