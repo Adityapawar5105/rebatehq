@@ -65,7 +65,7 @@ SELECT product_id,tier,category,current_cost,before_cents,CAST(${rhaSql(`CAST(be
   const count = Number((await rows(e,"SELECT count(*) AS n FROM md_price_copy"))[0].n);
   if (count > MAX_PREVIEW_PAIRS) { await e.conn.query("DROP TABLE md_price_copy"); return bad(msg("rules.thisPreviewExceeds250")); }
   return { id: run, count, ms: Math.round(performance.now()-started), sql: `INSERT INTO rule_runs(id,rule_id,run_date,affected_rows,status,rule_version,base_revision) SELECT ${Q(run)},${Q(id)},${Q(new Date().toISOString())},${count},'preview',${Number(r.version)},pricing_revision FROM vault_meta WHERE id=1;
-INSERT INTO rule_changes SELECT ${Q(run)},p.product_id,p.tier,p.before_cents,p.after_cents,p.current_cost,p.qty,CAST(${rhaSql("CAST(p.after_cents-p.before_cents AS HUGEINT)*CAST(p.qty*10000 AS HUGEINT)","10000")} AS BIGINT),CASE WHEN g.id IS NULL THEN 'unset' WHEN p.after_cents<g.floor THEN 'red' WHEN p.after_cents<g.target THEN 'yellow' ELSE 'green' END FROM md_price_copy p LEFT JOIN price_guardrails g ON g.tier=p.tier AND g.category=p.category;` };
+INSERT INTO rule_changes SELECT ${Q(run)},p.product_id,p.tier,p.before_cents,p.after_cents,p.current_cost,p.qty,CAST(${rhaSql("CAST(p.after_cents-p.before_cents AS HUGEINT)*CAST(CAST(p.qty AS DECIMAL(38,4))*10000 AS HUGEINT)","10000")} AS BIGINT),CASE WHEN g.id IS NULL THEN 'unset' WHEN p.after_cents<g.floor THEN 'red' WHEN p.after_cents<g.target THEN 'yellow' ELSE 'green' END FROM md_price_copy p LEFT JOIN price_guardrails g ON g.tier=p.tier AND g.category=p.category;` };
 }
 export async function preview(e: Engine, id: string, offset = 0, grid?: unknown): Promise<Preview> {
   offset = Math.max(0,Math.floor(offset)); const q = gridQuery(PREVIEW_GRID, grid);

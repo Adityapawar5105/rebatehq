@@ -32,7 +32,7 @@ async function storeDraft(e:Engine,actor:string,kind:'planner'|'rollback'|'clear
  INSERT INTO rule_runs(id,rule_id,run_date,affected_rows,status,rule_version,base_revision) SELECT ${Q(run)},${Q(run)},${Q(at)},${count},'preview',1,pricing_revision FROM vault_meta WHERE id=1;
  INSERT INTO price_changesets VALUES(${Q(run)},${Q(kind)},${version?Q(version):'NULL'},${Q(segment)},${Q(value)},${bp??'NULL'},${Q(actor)},${Q(at)});
  INSERT INTO rule_changes SELECT ${Q(run)},x.product_id,x.tier,x.before_cents,x.after_cents,x.current_cost,x.qty,
- CAST(${rhaSql('CAST(x.after_cents-x.before_cents AS HUGEINT)*CAST(x.qty*10000 AS HUGEINT)','10000')} AS BIGINT),
+ CAST(${rhaSql('CAST(x.after_cents-x.before_cents AS HUGEINT)*CAST(CAST(x.qty AS DECIMAL(38,4))*10000 AS HUGEINT)','10000')} AS BIGINT),
  CASE WHEN g.id IS NULL THEN 'unset' WHEN x.after_cents<g.floor THEN 'red' WHEN x.after_cents<g.target THEN 'yellow' ELSE 'green' END
  FROM md_ops_copy x LEFT JOIN price_guardrails g ON g.tier=x.tier AND g.category=x.category WHERE x.before_cents<>x.after_cents;
  INSERT INTO price_changeset_rows SELECT ${Q(run)},product_id,tier,customer_id,valid_to,matrix_tier FROM md_ops_copy WHERE before_cents<>after_cents;`);
@@ -119,7 +119,7 @@ export async function exceptions(e:Engine,input:ExceptionInput={}){
  const where=[input.from?`AND l.sale_date>=DATE ${Q(input.from)}`:'',input.to?`AND l.sale_date<DATE ${Q(input.to)}`:'',input.customer?`AND l.customer_id=${Q(id(input.customer))}`:'',input.product?`AND l.product_id=${Q(id(input.product))}`:''].join(' '),offset=Math.max(0,Math.min(10000000,Math.floor(input.offset??0)));
  const inputSql=`SELECT row_number() OVER()::VARCHAR lookup_id,l.*,p.category,c.tier,c.branch,f.name AS source_file,g.floor,l.sale_date AS as_of FROM sales_lines l JOIN products p USING(product_id) JOIN customers c USING(customer_id) JOIN source_files f ON f.id=l.source_id
  LEFT JOIN price_guardrails g ON g.tier=c.tier AND g.category=p.category WHERE l.line_kind='sale' ${where}`;
- const cte=`WITH b AS(SELECT *,book_price AS contract,matrix_id AS contract_id,(list_cents-discount_cents) AS selling,CAST(quantity*10000 AS HUGEINT) AS qty FROM (${resolvedBook(inputSql,true)})),x AS(SELECT *,floor IS NOT NULL AND CAST(selling AS HUGEINT)*10000<CAST(floor AS HUGEINT)*qty AS below_floor,contract IS NOT NULL AND CAST(selling AS HUGEINT)*10000<CAST(contract AS HUGEINT)*qty AS below_contract,
+ const cte=`WITH b AS(SELECT *,book_price AS contract,matrix_id AS contract_id,(list_cents-discount_cents) AS selling,CAST(CAST(quantity AS DECIMAL(38,4))*10000 AS HUGEINT) AS qty FROM (${resolvedBook(inputSql,true)})),x AS(SELECT *,floor IS NOT NULL AND CAST(selling AS HUGEINT)*10000<CAST(floor AS HUGEINT)*qty AS below_floor,contract IS NOT NULL AND CAST(selling AS HUGEINT)*10000<CAST(contract AS HUGEINT)*qty AS below_contract,
  greatest(coalesce(${rhaSql('CAST(floor AS HUGEINT)*qty','10000')}-selling,0),coalesce(${rhaSql('CAST(contract AS HUGEINT)*qty','10000')}-selling,0),0) AS gap FROM b),hit AS(SELECT * FROM x WHERE below_floor OR below_contract)`;
  const total=(await rows(e,`${cte} SELECT count(*)::VARCHAR count,coalesce(sum(gap),0)::VARCHAR gap,count(*) FILTER(WHERE below_floor)::VARCHAR floor_count,count(*) FILTER(WHERE below_contract)::VARCHAR contract_count FROM hit`))[0];
  const q=gridQuery(EXCEPTION_GRID,input.grid);

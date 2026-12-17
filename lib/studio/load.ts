@@ -26,6 +26,8 @@ export function output(field: Field) {
   if (field.type === "amount") return { name: field.name.replace(/_amount$/, "") + (field.name.endsWith("_amount") ? "_cents" : ""), type: "BIGINT" };
   return { name: field.name, type: field.type === "line_id" ? "BIGINT" : field.type === "date" ? "DATE" : field.type==='rate'?'DECIMAL(6,3)':field.type.startsWith("quantity") ? "DECIMAL(18,4)" : "VARCHAR" };
 }
+/** The most whole digits a quantity may have, imported or typed: up to 999,999,999.9999 (stress test S11). */
+export const MAX_QUANTITY_DIGITS = 9;
 /** ok and value of one staged field. An amount's value is a column (`__v_<field>`) that `pre` computes beforehand,
  * from its parsed text (`__m_<field>`, `micro`), so each amount is parsed once per row (QA 30 Nov 2026). */
 function fieldSql(field: Field, settings: Pick<Settings, "decimal" | "dateFormat">, rate = "1"): { ok: string; value: string; micro?: string; pre?: string } {
@@ -37,8 +39,10 @@ function fieldSql(field: Field, settings: Pick<Settings, "decimal" | "dateFormat
     case "id": return { ok: `length(${x})<=64 AND NOT regexp_matches(${x},'[\\x00-\\x1f\\x7f]')`, value: x };
     case "text": case "code": return { ok: `length(${x})<=${field.max ?? 200}`, value: x };
     case "date": return { ok: `year(try_strptime(${x},${fmt})) BETWEEN 1900 AND 2100`, value: `CAST(try_strptime(${x},${fmt}) AS DATE)` };
-    case "quantity": return { ok: `${num(13, 4)} AND ${dec(4)}>0`, value: dec(4) };
-    case "quantity0": return { ok: num(13, 4), value: dec(4) };
+    // Stress test S11 (17 Dec 2026): quantities up to 999,999,999.9999 (MAX_QUANTITY_DIGITS whole digits), so quantity x price
+    // never overflows the exact sums that every report computes.
+    case "quantity": return { ok: `${num(MAX_QUANTITY_DIGITS - 1, 4)} AND ${dec(4)}>0`, value: dec(4) };
+    case "quantity0": return { ok: num(MAX_QUANTITY_DIGITS - 1, 4), value: dec(4) };
     case 'rate':return {ok:`${num(2,3)} AND ${dec(3)}<=100`,value:dec(3)};
     case "amount": { const parts = convertAmountParts(x, rate), m = q(`__m_${field.name}`), value = q(`__v_${field.name}`);
       return { ok: `${num(12, rate === "1" ? 2 : 6)} AND ${value} IS NOT NULL`, value, micro: `${parts.micro} AS ${m}`, pre: `${parts.cents(m)} AS ${value}` }; }
@@ -255,7 +259,7 @@ export async function fillItemCost(engine: Engine, files: StagedFile[], batchIte
   const ords = files.filter(f => f.role === "sales_history" && f.itemCost).map(f => f.ord);
   if (!ords.length) return { costed: 0, unknown: 0 };
   const scope = `file_ord IN (${ords.join(",")})`;
-  await engine.conn.query(`UPDATE ${TY_SALES} SET cost_cents=CAST(round(${TY_SALES}.quantity*c.cost) AS BIGINT) FROM (
+  await engine.conn.query(`UPDATE ${TY_SALES} SET cost_cents=CAST(round(CAST(${TY_SALES}.quantity AS DECIMAL(38,4))*c.cost) AS BIGINT) FROM (
 SELECT product_id, cost FROM (SELECT product_id, current_cost::DECIMAL(18,0) AS cost, 0 AS pri FROM ${batchItems ? `${typed("item_master")} WHERE err IS NULL AND current_cost IS NOT NULL` : "products WHERE false"}
  UNION ALL SELECT product_id, current_cost::DECIMAL(18,0), 1 FROM products WHERE current_cost IS NOT NULL) QUALIFY row_number() OVER (PARTITION BY product_id ORDER BY pri)=1) c
 WHERE ${TY_SALES}.product_id=c.product_id AND ${TY_SALES}.${scope} AND ${TY_SALES}.quantity IS NOT NULL`);

@@ -38,7 +38,7 @@ export function medianCents(values: bigint[]): bigint | null {
   return s.length % 2 ? s[m] : rha(s[m - 1] + s[m], BigInt(2));
 }
 /** Net unit price of a sales line in whole cents: (list − discount) / quantity, half away from zero. */
-const UNIT = rhaSql("CAST(l.list_cents - l.discount_cents AS HUGEINT) * 10000", "CAST(l.quantity * 10000 AS HUGEINT)");
+const UNIT = rhaSql("CAST(l.list_cents - l.discount_cents AS HUGEINT) * 10000", "CAST(CAST(l.quantity AS DECIMAL(38,4))*10000 AS HUGEINT)");
 
 /** Signals and suggestion for one product sold to one customer. */
 export async function lineGuidance(e: Engine, input: { productId: string; customerId: string; tier: string; quotedCents: string; bookCents: string | null; startCents: string | null; targetCents: string | null; floorCents: string | null; today: string }) {

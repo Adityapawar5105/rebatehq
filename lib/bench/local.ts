@@ -72,7 +72,8 @@ FROM x GROUP BY x.family ORDER BY x.family`);
 
 /** The exact payload the server accepted, kept for the record; the audit entry holds codes and counts only. */
 export function shareSql(payload: unknown, stored: unknown, by: string, at: string) {
-  const p = checkPayload(payload);
+  // Stress test S14: the shared payload check throws a plain Error (the server reads it too); here it is a plain refusal.
+  let p: BenchPayload; try { p = checkPayload(payload); } catch { throw new VaultError("BENCH", msg("vault.badInput")); }
   if (typeof stored !== "number" || !Number.isInteger(stored) || stored !== p.rows.length) bad();
   return { quarter: p.quarter, rows: p.rows.length, sql: `INSERT INTO bench_shares VALUES(${Q(p.quarter)},${Q(JSON.stringify(p))},${p.rows.length},${Q(by)},${Q(at)},NULL)
  ON CONFLICT(quarter) DO UPDATE SET payload=excluded.payload,rows=excluded.rows,shared_by=excluded.shared_by,shared_at=excluded.shared_at,withdrawn_at=NULL;` };

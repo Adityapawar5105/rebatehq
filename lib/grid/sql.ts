@@ -44,10 +44,12 @@ function trim(v: unknown) {
   const s = String(v); return s.includes(".") ? s.replace(/\.?0+$/, "") || "0" : s;
 }
 
+/** Stress test S14: a page size or offset that is not a number (a malformed request) falls back instead of reaching SQL as NaN. */
+const whole = (value: unknown, min: number, max: number, fallback: number) => { const n = Math.floor(Number(value)); return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback; };
 /** One page of a worker grid plus the counts and any distinct values or totals the query asked for.
  * `fallback` is the command's default ORDER BY in terms of `g.` columns and must end in a unique key. */
 export async function gridPage(e: Engine, base: string, spec: GridSpec, q: GridQuery, page: { fallback: string; limit: number; offset: number }) {
-  const c = conditions(q), limit = Math.max(1, Math.min(500, Math.floor(page.limit))), offset = Math.max(0, Math.min(10_000_000, Math.floor(page.offset)));
+  const c = conditions(q), limit = whole(page.limit, 1, 500, 100), offset = whole(page.offset, 0, 10_000_000, 0);
   const data = await rows(e, `SELECT * FROM (${base}) g ${where(c)} ORDER BY ${order(spec, q, page.fallback)} LIMIT ${limit} OFFSET ${offset}`);
   return { rows: data, grid: await gridMeta(e, base, spec, q) };
 }
@@ -59,7 +61,7 @@ export async function gridPage(e: Engine, base: string, spec: GridSpec, q: GridQ
  */
 export async function gridPageGrouped(e: Engine, base: string, spec: GridSpec, q: GridQuery, page: { fallback: string; limit: number; offset: number }) {
   if (q.distinct || q.totals?.length) return gridPage(e, base, spec, q, page);
-  const c = conditions(q), limit = Math.max(1, Math.min(500, Math.floor(page.limit))), offset = Math.max(0, Math.min(10_000_000, Math.floor(page.offset)));
+  const c = conditions(q), limit = whole(page.limit, 1, 500, 100), offset = whole(page.offset, 0, 10_000_000, 0);
   const sorted = order(spec, q, page.fallback);
   const data = await rows(e, `WITH d AS MATERIALIZED (${base}),
  n AS (SELECT count(*)::VARCHAR AS __total, count(*) FILTER (WHERE ${c.length ? c.join(" AND ") : "TRUE"})::VARCHAR AS __matched FROM d g),
@@ -113,7 +115,7 @@ const WORKER_LOCALE = "en";
 /** A grid over rows the worker already holds in memory (a price-grid draft). Same rules as gridPage;
  * totals still go through DuckDB. */
 export async function memoryPage<R>(e: Engine, all: R[], cols: (ClientColumn<R>)[], spec: GridSpec, q: GridQuery, page: { limit: number; offset: number }) {
-  const shown = applyQuery(all, cols, q, WORKER_LOCALE), offset = Math.max(0, Math.floor(page.offset));
+  const shown = applyQuery(all, cols, q, WORKER_LOCALE), offset = whole(page.offset, 0, Number.MAX_SAFE_INTEGER, 0);
   const meta: GridMeta = { matched: String(shown.length), total: String(all.length) };
   if (q.distinct) meta.distinct = distinctOf(all, cols, q, q.distinct.col, WORKER_LOCALE, q.distinct.search ?? "");
   const want = (q.totals ?? []).map(id => cols.find(c => c.id === id)).filter((c): c is ClientColumn<R> => !!c && isNumeric(spec[c.id]));

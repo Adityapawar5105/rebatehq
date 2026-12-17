@@ -100,7 +100,7 @@ INSERT INTO lf_hits SELECT hash('negative_margin|cost_rise'), l.sid, l.line_id, 
 CREATE OR REPLACE TEMP TABLE lf_loss AS SELECT sid, line_id FROM lf_hits WHERE h = hash('negative_margin|cost_rise');
 INSERT INTO lf_hits SELECT CASE WHEN l.list_cents - l.discount_cents < l.cost_cents THEN hash('below_cost|all') ELSE hash('negative_margin|other') END, l.sid, l.line_id, -l.margin, NULL
  FROM lf_lines l WHERE l.margin < 0 AND NOT EXISTS (SELECT 1 FROM lf_loss x WHERE x.sid = l.sid AND x.line_id = l.line_id);
-CREATE OR REPLACE TEMP VIEW lf_guard AS SELECT l.sid,l.line_id,'below_floor|'||l.customer_id||'|'||l.category AS finding,CAST(${rhaSql('CAST(g.floor AS HUGEINT)*CAST(l.quantity*10000 AS HUGEINT)','10000')}-(l.list_cents-l.discount_cents) AS BIGINT) AS leak FROM lf_lines l JOIN price_guardrails g ON g.tier=l.tier AND g.category=l.category;
+CREATE OR REPLACE TEMP VIEW lf_guard AS SELECT l.sid,l.line_id,'below_floor|'||l.customer_id||'|'||l.category AS finding,CAST(${rhaSql('CAST(g.floor AS HUGEINT)*CAST(CAST(l.quantity AS DECIMAL(38,4))*10000 AS HUGEINT)','10000')}-(l.list_cents-l.discount_cents) AS BIGINT) AS leak FROM lf_lines l JOIN price_guardrails g ON g.tier=l.tier AND g.category=l.category;
 INSERT INTO lf_keys SELECT DISTINCT hash(finding),finding,'below_floor' FROM lf_guard WHERE leak>0 AND finding NOT IN(SELECT finding FROM lf_keys);
 INSERT INTO lf_hits SELECT hash(finding),sid,line_id,leak,NULL FROM lf_guard WHERE leak>0;
 `);
