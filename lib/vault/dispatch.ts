@@ -161,7 +161,7 @@ async function run(service: VaultService, request: Request, hooks: Hooks): Promi
     case "backupRestore": return service.backupRestore(request.data.file, request.data.passphrase);
     case "backupReplace": return service.backupReplace(request.data.file, request.data.passphrase);
     case "capacityUpgrade": return service.capacityUpgrade();
-    case "licenceSet": return service.licenceSet(request.data.envelope,request.data.device,request.data.offline,request.data.problem??"");
+    case "licenceSet": return service.licenceSet(request.data.envelope,request.data.device,request.data.offline,request.data.problem??"",request.data.serverTime);
     case "init": return service.init(request.data.scope);
     case "demoStart": return service.demoStart(progress);
     case "create": {

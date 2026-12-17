@@ -146,6 +146,9 @@ jobs:
         run: pnpm check:db-role
       - name: Run RLS, tenant isolation, role, and append-only database tests
         run: pnpm test:db:repeat
+      - name: Owner changes under concurrency (stress test S1)
+        timeout-minutes: 5
+        run: pnpm exec tsx scripts/test-owner-race.ts
       - name: Export real local Auth configuration for the required privacy gate
         shell: bash
         run: |

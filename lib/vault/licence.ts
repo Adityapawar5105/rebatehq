@@ -31,9 +31,13 @@ export class VaultLicence {
   /** Why the last licence was refused or missing, when there are no claims. */
   problem: LicenceProblem = 'noReply';
   /**
-   * Server time minus device time, measured on each freshly received licence from its signed issue time (pre-pilot plan 4).
-   * A device whose clock is minutes or hours off (a wrong time zone on a manually set clock) still checks the licence on the
-   * server's clock. Beyond MAX_CLOCK_SKEW_MS no correction is made and the device is told to fix its clock.
+   * Server time minus device time, measured on each freshly received licence (pre-pilot plan 4). A device whose clock is
+   * minutes or hours off (a wrong time zone on a manually set clock) still checks the licence on the server's clock. Beyond
+   * MAX_CLOCK_SKEW_MS no correction is made and the device is told to fix its clock.
+   * Stress test S5 (17 Dec 2026): the server's clock is the reply's Date header (`serverTime`), no longer the licence's own
+   * issue time. Measuring from the issue time made an old licence current again: one issued two hours ago that ran out an
+   * hour ago moved this device's clock back two hours and stayed writable. Without a server time the device's own clock
+   * is used, so an expired licence is never made writable by its own dates.
    */
   private skew = 0;
   private clockOff = false;
@@ -44,7 +48,7 @@ export class VaultLicence {
   now() { return Date.now() + this.skew; }
   /** Holds the demo entitlement (Scale, this tab only). Only the demo worker calls this, after its origin check. */
   demo(claims: LicenceClaims) { this.demoMode = true; this.claims = claims; this.offline = false; this.problem = 'noReply'; this.highWater = claims.issued; }
-  async set(envelope: LicenceEnvelope | null, scope: Scope, device: string, offline: boolean, problem: LicenceProblem | '' = '') {
+  async set(envelope: LicenceEnvelope | null, scope: Scope, device: string, offline: boolean, problem: LicenceProblem | '' = '', serverTime?: number) {
     if (this.demoMode) throw new VaultError('DEMO', msg("demo.blocked"));
     if (!envelope) { this.claims = null; this.offline = offline; this.problem = problem || 'noReply'; return; }
     let c: LicenceClaims;
@@ -53,7 +57,7 @@ export class VaultLicence {
     // Another tab's slower reply can bring an older licence: keep the newer one this vault already holds.
     if (c.issued < this.highWater) return;
     this.highWater = c.issued; this.claims = c; this.offline = offline; this.problem = 'noReply';
-    if (!offline) { const skew = c.issued * 1000 - Date.now(); this.clockOff = Math.abs(skew) > MAX_CLOCK_SKEW_MS; this.skew = this.clockOff ? 0 : skew; }
+    if (!offline) { const skew = typeof serverTime === 'number' && Number.isFinite(serverTime) ? serverTime - Date.now() : 0; this.clockOff = Math.abs(skew) > MAX_CLOCK_SKEW_MS; this.skew = this.clockOff ? 0 : skew; }
   }
   get writable() { return licenceWritable(this.claims,this.now(),this.offline); }
   get tier(): Tier { return this.claims?.tier ?? 'starter'; }

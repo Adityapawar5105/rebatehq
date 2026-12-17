@@ -3242,6 +3242,7 @@ export const fr: Catalog = {
   "api.users.askAnotherOwnerTo": "Demandez à un autre propriétaire de modifier votre propre rôle.",
   "api.users.workspaceMemberNotFound": "Membre de l'espace de travail introuvable.",
   "api.users.aWorkspaceMustKeep": "Un espace de travail doit conserver au moins un propriétaire actif.",
+  "api.users.noLongerOwner": "Votre propre rôle a changé avant l’enregistrement, donc rien n’a été modifié. Rechargez la page pour voir l’équipe actuelle.",
   "api.authz.pleaseSignInTo": "Connectez-vous pour continuer.",
   "api.authz.youDonTHave": "Vous n'avez pas l'autorisation de faire cela. Demandez à un propriétaire ou à un gestionnaire.",
   "api.authz.licenceLimitReachedAsk": "Limite de la licence atteinte. Demandez au propriétaire de votre espace de travail de mettre à niveau ou de renouveler la licence.",

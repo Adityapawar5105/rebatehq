@@ -12,6 +12,12 @@ export async function duckdbConnection(): Promise<Conn> {
     const bundles = { mvp: { mainModule: path.join(dist, "duckdb-mvp.wasm"), mainWorker: path.join(dist, "duckdb-node-mvp.worker.cjs") }, eh: { mainModule: path.join(dist, "duckdb-eh.wasm"), mainWorker: path.join(dist, "duckdb-node-eh.worker.cjs") } };
     const db = await duckdb.createDuckDB(bundles, new duckdb.VoidLogger(), duckdb.NODE_RUNTIME);
     await db.instantiate();
+    // Stress test S3 (17 Dec 2026): the vault engine turns extension autoload off (lib/vault/engine.ts); the tests must
+    // too. With it on, a query that needs an extension DuckDB does not bundle (ICU for a time zone date) starts a
+    // download from extensions.duckdb.org through the blocking build, which never returns on a machine without network
+    // access and holds the test thread. Off, such a query fails at once with a named error, as it would in the app.
+    const setup = db.connect();
+    try { setup.query("SET autoinstall_known_extensions=false; SET autoload_known_extensions=false"); } finally { setup.close(); }
     return db;
   })();
   return (await shared).connect();

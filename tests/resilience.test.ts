@@ -42,6 +42,24 @@ test("B-2: refreshLicence keeps the saved envelope through a server hiccup and d
   assert.deepEqual(await refreshLicence(scope, "d"), { envelope: null, offline: true, problem: "noReply" });
 });
 
+test("S5: a fresh licence reply carries the server's clock from its Date header", async (t) => {
+  const { generateKeyPairSync, sign } = await import("node:crypto");
+  const pair = generateKeyPairSync("ed25519"), g = globalThis as unknown as Record<string, unknown>;
+  const before = { localStorage: g.localStorage, fetch: g.fetch, key: process.env.NEXT_PUBLIC_LICENCE_VERIFY_KEY };
+  t.after(() => { g.localStorage = before.localStorage; g.fetch = before.fetch; if (before.key === undefined) delete process.env.NEXT_PUBLIC_LICENCE_VERIFY_KEY; else process.env.NEXT_PUBLIC_LICENCE_VERIFY_KEY = before.key; });
+  process.env.NEXT_PUBLIC_LICENCE_VERIFY_KEY = pair.publicKey.export({ format: "der", type: "spki" }).toString("base64");
+  const store = new Map<string, string>();
+  g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
+  const issued = Math.floor(Date.now() / 1000);
+  const payload = JSON.stringify({ v: 1, sub: "u", workspace: "t", device: "d", tier: "scale", state: "active", issued, expires: issued + 3600, offlineUntil: issued + 86400, reason: "" });
+  const envelope = { payload, signature: sign(null, Buffer.from(payload), pair.privateKey).toString("base64") };
+  const date = "Thu, 17 Dec 2026 10:00:00 GMT";
+  g.fetch = async () => Response.json(envelope, { headers: { date } });
+  assert.deepEqual(await refreshLicence({ tenantId: "t", userId: "u" }, "d"), { envelope, offline: false, problem: "", serverTime: Date.parse(date) });
+  g.fetch = async () => Response.json(envelope);
+  assert.deepEqual(await refreshLicence({ tenantId: "t", userId: "u" }, "d"), { envelope, offline: false, problem: "" }, "no Date header: the vault uses the device clock");
+});
+
 test("B-6: commands marked read-only do not write without a writable licence", () => {
   assert.ok(!READ_ONLY_ACTIONS.has("benchWithdrawn"), "benchWithdrawn records the withdrawal, so it is a write");
   const src = readFileSync("lib/vault/service.ts", "utf8");

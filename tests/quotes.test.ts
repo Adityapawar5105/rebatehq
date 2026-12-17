@@ -11,6 +11,7 @@ import { VaultError, type Request } from "../lib/vault/protocol";
 import { creditSignal, CREDIT_RULES } from "../lib/quotes/credit";
 import { pricePoint } from "../lib/quotes/quotes";
 import { plainText } from "../lib/i18n/core";
+import { addDays, businessToday } from "../lib/vault/today";
 import type { Engine } from "../lib/vault/engine";
 
 type Conn = Awaited<ReturnType<typeof duckdbConnection>>;
@@ -266,7 +267,9 @@ test("decision 16: no Sales Rep payload contains cost or margin", { timeout: 120
       ('rebate-test',13,'P1','C3','2026-03-05',2,20400,0,0,0,${COST},5,'INV2'),('rebate-test',14,'P3','C3','2026-03-05',1,500,0,0,0,100,6,'INV2'),
       ('rebate-test',15,'P1','C2','2026-03-07',1,10100,0,0,0,${COST},7,'INV3'),('rebate-test',16,'P3','C2','2026-03-07',1,500,0,0,0,100,8,'INV3'),
       ('rebate-test',17,'P2','C2','2026-03-08',1,9000,0,0,0,NULL,9,'INV4'),('rebate-test',18,'P2','C3','2026-03-09',1,9000,0,0,0,NULL,10,'INV5');
-      INSERT INTO vendor_costs(id,vendor,product_id,cost,effective_date,source_file) VALUES('v1','V','P1',4000,current_date - 200,'f'),('v2','V','P1',4500,current_date - 10,'f')`);
+      INSERT INTO vendor_costs(id,vendor,product_id,cost,effective_date,source_file) VALUES('v1','V','P1',4000,DATE '${addDays(businessToday(), -200)}','f'),('v2','V','P1',4500,DATE '${addDays(businessToday(), -10)}','f')`);
+    // Stress test S3: dates are worked out here, as the app does (lib/vault/today.ts). DuckDB's current_date needs the ICU
+    // extension, which the vault never loads; asking for it made the test database start a download that never returned.
     payloads.quoteGuidance = await call(s, "quoteGuidance", { id: created.id });
     payloads.quoteCrossSell = await call(s, "quoteCrossSell", { id: created.id });
     assert.ok(JSON.stringify(payloads.quoteGuidance).includes('"costRise"') && JSON.stringify(payloads.quoteGuidance).includes('"history"'), "the guidance scan must cover history and the cost-rise flag");
@@ -283,7 +286,6 @@ test("decision 16: no Sales Rep payload contains cost or margin", { timeout: 120
     for (const action of ['customerList', 'productList', 'noteSet', 'sourceRemovePreview'] as const) await assert.rejects(call(s, action, { kind: 'product', id: 'P1', text: 'x' } as never), code('FORBIDDEN'));
     payloads.scorecard=await call(s,'scorecard',{});payloads.scorecardOptIn=await call(s,'scorecardOptIn',{optIn:true});
     // Phase 11: copy, revise a sent quote, set a validity date, the customer PDF and a price list (file contents scanned as text).
-    const { businessToday } = await import("../lib/vault/today");
     const copied = await call(s, "quoteCopy", { id: created.id }) as { id: string }; payloads.quoteCopy = copied;
     payloads.quoteValidity = await call(s, "quoteValidity", { id: copied.id, validUntil: businessToday() });
     const sent = await call(s, "quoteCreate", { customerId: "C1" }) as { id: string };

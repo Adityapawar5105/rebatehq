@@ -16,7 +16,7 @@ function issuedOf(envelope:LicenceEnvelope|null):number{try{const n=(JSON.parse(
  * One licence check. `problem` says why there is no envelope (pre-pilot plan 4): noReply (no answer and nothing saved),
  * refused (a 4xx), or the verifier's code (unsupported browser, signature, scope). It is '' when an envelope is returned.
  */
-export async function refreshLicence(scope:Scope, device:string):Promise<{envelope:LicenceEnvelope|null;offline:boolean;problem:LicenceProblem|''}> {
+export async function refreshLicence(scope:Scope, device:string):Promise<{envelope:LicenceEnvelope|null;offline:boolean;problem:LicenceProblem|'';serverTime?:number}> {
   const key='rebatehq-licence-v1:'+scope.tenantId+':'+scope.userId+':'+device;
   const saved=():LicenceEnvelope|null=>{try{return JSON.parse(localStorage.getItem(key)||'null') as LicenceEnvelope|null;}catch{return null;}};
   const cached=()=>{const envelope=saved();return {envelope,offline:true,problem:envelope?'' as const:'noReply' as const};};
@@ -31,6 +31,9 @@ export async function refreshLicence(scope:Scope, device:string):Promise<{envelo
   // A known revocation replaces the active cache; it cannot silently fall back on the old one. Two tabs share this key:
   // a slower reply never overwrites a newer licence the other tab saved, so neither vault is handed an older one later.
   if(issuedOf(envelope)>=issuedOf(saved()))localStorage.setItem(key,JSON.stringify(envelope));
-  return {envelope,offline:false,problem:''};
+  // Stress test S5 (17 Dec 2026): the reply's Date header is the server's clock when it answered. The vault checks the
+  // licence against it, not against the licence's own issue time, so an old licence handed over again is not made current.
+  const serverTime=Date.parse(response.headers.get('date')||'');
+  return Number.isFinite(serverTime)?{envelope,offline:false,problem:'',serverTime}:{envelope,offline:false,problem:''};
 }
 export { REFRESH_MS };
