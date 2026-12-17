@@ -3,7 +3,8 @@
 // Professional and Scale pages, and the five-step tour on Home. Nothing here is stored: the tour's state lives in memory,
 // so closing the tab forgets it with everything else.
 import { useEffect, useState } from "react";
-import { fmt, t } from "@/lib/i18n";
+import { fmt, say, t } from "@/lib/i18n";
+import { ROLES, type RoleId } from "@/lib/roles/access";
 import { LIST_PRICE_MONTHLY_USD } from "@/lib/plans";
 import { Badge, Button, ButtonLink } from "@/components/ui/ui";
 import styles from "./vault.module.css";
@@ -16,11 +17,18 @@ const price = (n: number) => fmt.currency(String(n * 100), "USD").replace(/[.,]0
 
 /** "Sample data · shown on Scale at its list price · closing the tab clears everything", with Request a pilot.
  *  11 Dec 2026 QA: one slim strip above the page instead of a full notice card, so the page's own number leads. */
-export function DemoBar({ own = false }: { own?: boolean }) {
+export function DemoBar({ own = false, viewAs = null, busy = false, onView }: { own?: boolean; viewAs?: RoleId | null; busy?: boolean; onView?: (role: RoleId | null) => void }) {
   return <div role="note" className={styles.demoBar} data-testid="demo-bar">
     <span className={styles.demoBarText}><strong>{t(own ? "demo.bar.ownTitle" : "demo.bar.title")}</strong>{" "}
       <span className={styles.demoBarMuted}>{!own && <>{t("demo.bar.body", { price: price(LIST_PRICE_MONTHLY_USD.scale) })}{" "}</>}<span data-testid="demo-clears">{t("demo.bar.clears")}</span></span></span>
-    {!own && <ButtonLink size="sm" variant="ghost" icon="upload" href="#data-hub-import" data-testid="demo-own">{t("demo.bar.own")}</ButtonLink>}
+    {/* Stress test S18 (17 Dec 2026): see the sample as another role (a Sales Rep sees no cost). The worker's role
+        preview only ever removes capabilities from the Owner's, so what each role sees here is what the app enforces. */}
+    {onView && <label className={styles.demoBarRole}>{t("demo.bar.viewAs")}
+      <select data-testid="demo-view-as" value={viewAs ?? ""} disabled={busy} onChange={e => onView((e.target.value || null) as RoleId | null)}>
+        <option value="">{t("demo.bar.viewOwner")}</option>
+        {ROLES.filter(r => r.id !== "owner").map(r => <option key={r.id} value={r.id}>{say(r.label)}</option>)}
+      </select></label>}
+    {!own && <ButtonLink size="sm" variant="ghost" icon="upload" href="#data-hub-import" data-testid="demo-own" onClick={viewAs && onView ? () => onView(null) : undefined}>{t("demo.bar.own")}</ButtonLink>}
     <ButtonLink size="sm" variant="primary" href={PILOT_URL} target="_blank" rel="noopener noreferrer" data-testid="demo-pilot">{t("demo.bar.pilot")}</ButtonLink>
   </div>;
 }

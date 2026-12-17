@@ -140,6 +140,46 @@ try {
   await page.setViewportSize({width:1280,height:900});
   results.checks.accessibleAmounts = true;
 
+  // ---- Stress test S18 (17 Dec 2026): "View as" in the sample bar shows what another role sees. A Sales Rep sees no
+  // Margin, Vendors or Data Hub and no cash leak on Home (decision 16); the tour is hidden, and the banner brings the full view back.
+  {
+    await page.locator('#app-sidebar a[href="#home"]').first().click();
+    await page.getByTestId("cash-leak-value").waitFor();
+    const viewAs = page.getByTestId("demo-view-as");
+    const options = await viewAs.locator("option").allInnerTexts();
+    assert.equal(options.length, 7, "View as lists the full view and the six other roles");
+    assert.ok(!options.slice(1).some(o => /^Owner$/.test(o)));
+    await viewAs.selectOption("sales_rep");
+    await page.getByTestId("preview-banner").waitFor();
+    assert.match(await page.getByTestId("preview-banner").innerText(), /Sales Rep/);
+    assert.equal(await viewAs.inputValue(), "sales_rep");
+    assert.match(await page.getByTestId("role-banner").innerText(), /with the Sales Rep view/, "Home still says Pricing Owner during the preview");
+    const repHrefs = await page.locator("#app-sidebar a").evaluateAll(as => as.map(a => a.getAttribute("href")));
+    for (const hidden of ["#margin", "#vendors", "#data-hub"]) assert.ok(!repHrefs.some(h => h === hidden || h?.startsWith(hidden + "-")), `${hidden} is shown to a Sales Rep`);
+    assert.ok(repHrefs.includes("#quotes"), "a Sales Rep has no Quotes");
+    assert.equal(await page.getByTestId("cash-leak-value").count(), 0, "a Sales Rep sees the cash leak");
+    assert.equal(await page.getByTestId("demo-tour").count(), 0, "the tour covers the preview");
+    // An address of a page the role cannot open falls back to Home rather than showing it.
+    await page.evaluate(() => { location.hash = "#margin-waterfall"; });
+    await page.waitForTimeout(500);
+    assert.equal(await page.getByTestId("cash-leak-value").count(), 0);
+    // "Check your own file" needs Data Hub, which a Sales Rep does not have: it ends the preview and opens the check.
+    await page.getByTestId("demo-own").click();
+    await page.getByTestId("own-pick").waitFor({ state: "attached", timeout: 10_000 });
+    await page.getByTestId("preview-banner").waitFor({ state: "hidden" });
+    // Preview again, then leave by the banner's own button.
+    await viewAs.selectOption("sales_rep");
+    await page.getByTestId("preview-banner").getByRole("button").click();
+    await page.getByTestId("preview-banner").waitFor({ state: "hidden" });
+    assert.equal(await viewAs.inputValue(), "");
+    await page.locator('#app-sidebar a[href="#home"]').first().click();
+    await page.getByTestId("cash-leak-value").waitFor();
+    assert.ok(await page.locator('#app-sidebar a[href="#margin"]').count() > 0, "Margin did not come back");
+    await page.getByTestId("demo-tour").waitFor();
+    assert.match(await page.getByTestId("role-banner").innerText(), /as its Pricing Owner/);
+    results.checks.rolePreview = { role: "sales_rep", noCostSections: true, noCashLeak: true, tourHidden: true, ownFileEndsPreview: true, back: true };
+  }
+
   const shots = process.env.PLAYGROUND_SCREENSHOTS;
   // Team chat was retired on 14 Dec 2026: the old Team page's address opens nothing of it in the Playground.
   await page.goto(origin + "/#inbox-team");
