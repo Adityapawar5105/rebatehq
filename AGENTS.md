@@ -645,3 +645,10 @@ See `docs/evidence/SECOND_AUDIT_PASS.md`. The independent security review (R02, 
 - **S12:** `sheetList` in `lib/studio/sheets.ts` finds the sheets Excel hides; Import Studio opens the first visible sheet, names the hidden ones (`sheet.hiddenSkipped`, `sheet.hiddenChosen`) and labels them in the sheet picker.
 - **S13:** a percent-formatted Excel cell is read as shown (`isPercentFormat`, `percentText`, in `sheetGrid` and the streamed reader); `cleanPercent` reads "5%" in the rebate rate and in a discount mapped as a percent or a fraction of list; a "%" discount column of 0-1 shares is suggested as a fraction.
 - Tests: `tests/stress-dec17-phase1c.test.ts`. No vault schema, migration or blueprint change. See docs/evidence/STRESS_DEC17_PHASE1C_VERIFICATION.md.
+
+**Stress test of 17 Dec 2026, Phase 1c merged (17 Dec 2026).** PR #145 merged as `d6562db`; CI #523 and deploy smoke test #86 passed, and production serves `d6562db`.
+
+**Stress test of 17 Dec 2026, Phase 1d (17 Dec 2026; built by Claude Code; items S15 and S19).**
+- **S15:** another page opens at the top (`openAtTop` in `components/local/scroll.ts`, called by the shell on a page change). A section link (`scrollToHeading`, the Playground tour) registers with `expectAnchor`, so it still lands on its section; once it has landed, the next page opens at the top.
+- **S19:** the Create new menu opens to the right of its button when there is no room on the left (`data-align`), and is never wider than the screen.
+- Tests: `tests/stress-dec17-phase1d.test.ts`; Playground gate `openAtTop` and `createMenuInView`. No vault schema, migration, worker or blueprint change. See docs/evidence/STRESS_DEC17_PHASE1D_VERIFICATION.md.

@@ -54,7 +54,7 @@ import { CommandPalette, OPEN_PALETTE_EVENT } from "./CommandPalette";
 import { GlossaryCard } from "./Glossary";
 import { PassphraseCard, StartAgain } from "./Recovery";
 import { waitingDevices } from "@/lib/licence-devices";
-import { scrollToHeading } from "./scroll";
+import { openAtTop, scrollToHeading } from "./scroll";
 import { Badge } from "@/components/ui/ui";
 import { tierName } from "./labels";
 import styles from "./vault.module.css";
@@ -180,7 +180,8 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
   const sideItems: SideNavItem[] = navItems.map(item => ({ href: `#${SECTION_HASH[item]}`, label: t(SECTION_LABEL[item]), icon: SECTION_ICON[item], current: shown === item,
     children: pagesOf(item).map(p => ({ href: p.href, label: p.label, testId: p.testId, note: p.note, group: p.group, current: shown === item && !!p.hash && p.hash === page })) }));
   // Overnight sweep: a status line such as "Audit chain verified" belongs to the page it came from, so it clears when another page opens.
-  const shownPage = useRef(""); useEffect(() => { const key = `${shown}|${page}`; if (unlocked && shownPage.current && shownPage.current !== key) setMessage(""); shownPage.current = key; }, [shown, page, unlocked]);
+  // Stress test S15 (17 Dec 2026): another page opens at the top, not at the scroll position of the page before.
+  const shownPage = useRef(""); useEffect(() => { const key = `${shown}|${page}`; if (unlocked && shownPage.current && shownPage.current !== key) { setMessage(""); openAtTop(); } shownPage.current = key; }, [shown, page, unlocked]);
   // UI audit S11 (30 Nov 2026): the browser tab and history name the page, not just the product.
   const pageTitle = !unlocked ? "" : pageInfo ? pageInfo.label : t(SECTION_LABEL[shown]);
   useEffect(() => { document.title = pageTitle ? `${pageTitle} · ${t("app.name")}` : t("app.name"); }, [pageTitle]);

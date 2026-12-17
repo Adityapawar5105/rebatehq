@@ -7,6 +7,7 @@ import { fmt, t } from "@/lib/i18n";
 import { LIST_PRICE_MONTHLY_USD } from "@/lib/plans";
 import { Badge, Button, ButtonLink } from "@/components/ui/ui";
 import styles from "./vault.module.css";
+import { anchorDone, expectAnchor } from "./scroll";
 
 /** The pilot request form lives on the app's public walkthrough; the Playground never posts to it. */
 export const PILOT_URL = "https://app.rebatehq.app/walkthrough#pilot-request";
@@ -60,13 +61,15 @@ export function closeTour() { tour.open = false; }
 /** Open the step's page, wait for its target to mount (up to five seconds), bring it to the middle of the screen and
  *  outline it until the next step. */
 function show(step: Step, navigate = true) {
+  const centre = (el: HTMLElement) => el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  if (navigate) expectAnchor(() => { const el = document.querySelector<HTMLElement>(step.target); if (el) centre(el); return !!el; }, 5500);
   if (navigate && location.hash !== step.href) location.hash = step.href;
   document.querySelectorAll("[data-tour-target]").forEach(el => el.removeAttribute("data-tour-target"));
   let tries = 50;
   const find = () => {
     if (!tour.open || STEPS[tour.step] !== step) return;
     const el = document.querySelector<HTMLElement>(step.target);
-    if (el) { el.setAttribute("data-tour-target", ""); if (navigate) el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" }); }
+    if (el) { el.setAttribute("data-tour-target", ""); if (navigate) { anchorDone(); centre(el); } }
     else if (tries-- > 0) setTimeout(find, 100);
   };
   find();
