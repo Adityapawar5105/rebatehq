@@ -35,6 +35,8 @@ export const RULES = {
 } as const;
 export type Finding = { id: string; type: LeakType; label: string; title: string; scope: Record<string, string>; lines: string; cents: string; formula: string; detail: string };
 export type LeakResult = { findings: Finding[]; totalCents: string; overlapCents: string; overlapLines: string; dedupedCents: string;
+  /** Stress test S17 (17 Dec 2026): distinct lines with at least one leak, so a summary can give the leakage its own line count. */
+  affectedLines?: string;
   checked: { saleLines: string; creditLines: string; uncostedLines: string; untieredLines: string; tiers: string }; ms: number };
 const q = async (engine: Engine, sql: string) => (await engine.conn.query(sql)).toArray().map(r => ({ ...r }) as Record<string, unknown>);
 const S = (v: unknown) => v === null || v === undefined ? "" : String(v);
@@ -118,11 +120,11 @@ SELECT k.finding, k.type, g.n, g.cents, g.basis, pc.products, pc.customers FROM 
   const rise = await q(engine, "SELECT min(since)::VARCHAR AS a, max(since)::VARCHAR AS b, count(*)::VARCHAR AS n FROM lf_rise");
   const findings = groups.map(g => describe(S(g.finding), g, shift, tiers, rise[0]));
   tick(); const tot = (await q(engine, `SELECT coalesce(sum(leak),0)::VARCHAR AS total FROM lf_hits`))[0];
-  tick(); const ov = (await q(engine, `SELECT coalesce(sum(t - mx),0)::VARCHAR AS c, count(*)::VARCHAR AS n FROM (SELECT sum(leak) AS t, max(leak) AS mx FROM lf_hits GROUP BY sid, line_id HAVING count(*) > 1)`))[0];
+  tick(); const ov = (await q(engine, `SELECT coalesce(sum(t - mx) FILTER (WHERE k > 1),0)::VARCHAR AS c, count(*) FILTER (WHERE k > 1)::VARCHAR AS n, count(*)::VARCHAR AS lines FROM (SELECT sum(leak) AS t, max(leak) AS mx, count(*) AS k FROM lf_hits GROUP BY sid, line_id)`))[0];
   tick(); const checked = (await q(engine, `SELECT (SELECT count(*) FROM lf_input WHERE line_kind='sale')::VARCHAR AS sale, (SELECT count(*) FROM lf_input WHERE line_kind='credit')::VARCHAR AS credit,
  (SELECT count(*) FROM lf_lines WHERE cost_cents IS NULL)::VARCHAR AS uncosted, (SELECT count(*) FROM lf_lines WHERE tier NOT IN (SELECT tier FROM lf_tiers))::VARCHAR AS untiered, (SELECT count(*) FROM lf_tiers)::VARCHAR AS tiers`))[0];
   const total = BigInt(S(tot.total)), overlap = BigInt(S(ov.c));
-  return { findings, totalCents: String(total), overlapCents: String(overlap), overlapLines: S(ov.n), dedupedCents: String(total - overlap),
+  return { findings, totalCents: String(total), overlapCents: String(overlap), overlapLines: S(ov.n), dedupedCents: String(total - overlap), affectedLines: S(ov.lines),
     checked: { saleLines: S(checked.sale), creditLines: S(checked.credit), uncostedLines: S(checked.uncosted), untieredLines: S(checked.untiered), tiers: S(checked.tiers) }, ms: Math.round(performance.now() - t0) };
 }
 function describe(id: string, g: Record<string, unknown>, shift: Map<string, Record<string, unknown>>, tiers: Map<string, string>, rise: Record<string, unknown>): Finding {

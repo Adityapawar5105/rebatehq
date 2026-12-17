@@ -652,3 +652,10 @@ See `docs/evidence/SECOND_AUDIT_PASS.md`. The independent security review (R02, 
 - **S15:** another page opens at the top (`openAtTop` in `components/local/scroll.ts`, called by the shell on a page change). A section link (`scrollToHeading`, the Playground tour) registers with `expectAnchor`, so it still lands on its section; once it has landed, the next page opens at the top.
 - **S19:** the Create new menu opens to the right of its button when there is no room on the left (`data-align`), and is never wider than the screen.
 - Tests: `tests/stress-dec17-phase1d.test.ts`; Playground gate `openAtTop` and `createMenuInView`. No vault schema, migration, worker or blueprint change. See docs/evidence/STRESS_DEC17_PHASE1D_VERIFICATION.md.
+
+**Stress test of 17 Dec 2026, Phase 1d merged (17 Dec 2026).** PR #146 merged as `7c85951`; CI #525 and deploy smoke test #87 passed, and production serves `7c85951`.
+
+**Stress test of 17 Dec 2026, Phase 1e (17 Dec 2026; built by Claude Code; items S16 and S17).**
+- **S16:** the supplier claims grid has a sortable Days past due column, with a warning badge on an overdue claim (`days_past_due` in `claims`, `lib/rebate/supplier.ts`) when money is still owed after the due date, counted from the business date as the finance exports do.
+- **S17:** the Review pack's "Exception lines" is now "Lines below floor or contract price"; the leakage has its own "Lines with leakage" tile (`affectedLines` in `LeakResult`) and a note says the two are different checks, on screen and in the PDF.
+- Tests: `tests/stress-dec17-phase1e.test.ts`, `tests/leak-passes.test.ts`; Playground gate `overdueFlagged` and `leakLinesShown`; the vault gate's supplier and review pack steps. No vault schema, migration or blueprint change. See docs/evidence/STRESS_DEC17_PHASE1E_VERIFICATION.md.

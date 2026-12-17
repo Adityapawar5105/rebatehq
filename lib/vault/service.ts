@@ -1544,7 +1544,7 @@ export class VaultService {
     }
     await this.leakFor(undefined, true);
     const totals = await scopeTotals(engine, chosen.map(f => f.id));
-    const result = { ...all, findings: chosen, totalCents: totals.totalCents, overlapCents: totals.overlapCents, overlapLines: totals.overlapLines, dedupedCents: totals.dedupedCents };
+    const result = { ...all, findings: chosen, totalCents: totals.totalCents, overlapCents: totals.overlapCents, overlapLines: totals.overlapLines, dedupedCents: totals.dedupedCents, affectedLines: totals.affectedLines };
     const evidence: Record<string, Awaited<ReturnType<typeof leakRows>>["rows"]> = {};
     for (const f of result.findings.slice(0, 6)) evidence[f.id] = (await leakRows(engine, f.id, 0)).rows.slice(0, 5);
     const meta = (await engine.conn.query("SELECT count(*)::VARCHAR AS n, strftime(min(sale_date), '%Y-%m-%d') AS a, strftime(max(sale_date), '%Y-%m-%d') AS b FROM sales_lines")).toArray()[0];

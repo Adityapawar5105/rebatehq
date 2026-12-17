@@ -84,3 +84,13 @@ const EXPECTED = {
   hits: "0aa5b9aa86da5d61",
   alloc: "83bade71443700f8",
 };
+
+test("Stress test S17 (17 Dec 2026): the leak result counts the distinct lines with leakage", async () => {
+  const { c, e } = await fixture();
+  const r = await findLeaks(e, true);
+  const distinct = String(c.query("SELECT count(*) AS n FROM (SELECT DISTINCT sid, line_id FROM lf_hits)").toArray()[0].n);
+  const hits = r.findings.reduce((s, f) => s + Number(f.lines), 0);
+  assert.equal(r.affectedLines, distinct);
+  assert.ok(Number(r.affectedLines) > 0 && Number(r.affectedLines) < hits, "lines hit by two rules are counted once");
+  assert.ok(Number(r.affectedLines) >= hits - Number(r.overlapLines) * r.findings.length);
+});

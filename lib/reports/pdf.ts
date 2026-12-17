@@ -3,7 +3,7 @@
 // mark in the footer, a contents list and bookmarks, then a summary with headline figures and plain sentences,
 // recommended actions worked out from the pack's own figures and ranked by money at stake, one table per section,
 // and the notes in two columns.
-import {Doc,LOSS,type Brand,type Cell} from '../pdf/document';
+import {Doc,LOSS,MUTED,type Brand,type Cell} from '../pdf/document';
 import {currency,date,dateTime,integer,percent,say,translate,type Locale,type MessageKey,type Params} from '../i18n/core';
 import {basisPointsDecimal} from '../margin/decimal';
 import type {Pack} from './pack';
@@ -31,6 +31,8 @@ export function reportPdf(p:Pack,locale:Locale,brand:Brand|null=null){
  doc.para(tr('cadence.sum.leaks',{amount:money(p.leaks.dedupedCents),count:Number(p.leaks.findingCount),lines:n(p.lines)}),{size:10,color:[0.11,0.13,0.16]});
  if(p.bridge)doc.para(tr('cadence.sum.bridge',{delta:money(p.bridge.delta),price:money(p.bridge.price),volume:money(p.bridge.volume),mix:money(p.bridge.mix),cost:money(p.bridge.cost)}),{size:10,color:[0.11,0.13,0.16]});
  doc.para(tr('cadence.sum.exceptions',{count:Number(p.exceptions.count),gap:money(p.exceptions.gap)}),{size:10,color:[0.11,0.13,0.16]});
+ // Stress test S17 (17 Dec 2026): leakage and lines below floor or contract are different checks; say so when they differ.
+ if(big(p.leaks.dedupedCents)>BigInt(0)&&p.leaks.affectedLines!==undefined&&p.leaks.affectedLines!==p.exceptions.count)doc.para(tr('cadence.leakVsExceptions'),{size:8.5,color:MUTED});
  if(big(p.near.count)>BigInt(0))doc.para(tr('cadence.sum.near',{count:Number(p.near.count)}),{size:10,color:[0.11,0.13,0.16]});
  if(!p.rebates.valid)doc.callout(tr('cadence.notReconciled'),{tone:'loss',size:9});
 
