@@ -3,6 +3,7 @@
 // bounded expansion). The sheet XML is inflated and parsed in chunks, so no grid of
 // the whole sheet is ever built. Same cell rules as sheetGrid: formulas are never
 // evaluated and their cached results are not read; error cells are left blank.
+import { isPercentFormat, percentText } from "./clean";
 import * as XLSX from "xlsx";
 import { MAX_CELL, MAX_COLUMNS } from "./text";
 import { StudioError, columnLetter, type StudioIssue } from "./formats";
@@ -44,7 +45,7 @@ export function unescapeXml(value: string) {
 function runs(xml: string) { let s = ""; for (const m of xml.replace(/<rPh\b[\s\S]*?<\/rPh>/g, "").matchAll(/<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/g)) s += m[1] ?? ""; return unescapeXml(s); }
 const attr = (tag: string, name: string) => new RegExp(`\\b${name}="([^"]*)"`).exec(tag)?.[1] ?? null;
 const DATE_IDS = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 45, 46, 47, 50, 51, 52, 53, 54, 55, 56, 57, 58]);
-type Book = { sheetPath: string; shared: string[]; dateStyles: Set<number>; date1904: boolean };
+type Book = { sheetPath: string; shared: string[]; dateStyles: Set<number>; percentStyles: Set<number>; date1904: boolean };
 async function book(bytes: Uint8Array, sheet: string): Promise<Book> {
   const zip = parts(bytes), workbook = await text(bytes, zip.get("xl/workbook.xml")), rels = await text(bytes, zip.get("xl/_rels/workbook.xml.rels"));
   const tag = [...workbook.matchAll(/<sheet\b[^>]*>/g)].map(m => m[0]).find(t => unescapeXml(attr(t, "name") ?? "") === sheet);
@@ -57,9 +58,10 @@ async function book(bytes: Uint8Array, sheet: string): Promise<Book> {
   for (const m of (await text(bytes, zip.get("xl/sharedStrings.xml"))).matchAll(/<si\b[^>]*?(?:\/>|>([\s\S]*?)<\/si>)/g)) shared.push(runs(m[1] ?? ""));
   const styles = await text(bytes, zip.get("xl/styles.xml")), custom = new Map<number, string>();
   for (const m of styles.matchAll(/<numFmt\b[^>]*>/g)) { const id = Number(attr(m[0], "numFmtId")), code = attr(m[0], "formatCode"); if (Number.isInteger(id) && code !== null) custom.set(id, unescapeXml(code)); }
-  const dateStyles = new Set<number>(), xfs = /<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/.exec(styles)?.[1] ?? "";
-  [...xfs.matchAll(/<xf\b[^>]*>/g)].forEach((m, i) => { const id = Number(attr(m[0], "numFmtId") ?? 0), code = custom.get(id); if (code !== undefined ? XLSX.SSF.is_date(code) : DATE_IDS.has(id)) dateStyles.add(i); });
-  return { sheetPath, shared, dateStyles, date1904: /<workbookPr\b[^>]*\bdate1904="(1|true)"/.test(workbook) };
+  const dateStyles = new Set<number>(), percentStyles = new Set<number>(), xfs = /<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/.exec(styles)?.[1] ?? "";
+  [...xfs.matchAll(/<xf\b[^>]*>/g)].forEach((m, i) => { const id = Number(attr(m[0], "numFmtId") ?? 0), code = custom.get(id); if (code !== undefined ? XLSX.SSF.is_date(code) : DATE_IDS.has(id)) dateStyles.add(i);
+    else if (code !== undefined ? isPercentFormat(code) : id === 9 || id === 10) percentStyles.add(i); });
+  return { sheetPath, shared, dateStyles, percentStyles, date1904: /<workbookPr\b[^>]*\bdate1904="(1|true)"/.test(workbook) };
 }
 const decodeRef = (ref: string) => { const m = /^([A-Z]{1,3})(\d+)$/.exec(ref); if (!m) return null; let c = 0; for (const ch of m[1]) c = c * 26 + ch.charCodeAt(0) - 64; return { c: c - 1, r: Number(m[2]) }; };
 const pad = (n: number, w: number) => String(n).padStart(w, "0");
@@ -102,7 +104,7 @@ export async function streamSheet(bytes: Uint8Array, sheet: string, sink: RowSin
     if (b.dateStyles.has(Number(attr(attrs, "s") ?? 0))) { const p = XLSX.SSF.parse_date_code(n, { date1904: b.date1904 }); return p ? `${p.y}-${pad(p.m, 2)}-${pad(p.d, 2)}` : ""; }
     const s = String(n);
     if (/e/i.test(s)) { issue({ row, column: where, message: msg("sheet.stream.numberTooLargeOr") }); return ""; }
-    return s;
+    return b.percentStyles.has(Number(attr(attrs, "s") ?? 0)) ? percentText(s) : s;
   };
   for await (const chunk of chunks(bytes, part, signal)) {
     buffer += chunk;

@@ -1,6 +1,7 @@
 // Spreadsheet (XLSX/XLSM/XLS/XLSB/ODS), JSON and XML readers producing a bounded
 // string grid. Formulas are never evaluated (cached results are not read) and
 // macros are never run: SheetJS only exposes them as data, which we discard.
+import { isPercentFormat, percentText } from "./clean";
 import * as XLSX from "xlsx";
 import { XMLParser } from "fast-xml-parser";
 import { MAX_COLUMNS, MAX_CELL } from "./text";
@@ -77,10 +78,16 @@ export async function checkZip(bytes: Uint8Array, kind: Kind, maxTotal?: number)
   if (at !== end) throw new StudioError(msg("sheet.invalidWorkbookDirectoryLength"));
   return [...notices];
 }
-export function sheetNames(bytes: Uint8Array) {
-  const names = XLSX.read(bytes, { type: "array", bookSheets: true }).SheetNames;
+export function sheetNames(bytes: Uint8Array) { return sheetList(bytes).names; }
+/**
+ * The workbook's sheets in order, and those Excel hides (hidden or very hidden). Stress test S12 (17 Dec 2026): the
+ * first visible sheet is opened by default, never a hidden one. Only the workbook part is read (`sheets: []`).
+ */
+export function sheetList(bytes: Uint8Array): { names: string[]; hidden: string[] } {
+  const book = XLSX.read(bytes, { type: "array", sheets: [] }), names = book.SheetNames;
   if (!names.length) throw new StudioError(msg("sheet.theWorkbookHasNo"));
-  return names;
+  const states = book.Workbook?.Sheets ?? [];
+  return { names, hidden: names.filter((_, i) => Number(states[i]?.Hidden ?? 0) > 0) };
 }
 function pad(n: number, w: number) { return String(n).padStart(w, "0"); }
 function numberText(value: number) {
@@ -98,7 +105,8 @@ function cellText(cell: XLSX.CellObject | undefined, row: number, col: string, i
     if (cell.z && XLSX.SSF.is_date(cell.z)) { const p = XLSX.SSF.parse_date_code(cell.v); return p ? `${p.y}-${pad(p.m, 2)}-${pad(p.d, 2)}` : ""; }
     const text = numberText(cell.v);
     if (text === null) issues.push({ row, column: col, message: msg("sheet.numberTooLargeOr") });
-    return text ?? "";
+    // Stress test S13: a cell Excel shows as "5%" stores 0.05; read it as it is shown.
+    return text === null ? "" : isPercentFormat(cell.z) ? percentText(text) : text;
   }
   return "";
 }
