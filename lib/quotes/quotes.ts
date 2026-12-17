@@ -143,6 +143,19 @@ export async function linesSql(e: Engine, id: string, lines: LineInput[], userId
   return `DELETE FROM quote_lines WHERE quote_id=${Q(id)};${values.length ? `INSERT INTO quote_lines VALUES ${values.join(",")};` : ""}
 UPDATE quotes SET status='draft', updated_at=${Q(at)}, decided_by=NULL, decided_at=NULL, decision_note=NULL, relay_object=NULL WHERE id=${Q(id)};`; // a changed quote never inherits an approval shared for its old lines
 }
+/**
+ * Stress test S2 (17 Dec 2026): a price below cost must not go out unchecked when no guardrail is set. A line becomes
+ * red (an exception reason and the Pricing Owner's approval on submit) when:
+ *  - the person pricing it can see cost (`withCost`) and the price is below the item's cost, guardrail or not;
+ *  - the person cannot see cost (a Sales Rep), the line has no guardrail, and the price is below the book price or there
+ *    is no book price. Their lines never depend on cost: otherwise trying prices until a line turned red would reveal
+ *    it (decision 16). A guardrail floor based on cost is already replaced by the target for them (`costFloors`).
+ */
+export function needsApproval(guard: Guard, unit: bigint, bookCents: string | null, costCents: string | null, withCost: boolean): Guard {
+  if (guard === "red") return guard;
+  if (withCost) return costCents !== null && unit < BigInt(costCents) ? "red" : guard;
+  return guard === "unset" && (bookCents === null || unit < BigInt(bookCents)) ? "red" : guard;
+}
 /** quote_lines rows for a quote: each line priced and checked against today's guardrail, keeping that snapshot. */
 async function lineValues(e: Engine, id: string, customerId: string, lines: LineInput[], costFloors: boolean) {
   if (!Array.isArray(lines) || lines.length > MAX_LINES) bad("quote.tooManyLines", { max: MAX_LINES });
@@ -152,8 +165,9 @@ async function lineValues(e: Engine, id: string, customerId: string, lines: Line
     const point = await pricePoint(e, String(l?.productId ?? ""), customerId, qty, today(), costFloors);
     const unit = l?.unitCents === undefined || l.unitCents === null || l.unitCents === "" ? point.bookCents ?? "0" : String(l.unitCents);
     if (!CENTS.test(unit)) bad("quote.priceInvalid");
-    const guard: Guard = point.targetCents !== null && point.floorCents !== null ? guardStatus(BigInt(unit), BigInt(point.targetCents), BigInt(point.floorCents)) as Guard : "unset";
+    let guard: Guard = point.targetCents !== null && point.floorCents !== null ? guardStatus(BigInt(unit), BigInt(point.targetCents), BigInt(point.floorCents)) as Guard : "unset";
     const cost = str((await rows(e, `SELECT current_cost::VARCHAR AS c FROM products WHERE product_id=${Q(point.productId)}`))[0]?.c);
+    guard = needsApproval(guard, BigInt(unit), point.bookCents, cost, costFloors);
     const n = (v: string | null) => v === null ? "NULL" : v;
     values.push(`(${Q(id)},${i + 1},${Q(point.productId)},${qty},${unit},${n(point.bookCents)},${Q(point.source)},${n(point.startCents)},${n(point.targetCents)},${n(point.floorCents)},${Q(guard)},${n(cost)})`);
   }
@@ -203,7 +217,8 @@ export async function validitySql(e: Engine, id: string, validUntil: string | nu
   return `UPDATE quotes SET valid_until=${validUntil === null ? "NULL" : `DATE ${Q(validUntil)}`}, updated_at=${Q(at)} WHERE id=${Q(id)};`;
 }
 
-/** Submit: a line below its floor needs an exception reason and the Pricing Owner's approval; below target is a soft warning. */
+/** Submit: a red line (below its floor, below cost, or with no guardrail below the book price; see `needsApproval`) needs
+ *  an exception reason and the Pricing Owner's approval; below target is a soft warning. */
 export async function submitSql(e: Engine, id: string, reason: string | null, userId: string, at: string) {
   const q = await quoteRow(e, id);
   assertMove(String(q.status), "submitted", "quote.notEditable");
@@ -267,7 +282,9 @@ FROM quote_lines l LEFT JOIN products p USING(product_id) WHERE l.quote_id=${Q(i
   });
   const credit_ = await credit(e, String(q.customer_id)), worst = worstOf(lines.map(l => l.guard).filter(g => g !== "unset"));
   const warnings: string[] = [];
-  if (lines.some(l => l.guard === "red")) warnings.push(msg("quote.warnBelowFloor"));
+  const belowFloor = lines.some(l => l.guard === "red" && l.floorCents !== null && BigInt(l.unitCents) < BigInt(l.floorCents));
+  if (belowFloor) warnings.push(msg("quote.warnBelowFloor"));
+  else if (lines.some(l => l.guard === "red")) warnings.push(msg("quote.warnNeedsApproval")); // S2: below cost, or below book with no guardrail
   else if (lines.some(l => l.guard === "yellow")) warnings.push(msg("quote.warnBelowTarget"));
   if ((credit_.level === "red" || credit_.level === "amber") && lines.some(l => l.guard === "yellow" || l.guard === "red")) warnings.push(msg("quote.warnSlowPayer"));
   if (lines.some(l => l.guard === "unset")) warnings.push(msg("quote.warnNoGuardrail"));

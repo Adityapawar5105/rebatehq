@@ -5,7 +5,7 @@
 // another claim of the supplier needs the split confirmed, a retry sends the same request id, a short payment closes
 // only through "Settle the rest" with a reason, a void shows what it reverses and asks for a reason, and a claim marked
 // paid without the evidence (before v26) says so and can be reopened.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { VaultClient } from "@/lib/vault/client";
 import type { Results } from "@/lib/vault/protocol";
 import type { ClaimStatus } from "@/lib/rebate/supplier";
@@ -41,24 +41,29 @@ export function ClaimPayments({ client, claimId, status, manage, busy, operation
   if (!["submitted", "approved", "paid"].includes(status)) return null;
   const payable = status === "submitted" || status === "approved";
   const changed = async (next: Balance) => { setBalance(next); await onChanged(); };
-  const act = (work: () => Promise<void>) => void operation(async () => { setError(""); try { await work(); } catch (e) { setError(errorText(e)); } });
+  // Stress test S6 (17 Dec 2026): an error is shown beside the form that caused it (a payment over the open balance under
+  // Record payment, a refused write-off under its button), with focus, not at the top of the section, out of view.
+  const [errorAt, setErrorAt] = useState<"top" | "payment" | "adjust">("top"), [shown, setShown] = useState(0), errorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (!error) return; errorRef.current?.scrollIntoView?.({ block: "nearest" }); errorRef.current?.focus({ preventScroll: true }); }, [error, shown]);
+  const act = (work: () => Promise<void>, at: "top" | "payment" | "adjust" = "top") => void operation(async () => { setError(""); try { await work(); } catch (e) { setError(errorText(e)); setErrorAt(at); setShown(n => n + 1); } });
+  const errorNode = (at: "top" | "payment" | "adjust") => error && errorAt === at ? <div ref={errorRef} tabIndex={-1}><Notice tone="warn" role="alert" data-testid="claim-payment-error">{error}</Notice></div> : null;
   const record = (asSplit: boolean) => act(async () => {
     await changed(await client.call("supplierPaymentRecord", { input: { claim: claimId, ...form, id: requestId, split: asSplit } }));
     setForm(f => ({ ...f, amount: "", reference: "" })); setRequestId(crypto.randomUUID()); setSplit(null);
-  });
+  }, "payment");
   const submit = () => act(async () => {
     setSplit(null);
     const check = await client.call("supplierPaymentCheck", { input: { claim: claimId, reference: form.reference } });
-    if (check.duplicate) { setError(t("payment.duplicate", { reference: check.duplicate.reference, amount: fmt.currency(check.duplicate.amount), date: fmt.date(check.duplicate.received) })); return; }
+    if (check.duplicate) throw new Error(t("payment.duplicate", { reference: check.duplicate.reference, amount: fmt.currency(check.duplicate.amount), date: fmt.date(check.duplicate.received) }));
     if (check.otherClaims.length) { setSplit(check.otherClaims); return; }
     await changed(await client.call("supplierPaymentRecord", { input: { claim: claimId, ...form, id: requestId } }));
     setForm(f => ({ ...f, amount: "", reference: "" })); setRequestId(crypto.randomUUID());
-  });
+  }, "payment");
   return <section data-testid="claim-payments" aria-busy={!balance && !failed}>
     <h3>{t("payment.heading")}</h3>
     <p>{t("payment.help")}</p>
     {failed && <Notice tone="warn" role="alert">{t("supplier.loadFailed")}</Notice>}
-    {error && <Notice tone="warn" role="alert" data-testid="claim-payment-error">{error}</Notice>}
+    {errorNode("top")}
     {balance && <>
       <p data-testid="claim-balance" data-outstanding={balance.outstanding} data-paid={balance.paid} data-adjusted={balance.adjusted}>{t("payment.claimed")}: <strong>{fmt.currency(balance.claimed)}</strong> · {t("payment.paid")}: <strong>{fmt.currency(balance.paid)}</strong>
         {balance.adjusted !== "0" && <> · {t("payment.adjusted")}: <strong data-testid="claim-adjusted">{fmt.currency(balance.adjusted)}</strong></>} · {t("payment.outstanding")}: <strong>{fmt.currency(balance.outstanding)}</strong>
@@ -92,8 +97,9 @@ export function ClaimPayments({ client, claimId, status, manage, busy, operation
         {split ? <Notice tone="warn" data-testid="payment-split-confirm">{t("payment.splitAsk", { reference: form.reference.trim(), claims: split.join(", ") })}{" "}
           <Button variant="primary" disabled={busy} data-testid="payment-split-record" onClick={() => record(true)}>{t("payment.splitRecord")}</Button><Button onClick={() => setSplit(null)}>{t("payment.cancel")}</Button></Notice>
           : <Button type="submit" variant="primary" disabled={busy} data-testid="payment-record">{t("payment.record")}</Button>}
+        {errorNode("payment")}
       </form>}
-      {manage && payable && balance.outstanding !== "0" && <form data-testid="claim-adjust-form" onSubmit={e => { e.preventDefault(); act(async () => { await changed(await client.call("supplierClaimAdjust", { input: { claim: claimId, amount: adjust.amount, reason: adjust.reason as AdjustReason, note: adjust.note.trim() || undefined, id: adjust.id } })); setAdjust(a => ({ ...a, reason: "", note: "", id: crypto.randomUUID() })); }); }}>
+      {manage && payable && balance.outstanding !== "0" && <form data-testid="claim-adjust-form" onSubmit={e => { e.preventDefault(); act(async () => { await changed(await client.call("supplierClaimAdjust", { input: { claim: claimId, amount: adjust.amount, reason: adjust.reason as AdjustReason, note: adjust.note.trim() || undefined, id: adjust.id } })); setAdjust(a => ({ ...a, reason: "", note: "", id: crypto.randomUUID() })); }, "adjust"); }}>
         <h4>{t("payment.adjustHeading")}</h4>
         <p>{t("payment.adjustHelp")}</p>
         <Grid>
@@ -102,6 +108,7 @@ export function ClaimPayments({ client, claimId, status, manage, busy, operation
           <Field label={t("payment.note")}><input maxLength={200} value={adjust.note} onChange={e => setAdjust(a => ({ ...a, note: e.target.value }))} data-testid="adjust-note"/></Field>
         </Grid>
         <Button type="submit" disabled={busy || !noteOk(adjust.reason, adjust.note)} data-testid="adjust-record">{t("payment.adjustRecord")}</Button>
+        {errorNode("adjust")}
       </form>}
     </>}
   </section>;

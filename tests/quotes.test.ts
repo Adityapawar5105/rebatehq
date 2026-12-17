@@ -130,7 +130,13 @@ test("7B quote lifecycle: soft warnings, a red line needs a reason, nobody appro
     // The Pricing Owner's own exception needs someone else.
     const own = (await call(po, "quoteCreate", { customerId: "C2" }) as { id: string }).id;
     await call(po, "quoteLines", { id: own, lines: [{ productId: "P3", quantity: "1", unitCents: "1" }] });
-    assert.equal((await call(po, "quoteSubmit", { id: own, reason: null }) as Record<string, never>).status, "submitted"); // no guardrail: not red
+    // Stress test S2 (17 Dec 2026): no guardrail, but $0.01 against a $1.00 cost: a cost role's below-cost line needs a
+    // reason and someone else's approval (it was submitted unchecked before).
+    const ownView = await call(po, "quoteGet", { id: own }) as Record<string, never>;
+    assert.equal(ownView.worst, "red"); assert.equal(ownView.needsApproval, true);
+    assert.ok((ownView.warnings as string[]).some(w => plainText(w).includes("below cost")));
+    await assert.rejects(call(po, "quoteSubmit", { id: own, reason: null }), code("QUOTE"));
+    assert.equal((await call(po, "quoteSubmit", { id: own, reason: "Clearance" }) as Record<string, never>).status, "pending");
     const own2 = (await call(po, "quoteCreate", { customerId: "C1" }) as { id: string; number: string });
     assert.match(own2.number, /-0003$/);
     await call(po, "quoteLines", { id: own2.id, lines: [{ productId: "P1", quantity: "1", unitCents: "1" }] });
@@ -148,6 +154,35 @@ test("7B quote lifecycle: soft warnings, a red line needs a reason, nobody appro
     const audit = q(c, "SELECT action, details FROM audit_log WHERE action LIKE 'quote.%' ORDER BY sequence");
     assert.ok(audit.length >= 8 && audit.every(a => !/8000|7000|10500|Match a competitor/.test(String(a.details))), JSON.stringify(audit));
     assert.equal(q(c, `SELECT count(*) AS n FROM quote_lines WHERE quote_id='${id}' AND cost_cents=${COST}`)[0].n, "1"); // the snapshot is kept for cost roles
+  } finally { c.close(); }
+});
+
+test("S2: a line below cost needs approval for a cost role, guardrail or not; a Sales Rep's lines never depend on cost", async () => {
+  const { needsApproval } = await import("../lib/quotes/quotes");
+  // The rule itself: red stays red; a cost role is judged on cost; a rep only on the book price when no guardrail is set.
+  assert.equal(needsApproval("red", BigInt(99999), "100", "1", true), "red");
+  assert.equal(needsApproval("unset", BigInt(99), "500", "100", true), "red", "below cost, no guardrail");
+  assert.equal(needsApproval("green", BigInt(9000), "9500", "9100", true), "red", "below cost even at or above the guardrail target");
+  assert.equal(needsApproval("unset", BigInt(100), "500", "100", true), "unset", "at cost is not below it");
+  assert.equal(needsApproval("unset", BigInt(1), "500", null, true), "unset", "no cost known: nothing to compare");
+  assert.equal(needsApproval("unset", BigInt(499), "500", "100", false), "red", "rep, no guardrail, below book");
+  assert.equal(needsApproval("unset", BigInt(500), "500", "9999", false), "unset", "rep, no guardrail, at book: cost plays no part");
+  assert.equal(needsApproval("unset", BigInt(1), null, null, false), "red", "rep, no guardrail and no book price: fail closed");
+  assert.equal(needsApproval("yellow", BigInt(1), "500", "9999", false), "yellow", "rep with a guardrail: the floor decides, as before");
+  const { c } = await vault();
+  try {
+    const rep = serviceFor(c, "rep");
+    // P3 (Hoses, cost 100, list 500) has no guardrail. The rep's prices either side of cost turn red or not only by the
+    // book price, so trying prices reveals nothing about cost.
+    const id = (await call(rep, "quoteCreate", { customerId: "C2" }) as { id: string }).id;
+    let view = await call(rep, "quoteLines", { id, lines: [{ productId: "P3", quantity: "1", unitCents: "99" }] }) as Record<string, never>;
+    assert.equal(view.worst, "red");
+    view = await call(rep, "quoteLines", { id, lines: [{ productId: "P3", quantity: "1", unitCents: "499" }] }) as Record<string, never>;
+    assert.equal(view.worst, "red", "below the book price with no guardrail, whatever the cost");
+    view = await call(rep, "quoteLines", { id, lines: [{ productId: "P3", quantity: "1", unitCents: "500" }] }) as Record<string, never>;
+    assert.equal(view.worst, "unset"); assert.equal(view.needsApproval, false);
+    assert.equal(leaks(view).length, 0, "the rep's view carries no cost");
+    assert.equal((await call(rep, "quoteSubmit", { id, reason: null }) as Record<string, never>).status, "submitted");
   } finally { c.close(); }
 });
 
