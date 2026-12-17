@@ -22,8 +22,8 @@ export async function bridge(e:Engine,input:BridgeInput={}):Promise<BridgeView>{
  // cell is rounded once; mix is its exact residual. Credits and zero/new/lost
  // quantity cells therefore cannot break the reconciliation identity.
  const cte=`WITH b AS (SELECT s.product_id,s.customer_id,c.branch,
- coalesce(sum(CAST(quantity*10000 AS HUGEINT)) FILTER(WHERE cost_cents IS NOT NULL AND strftime(sale_date,'%Y-%m')=${Q(previous)}),0) q0,
- coalesce(sum(CAST(quantity*10000 AS HUGEINT)) FILTER(WHERE cost_cents IS NOT NULL AND strftime(sale_date,'%Y-%m')=${Q(month)}),0) q1,
+ coalesce(sum(CAST(CAST(quantity AS DECIMAL(38,4))*10000 AS HUGEINT)) FILTER(WHERE cost_cents IS NOT NULL AND strftime(sale_date,'%Y-%m')=${Q(previous)}),0) q0,
+ coalesce(sum(CAST(CAST(quantity AS DECIMAL(38,4))*10000 AS HUGEINT)) FILTER(WHERE cost_cents IS NOT NULL AND strftime(sale_date,'%Y-%m')=${Q(month)}),0) q1,
  coalesce(sum(${POCKET}) FILTER(WHERE cost_cents IS NOT NULL AND strftime(sale_date,'%Y-%m')=${Q(previous)}),0)::HUGEINT p0,
  coalesce(sum(${POCKET}) FILTER(WHERE cost_cents IS NOT NULL AND strftime(sale_date,'%Y-%m')=${Q(month)}),0)::HUGEINT p1,
  coalesce(sum(cost_cents) FILTER(WHERE strftime(sale_date,'%Y-%m')=${Q(previous)}),0)::HUGEINT c0,

@@ -49,7 +49,7 @@ export async function report(e: Engine, input: ReportInput, who: { userId: strin
   const to = input.to ?? businessToday(), from = input.from ?? addDays(input.to ?? businessToday(), -364), by = input.by ?? "reason";
   try { validDate(from); validDate(to); } catch { bad(); }
   if (from > to || !["reason", "customer", "rep"].includes(by)) bad();
-  const line = (amount: string) => `CAST(${rhaSql(`CAST(${amount} AS HUGEINT)*CAST(l.quantity*10000 AS HUGEINT)`, "10000")} AS BIGINT)`;
+  const line = (amount: string) => `CAST(${rhaSql(`CAST(${amount} AS HUGEINT)*CAST(CAST(l.quantity AS DECIMAL(38,4))*10000 AS HUGEINT)`, "10000")} AS BIGINT)`;
   const scope = `substr(o.recorded_at,1,10) BETWEEN ${Q(from)} AND ${Q(to)}${who.mineOnly ? ` AND q.created_by=${Q(who.userId)}` : ""}`;
   const qt = `SELECT q.id, q.customer_id, q.created_by, o.outcome, o.reason, coalesce(sum(${line("l.unit_price_cents")}),0) AS total,
  coalesce(sum(CASE WHEN l.cost_cents IS NULL THEN 0 ELSE ${line("l.unit_price_cents - l.cost_cents")} END),0) AS margin

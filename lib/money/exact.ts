@@ -1,3 +1,5 @@
+import { VaultError } from "../vault/protocol";
+import { msg } from "../i18n/core";
 export class SpikeError extends Error {}
 export function minorUnits(value:string,decimal:"dot"|"comma"="dot"):bigint{
  const pattern=decimal==="dot"?/^(0|[1-9]\d{0,11})(?:\.(\d{1,2}))?$/:/^(0|[1-9]\d{0,11})(?:,(\d{1,2}))?$/;
@@ -10,7 +12,8 @@ export function moneyText(cents:string|bigint){
  return sign+new Intl.NumberFormat("en-US",{maximumFractionDigits:0}).format(n/BigInt(100))+"."+(n%BigInt(100)).toString().padStart(2,"0");
 }
 export function decimalText(cents:bigint){const sign=cents<BigInt(0)?"-":"";const n=cents<BigInt(0)?-cents:cents;return sign+(n/BigInt(100)).toString()+"."+(n%BigInt(100)).toString().padStart(2,"0");}
-export function sqlText(text:string){return "'"+text.replaceAll("'","''")+"'";}
+// Stress test S14 (17 Dec 2026): a value that is not text (a malformed request) is refused in plain words, never a TypeError.
+export function sqlText(text:string){if(typeof text!=="string")throw new VaultError("INPUT",msg("vault.badInput"));return "'"+text.replaceAll("'","''")+"'";}
 export function boundedInteger(value:string,max:number){
  if(!/^(0|[1-9]\d*)$/.test(value)||BigInt(value)>BigInt(max))throw new SpikeError("Use a whole number within the supported range.");
  return Number(value);

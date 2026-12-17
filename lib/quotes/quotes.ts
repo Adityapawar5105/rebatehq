@@ -78,7 +78,10 @@ async function rows(e: Engine, sql: string) { return (await e.conn.query(sql)).t
 const str = (v: unknown) => v === null || v === undefined ? null : String(v);
 const today = () => businessToday();
 const ID = /^[^\x00-\x1f]{1,64}$/;
-const QTY = /^(0|[1-9]\d{0,12})(\.\d{1,4})?$/, CENTS = /^(0|[1-9]\d{0,12})$/;
+// Stress test S11 (17 Dec 2026): a quantity has up to 9 whole digits (999,999,999.9999, as an import allows), and a line's
+// total stays under MAX_LINE_CENTS, so 200 lines always sum inside the database's exact BIGINT totals.
+const QTY = /^(0|[1-9]\d{0,8})(\.\d{1,4})?$/, CENTS = /^(0|[1-9]\d{0,12})$/;
+export const MAX_LINE_CENTS = BigInt("99999999999999");
 export const MAX_LINES = 200;
 const RANK: Record<Guard, number> = { unset: 0, green: 1, yellow: 2, red: 3 };
 const worstOf = (gs: Guard[]) => gs.reduce<Guard>((w, g) => RANK[g] > RANK[w] ? g : w, gs.length ? "green" : "unset");
@@ -165,6 +168,8 @@ async function lineValues(e: Engine, id: string, customerId: string, lines: Line
     const point = await pricePoint(e, String(l?.productId ?? ""), customerId, qty, today(), costFloors);
     const unit = l?.unitCents === undefined || l.unitCents === null || l.unitCents === "" ? point.bookCents ?? "0" : String(l.unitCents);
     if (!CENTS.test(unit)) bad("quote.priceInvalid");
+    const [whole, frac = ""] = qty.split("."), scaled = BigInt(whole) * BigInt(10000) + BigInt(frac.padEnd(4, "0"));
+    if (BigInt(unit) * scaled > MAX_LINE_CENTS * BigInt(10000)) bad("quote.lineTooLarge", { line: String(i + 1) });
     let guard: Guard = point.targetCents !== null && point.floorCents !== null ? guardStatus(BigInt(unit), BigInt(point.targetCents), BigInt(point.floorCents)) as Guard : "unset";
     const cost = str((await rows(e, `SELECT current_cost::VARCHAR AS c FROM products WHERE product_id=${Q(point.productId)}`))[0]?.c);
     guard = needsApproval(guard, BigInt(unit), point.bookCents, cost, costFloors);
@@ -315,7 +320,7 @@ async function revisionRef(e: Engine, id: string) { const r = (await rows(e, `SE
 export async function list(e: Engine, opts: { pendingOnly?: boolean; userId: string; mineOnly: boolean }): Promise<QuoteSummary[]> {
   const where = [opts.pendingOnly ? "q.status='pending'" : "true", opts.mineOnly ? `q.created_by=${Q(opts.userId)}` : "true"].join(" AND ");
   const r = await rows(e, `SELECT q.id, q.number, q.customer_id, coalesce(c.name,'') AS name, q.status, q.updated_at, q.created_by,
- coalesce((SELECT sum(CAST(${rhaSql("CAST(l.unit_price_cents AS HUGEINT)*CAST(l.quantity*10000 AS HUGEINT)", "10000")} AS BIGINT)) FROM quote_lines l WHERE l.quote_id=q.id),0)::VARCHAR AS total,
+ coalesce((SELECT sum(CAST(${rhaSql("CAST(l.unit_price_cents AS HUGEINT)*CAST(CAST(l.quantity AS DECIMAL(38,4))*10000 AS HUGEINT)", "10000")} AS BIGINT)) FROM quote_lines l WHERE l.quote_id=q.id),0)::VARCHAR AS total,
  coalesce((SELECT max(CASE guard_status WHEN 'red' THEN 3 WHEN 'yellow' THEN 2 WHEN 'green' THEN 1 ELSE 0 END) FROM quote_lines l WHERE l.quote_id=q.id),0) AS worst
 FROM quotes q LEFT JOIN customers c USING(customer_id) WHERE ${where} ORDER BY q.updated_at DESC, q.number DESC LIMIT 200`);
   const W: Guard[] = ["unset", "green", "yellow", "red"];

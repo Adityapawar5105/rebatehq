@@ -22,7 +22,7 @@ export type BasisGroup = { group: string; lines: string; invoice: BasisCols; las
 export type CostBasisView = { groups: BasisGroup[]; total: Omit<BasisGroup, "group" | "selected">; truncated: boolean; formula: string; ms: number };
 const MAX_GROUPS = 200, Z = BigInt(0), big = (v: unknown) => BigInt(String(v ?? "0"));
 const POCKET_ROW = "(a.list_cents - a.discount_cents - a.rebate_cents - a.freight_cents)";
-const unit = (k: string) => rhaSql(`CAST(c_${k}.num AS HUGEINT) * CAST(a.quantity * 10000 AS HUGEINT)`, `CAST(c_${k}.den AS HUGEINT) * 10000`);
+const unit = (k: string) => rhaSql(`CAST(c_${k}.num AS HUGEINT) * CAST(CAST(a.quantity AS DECIMAL(38,4))*10000 AS HUGEINT)`, `CAST(c_${k}.den AS HUGEINT) * 10000`);
 const sums = (k: string) => `coalesce(sum(CASE WHEN c_${k}.num IS NOT NULL THEN ${POCKET_ROW} END), 0)::VARCHAR AS ${k}_pocket, coalesce(sum(CASE WHEN c_${k}.num IS NOT NULL THEN ${unit(k)} END), 0)::VARCHAR AS ${k}_cost, coalesce(sum(CASE WHEN c_${k}.num IS NULL THEN a.lines END), 0)::VARCHAR AS ${k}_unknown`;
 function cols(r: Record<string, unknown>, k: string): BasisCols {
   const pocket = big(r[`${k}_pocket`]), cost = big(r[`${k}_cost`]), margin = pocket - cost;

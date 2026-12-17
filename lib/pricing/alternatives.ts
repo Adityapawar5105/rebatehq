@@ -20,9 +20,9 @@ export async function alternatives(e:Engine,product:string,customer:string,today
  UNION ALL SELECT product_id,sum(quantity),count(*),count(cost_cents),sum(cost_cents),sum(freight_cents),sum(rebate_cents) FROM ${await salesInput(e)} WHERE customer_id=${Q(customer)} AND line_kind='sale' AND sale_date>=date_trunc('month',DATE ${Q(today)}) AND sale_date<=DATE ${Q(today)} GROUP BY product_id),hist AS(
  SELECT product_id,sum(quantity) qty,sum(lines) lines,sum(costed_lines) costed,sum(cost_cents) AS cost,sum(freight_cents) AS freight,sum(rebate_cents) AS rebate FROM pieces GROUP BY product_id),
  units AS(SELECT b.product_id product,b.description,b.uom unit,coalesce(b.book_price,b.list_price) price,h.lines,
- ${rhaSql('CAST(h.freight AS HUGEINT)*10000','CAST(h.qty*10000 AS HUGEINT)')} freight,
- ${rhaSql('CAST(h.rebate AS HUGEINT)*10000','CAST(h.qty*10000 AS HUGEINT)')} rebate,
- ${rhaSql('CAST(h.cost AS HUGEINT)*10000','CAST(h.qty*10000 AS HUGEINT)')} AS cost
+ ${rhaSql('CAST(h.freight AS HUGEINT)*10000','CAST(CAST(h.qty AS DECIMAL(38,4))*10000 AS HUGEINT)')} freight,
+ ${rhaSql('CAST(h.rebate AS HUGEINT)*10000','CAST(CAST(h.qty AS DECIMAL(38,4))*10000 AS HUGEINT)')} rebate,
+ ${rhaSql('CAST(h.cost AS HUGEINT)*10000','CAST(CAST(h.qty AS DECIMAL(38,4))*10000 AS HUGEINT)')} AS cost
  FROM book b JOIN hist h USING(product_id) WHERE h.qty>0 AND h.lines=h.costed AND coalesce(b.book_price,b.list_price) IS NOT NULL),
  scored AS(SELECT *,price-freight-rebate pocket,price-freight-rebate-cost margin FROM units)
  SELECT product,description,unit,price::VARCHAR price,freight::VARCHAR freight,rebate::VARCHAR rebate,cost::VARCHAR AS cost,pocket::VARCHAR pocket,margin::VARCHAR margin,lines::VARCHAR lines

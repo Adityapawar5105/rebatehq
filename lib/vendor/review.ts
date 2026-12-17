@@ -75,7 +75,7 @@ SELECT y.id, y.product_id, y.description, y.category, y.vendor, y.effective_date
  CASE WHEN NOT y.known THEN 'unknown_sku' WHEN y.is_clash THEN 'conflict' WHEN y.is_backdated THEN 'backdated' WHEN y.basis IS NULL THEN 'first_cost'
   WHEN y.new_cost > y.basis THEN 'increase' WHEN y.new_cost < y.basis THEN 'decrease' ELSE 'unchanged' END AS status,
  y.qty::VARCHAR AS volume,
- CASE WHEN y.basis IS NULL THEN NULL ELSE (-${rhaSql("CAST(y.new_cost - y.basis AS HUGEINT) * CAST(y.qty * 10000 AS HUGEINT)", "10000")})::VARCHAR END AS margin_impact,
+ CASE WHEN y.basis IS NULL THEN NULL ELSE (-${rhaSql("CAST(y.new_cost - y.basis AS HUGEINT) * CAST(CAST(y.qty AS DECIMAL(38,4))*10000 AS HUGEINT)", "10000")})::VARCHAR END AS margin_impact,
  y.quotes::VARCHAR AS open_quotes, y.rules_hit AS rules
 FROM y`;
 }
@@ -104,8 +104,8 @@ export async function vendorReviewQuotes(e: Engine, sheetId: unknown, offset = 0
   const base = `WITH latest AS (SELECT product_id, cost FROM vendor_costs WHERE source_id = ${s} QUALIFY row_number() OVER (PARTITION BY product_id ORDER BY effective_date DESC, cost DESC, id) = 1)
 SELECT q.id || '|' || l.line_no AS key, q.number, q.customer_id, q.status, l.product_id, l.quantity::VARCHAR AS quantity, l.unit_price_cents::VARCHAR AS unit_price,
  l.cost_cents::VARCHAR AS quote_cost, n.cost::VARCHAR AS new_cost,
- CASE WHEN l.cost_cents IS NULL THEN NULL ELSE ${rhaSql("CAST(l.unit_price_cents - l.cost_cents AS HUGEINT) * CAST(l.quantity * 10000 AS HUGEINT)", "10000")}::VARCHAR END AS margin_before,
- ${rhaSql("CAST(l.unit_price_cents - n.cost AS HUGEINT) * CAST(l.quantity * 10000 AS HUGEINT)", "10000")}::VARCHAR AS margin_after
+ CASE WHEN l.cost_cents IS NULL THEN NULL ELSE ${rhaSql("CAST(l.unit_price_cents - l.cost_cents AS HUGEINT) * CAST(CAST(l.quantity AS DECIMAL(38,4))*10000 AS HUGEINT)", "10000")}::VARCHAR END AS margin_before,
+ ${rhaSql("CAST(l.unit_price_cents - n.cost AS HUGEINT) * CAST(CAST(l.quantity AS DECIMAL(38,4))*10000 AS HUGEINT)", "10000")}::VARCHAR AS margin_after
 FROM quotes q JOIN quote_lines l ON l.quote_id = q.id JOIN latest n ON n.product_id = l.product_id
 WHERE q.status IN ${OPEN_QUOTES} AND (l.cost_cents IS NULL OR l.cost_cents <> n.cost)`;
   const page = await gridPage(e, base, QUOTE_GRID, gridQuery(QUOTE_GRID, grid), { fallback: "g.number, g.key", limit: 50, offset });
@@ -127,15 +127,15 @@ export const PPV_GRID: GridSpec = { product_id: "text", description: "text", cat
  * and credit memos change net quantity and spend. Variance = net spend − net quantity × standard cost (the item
  * master's current cost), rounded half away from zero to the cent: positive means paid above standard. */
 export async function ppv(e: Engine, input: { from?: unknown; to?: unknown } = {}, offset = 0, grid?: unknown) {
-  const unit = divRoundSql("CAST(amount_cents AS HUGEINT) * 10000", "CAST(quantity * 10000 AS HUGEINT)");
+  const unit = divRoundSql("CAST(amount_cents AS HUGEINT) * 10000", "CAST(CAST(quantity AS DECIMAL(38,4))*10000 AS HUGEINT)");
   const base = `WITH r AS (SELECT * FROM purchases ${period(input)}),
 s AS (SELECT product_id, count(*) FILTER (WHERE entry_kind = 'receipt') AS receipts, count(DISTINCT supplier) AS suppliers, sum(quantity) AS qty, sum(amount_cents) AS spend,
  min(${unit}) FILTER (WHERE entry_kind = 'receipt') AS min_unit, max(${unit}) FILTER (WHERE entry_kind = 'receipt') AS max_unit,
  sum(amount_cents) FILTER (WHERE entry_kind = 'receipt') AS r_spend, sum(quantity) FILTER (WHERE entry_kind = 'receipt') AS r_qty FROM r GROUP BY 1)
 SELECT s.product_id, coalesce(p.description, '') AS description, coalesce(p.category, '') AS category, s.receipts::VARCHAR AS receipts, s.suppliers::VARCHAR AS suppliers,
  s.qty::VARCHAR AS quantity, s.spend::VARCHAR AS spend, s.min_unit::VARCHAR AS min_unit, s.max_unit::VARCHAR AS max_unit, (s.max_unit - s.min_unit)::VARCHAR AS spread,
- ${divRoundSql("CAST(s.r_spend AS HUGEINT) * 10000", "CAST(s.r_qty * 10000 AS HUGEINT)")}::VARCHAR AS avg_unit, p.current_cost::VARCHAR AS standard,
- CASE WHEN p.current_cost IS NULL THEN NULL ELSE (s.spend - ${rhaSql("CAST(s.qty * 10000 AS HUGEINT) * p.current_cost", "10000")})::VARCHAR END AS variance
+ ${divRoundSql("CAST(s.r_spend AS HUGEINT) * 10000", "CAST(CAST(s.r_qty AS DECIMAL(38,4))*10000 AS HUGEINT)")}::VARCHAR AS avg_unit, p.current_cost::VARCHAR AS standard,
+ CASE WHEN p.current_cost IS NULL THEN NULL ELSE (s.spend - ${rhaSql("CAST(CAST(s.qty AS DECIMAL(38,4))*10000 AS HUGEINT) * p.current_cost", "10000")})::VARCHAR END AS variance
 FROM s LEFT JOIN products p ON p.product_id = s.product_id`;
   const t = (await rows(e, `SELECT count(*)::VARCHAR AS skus, count(*) FILTER (WHERE CAST(suppliers AS INTEGER) > 1)::VARCHAR AS multi, count(*) FILTER (WHERE CAST(spread AS BIGINT) > 0)::VARCHAR AS spread,
  coalesce(sum(CAST(variance AS HUGEINT)), 0)::VARCHAR AS variance, count(*) FILTER (WHERE variance IS NULL)::VARCHAR AS no_standard FROM (${base}) z`))[0];
@@ -149,8 +149,8 @@ export async function ppvLines(e: Engine, product: unknown, input: { from?: unkn
   if (typeof product !== "string" || !product || product.length > 200) bad();
   const where = period(input), cond = `${where ? where + " AND" : "WHERE"} product_id = ${Q(product as string)}`;
   const base = `SELECT r.source_id || '|' || r.line_id AS key, r.receipt_date::VARCHAR AS receipt_date, r.supplier, r.receipt_ref, r.entry_kind, r.quantity::VARCHAR AS quantity, r.amount_cents::VARCHAR AS amount,
- CASE WHEN r.entry_kind = 'receipt' THEN ${divRoundSql("CAST(r.amount_cents AS HUGEINT) * 10000", "CAST(r.quantity * 10000 AS HUGEINT)")}::VARCHAR END AS unit, p.current_cost::VARCHAR AS standard,
- CASE WHEN p.current_cost IS NULL THEN NULL ELSE (r.amount_cents - ${rhaSql("CAST(r.quantity * 10000 AS HUGEINT) * p.current_cost", "10000")})::VARCHAR END AS variance, r.source_id, r.line_id
+ CASE WHEN r.entry_kind = 'receipt' THEN ${divRoundSql("CAST(r.amount_cents AS HUGEINT) * 10000", "CAST(CAST(r.quantity AS DECIMAL(38,4))*10000 AS HUGEINT)")}::VARCHAR END AS unit, p.current_cost::VARCHAR AS standard,
+ CASE WHEN p.current_cost IS NULL THEN NULL ELSE (r.amount_cents - ${rhaSql("CAST(CAST(r.quantity AS DECIMAL(38,4))*10000 AS HUGEINT) * p.current_cost", "10000")})::VARCHAR END AS variance, r.source_id, r.line_id
 FROM (SELECT * FROM purchases ${cond}) r LEFT JOIN products p ON p.product_id = r.product_id`;
   const page = await gridPage(e, base, PPV_LINE_GRID, gridQuery(PPV_LINE_GRID, grid), { fallback: "CAST(g.receipt_date AS DATE), g.source_id, g.line_id", limit: 50, offset });
   return { product, offset, rows: page.rows.map(r => ({ key: String(r.key), receipt_date: String(r.receipt_date), supplier: String(r.supplier), receipt_ref: String(r.receipt_ref), entry_kind: String(r.entry_kind), quantity: String(r.quantity), amount: String(r.amount), unit: S(r.unit), standard: S(r.standard), variance: S(r.variance) })), grid: page.grid };

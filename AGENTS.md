@@ -631,3 +631,10 @@ See `docs/evidence/SECOND_AUDIT_PASS.md`. The independent security review (R02, 
 - **S22:** off Vercel `clientIp` no longer reads `x-real-ip`; `originVerdict` compares the scheme too (`X-Forwarded-Proto`, else the server's).
 - **S26:** fast-xml-parser 5.12.1 (lockfile edited by hand for it, `fast-xml-builder` 1.3.2 and `is-unsafe` 2.0.3).
 - Tests: `tests/stress-dec17-phase1a.test.ts`; `tests/subtabs.test.ts` and `tests/relay-sharing.test.ts` changed on purpose for S9. No vault schema, migration or blueprint change. See docs/evidence/STRESS_DEC17_PHASE1A_VERIFICATION.md.
+
+**Stress test of 17 Dec 2026, Phase 1a merged (17 Dec 2026).** PR #143 merged as `f505918`; CI #519 and deploy smoke test #84 passed, and production serves `f505918`.
+
+**Stress test of 17 Dec 2026, Phase 1b (17 Dec 2026; built by Claude Code; items S14 and S11).**
+- **S14:** `tests/worker-fuzz.test.ts` sends eight malformed shapes to every worker command; refusals must be our own errors. Fixed: `sqlText` refuses non-text (`vault.badInput`), grid paging falls back on a non-number (`whole` in `lib/grid/sql.ts`), `competitorAdd`, `marginBridge` and `pricePlan` check their `input` after the plan check (`inputObject`), `benchShared` refuses a malformed payload plainly. Five commands that need browser storage are not fuzzed.
+- **S11:** quantities up to 999,999,999.9999, typed (quotes, Price Check) or imported (`MAX_QUANTITY_DIGITS`); a quote line under a trillion (`MAX_LINE_CENTS`, `quote.lineTooLarge`); report SQL widens quantities to `DECIMAL(38,4)` before scaling, so older vaults still total.
+- Tests: `tests/worker-fuzz.test.ts`, `tests/stress-dec17-phase1b.test.ts`. No vault schema, migration or blueprint change. See docs/evidence/STRESS_DEC17_PHASE1B_VERIFICATION.md.
