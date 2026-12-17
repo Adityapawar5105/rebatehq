@@ -69,6 +69,13 @@ test('each read-only cause has its own code and message', async () => {
   assert.equal(revoked.view().problem, 'readonly'); assert.match(text(revoked), /has not given you a licence seat yet.*Check again/, "an older server sentence still maps to the clear seat message");
   const unknown = new VaultLicence(key); await unknown.set(envelope(claims(now(), { state: 'readonly', reason: 'Some newer server sentence.' })), scope, 'd', false);
   assert.equal(text(unknown), 'Some newer server sentence.', "a sentence this device does not know is shown as the server wrote it");
+  // Stress test S10: a reason that is a code is read as that code, and an unknown identifier is never shown raw.
+  for (const [code, pattern] of [['deviceRevoked', /removed this device/], ['noSeat', /has not given you a licence seat yet/], ['renew', /licence has ended/], ['devicePending', /waiting for your Owner's approval/], ['noLicence', /no licence yet/]] as const) {
+    const coded = new VaultLicence(key); await coded.set(envelope(claims(now(), { state: 'readonly', reason: code })), scope, 'd', false);
+    assert.match(text(coded), pattern, code); assert.notEqual(text(coded), code); if (code !== "renew") assert.doesNotMatch(text(coded), new RegExp(code));
+  }
+  const identifier = new VaultLicence(key); await identifier.set(envelope(claims(now(), { state: 'readonly', reason: 'seatMissing' })), scope, 'd', false);
+  assert.doesNotMatch(text(identifier), /seatMissing/); assert.ok(text(identifier).length > 20);
   const ok = new VaultLicence(key); await ok.set(envelope(claims(now())), scope, 'd', false);
   assert.deepEqual([ok.view().problem, ok.view().reason], ['', '']);
 });

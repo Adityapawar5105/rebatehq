@@ -39,7 +39,9 @@ test("S2 catalog: the cost lock comes from the cost capability; publishers get e
     if (!cost) assert.deepEqual(got.filter(p => COST_PACKS.includes(p)), [], `${r.id} must never get a cost pack`);
     assert.deepEqual([...RECOMMENDED[r.id]].filter(p => !cost && COST_PACKS.includes(p)), [], `${r.id}: the recommended preset ticks a locked cell`);
   }
-  assert.deepEqual(packsFor("sales_rep", true, RECOMMENDED), [...ALL_PACKS], "the named Pricing Owner publishes, whatever their role");
+  assert.deepEqual(packsFor("sales_manager", true, RECOMMENDED), [...ALL_PACKS], "the named Pricing Owner publishes, whatever their role");
+  // Stress test S9: except a Sales Rep, who is never a publisher and never receives cost, named or not.
+  assert.deepEqual(packsFor("sales_rep", true, RECOMMENDED), packsFor("sales_rep", false, RECOMMENDED), "a Sales Rep named Pricing Owner receives what a Sales Rep receives");
   assert.deepEqual(packsFor("sales_rep", false, RECOMMENDED, ["cost", "competitors"]), ["items", "customers", "book", "contracts", "guards", "documents"], "an extra cost pack for a rep is dropped");
   assert.deepEqual(packsFor("sales_manager", false, RECOMMENDED), ["items", "customers", "book", "contracts", "guards", "cost", "cost_floors", "documents", "results"]);
 });
@@ -151,7 +153,8 @@ test("S2 signed roles match server membership: a grid Owner is a workspace owner
   const pin = await fingerprint(owner.device);
   await verifyEpoch((await newEpoch(owner, roster, null, head, grid)).epoch, null, pin); // the control: the same grid with true roles verifies
   await assert.rejects(verifyEpoch((await newEpoch(owner, roster, null, head, asOwner(rep.device.userId))).epoch, null, pin), "a server rep cannot be a grid Owner");
-  await assert.rejects(verifyEpoch((await newEpoch(owner, roster, null, head, gridFor(grid.people, rep.device.userId))).epoch, null, pin), "a server rep cannot be the named Pricing Owner");
+  // Stress test S9: refused already when the grid is signed, and by any verifier.
+  await assert.rejects(async () => verifyEpoch((await newEpoch(owner, roster, null, head, gridFor(grid.people, rep.device.userId))).epoch, null, pin), "a server rep cannot be the named Pricing Owner");
   // The Pricing Owner may not sign the first grid; the Owner may.
   await assert.rejects(verifyEpoch((await newEpoch(po, roster, null, head, grid)).epoch, null, await fingerprint(po.device)));
   await verifyEpoch((await newEpoch(owner, roster, null, head, grid)).epoch, null, pin);

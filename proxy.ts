@@ -10,17 +10,22 @@ import { randomBytes } from "node:crypto";
  * is bound to (for example 0.0.0.0 in a container or CI), so comparing against it
  * rejected every legitimate browser POST there (found by the 7A relay gate, CI #80).
  */
-export function originVerdict(origin:string,headers:Headers,fallbackHost:string):"same"|"cross"|"invalid"{
+export function originVerdict(origin:string,headers:Headers,fallbackHost:string,fallbackProtocol?:string):"same"|"cross"|"invalid"{
  let url:URL;try{url=new URL(origin);}catch{return "invalid";}
  if(!["http:","https:"].includes(url.protocol))return "invalid";
  const forwarded=headers.get("x-forwarded-host")?.split(",")[0]?.trim();
  const host=(forwarded||headers.get("host")||fallbackHost).toLowerCase();
- return url.host.toLowerCase()===host?"same":"cross";
+ if(url.host.toLowerCase()!==host)return "cross";
+ // Stress test S22 (17 Dec 2026): the scheme must match too, so an http:// page on the same host cannot post to the
+ // https:// app. The scheme is the one the platform saw (X-Forwarded-Proto behind a proxy), else the server's own.
+ const proto=headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
+ const expected=proto?proto.replace(/:?$/,":"):fallbackProtocol?.toLowerCase();
+ return expected&&url.protocol!==expected?"cross":"same";
 }
 export async function proxy(request:NextRequest){
  const origin=request.headers.get("origin");
  if(origin&&["POST","PUT","PATCH","DELETE"].includes(request.method)){
-  const verdict=originVerdict(origin,request.headers,request.nextUrl.host);
+  const verdict=originVerdict(origin,request.headers,request.nextUrl.host,request.nextUrl.protocol);
   if(verdict!=="same")return new NextResponse(verdict==="invalid"?"Invalid request origin":"Cross-origin request denied",{status:403,headers:{"cache-control":"no-store"}});
  }
  const requestHeaders=new Headers(request.headers);const nonce=randomBytes(18).toString("base64");

@@ -49,7 +49,9 @@ const BY_ROLE: Record<RoleId, Cap[]> = {
  */
 export function capsFor(role: RoleId, namedOwner: boolean): Cap[] {
   const set = new Set<Cap>(BY_ROLE[role]);
-  if (namedOwner) for (const c of PRICING_OWNER) set.add(c);
+  // Stress test S9 (17 Dec 2026): a Sales Rep named Pricing Owner (in a vault from before the check, or through a
+  // mirrored role table) gains nothing: decision 16 holds whatever the pricing settings say.
+  if (namedOwner && role !== "sales_rep") for (const c of PRICING_OWNER) set.add(c);
   return CAPS_ALL.filter(c => set.has(c));
 }
 /** The owner previews another role without elevating: only capabilities both hold remain. */

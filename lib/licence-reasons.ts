@@ -16,6 +16,8 @@ const OLDER: Record<string, LicenceReason> = {
 /** The reason code for a server sentence, or null for one this device does not know. */
 export function licenceReasonCode(text: string | null | undefined): LicenceReason | null {
   if (!text) return null;
+  // Stress test S10 (17 Dec 2026): a licence whose reason is the code itself is read as that code, not shown raw.
+  if (Object.prototype.hasOwnProperty.call(LICENCE_REASONS, text)) return text as LicenceReason;
   for (const [code, sentence] of Object.entries(LICENCE_REASONS)) if (sentence === text) return code as LicenceReason;
   return OLDER[text] ?? null;
 }

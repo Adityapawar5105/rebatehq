@@ -15,7 +15,8 @@ export type RoleId = typeof VAULT_ROLES[number];
 export const COST_ROLES: readonly RoleId[] = ["owner", "pricing_owner", "pricing_manager", "sales_manager", "accountant"];
 export const costRole = (role: RoleId) => COST_ROLES.includes(role);
 /** Publishers: the Owner, the Pricing Owner and the named Pricing Owner. They receive every pack and may sign keys. */
-export const publisherRole = (role: RoleId, named: boolean) => named || role === "owner" || role === "pricing_owner";
+// Stress test S9 (17 Dec 2026): naming a Sales Rep Pricing Owner makes them no publisher and gives them no cost pack (decision 16).
+export const publisherRole = (role: RoleId, named: boolean) => (named && role !== "sales_rep") || role === "owner" || role === "pricing_owner";
 /** The "Recommended" starting ticks (SHARING_DESIGN.md section 3.2). Locked cells are never listed. */
 export const RECOMMENDED: Record<RoleId, readonly AnyPack[]> = {
   owner: ALL_PACKS,

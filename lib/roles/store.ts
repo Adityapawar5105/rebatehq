@@ -36,6 +36,12 @@ export async function assignedCaps(e: Engine, userId: string): Promise<Cap[]> {
   if (mine && isRole(mine.role)) return capsFor(mine.role, named);
   return named ? capsFor("pricing_owner", true) : [];
 }
+/** The role a person holds in this vault: their row, or Sales Rep without one (Owner only in a vault with no roles yet). */
+export async function roleOf(e: Engine, userId: string): Promise<RoleId> {
+  const mine = (await rows(e, `SELECT role FROM role_assignments WHERE user_id=${Q(userId)}`))[0];
+  if (mine && isRole(mine.role)) return mine.role;
+  return Number((await rows(e, "SELECT count(*) AS n FROM role_assignments"))[0].n) === 0 ? "owner" : "sales_rep";
+}
 export async function people(e: Engine, userId: string): Promise<Person[]> {
   return (await rows(e, "SELECT user_id, display_name, role, assigned_at FROM role_assignments ORDER BY display_name, user_id LIMIT 500"))
     .map(r => ({ userId: String(r.user_id), name: String(r.display_name), role: r.role as RoleId, roleLabel: ROLE_LABEL[r.role as RoleId], assignedAt: String(r.assigned_at), you: r.user_id === userId }));

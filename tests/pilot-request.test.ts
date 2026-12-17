@@ -100,7 +100,7 @@ test("route: a valid request sends one email and answers 303 to the form", async
   globalThis.fetch = (async (url: string, init: RequestInit) => { sent.push({ url, init }); return new Response("{}", { status: 200 }); }) as typeof fetch;
   try {
     await withEnv({ RESEND_API_KEY: "test-key", EMAIL_FROM: "RebateHQ <hello@mail.rebatehq.app>", RESEND_API_URL: undefined, PILOT_REQUEST_TO: undefined }, async () => {
-      const res = await post(form().toString(), { "x-real-ip": "198.51.100.10" });
+      const res = await post(form().toString(), { "x-forwarded-for": "198.51.100.10" });
       assert.equal(res.status, 303);
       assert.equal(where(res), "/walkthrough?pilot=sent#pilot-request");
       assert.equal(sent.length, 1);
@@ -117,7 +117,7 @@ test("route: a tagged test request reaches support with the tag in the subject a
   globalThis.fetch = (async (_url: string, init: RequestInit) => { sent.push(init); return new Response("{}", { status: 200 }); }) as typeof fetch;
   try {
     await withEnv({ RESEND_API_KEY: "test-key", EMAIL_FROM: "RebateHQ <hello@mail.rebatehq.app>", RESEND_API_URL: undefined, PILOT_REQUEST_TO: undefined }, async () => {
-      const res = await post(form({ ref: "test", email: "visitor@example.com" }).toString(), { "x-real-ip": "198.51.100.20" });
+      const res = await post(form({ ref: "test", email: "visitor@example.com" }).toString(), { "x-forwarded-for": "198.51.100.20" });
       assert.equal(where(res), "/walkthrough?pilot=sent#pilot-request");
       const mail = JSON.parse(String(sent[0].body));
       assert.deepEqual([mail.to, mail.reply_to, mail.subject], [["support@rebatehq.app"], "visitor@example.com", "RebateHQ pilot request [test]"]);
@@ -131,16 +131,16 @@ test("route: bad input, a bot, a missing email service and a failing provider ea
   globalThis.fetch = (async (url: string) => { sent.push(url); return new Response("{}", { status }); }) as typeof fetch;
   try {
     await withEnv({ RESEND_API_KEY: "test-key", EMAIL_FROM: "x@mail.rebatehq.app", RESEND_API_URL: undefined }, async () => {
-      assert.equal(where(await post(form({ email: "nope" }).toString(), { "x-real-ip": "198.51.100.11" })), "/walkthrough?pilot=invalid#pilot-request");
+      assert.equal(where(await post(form({ email: "nope" }).toString(), { "x-forwarded-for": "198.51.100.11" })), "/walkthrough?pilot=invalid#pilot-request");
       // A bot is told it worked, and nothing is sent.
-      assert.equal(where(await post(form({ [PILOT_HONEYPOT]: "x" }).toString(), { "x-real-ip": "198.51.100.12" })), "/walkthrough?pilot=sent#pilot-request");
-      assert.equal(where(await post(JSON.stringify(good), { "x-real-ip": "198.51.100.13", "content-type": "application/json" })), "/walkthrough?pilot=invalid#pilot-request");
+      assert.equal(where(await post(form({ [PILOT_HONEYPOT]: "x" }).toString(), { "x-forwarded-for": "198.51.100.12" })), "/walkthrough?pilot=sent#pilot-request");
+      assert.equal(where(await post(JSON.stringify(good), { "x-forwarded-for": "198.51.100.13", "content-type": "application/json" })), "/walkthrough?pilot=invalid#pilot-request");
       assert.equal(sent.length, 0);
       status = 500;
-      assert.equal(where(await post(form().toString(), { "x-real-ip": "198.51.100.14" })), "/walkthrough?pilot=unavailable#pilot-request");
+      assert.equal(where(await post(form().toString(), { "x-forwarded-for": "198.51.100.14" })), "/walkthrough?pilot=unavailable#pilot-request");
     });
     await withEnv({ RESEND_API_KEY: undefined, EMAIL_FROM: undefined }, async () => {
-      assert.equal(where(await post(form().toString(), { "x-real-ip": "198.51.100.15" })), "/walkthrough?pilot=unavailable#pilot-request");
+      assert.equal(where(await post(form().toString(), { "x-forwarded-for": "198.51.100.15" })), "/walkthrough?pilot=unavailable#pilot-request");
     });
   } finally { globalThis.fetch = realFetch; }
 });
@@ -152,7 +152,7 @@ test("route: the sixth request from one address in an hour is refused before it 
   try {
     await withEnv({ RESEND_API_KEY: "test-key", EMAIL_FROM: "x@mail.rebatehq.app", RESEND_API_URL: undefined }, async () => {
       const answers: (string | null)[] = [];
-      for (let i = 0; i < 6; i++) answers.push(where(await post(form().toString(), { "x-real-ip": "198.51.100.99" })));
+      for (let i = 0; i < 6; i++) answers.push(where(await post(form().toString(), { "x-forwarded-for": "198.51.100.99" })));
       assert.deepEqual(answers.slice(0, 5), Array(5).fill("/walkthrough?pilot=sent#pilot-request"));
       assert.equal(answers[5], "/walkthrough?pilot=busy#pilot-request");
       assert.equal(calls, 5);
