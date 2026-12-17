@@ -257,7 +257,7 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
       }}/>}
       <main id="local-content" className={sh.content} tabIndex={-1}><SharedLockProvider value={access?.shared}>
         {unlocked && shown === "Home" && <PageHeader eyebrow={<span translate="no">{workspace}</span>} title={demo ? t(ownFile ? "own.home.title" : "demo.home.title") : homeInfo?.name ? t("home.welcome", { name: homeInfo.name }) : t("home.welcomeBack")}
-          description={demo ? <span data-testid="role-banner">{t(ownFile ? "own.home.role" : "demo.home.role")}</span> : homeInfo && <span data-testid="role-banner">{t("home.yourRole", { roleLabel: homeInfo.role })}{t("common.listSeparator")}{homeInfo.owner ? t("home.pricingOwnerTheyApprove", { pricingOwner: homeInfo.owner }) : t("home.noPricingOwnerIs")}</span>}
+          description={demo ? <span data-testid="role-banner">{ownFile ? t("own.home.role") : access?.viewAs ? t("demo.home.preview", { role: say(access.roleLabel) }) : t("demo.home.role")}</span> : homeInfo && <span data-testid="role-banner">{t("home.yourRole", { roleLabel: homeInfo.role })}{t("common.listSeparator")}{homeInfo.owner ? t("home.pricingOwnerTheyApprove", { pricingOwner: homeInfo.owner }) : t("home.noPricingOwnerIs")}</span>}
           actions={<div className={hs.headerActions}><CreateNew items={[
             ...(caps.includes("quote") && visible.includes("Quotes") && status?.licence?.tier !== "starter" ? [{ href: "#quotes-new", label: t("home.create.quote"), icon: "quote" as const }] : []),
             ...(caps.includes("data") && visible.includes("Data Hub") && !demo ? [{ href: "#data-hub", label: t("home.create.import"), icon: "upload" as const }] : []),
@@ -306,7 +306,7 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
         </div> : <>
           <div className={sh.notices}>
             {access?.viewAs && <Notice tone="warn" role="status" data-testid="preview-banner" actions={<Button size="sm" disabled={busy} onClick={() => void operation(async () => { await client.current!.call("rolePreview", { role: null }); setStatus(await client.current!.call("status", {})); })}>{t("shell.returnView")}</Button>}>{t("shell.previewBanner", { role: say(access.roleLabel) })}</Notice>}
-            {demo && <DemoBar own={ownFile}/>}
+            {demo && <DemoBar own={ownFile} viewAs={access?.viewAs ?? null} busy={busy} onView={role => void operation(async () => { await client.current!.call("rolePreview", { role }); setStatus(await client.current!.call("status", {})); })}/>}
             {status.dirty && !demo && <Notice tone="bad" actions={<Button size="sm" onClick={() => void operation(async () => { setStatus(await client.current!.call("save", {})); setMessage(msg("shell.saved")); })}>{t("shell.retrySave")}</Button>}>{t("shell.unsaved")}</Notice>}
             {/* First-run activation (20 Nov 2026): while the Playground's sample files are loaded, every section says so. */}
             {!demo && (status.sample === "only" || status.sample === "mixed") && <Notice tone="info" data-testid="sample-banner" actions={caps.includes("data") ? <>
@@ -316,7 +316,7 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
             {shown === "Home" && client.current && caps.includes("backup") && status.ownData && <RecoveryCheck client={client.current} version={status.generation}/>}
           </div>
           {/* 11 Dec 2026 QA: the tour panel stays on every page, so Next can lead from page to page. */}
-          {demo && !ownFile && <DemoTour/>}
+          {demo && !ownFile && !access?.viewAs && <DemoTour/>}
           {shown === "Home" && client.current && <HomeView sample={status.sample} supplierExample={visible.includes("Rebates & Contracts") && sectionPages("Rebates & Contracts", navCtx).some(p => p.hash === "rebates-claims")} client={client.current} userId={scope.userId} version={`${status.lines}|${status.generation}|${access?.role}`} busy={busy} operation={operation} refresh={async () => setStatus(await client.current!.call("status", {}))} onHome={onHome}
             afterWork={!demo && caps.includes('collaborate') && status.licence?.tier !== 'starter' ? <RelayOnboarding client={client.current} userId={scope.userId} tenantId={scope.tenantId} relayEnabled={relayEnabled}/> : null}/>}
           {shown === "Home" && client.current && caps.includes("cost") && status.licence?.tier !== "starter" && <AgentsInbox client={client.current} version={`${status.lines}|${status.generation}`} canPrice={caps.includes("pricing")} busy={busy} operation={operation}/>}
