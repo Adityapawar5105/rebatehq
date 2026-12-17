@@ -127,6 +127,10 @@ try {
   results.checks.supplierCase = { claim: "HAR-2026-Q3", owed: "$350.00", planBadge: true };
 
   const tid = id => page.getByTestId(id);
+  // Stress test S7 (17 Dec 2026): a person ticks "I checked this mapping" themselves before "Check my file"; the check
+  // never ticks it for them. Every check below ticks it first when the mapping asks for it.
+  const mappingBox = () => page.getByRole("checkbox", { name: "I checked this mapping", exact: true });
+  const ownGo = async (id = "own-check-go") => { await tid(id).waitFor(); const box = mappingBox(); if (await box.count() && await box.isVisible() && !(await box.isChecked())) await box.check(); await tid(id).click(); };
   const q3 = tid("supplier-claims-grid").getByRole("row").filter({hasText:"HAR-2026-Q3"});
   await q3.getByRole("button",{name:"Review claim"}).click();
   const balance = async (cents, display) => {
@@ -154,6 +158,15 @@ try {
   await pay(" bank-001 ");
   await tid("claim-payment-error").waitFor();
   await balance("22465","$224.65");
+  // Stress test S6 (17 Dec 2026): a refused payment is shown in the payment form, beside Record payment, with focus.
+  const nearAndFocused = async (container, id, what) => {
+    await container.getByTestId(id).waitFor();
+    assert.equal(await page.evaluate(i => { const el = document.activeElement, sel = `[data-testid="${i}"]`; return !!el && el !== document.body && (!!el.closest(sel) || (el.getAttribute("tabindex") === "-1" && !!el.querySelector(sel))); }, id), true, what + ": focus is not on the error");
+  };
+  await nearAndFocused(tid("claim-payment-form"), "claim-payment-error", "a duplicate payment");
+  await tid("payment-reference").fill("Bank-OVER"); await tid("payment-amount").fill("9000.00"); await tid("payment-record").click();
+  await nearAndFocused(tid("claim-payment-form"), "claim-payment-error", "an overpayment");
+  await balance("22465","$224.65");
   await prepare();
   assert.match(await tid("controller-ready").innerText(), /1,324\.65/);
   const [finance] = await Promise.all([page.waitForEvent("download"),tid("finance-download").click()]);
@@ -172,6 +185,26 @@ try {
   await balance("0","$0.00");
   await page.getByText("Settled with write-off",{exact:true}).first().waitFor();
   results.checks.claimFreshness = true;
+
+  // S6: Price Check, a quote line and a guardrail each show a refusal beside their button, with focus.
+  await page.evaluate(() => { location.hash = "quotes-check"; });
+  await tid("check-sku").fill("NO-SUCH-ITEM-S6");
+  await page.getByRole("button", { name: "Check price", exact: true }).click();
+  await nearAndFocused(page, "price-check-error", "an unknown item in Price Check");
+  assert.equal(await tid("price-check-result").count(), 0, "an earlier Price Check result stays under a new error");
+  await tid("check-sku").fill("P-00001"); await tid("check-customer").fill("C-0001");
+  await page.getByRole("button", { name: "Check price", exact: true }).click();
+  await tid("price-check-result").waitFor(); assert.equal(await tid("price-check-error").count(), 0);
+  await tid("check-start-quote").click(); await tid("price-1").waitFor();
+  await tid("price-1").fill("12.345"); await page.getByRole("button", { name: "Update prices", exact: true }).click();
+  await nearAndFocused(page, "quote-line-error", "a price with three decimals");
+  assert.match(await tid("quote-line-error").innerText(), /two decimal places/);
+  await page.evaluate(() => { location.hash = "pricing-rules"; });
+  for (const [label, value] of Object.entries({ "Customer tier": "S6", "Product category": "S6", "Start price": "120.00", "Target price": "100.00", "Floor price": "110.00" }))
+    await page.getByLabel(label, { exact: true }).fill(value);
+  await page.getByRole("button", { name: "Save guardrails", exact: true }).click();
+  await nearAndFocused(page, "guard-error", "a floor above the target");
+  results.checks.errorsInView = { claimPayment: true, overpayment: true, priceCheck: true, quoteLine: true, guardrail: true };
 
   // ---- The worker itself: planted leaks, refused commands. A fresh worker, as the page starts one.
   const worker = await page.evaluate(async ({ blocked }) => {
@@ -206,7 +239,15 @@ try {
   await page.goto(origin + "/#data-hub-import");
   assert.match(await page.getByTestId("own-privacy").innerText(), /Your file is read by this browser tab\. RebateHQ's servers never receive it\./);
   await page.getByTestId("own-pick").setInputFiles({ name: "invoice-lines.csv", mimeType: "text/csv", buffer: Buffer.from(ownCsv) });
-  await page.getByTestId("own-check-go").click();
+  // S7: the mapping box starts unticked; Check my file without it says so beside the button and loads nothing.
+  await mappingBox().waitFor();
+  assert.equal(await mappingBox().isChecked(), false, "the mapping box is ticked before the person ticks it");
+  await tid("own-check-go").click();
+  await tid("own-check-error").getByText(/I checked this mapping/).waitFor();
+  assert.equal(await mappingBox().isChecked(), false, "Check my file ticked the mapping box for the person");
+  assert.equal(await tid("own-results").count(), 0, "a file was checked before its mapping was ticked");
+  results.checks.mappingLeftToYou = { startsUnticked: true, checkRefusedUntilTicked: true };
+  await ownGo();
   await page.getByTestId("own-results").waitFor({ timeout: 120_000 });
   assert.match(await page.getByTestId("own-scope").innerText(), /Checked 10 invoice lines dated .*2026 to .*2026\./);
   const definite = await page.getByTestId("own-definite-list").innerText();
@@ -228,7 +269,7 @@ try {
   const checkFile = async (csv) => {
     await page.getByRole("button", {name: "Check another file", exact: true}).click();
     await page.getByTestId("own-pick").setInputFiles({ name: "invoice-lines.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
-    await page.getByTestId("own-check-go").click();
+    await ownGo();
     await page.getByTestId("own-results").waitFor({timeout: 60000});
   };
   const rows = (column, extra, values) => ["Invoice Date,Invoice Number,Line,Customer Number,Item Number,Quantity," + column + ",Extended Cost," + extra,
@@ -243,7 +284,7 @@ try {
     await tid("own-to").fill("2026-10-10");
     assert.ok(await tid("own-check-go").isDisabled());
     await tid("own-to").fill("2026-10-"+to);
-    await tid("own-check-go").click();
+    await ownGo();
     await tid("own-results").waitFor({timeout:60000});
     assert.equal(await tid("own-total").innerText(),expected);
   }
@@ -263,7 +304,7 @@ try {
   await tid("own-provider").fill("Treasury");
   assert.ok(await tid("own-check-go").isDisabled());
   await tid("own-effective").fill("2026-10-01");
-  await page.getByTestId("own-check-go").click();
+  await ownGo();
   await page.getByTestId("own-results").waitFor({timeout: 60000});
   assert.equal(await page.getByTestId("own-total").innerText(), "$110.00");
   assert.match(await tid("own-fx").innerText(), /Treasury.*2026-10-01/);
@@ -292,7 +333,7 @@ try {
       buffer:Buffer.from(rows("Extended Price",header,i=>"100,110,"+(i===9?last:valid)))});
     await tid("own-rate").fill("1.1");
     assert.equal(await tid("own-currency").inputValue(),"EUR");
-    await tid("own-check-go").click();
+    await ownGo();
     await page.getByRole("alert").filter({hasText:/9 valid, 1 rejected/}).waitFor();
     const refusal = await tid("own-check-error").innerText();
     assert.match(refusal, /#11 [A-Z]+ · /, "the left-out row is named with its row and column");
@@ -305,7 +346,7 @@ try {
   await tid("own-pick").setInputFiles({name:"jpy.csv", mimeType:"text/csv", buffer:Buffer.from(rows("Extended Price","ISO Currency",i=>"100,110,"+(i===9?"JPY":"EUR")))});
   assert.match(await tid("own-currency-column").innerText(), /read from column [A-Z]+ \(ISO Currency\) and must be EUR/);
   await tid("own-rate").fill("1.1");
-  await tid("own-check-go").click();
+  await ownGo();
   await page.getByRole("alert").filter({hasText:/9 valid, 1 rejected/}).waitFor();
   assert.match(await tid("own-check-error").innerText(), /This row is in JPY\. RebateHQ converts only ISO currencies with two decimal places/);
   await tid("own-load-valid").click();
@@ -317,7 +358,7 @@ try {
   await tid("own-pick").setInputFiles({name:"all-cad.csv", mimeType:"text/csv", buffer:Buffer.from(rows("Extended Price","ISO Currency",()=>"100,110,CAD"))});
   await tid("own-currency").selectOption("EUR");
   await tid("own-rate").fill("1.1");
-  await tid("own-check-go").click();
+  await ownGo();
   await page.getByRole("alert").filter({hasText:/Row 2 needs currency EUR, but column [A-Z]+ \(ISO Currency\) says CAD/}).waitFor();
   assert.equal(await tid("own-load-valid").count(), 0, "a file with no row in its own currency offers no partial check");
   assert.equal(await tid("own-results").count(),0);
@@ -325,7 +366,7 @@ try {
   results.checks.currencyNamed = { rowLeftOut: true, blank: true, unsupported: "JPY", validRowsChecked: 9, wholeFileRefused: true, columnShown: true };
   const malformed = rows("Extended Price","Discount Amount",i=>i===9?"90,INVALID,10":"90,85,10");
   await tid("own-pick").setInputFiles({name:"bad.csv", mimeType:"text/csv", buffer:Buffer.from(malformed)});
-  await tid("own-check-go").click();
+  await ownGo();
   await page.getByRole("alert").filter({hasText:/9 valid, 1 rejected/}).waitFor();
   // Stress test plan F5: the refusal beside the Check button takes focus (checked before the gate clicks anything else).
   // Focus moves in an effect after paint, so wait for it rather than read it once.
@@ -365,7 +406,7 @@ try {
   await tid("own-check").getByRole("button",{name:"Cancel",exact:true}).click();
   const duplicate = rows("Net Amount","Discount Amount",()=>"90,85,10").replace(",009,1,C9,IT9,",",008,1,C8,IT8,");
   await tid("own-pick").setInputFiles({name:"duplicate.csv",mimeType:"text/csv",buffer:Buffer.from(duplicate)});
-  await tid("own-check-go").click();
+  await ownGo();
   await page.getByRole("alert").filter({hasText:/9 valid, 1 rejected/}).waitFor();
   assert.equal(await tid("own-results").count(),0);
   results.checks.invoiceBasis = true;
@@ -374,7 +415,7 @@ try {
     .map((line, i) => i === 1 ? line.replace("2026-10-11", "1900-01-01") : i === 2 ? line.replace("2026-10-11", "2099-01-01") : line).join("\n");
   await tid("own-check").getByRole("button", {name:"Cancel", exact:true}).click();
   await tid("own-pick").setInputFiles({name:"extreme.csv", mimeType:"text/csv", buffer:Buffer.from(extreme)});
-  await tid("own-check-go").click();
+  await ownGo();
   await tid("own-results").waitFor({ timeout: 60000 });
   const warned = await tid("own-warnings").innerText();
   assert.match(warned, /2 rows are dated before \d{4}-01-01 or after \d{4}-\d{2}-\d{2}\. They are not refused/);

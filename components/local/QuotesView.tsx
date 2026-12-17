@@ -2,6 +2,7 @@
 // Quote Desk and Price Check (chunk 7B). Cost and margin appear only when the worker sends them,
 // which it does only for the "cost" capability (decision 16): this screen never derives them.
 import { useEffect, useState } from "react";
+import { useNearError } from "./useNearError";
 import type { VaultClient } from "@/lib/vault/client";
 import type { Cap } from "@/lib/roles/access";
 import type { Guard, LineInput, PricePoint, PriceSource, QuoteStatus, QuoteSummary, QuoteView } from "@/lib/quotes/quotes";
@@ -70,9 +71,14 @@ function centsGap(value: string, floor: string): { above: boolean; cents: string
   try { const d = BigInt(value) - BigInt(floor); return { above: d >= BigInt(0), cents: (d < BigInt(0) ? -d : d).toString() }; } catch { return null; }
 }
 
-function Zone({ guard }: { guard: Guard }) { return <span className={styles.pill} data-tone={TONE[guard] ?? "none"} data-zone={guard}>{t(GUARD[guard])}</span>; }
+/** Stress test S2: a red line is below its floor, or needs approval for another reason (below cost, or below the book
+ *  price with no guardrail). "Below floor" is said only where a floor is known to be crossed. */
+const lineBelowFloor = (l: { unitCents: string; floorCents: string | null }) => { try { return l.floorCents !== null && BigInt(l.unitCents) < BigInt(l.floorCents); } catch { return false; } };
+const zoneKey = (guard: Guard, floor: boolean): MessageKey => guard === "red" && !floor ? "quotes.zone.approval" : GUARD[guard];
+const answerKey = (guard: Guard, floor: boolean): MessageKey => guard === "red" && !floor ? "quotes.answer.approval" : ANSWER[guard];
+function Zone({ guard, floor = true }: { guard: Guard; floor?: boolean }) { return <span className={styles.pill} data-tone={TONE[guard] ?? "none"} data-zone={guard}>{t(zoneKey(guard, floor))}</span>; }
 /** 8.7: the one answer a rep reads first, as a large pill with a plain sentence. */
-function Answer({ guard }: { guard: Guard }) { return <p className={styles.answer}><span className={styles.pill} data-size="lg" data-tone={TONE[guard] ?? "none"} data-testid="quote-answer" data-zone={guard}>{t(ANSWER[guard])}</span></p>; }
+function Answer({ guard, floor = true }: { guard: Guard; floor?: boolean }) { return <p className={styles.answer}><span className={styles.pill} data-size="lg" data-tone={TONE[guard] ?? "none"} data-testid="quote-answer" data-zone={guard}>{t(answerKey(guard, floor))}</span></p>; }
 
 /** 8.7: credit as one chip with an icon, the level in words, the date and the first reason; "More" opens the rest. */
 function Credit({ credit }: { credit: CreditSignal }) {
@@ -153,6 +159,10 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
   useEffect(() => { if (tab === "inbox" || tab === "history") void load(tab === "inbox").catch(e => setNote(e instanceof Error ? e.message : msg("common.operationFailed"))); }, [tab, client]);
   if (tier === "starter") return <Card title={t("quotes.heading")}><p>{t("quotes.needsProfessional")}</p></Card>;
 
+  // Stress test S6 (17 Dec 2026): a refused Price Check, line change, submit or decision is shown beside its button,
+  // with focus, not in the status line at the top of the page.
+  const checkError = useNearError(operation, "price-check-error"), lineError = useNearError(operation, "quote-line-error");
+  const submitError = useNearError(operation, "quote-submit-error"), actionError = useNearError(operation, "quote-action-error");
   const show = (v: QuoteView) => { setQuote(v); setLines(v.lines.map(l => ({ productId: l.productId, quantity: trimQty(l.quantity), price: centsToText(l.unitCents) }))); };
   // The worker says which moves this person can make next; the buttons follow that list only.
   const next = quote?.allowedNext ?? [], editable = next.includes("edit");
@@ -162,7 +172,7 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
     const input: LineInput[] = [];
     for (const l of changed) {
       const unit = l.price.trim() === "" ? null : priceToCents(l.price);
-      if (l.price.trim() !== "" && unit === null) { setNote(msg("quotes.priceFormat")); return null; }
+      if (l.price.trim() !== "" && unit === null) throw new Error(msg("quotes.priceFormat"));
       input.push({ productId: l.productId, quantity: l.quantity, unitCents: unit });
     }
     const v = await client.call("quoteLines", { id: quote!.id, lines: input }); show(v); return v;
@@ -171,7 +181,7 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
     let v: QuoteView | null = quote;
     if (dirty) { v = await save(lines); if (!v) return; }
     // A typed price can take a line below its floor: then the reason box appears and nothing is sent yet.
-    if (v!.needsApproval && !reason.trim()) { setNote(msg("quotes.reasonNowNeeded")); return; }
+    if (v!.needsApproval && !reason.trim()) throw new Error(msg("quotes.reasonNowNeeded"));
     show(await client.call("quoteSubmit", { id: v!.id, reason: reason.trim() || null })); setNote(msg(v!.needsApproval ? (canShare ? "quotes.exceptionRequested" : "quotes.exceptionLocal") : "quotes.submitted"));
   };
   const open = (id: string) => void operation(async () => { show(await client.call("quoteGet", { id })); setTab("new"); });
@@ -183,12 +193,13 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
 
     {tab === "check" && <Card title={t("quotes.check.heading")} headingId="price-check-heading" description={t("quotes.check.body")}>
       {example && <p className={styles.muted} data-testid="price-check-example">{t("demo.priceCheckExample")}</p>}
-      <form className={styles.quoteForm} onSubmit={e => { e.preventDefault(); void operation(async () => { setPoint(await client.call("priceCheck", { productId: check.productId.trim(), customerId: check.customerId.trim() || null, quantity: check.quantity.trim() || "1" })); }); }}>
+      <form className={styles.quoteForm} onSubmit={e => { e.preventDefault(); void checkError.run(async () => { setPoint(null); setPoint(await client.call("priceCheck", { productId: check.productId.trim(), customerId: check.customerId.trim() || null, quantity: check.quantity.trim() || "1" })); }); }}>
         <Lookup client={client} kind="product" label={t("quotes.sku")} value={check.productId} onChange={v => setCheck(c => ({ ...c, productId: v }))} testId="check-sku"/>
         <Lookup client={client} kind="customer" label={t("quotes.customer")} value={check.customerId} onChange={v => setCheck(c => ({ ...c, customerId: v }))} testId="check-customer"/>
         <Field label={t("quotes.quantity")}><input value={check.quantity} inputMode="decimal" onChange={e => setCheck({ ...check, quantity: e.target.value })} maxLength={20}/></Field>
         <Button variant="primary" type="submit" disabled={busy || !check.productId.trim()}>{t("quotes.check.run")}</Button>
       </form>
+      {checkError.node}
       {/* 11.4: the chosen customer's book prices at quantity 1, as a file (prices only). */}
       <div className={styles.row} data-testid="price-list-export">
         <span className={styles.muted}>{t("qdoc.priceListHelp")} {t("qdoc.excelHint")}</span>
@@ -219,7 +230,7 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
       </form></Card>}
 
     {tab === "new" && quote && <Card headingId="quote-heading" data-testid="quote" data-status={quote.status}
-      title={<><span translate="no">{quote.number}</span> <Badge tone={STATUS_TONE[quote.status]} data-testid="quote-status">{t(quote.status === "pending" && !canShare ? "quotes.status.pendingLocal" : STATUS[quote.status])}</Badge> <Zone guard={quote.worst}/></>}
+      title={<><span translate="no">{quote.number}</span> <Badge tone={STATUS_TONE[quote.status]} data-testid="quote-status">{t(quote.status === "pending" && !canShare ? "quotes.status.pendingLocal" : STATUS[quote.status])}</Badge> <Zone guard={quote.worst} floor={quote.lines.some(lineBelowFloor)}/></>}
       actions={<>
         {/* Phase 11: copy, revise a sent quote as a new version, and the customer PDF (prices only). */}
         {next.includes("pdf") && <label><input type="checkbox" data-testid="quote-require-expiry" checked={requireExpiry} onChange={e => setRequireExpiry(e.target.checked)}/>{t("qdoc.requireExpiry")}</label>}
@@ -230,7 +241,7 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
       {confirmNew && <Notice tone="warn" role="alert" data-testid="quote-discard-confirm" title={t("quotes.discard.title")} actions={<>
         <Button variant="danger" size="sm" onClick={reset}>{t("quotes.discard.yes")}</Button>
         <Button size="sm" onClick={() => setConfirmNew(false)}>{t("quotes.discard.no")}</Button></>}>{t("quotes.discard.body")}</Notice>}
-      <Answer guard={quote.worst}/>
+      <Answer guard={quote.worst} floor={quote.lines.some(lineBelowFloor)}/>
       <div className={styles.row}><span>{t("quotes.customerTier", { name: quote.customerName || quote.customerId, tier: quote.tier || t("quotes.none") })}</span><Credit credit={quote.credit}/></div>
       <div className={styles.row} data-testid="quote-validity">
         {quote.validUntil ? <Badge tone={quote.expired ? "bad" : "info"} data-testid="quote-valid-until" data-expired={quote.expired ? "yes" : "no"}>{t(quote.expired ? "qdoc.expiredOn" : "qdoc.validUntilShort", { date: fmt.date(quote.validUntil) })}</Badge> : <span className={styles.muted}>{t("qdoc.noValidity")}</span>}
@@ -255,7 +266,7 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
         { id: "quantity", name: t("quotes.quantity"), type: "decimal", value: l => trimQty(l.quantity), cell: l => { const i = quote.lines.indexOf(l); return editable ? <input aria-label={t("quotes.quantityFor", { sku: l.productId })} inputMode="decimal" value={lines[i]?.quantity ?? ""} onChange={e => setLines(lines.map((x, j) => j === i ? { ...x, quantity: e.target.value } : x))}/> : fmt.decimal(trimQty(l.quantity)); } },
         { id: "unit", name: t("quotes.unitPrice"), type: "money", value: l => String(l.unitCents), cell: l => { const i = quote.lines.indexOf(l); return editable ? <MoneyInput aria-label={t("quotes.priceFor", { sku: l.productId })} value={lines[i]?.price ?? ""} onValue={v => setLines(lines.map((x, j) => j === i ? { ...x, price: v } : x))} data-testid={`price-${l.lineNo}`}/> : fmt.currency(l.unitCents); } },
         { id: "book", name: t("quotes.book"), type: "money", value: l => l.bookCents === null || l.bookCents === undefined ? null : String(l.bookCents), cell: l => <>{money(l.bookCents)}<br/><span className={styles.muted}>{t(SOURCE[l.source])}</span></> },
-        { id: "zone", name: t("quotes.zone"), value: l => t(GUARD[l.guard]), cell: l => <Zone guard={l.guard}/> },
+        { id: "zone", name: t("quotes.zone"), value: l => t(zoneKey(l.guard, lineBelowFloor(l))), cell: l => <Zone guard={l.guard} floor={lineBelowFloor(l)}/> },
         { id: "suggested", name: t("guidance.column"), type: "money", value: l => guide?.lines.find(g => g.lineNo === l.lineNo)?.suggestedCents ?? null, cell: l => {
           const g = guide?.lines.find(x => x.lineNo === l.lineNo), i = quote.lines.indexOf(l);
           if (!g) return "";
@@ -263,12 +274,12 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
             {g.suggestedCents === null ? t("guidance.basis.none") : <><strong>{money(g.suggestedCents)}</strong><br/><span className={styles.muted}>{t(BASIS[g.basis])}</span></>}
             <details><summary>{t("guidance.why")}</summary><ul className={styles.small}>{g.reasons.map((r, n) => <li key={n}>{reasonText(r)}</li>)}</ul></details>
             {editable && g.suggestedCents !== null && g.suggestedCents !== String(l.unitCents) && <Button size="sm" disabled={busy} aria-label={t("guidance.useFor", { sku: l.productId })} data-testid={`guidance-use-${l.lineNo}`}
-              onClick={() => void operation(async () => { await save(lines.map((x, j) => j === i ? { ...x, price: centsToText(g.suggestedCents!) } : x)); })}>{t("guidance.use")}</Button>}
+              onClick={() => void lineError.run(async () => { await save(lines.map((x, j) => j === i ? { ...x, price: centsToText(g.suggestedCents!) } : x)); })}>{t("guidance.use")}</Button>}
           </div>;
         } },
         { id: "total", name: t("quotes.lineTotal"), type: "money", value: l => String(l.totalCents) },
         ...(seesCost ? [{ id: "margin", name: t("quotes.lineMargin"), type: "percent" as const, value: (l: QuoteView["lines"][number]) => l.marginRate == null ? null : String(l.marginRate), cell: (l: QuoteView["lines"][number]) => l.marginRate == null ? t("quotes.none") : fmt.percent(l.marginRate) }] : []),
-        ...(editable ? [{ id: "actions", name: t("quotes.actions"), cell: (l: QuoteView["lines"][number]) => <Button size="sm" variant="ghost" disabled={busy} onClick={() => void operation(async () => { await save(lines.filter((_, j) => j !== quote.lines.indexOf(l))); })}>{t("quotes.remove")}</Button> }] : []),
+        ...(editable ? [{ id: "actions", name: t("quotes.actions"), cell: (l: QuoteView["lines"][number]) => <Button size="sm" variant="ghost" disabled={busy} onClick={() => void lineError.run(async () => { await save(lines.filter((_, j) => j !== quote.lines.indexOf(l))); })}>{t("quotes.remove")}</Button> }] : []),
       ]}/>
       {quote.lines.length > 0 && <p className={styles.small}>{t("guidance.note")}</p>}
       {quote.lines.length > 0 && cross && <section aria-labelledby="cross-heading" data-testid="cross-sell">
@@ -281,38 +292,41 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
           { id: "confidence", name: t("cross.confidence"), type: "percent", num: true, value: x => x.confidence, cell: x => fmt.percent(x.confidence) },
           { id: "lift", name: t("cross.lift"), type: "decimal", num: true, value: x => x.lift, cell: x => fmt.decimal(x.lift) },
           ...(editable ? [{ id: "add", name: t("quotes.actions"), cell: (x: Results["quoteCrossSell"]["suggestions"][number]) => <Button size="sm" disabled={busy} aria-label={t("cross.addFor", { sku: x.productId })} data-testid={`cross-add-${x.productId}`}
-            onClick={() => void operation(async () => { await save([...lines, { productId: x.productId, quantity: "1", price: "" }]); })}>{t("cross.add")}</Button> }] : []),
+            onClick={() => void lineError.run(async () => { await save([...lines, { productId: x.productId, quantity: "1", price: "" }]); })}>{t("cross.add")}</Button> }] : []),
         ]}/>}
       </section>}
       {editable && <>
         {dirty && <p className={styles.muted} role="status" data-testid="quote-unsaved">{t("quotes.unsaved")}</p>}
-        <Button disabled={busy || !lines.length} onClick={() => void operation(async () => { await save(lines); })}>{t("quotes.reprice")}</Button>
-        <form className={styles.quoteForm} onSubmit={e => { e.preventDefault(); if (!add.productId.trim()) return; void operation(async () => { await save([...lines, { productId: add.productId.trim(), quantity: add.quantity.trim() || "1", price: "" }]); setAdd({ productId: "", quantity: "1" }); }); }}>
+        <Button disabled={busy || !lines.length} onClick={() => void lineError.run(async () => { await save(lines); })}>{t("quotes.reprice")}</Button>
+        <form className={styles.quoteForm} onSubmit={e => { e.preventDefault(); if (!add.productId.trim()) return; void lineError.run(async () => { await save([...lines, { productId: add.productId.trim(), quantity: add.quantity.trim() || "1", price: "" }]); setAdd({ productId: "", quantity: "1" }); }); }}>
           <Lookup client={client} kind="product" label={t("quotes.addSku")} value={add.productId} onChange={v => setAdd(a => ({ ...a, productId: v }))} testId="add-sku"/>
           <Field label={t("quotes.quantity")}><input value={add.quantity} inputMode="decimal" onChange={e => setAdd({ ...add, quantity: e.target.value })} maxLength={20}/></Field>
           <Button type="submit" disabled={busy || !add.productId.trim()}>{t("quotes.addLine")}</Button>
         </form>
+        {lineError.node}
         {quote.needsApproval && !canShare && <Notice tone="warn" data-testid="quote-sharing-warning">{t("quotes.sharingOffBefore")}</Notice>}
         {quote.needsApproval && <Field label={t("quotes.reason")}><textarea className={styles.textarea} value={reason} maxLength={500} onChange={e => setReason(e.target.value)} data-testid="exception-reason"/></Field>}
-        <Button variant="primary" disabled={busy || !lines.length || (!dirty && quote.needsApproval && !reason.trim())} data-testid="quote-submit" onClick={() => void operation(submit)}>{t(quote.needsApproval ? "quotes.requestException" : "quotes.submit")}</Button>
+        <Button variant="primary" disabled={busy || !lines.length || (!dirty && quote.needsApproval && !reason.trim())} data-testid="quote-submit" onClick={() => void submitError.run(submit)}>{t(quote.needsApproval ? "quotes.requestException" : "quotes.submit")}</Button>
+        {submitError.node}
       </>}
       {quote.exceptionReason && <p><strong>{t("quotes.reasonLabel")}</strong> {quote.exceptionReason}</p>}
       {quote.decidedAt && <p>{t("quotes.decided", { status: t(STATUS[quote.status]), date: fmt.date(quote.decidedAt.slice(0, 10)) })}{quote.decisionNote && <span> {quote.decisionNote}</span>}</p>}
       {next.includes("withdraw") && <div className={styles.row}>
-        <Button disabled={busy} data-testid="quote-withdraw" onClick={() => void operation(async () => { const reasonWas = quote.exceptionReason ?? ""; show(await client.call("quoteWithdraw", { id: quote.id })); setReason(reasonWas); setNote(msg("quotes.withdrawn")); })}>{t("quotes.withdraw")}</Button>
+        <Button disabled={busy} data-testid="quote-withdraw" onClick={() => void actionError.run(async () => { const reasonWas = quote.exceptionReason ?? ""; show(await client.call("quoteWithdraw", { id: quote.id })); setReason(reasonWas); setNote(msg("quotes.withdrawn")); })}>{t("quotes.withdraw")}</Button>
       </div>}
       {next.includes("withdraw") && !canShare && <p className={styles.muted} role="note" data-testid="quote-sharing-off">{t("quotes.sharingOff")}</p>}
       {next.includes("withdraw") && canShare && <div className={styles.row}>
         {!quote.relayObject && <SendForApproval relay={relay} levels={levelsFor(String(quote.totalCents), "standard")} picked={picked} setPicked={setPicked} busy={busy}
-          onSend={approvers => void operation(async () => { show(await client.call("quoteShare", { id: quote.id, preset: "standard", approvers })); setNote(msg("quotes.shared")); })}/>}
-        {quote.relayObject && <Button disabled={busy} data-testid="quote-check-decision" onClick={() => void operation(async () => { show(await client.call("quoteRelaySync", { id: quote.id })); })}>{t("quotes.checkDecision")}</Button>}
+          onSend={approvers => void actionError.run(async () => { show(await client.call("quoteShare", { id: quote.id, preset: "standard", approvers })); setNote(msg("quotes.shared")); })}/>}
+        {quote.relayObject && <Button disabled={busy} data-testid="quote-check-decision" onClick={() => void actionError.run(async () => { show(await client.call("quoteRelaySync", { id: quote.id })); })}>{t("quotes.checkDecision")}</Button>}
       </div>}
       {next.includes("decide") && <div>
         <Field label={t("quotes.decisionNote")}><textarea className={styles.textarea} value={decisionNote} maxLength={500} onChange={e => setDecisionNote(e.target.value)}/></Field>
         <div className={styles.row}>
-          <Button variant="primary" disabled={busy} onClick={() => void operation(async () => { show(await client.call("quoteDecide", { id: quote.id, decision: "approve", note: decisionNote.trim() || null })); setNote(msg("quotes.approvedNote")); })}>{t("quotes.approve")}</Button>
-          <Button disabled={busy} onClick={() => void operation(async () => { show(await client.call("quoteDecide", { id: quote.id, decision: "reject", note: decisionNote.trim() || null })); setNote(msg("quotes.rejectedNote")); })}>{t("quotes.reject")}</Button>
+          <Button variant="primary" disabled={busy} onClick={() => void actionError.run(async () => { show(await client.call("quoteDecide", { id: quote.id, decision: "approve", note: decisionNote.trim() || null })); setNote(msg("quotes.approvedNote")); })}>{t("quotes.approve")}</Button>
+          <Button disabled={busy} onClick={() => void actionError.run(async () => { show(await client.call("quoteDecide", { id: quote.id, decision: "reject", note: decisionNote.trim() || null })); setNote(msg("quotes.rejectedNote")); })}>{t("quotes.reject")}</Button>
         </div></div>}
+      {actionError.node}
       {quote.status !== "draft" && (quote.mine || canApprove || seesCost) && <OutcomePanel client={client} quote={quote} busy={busy} operation={operation} onSaved={v => { show(v); setNote(msg("winloss.saved")); }}/>}
     </Card>}
     {tab === "winloss" && <WinLossReport client={client} busy={busy} operation={operation}/>}
@@ -324,7 +338,7 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
         { id: "number", name: t("quotes.number"), value: q => q.number, cell: q => <Button size="sm" variant="ghost" disabled={busy} onClick={() => open(q.id)}><span translate="no">{q.number}</span></Button> },
         { id: "customer", name: t("quotes.customer"), value: q => q.customerName || q.customerId },
         { id: "status", name: t("quotes.statusLabel"), value: q => t(STATUS[q.status]) },
-        { id: "zone", name: t("quotes.zone"), value: q => t(GUARD[q.worst]), cell: q => <Zone guard={q.worst}/> },
+        { id: "zone", name: t("quotes.zone"), value: q => t(zoneKey(q.worst, false)), cell: q => <Zone guard={q.worst} floor={false}/> },
         { id: "total", name: t("quotes.total"), type: "money", value: q => String(q.totalCents) },
         { id: "updated", name: t("quotes.updated"), type: "date", value: q => q.updatedAt.slice(0, 10) },
       ]}/>}

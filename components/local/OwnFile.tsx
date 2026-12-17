@@ -93,7 +93,8 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
   /** Empty the tab, load the file, and read what it shows. `from` limits a large file to its recent months. */
   async function check(f: FileView, from?: string, to: string | null = null, acceptRejected = false) {
     setCorrections(null); setPartial(null);
-    if (f.needsConfirmation && !f.confirmed) { f = (await client.call("studioUpdate", { id: f.id, confirmed: true })).files[0]; setFile(f); }
+    // Stress test S7 (17 Dec 2026): the person ticks "I checked this mapping" themselves; the check never ticks it for them.
+    if (f.needsConfirmation && !f.confirmed) throw new Error(msg("own.confirmFirst"));
     if (!f.loadable) { setStage("check"); return; }
     // The normalizer enforces the exact cap after date filtering. Samples can overestimate.
     await client.call("studioUpdate", { id: f.id, range: { from: from || null, to } });

@@ -1,5 +1,6 @@
 "use client";
 import {PriceGrid,LandedCheck,WhatIfSlider,ScopeText} from './PricingTools';
+import { useNearError } from "./useNearError";
 import {Badge,Button,Card,Checkbox,Field,MoneyInput,Notice,StepList} from "@/components/ui/ui";
 import { priceToCents } from "@/lib/money-text";
 import { scrollToHeading } from "./scroll";
@@ -35,6 +36,8 @@ function PricingRulesView({client,userId,caps,busy,operation,refresh,initialPrev
  const load=async()=>setState(await client.call('pricingState',{}));
  useEffect(()=>{void load().catch(()=>setNote(msg("pricing.couldNotLoadPricing")));},[client]);
  const run=(work:()=>Promise<void>)=>void operation(async()=>{await work();await load();await refresh();});
+ // Stress test S6 (17 Dec 2026): a refused guardrail (a floor above the target, say) is shown under Save, with focus.
+ const guardError=useNearError(operation,"guard-error");
  // UI audit S03 (30 Nov 2026): the four stages of a price change as one flow, with where each one stands and what it
  // changes. Only approval changes the book prices in RebateHQ; your ERP changes only when you import the export there.
  const stage=!state?.guards.length?0:!ruleId&&!p?1:!p||p.status==='preview'?2:p.status==='approved'?3:4;
@@ -54,7 +57,8 @@ function PricingRulesView({client,userId,caps,busy,operation,refresh,initialPrev
  <Card headingId="pricing-guard-h" title={caps.includes('pricing')?t("pricing.priceGuardrails"):t("pricing.priceFloors")} description={t("pricing.unitPricesHelp")}>
  {caps.includes('pricing')&&<div className={styles.grid}>{(['tier','category'] as const).map(k=><Field key={k} label={t(GUARD_FIELD[k])}><input value={g[k]} onChange={e=>setG({...g,[k]:e.target.value})}/></Field>)}{(['start','target','floor'] as const).map(k=><Field key={k} label={t(GUARD_FIELD[k])}><MoneyInput value={g[k]} onValue={v=>setG({...g,[k]:v})} data-testid={'guard-'+k}/></Field>)}</div>}
  {caps.includes('pricing')&&<Checkbox label={t("pricing.protectedFloor")} hint={t("pricing.protectedFloorHint")} checked={g.protectedFloor} onChange={e=>setG({...g,protectedFloor:e.target.checked})} data-testid="guard-protected-floor"/>}
- {caps.includes('pricing')&&<div className={styles.guardSave}><Button disabled={busy||!!guardLock} title={guardLock??undefined} data-testid="guard-save" onClick={()=>{const start=priceToCents(g.start),target=priceToCents(g.target),floor=priceToCents(g.floor);if(start===null||target===null||floor===null){setNote(msg("pricing.amountInvalid"));return;}run(async()=>{await client.call('guardSet',{input:{...g,start,target,floor}});setNote(msg("pricing.guardrailsSaved"));});}}>{t("pricing.saveGuardrails")}</Button><span data-testid="guard-floor-preview">{priceToCents(g.floor)===null?t("pricing.amountInvalid"):t("pricing.floorPreview",{amount:fmt.currency(priceToCents(g.floor)!)})}</span></div>}
+ {caps.includes('pricing')&&<div className={styles.guardSave}><Button disabled={busy||!!guardLock} title={guardLock??undefined} data-testid="guard-save" onClick={()=>void guardError.run(async()=>{const start=priceToCents(g.start),target=priceToCents(g.target),floor=priceToCents(g.floor);if(start===null||target===null||floor===null)throw new Error(msg("pricing.amountInvalid"));await client.call('guardSet',{input:{...g,start,target,floor}});setNote(msg("pricing.guardrailsSaved"));await load();await refresh();})}>{t("pricing.saveGuardrails")}</Button><span data-testid="guard-floor-preview">{priceToCents(g.floor)===null?t("pricing.amountInvalid"):t("pricing.floorPreview",{amount:fmt.currency(priceToCents(g.floor)!)})}</span></div>}
+ {guardError.node}
  {!!state?.guards.length&&<ul className={styles.guardList}>{state.guards.map(x=><li key={x.tier+'|'+x.category}>{t("pricing.guardLine", { tier: x.tier, category: x.category, start: money(x.start), target: money(x.target), floor: money(x.floor) })}{caps.includes('cost')&&x.protectedFloor?' '+t("pricing.protectedMark"):''}</li>)}</ul>}</Card>
  {caps.includes('pricing')&&<Card headingId="pricing-rule-h" title={t("pricing.costRisePriceChange")} description={t("pricing.ifASupplierS")}>
  <div className={styles.grid}>{(['name','category','vendor','threshold','increase'] as const).map(k=><Field key={k} label={t(RULE_FIELD[k])}><input value={rule[k]} onChange={e=>{setNeedsSave(true);setRule({...rule,[k]:e.target.value});}}/></Field>)}</div>
