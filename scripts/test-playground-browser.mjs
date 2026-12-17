@@ -164,6 +164,16 @@ try {
   assert.match(guide, /Reload to reset/);
   assert.doesNotMatch(guide, /Remove sample data/);
   results.checks.supplierCase = { claim: "HAR-2026-Q3", owed: "$350.00", planBadge: true };
+  // Stress test S16 (17 Dec 2026): a claim with money still owed after its due date is flagged in the grid with its days
+  // past due. HAR-2026-Q2 ($1,100, nothing received) was due 31 Jul 2026; days are counted to the browser's local date.
+  {
+    const q2 = page.getByTestId("supplier-claims-grid").getByRole("row").filter({ hasText: "HAR-2026-Q2" });
+    await q2.getByTestId("claim-overdue").waitFor();
+    const days = await page.evaluate(() => { const d = new Date(); return Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(2026, 6, 31)) / 86_400_000); });
+    assert.ok(days > 1);
+    assert.equal(await q2.getByTestId("claim-days-past-due").innerText(), `${days} days past due`);
+    results.checks.overdueFlagged = { claim: "HAR-2026-Q2", days };
+  }
 
   const tid = id => page.getByTestId(id);
   // Stress test S7 (17 Dec 2026): a person ticks "I checked this mapping" themselves before "Check my file"; the check
@@ -474,6 +484,19 @@ try {
   assert.ok(pickFocused, "the refused file's message beside the drop zone does not have focus");
   assert.equal(await tid("own-check").count(), 0, "a refused file opened the check step");
   results.checks.pdfRefusalInView = { named: true, nearDropZone: true, focused: true, noReloadAdvice: true };
+
+  // ---- Stress test S17 (17 Dec 2026): the Review pack showed "Exception lines 0" beside the leakage. The leakage now has
+  // its own line count, and the exception tile says it counts lines below their floor or contract price.
+  {
+    await page.evaluate(() => { location.hash = "reports-review"; });
+    await page.getByTestId("cadence-check").click();
+    await page.getByTestId("cadence-prepare").waitFor({ timeout: 120_000 });
+    const lines = await page.getByTestId("cadence-leak-lines").innerText(), exceptions = await page.getByTestId("cadence-exception-lines").innerText();
+    assert.match(lines, /^[1-9][\d,]*$/, "leakage with no line count beside it");
+    assert.match(await page.getByTestId("cadence-pack").innerText(), /Lines below floor or contract price/);
+    await page.getByTestId("cadence-leak-note").waitFor();
+    results.checks.leakLinesShown = { leakLines: lines, belowFloorOrContract: exceptions };
+  }
 
   // ---- Network and cookies: nothing but this origin, no cookie.
   const foreign = requests.filter(u => !own(u));
