@@ -106,14 +106,15 @@ export function reportPdf(p:Pack,locale:Locale,brand:Brand|null=null){
   else doc.para(`${tr('cadence.healthCount')}: ${n(p.health.count)}`,{size:9.5});}
 
  // ---------------------------------------------------------------- 9. Recovery and rule activity
- doc.space(4).heading(tr('cadence.roi'),150);
+ const notes=[tr('cadence.roiHelp'),...(p.health?[tr('cadence.healthLimit')]:[])];
+ // Reserve the recovery table and its explanatory notes as a single block.
+ doc.space(4).heading(tr('cadence.roi'),180+Doc.columnsHeight(notes,7.8,doc.W)+(p.roi.consistent?0:55));
  doc.table([{label:tr('cadence.col.measure'),width:354},{label:tr('cadence.col.value'),width:150,align:'right'}],
-  [[tr('cadence.found'),money(p.roi.identifiedCents)],[tr('cadence.recovered'),money(p.roi.recoveredCents)],[tr('cadence.linked'),money(p.roi.linkedCents)],[tr('cadence.unlinked'),money(p.roi.unlinkedCents)],[tr('cadence.exportedRuns'),n(p.roi.runs.exported)],[tr('cadence.sample'),money(p.roi.sampleCents)]]);
+  [[tr('cadence.found'),money(p.roi.identifiedCents)],[tr('cadence.recovered'),money(p.roi.recoveredCents)],[tr('cadence.linked'),money(p.roi.linkedCents)],[tr('cadence.unlinked'),money(p.roi.unlinkedCents)],[tr('cadence.exportedRuns'),n(p.roi.runs.exported)],[tr('cadence.sample'),money(p.roi.sampleCents)]],{compact:true,size:8});
  if(!p.roi.consistent)doc.callout(tr('cadence.inconsistent'),{tone:'loss',size:9});
 
  // ---------------------------------------------------------------- Notes
  // "Checks run only while this app is open" is already on page 1, under the title.
- const notes=[tr('cadence.roiHelp'),...(p.health?[tr('cadence.healthLimit')]:[])];
  doc.space(4).heading(tr('cadence.notes'),Doc.columnsHeight(notes,7.8,doc.W));
  doc.columns(notes,{size:7.8});
  return doc.finish({subject:tr(title)});

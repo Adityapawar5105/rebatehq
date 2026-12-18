@@ -12,7 +12,7 @@ import type { Engine } from "../vault/engine";
 import { sqlText as Q } from "../spike/exact";
 import { rhaSql } from "../margin/sql";
 import { basisPointsDecimal } from "../margin/decimal";
-import { Doc, LOSS, type Cell } from "../pdf/document";
+import { Doc, LOSS, BODY, MUTED, type Cell } from "../pdf/document";
 import { documentBrand } from "../quotes/documents";
 import { VaultError } from "../vault/protocol";
 import { currency, date, decimal, integer, percent, translate, msg, type Locale, type MessageKey, type Params } from "../i18n/core";
@@ -87,7 +87,18 @@ ORDER BY coalesce(b.spend, 0) DESC, m.product_id`);
   if (items.length > SHEET_ROWS) doc.para(tr("templates.topRows", { shown: n(SHEET_ROWS), total: n(items.length) }), { size: 8 });
 
   doc.heading(tr("templates.agreed"), 100);
-  for (const k of ["templates.agreedCost", "templates.agreedFrom", "templates.agreedBy"] as const) doc.blank(tr(k));
+  doc.blank(tr("templates.agreedCost"));
+  doc.block(24, () => {
+    doc.y -= 8;
+    for (const [i, key] of (["templates.agreedFrom", "templates.agreedBy"] as const).entries()) {
+      const x = doc.L + i * 258;
+      doc.pdf.text(x, doc.y, tr(key), 9, false, BODY);
+      doc.pdf.line(x + 102, doc.y - 2, x + 246, doc.y - 2, MUTED, 0.6);
+    }
+    doc.y -= 16;
+  });
+  doc.blank(tr("templates.riskCoverage"), 200);
+  doc.blank(tr("templates.followUp"), 200);
   return { name: `rebatehq-negotiation-${vendor.replace(/[^A-Za-z0-9_-]+/g, "-").slice(0, 40) || "vendor"}.pdf`, bytes: doc.finish({ subject: title }), facts };
 }
 

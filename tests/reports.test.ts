@@ -70,6 +70,8 @@ test('document format: the review pack opens with a summary and specific actions
   'Harbor Industrial Supply','Prepared with RebateHQ on this device; nothing was uploaded. Confidential.'])assert.ok(text.includes(want),`monthly pack is missing "${want}"`);
  // The exception (CA$30.00) outranks the CA$20.00 leak and every undated action.
  assert.ok(text.indexOf('1. Review the price of P for C')>=0&&text.indexOf('1. Review the price of P for C')<text.indexOf('Review "'),'actions are ranked by money at stake');
+ const last=pages[pages.length-1];
+ assert.ok(last.includes("Recovery and rule activity") && last.includes("(Notes)"),"keep recovery and notes together on the final page");
  pages.forEach((s,i)=>assert.ok(s.includes(`(Page ${i+1} of ${pages.length}) Tj`),`page ${i+1} is numbered`));
  assert.match(Buffer.from(bytes).toString('latin1'),/\/Outlines \d+ 0 R \/PageMode \/UseOutlines/);
  assert.ok(!text.includes('Review agenda'),'the generic agenda is replaced by specific actions');
