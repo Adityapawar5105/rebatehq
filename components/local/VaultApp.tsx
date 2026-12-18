@@ -59,6 +59,7 @@ import { Badge } from "@/components/ui/ui";
 import { tierName } from "./labels";
 import styles from "./vault.module.css";
 import sh from "./shell.module.css";
+import { keepFocus, nextFocusTurn } from "./focus";
 // Section ids are stable identifiers (hash links, role access lists); labels are message keys.
 export const sections = ["Home", "Data Hub", "Margin", "Pricing", "Quotes", "Rebates & Contracts", "Vendors", "Reports", "Settings"] as const;
 export type Section = typeof sections[number];
@@ -77,20 +78,6 @@ const PAGE_DESC: Record<string, MessageKey> = {
 const SECTION_ICON: Record<Section, IconName> = { Home: "home", "Data Hub": "database", Margin: "chart", Pricing: "tag", Quotes: "quote", "Rebates & Contracts": "coins", Vendors: "inbox", Reports: "report", Settings: "settings" };
 export const sectionHash = (s: Section) => s === "Rebates & Contracts" ? "rebates" : s.toLowerCase().replace(" ", "-");
 const NAV_KEY = "rebatehq.nav";
-/**
- * Stress test S27 (17 Dec 2026): controls are disabled while an action runs, and the browser drops focus from a disabled
- * control to the page body, so a keyboard user started again from the top. Once the action has finished and the controls
- * are back, focus returns to the control that started it, or to the content when that control is gone. Focus that the
- * action moved somewhere on purpose (an error beside its button, a dialog) is left alone.
- */
-export function keepFocus(before: Element | null, delay = 60) {
-  setTimeout(() => {
-    const now = document.activeElement;
-    if (now && now !== document.body && now !== document.documentElement) return;
-    if (before instanceof HTMLElement && before.isConnected && !before.matches(":disabled") && before !== document.body) before.focus({ preventScroll: true });
-    else document.getElementById("local-content")?.focus({ preventScroll: true });
-  }, delay);
-}
 export function VaultApp({ scope, email, workspace, lab = false, demo = false, relayEnabled = false, account = [], team = null, workspaceRole = null }: { scope: Scope; email: string; workspace: string; lab?: boolean; /** The open Playground (blueprint item 44): sample data in memory, no sign-in, nothing saved. */ demo?: boolean; relayEnabled?: boolean; account?: AccountLink[]; /** Members and invitations for Team and roles (null in the lab). */ team?: TeamDirectory | null; /** The server membership role, to recognise an invited colleague (review R2). */ workspaceRole?: string | null }) {
   useLocale(); // re-render every screen when the language changes
   const client = useRef<VaultClient | null>(null);
@@ -161,10 +148,10 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
     return () => { active = false; clearTimeout(startTimer); window.removeEventListener("pointerdown", touch); window.removeEventListener("keydown", touch); window.removeEventListener("wheel", touch); window.removeEventListener("scroll", touch, { capture: true }); window.removeEventListener("hashchange", hash); window.removeEventListener(SUBPAGE_EVENT, subpage); releaseVaultClient(c); client.current = null; };
   }, [scope.userId, scope.tenantId]);
   async function operation(work: () => Promise<void>) {
-    const before = document.activeElement;
+    const before = document.activeElement, turn = nextFocusTurn();
     setBusy(true); setError(""); setProgress(null);
     try { await work(); } catch (e) { setError(e instanceof Error && e.message ? e.message : msg("common.operationFailed")); try { setStatus(await client.current!.call("status", {})); } catch {} }
-    finally { setBusy(false); setProgress(null); keepFocus(before); }
+    finally { setBusy(false); setProgress(null); keepFocus(before, 60, turn); }
   }
   // 9.2: the page reads the worker's one phase value instead of combining flags.
   const unlocked = !!status && status.phase !== "none" && status.phase !== "locked", access = status?.access, caps = access?.caps ?? [];
