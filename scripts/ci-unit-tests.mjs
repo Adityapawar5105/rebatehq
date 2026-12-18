@@ -55,7 +55,7 @@ const runFiles = files => {
   const js = files.filter(f => f.endsWith(".js")), ts = files.filter(f => f.endsWith(".ts"));
   return [
     ...(js.length ? [["node", ["--test", ...JS_FLAGS, ...WATCHDOG, ...js]]] : []),
-    ...(ts.length ? [["pnpm", ["exec", "tsx", "--test", ...WATCHDOG, ...ts]]] : []),
+    ...(ts.length ? [["node", ["--test", "--liftoff-only", "--import", "tsx", ...WATCHDOG, ...ts]]] : []),
   ];
 };
 
