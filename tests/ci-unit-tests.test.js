@@ -48,3 +48,15 @@ test("CI #506: a failed file without the crash signature is not rerun", () => {
   assert.equal(classify("✖ tests/quotes.test.ts (1200ms)\n  'test failed'\n").crashOnly, false);
   assert.equal(classify("ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL check:migrations-lock\n").crashOnly, false);
 });
+
+test("CI #530: a file exit after passing assertions still fails without a known native signature", () => {
+  const output = [
+    "ok 1 - migration executes",
+    "ok 2 - migration backfills",
+    "ok 3 - tenant-table minimum",
+    "not ok 4 - tests/chunk2a-schema.test.js",
+    "  signal: 'SIGSEGV'",
+    "  error: 'test failed'",
+  ].join("\n");
+  assert.deepEqual(classify(output), { crashOnly: false, files: ["tests/chunk2a-schema.test.js"], other: [] });
+});
