@@ -3,12 +3,13 @@
 // so the import rejects it with a location instead of guessing. Pure functions.
 import { isoDate, type DateFormat } from "./formats";
 import { msg } from "../i18n/core";
-export type CleanNote = "symbols" | "grouping" | "placeholder" | "negative" | "time" | "short_year" | "month_name" | "id_decimal" | "apostrophe" | "spaces" | "rounded" | "percent";
+export type CleanNote = "symbols" | "grouping" | "placeholder" | "negative" | "time" | "short_year" | "month_name" | "id_decimal" | "apostrophe" | "spaces" | "rounded" | "percent" | "hidden";
 export const NOTE_TEXT: Record<CleanNote, string> = {
   rounded: msg("cleaned.roundedAmountsWithMore"), percent: msg("cleaned.readPercentSigns"),
   symbols: msg("cleaned.removedCurrencySymbolsOr"), grouping: msg("cleaned.removedThousandsSeparators"), placeholder: msg("cleaned.treatedPlaceholdersTbdCall"),
   negative: msg("cleaned.readParenthesesOrA"), time: msg("cleaned.droppedTheTimeOf"), short_year: msg("cleaned.expandedTwoDigitYears"),
   month_name: msg("cleaned.readMonthNames"), id_decimal: msg("cleaned.removedASpreadsheet0"), apostrophe: msg("cleaned.removedALeadingText"), spaces: msg("cleaned.collapsedRepeatedSpaces"),
+  hidden: msg("cleaned.removedHiddenCharacters"),
 };
 const PLACEHOLDER = /^(tbd|tba|call|call for price|n\/?a|na|null|none|nil|pending|see note|\?+|-+|–|—|#n\/a|#value!|#ref!)$/i;
 const CURRENCY = /^(usd|cad|aud|eur|gbp|inr|mxn)\s*|\s*(usd|cad|aud|eur|gbp|inr|mxn)$|[$£€¥₹]/gi;
@@ -81,10 +82,18 @@ function iso(y: number, mo: number, d: number, fallback: string) {
   const t = new Date(Date.UTC(y, mo - 1, d));
   return y >= 1900 && y <= 2100 && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d ? `${y}-${pad(mo)}-${pad(d)}` : fallback;
 }
-/** IDs: trim, drop Excel's leading apostrophe and a float ".0" on numeric IDs, collapse spaces. */
+/**
+ * Stress test S21 (17 Dec 2026): characters that show nothing but change the text: zero-width spaces and joiners, the
+ * byte-order mark, the soft hyphen and the marks that set text direction (RLM, LRM, embeddings, overrides, isolates).
+ * "C\u200B1" or "P\u202E1" look like "C1" and "P1" on screen but would be different customers and products.
+ */
+export const HIDDEN_CHARS = /[\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
+/** IDs: drop hidden characters, trim, drop Excel's leading apostrophe and a float ".0" on numeric IDs, collapse spaces. */
 export function cleanId(raw: string): Out {
   const notes: CleanNote[] = [];
-  let v = raw.trim();
+  let v = raw.replace(HIDDEN_CHARS, "");
+  if (v.length !== raw.length) notes.push("hidden");
+  v = v.trim();
   if (PLACEHOLDER.test(v)) return { value: "", notes: ["placeholder"] };
   if (v.startsWith("'")) { v = v.slice(1).trim(); notes.push("apostrophe"); }
   if (/^\d+\.0+$/.test(v)) { v = v.replace(/\.0+$/, ""); notes.push("id_decimal"); }

@@ -18,7 +18,7 @@ import {
 } from "./formats";
 import { ALTERNATIVES, PROFILES, PROFILE_IDS, columnOf, detectProfile, detectRole, identifierHeader, lineIdFor, mappingProblems, needsConfirmation, suggestMapping, type ErpProfile, type FieldSource, type MappedField } from "./mapper";
 import { NOTE_TEXT, cleanDate, cleanId, cleanNumber, cleanPercent, lineTotal, shareOf, toCents, type CleanNote } from "./clean";
-import { binaryFormat, bomLength, detectDelimiter, detectEncoding, detectLayout, sampleFixed, sampleRows } from "./text";
+import { MAX_COLUMNS, binaryFormat, bomLength, detectDelimiter, detectEncoding, detectLayout, sampleFixed, sampleRows, widestRow } from "./text";
 import { PDF_MIN_GAP, checkBoundaries, detectBoundaries, pdfGrid, type Line } from "./layout";
 import { readParquet, type ParquetReader } from "./parquet";
 import { MAX_DOC_BYTES, MAX_SHEET_BYTES, MAX_SHEET_ROWS, checkZip, jsonGrid, sheetGrid, sheetList, xmlGrid, type Grid } from "./sheets";
@@ -126,6 +126,19 @@ function clean(type: FieldType, value: string, settings: Settings, notes: Notes,
   if ((type === "amount" || type.startsWith("quantity")) && settings.decimal === "dot" && /^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value)) return value;
   const r = type === "date" ? cleanDate(value, settings.dateFormat) : type === "rate" ? cleanPercent(value, settings.decimal) : type === "amount" || type.startsWith("quantity") ? cleanNumber(value, settings.decimal) : type === "id" || type === "line_id" ? cleanId(value) : { value, notes: [] };
   note(notes, field, r.notes); return r.value;
+}
+/**
+ * Stress test S20: headings that appear more than once (headerNames renames the later ones "Price (2)"). Automatic
+ * matching takes the first; the person is told which columns share the heading. Columns are 0-based.
+ */
+export function duplicateHeadings(headers: string[]) {
+  const groups = new Map<string, { heading: string; columns: number[] }>();
+  headers.forEach((name, c) => {
+    const base = /^(.*) \((\d+)\)$/.exec(name), key = normalizeHeader(base && Number(base[2]) > 1 ? base[1] : name);
+    if (!key || /^column[a-z]+$/.test(key)) return;
+    const g = groups.get(key); if (g) g.columns.push(c); else groups.set(key, { heading: base && Number(base[2]) > 1 ? base[1] : name, columns: [c] });
+  });
+  return [...groups.values()].filter(g => g.columns.length > 1);
 }
 /**
  * Build one canonical row (ROLE_FIELDS order) from source cells using the mapping:
@@ -338,7 +351,7 @@ export class Studio {
     entry.settings.decimal = detectDecimal(data, entry.grid ? "," : entry.settings.delimiter);
     const date = detectDateFormat(data);
     entry.settings.dateFormat = date.format;
-    entry.notices = date.ambiguous ? [msg("import.datesSuchAs03", { format: date.format })] : [];
+    entry.notices = date.ambiguous ? [msg("import.datesSuchAs03", { format: date.format })] : date.mixed ? [msg("import.datesMixed", { format: date.format })] : [];
     const headers = this.headers(entry);
     this.findHeadings(entry, headers);
     if (!entry.roleManual) entry.role = detectRole(entry.file.name, headers).role;
@@ -354,6 +367,13 @@ export class Studio {
     const out: string[] = [];
     if (entry.settings.headerRow === NO_HEADER) out.push(msg("import.noHeaderRowWas"));
     if (entry.headings.length) out.push(msg("import.rowsThatFillOnly", { value: entry.headings.map(i => headers[i]?.replace("Column ", "") ?? "").join(", ") }));
+    // Stress test S20: a heading used twice, and a text file wider than RebateHQ reads, are said rather than handled silently.
+    const letter = (i: number) => columnLetter((entry.grid?.colOffset ?? 0) + i);
+    if (!entry.grid?.keyed) for (const d of duplicateHeadings(headers)) out.push(msg("import.duplicateHeading", { heading: d.heading, columns: d.columns.map(letter).join(", "), first: letter(d.columns[0]) }));
+    if (TEXT.includes(entry.kind) && entry.settings.layout !== "fixed" && headers.length >= MAX_COLUMNS) {
+      const widest = widestRow(entry.text, entry.settings.delimiter);
+      if (widest > MAX_COLUMNS) out.push(msg("import.tooManyColumns", { count: widest, max: MAX_COLUMNS }));
+    }
     return out;
   }
   /** Suggested mapping for the current role/headers/ERP profile, with the user's choices applied. */

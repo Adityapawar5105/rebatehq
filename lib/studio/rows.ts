@@ -3,7 +3,7 @@
 // location. Writers emit clean UTF-8 CSV as Blob parts, never one giant string.
 import { csvSafeCell } from "../csv";
 import { FOOTER, TOTAL, classifyRow, headerNames, type Settings, type StudioIssue } from "./formats";
-import { CsvTokenizer, FixedTokenizer, decodeChunks } from "./text";
+import { CsvTokenizer, FixedTokenizer, MAX_COLUMNS, decodeChunks } from "./text";
 import type { Grid } from "./sheets";
 import { msg } from "../i18n/core";
 export const MAX_STORED_ISSUES = 10_000;
@@ -50,7 +50,7 @@ export class Normalizer {
    * The import passes "none of them is mapped"; the clean-CSV download never allows it.
    */
   constructor(private settings: Pick<Settings, "headerRow" | "headerDepth">, private onData: DataSink, public stats: Stats = emptyStats(), private letter: (index: number) => string = String, private allowLong: (cut: number[]) => boolean = () => false) {}
-  accept(cells: string[], row: number, index: number, oversized = false, cut: number[] = []) {
+  accept(cells: string[], row: number, index: number, oversized = false, cut: number[] = [], wide = false) {
     const { headerRow, headerDepth } = this.settings;
     if (!this.headers) {
       if (headerRow < 0) this.headers = headerNames([cells], headerRow, 1); // no header row: this row is data
@@ -75,6 +75,7 @@ export class Normalizer {
     if (verdict !== "data") { this.stats.skipped++; return; }
     this.stats.read++;
     if (oversized && cut.length && this.allowLong(cut)) { this.longCellsIgnored++; oversized = false; }
+    if (wide) { this.reject(row); addIssue(this.stats, { row, column: "", message: msg("issue.row.tooManyColumns", { max: MAX_COLUMNS }) }); return; }
     if (oversized) { this.reject(row); addIssue(this.stats, { row, column: "", message: msg("issue.row.aCellIsLonger") }); return; }
     if (cells.length > width && cells.slice(width).some(v => v !== "")) { this.reject(row); addIssue(this.stats, { row, column: this.letter(width), message: msg("issue.row.theRowHasMore") }); return; }
     const out = cells.length === width ? cells : cells.length > width ? cells.slice(0, width) : [...cells, ...new Array(width - cells.length).fill("")];
@@ -87,7 +88,7 @@ export class Normalizer {
 }
 export async function streamText(file: Blob, settings: Settings, normalizer: Normalizer, signal?: AbortSignal, progress?: (bytes: number) => void) {
   let index = 0;
-  const sink = (cells: string[], record: number, oversized: boolean, cut: number[]) => { normalizer.accept(cells, record, index++, oversized, cut); };
+  const sink = (cells: string[], record: number, oversized: boolean, cut: number[], wide?: boolean) => { normalizer.accept(cells, record, index++, oversized, cut, wide); };
   const tokenizer = settings.layout === "fixed" ? new FixedTokenizer(settings.boundaries ?? [], sink) : new CsvTokenizer(settings.delimiter, sink);
   for await (const { text, bytes } of decodeChunks(file, settings.encoding, signal)) { tokenizer.push(text); progress?.(bytes); }
   tokenizer.end();

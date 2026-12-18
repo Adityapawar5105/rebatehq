@@ -146,8 +146,17 @@ export function detectDecimal(rows: string[][], delimiter: Delimiter): "dot" | "
   for (const row of rows) for (const v of row) { if (/^-?\d+,\d{1,4}$/.test(v)) comma++; else if (/^-?\d+\.\d{1,4}$/.test(v)) dot++; }
   return comma > dot && (delimiter !== "," || comma > 0 && dot === 0) ? "comma" : "dot";
 }
-/** Date order from data cells; ambiguous slash dates default to US month-first with a notice. */
-export function detectDateFormat(rows: string[][]): { format: DateFormat; ambiguous: boolean } {
+/**
+ * Date order from data cells; ambiguous slash dates default to US month-first with a notice.
+ * - ambiguous: every date fits both day-first and month-first (03/04/2026).
+ * - mixed (stress test S20): some dates can only be day-first (13/04) and others only month-first (04/13), so one order
+ *   is wrong for some rows whatever is chosen; those rows are rejected as dates that do not exist.
+ */
+export function detectDateFormat(rows: string[][]): { format: DateFormat; ambiguous: boolean; mixed?: true } {
+  const found = dateFormatOf(rows);
+  return found.format !== "YYYY-MM-DD" && found.both ? { format: found.format, ambiguous: false, mixed: true } : { format: found.format, ambiguous: found.ambiguous };
+}
+function dateFormatOf(rows: string[][]): { format: DateFormat; ambiguous: boolean; both: boolean } {
   let iso = 0, dayFirst = false, monthFirst = false, sep = "", other = 0;
   for (const row of rows) for (const raw of row) {
     const v = raw.replace(/[ T]\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?\s*(am|pm)?\s*(z|[+-]\d{2}:?\d{2})?$/i, ""); // ignore a time of day
@@ -158,11 +167,12 @@ export function detectDateFormat(rows: string[][]): { format: DateFormat; ambigu
     if (Number(m[1]) > 12) dayFirst = true;
     if (Number(m[3]) > 12) monthFirst = true;
   }
-  if (!other || iso >= other) return { format: "YYYY-MM-DD", ambiguous: false };
-  if (sep === ".") return { format: "DD.MM.YYYY", ambiguous: false };
-  if (sep === "-") return { format: "DD-MM-YYYY", ambiguous: !dayFirst };
-  if (dayFirst && !monthFirst) return { format: "DD/MM/YYYY", ambiguous: false };
-  return { format: "MM/DD/YYYY", ambiguous: !monthFirst };
+  const both = dayFirst && monthFirst;
+  if (!other || iso >= other) return { format: "YYYY-MM-DD", ambiguous: false, both };
+  if (sep === ".") return { format: "DD.MM.YYYY", ambiguous: false, both };
+  if (sep === "-") return { format: "DD-MM-YYYY", ambiguous: !dayFirst, both };
+  if (dayFirst && !monthFirst) return { format: "DD/MM/YYYY", ambiguous: false, both };
+  return { format: "MM/DD/YYYY", ambiguous: !monthFirst, both };
 }
 /** Parse a date in the chosen format to ISO; null when it is not a real calendar date. */
 export function isoDate(value: string, format: DateFormat) {

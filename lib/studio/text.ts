@@ -60,8 +60,11 @@ export async function* decodeChunks(file: Blob, encoding: Encoding, signal?: Abo
     throw error;
   }
 }
-/** cut: indexes of cells truncated at MAX_CELL; oversized is also true when the row had too many columns. */
-export type RowSink = (cells: string[], record: number, oversized: boolean, cut: number[]) => void;
+/**
+ * cut: indexes of cells truncated at MAX_CELL; oversized is also true when the row had too many columns, and then wide
+ * is true (stress test S20: such a row is rejected for its column count, not for a long cell).
+ */
+export type RowSink = (cells: string[], record: number, oversized: boolean, cut: number[], wide?: boolean) => void;
 /**
  * Streaming CSV tokenizer. `record` is the 1-based record number; blank lines count
  * as records so numbers match an editor's line numbers when no field spans lines.
@@ -69,6 +72,8 @@ export type RowSink = (cells: string[], record: number, oversized: boolean, cut:
 export class CsvTokenizer {
   private row: string[] = []; private field = ""; private inQuotes = false; private quoteSeen = false;
   private pendingCR = false; private oversized = false; private wide = false; private cut: number[] = []; private record = 1; private started = false;
+  /** Fields in the current row, including any past MAX_COLUMNS; the most in any row so far (stress test S20). */
+  private fields = 0; widest = 0;
   constructor(private delimiter: Delimiter, private sink: RowSink) {}
   push(text: string) {
     const d = this.delimiter.charCodeAt(0), n = text.length;
@@ -105,14 +110,16 @@ export class CsvTokenizer {
     else this.field += s;
   }
   private endField() {
+    this.fields++;
     if (this.row.length >= MAX_COLUMNS) { this.oversized = true; this.wide = true; } else this.row.push(this.field);
     this.field = ""; this.started = false;
   }
   private endRow() {
     const blank = this.row.length === 1 && this.row[0] === "";
     // A row with too many columns reports no cut list: it is always rejected.
-    this.sink(blank ? [] : this.row, this.record, this.oversized, this.wide ? [] : this.cut);
-    this.row = []; this.oversized = false; this.wide = false; this.cut = []; this.record++;
+    if (this.fields > this.widest) this.widest = this.fields;
+    this.sink(blank ? [] : this.row, this.record, this.oversized, this.wide ? [] : this.cut, this.wide);
+    this.row = []; this.oversized = false; this.wide = false; this.cut = []; this.fields = 0; this.record++;
   }
 }
 /** Tokenize a small decoded sample completely (bounded by `maxRows`). */
@@ -121,6 +128,15 @@ export function sampleRows(text: string, delimiter: Delimiter, maxRows = 200) {
   const t = new CsvTokenizer(delimiter, cells => { if (rows.length < maxRows) rows.push(cells); });
   t.push(text); t.end();
   return rows;
+}
+/** Stress test S20: the most fields in any of the first `maxRows` records, counting those past MAX_COLUMNS. */
+export function widestRow(text: string, delimiter: Delimiter, maxRows = 200) {
+  let rows = 0;
+  const t = new CsvTokenizer(delimiter, () => { rows++; });
+  // Records are counted as they end; stop feeding once enough have been read.
+  for (let i = 0; i < text.length && rows < maxRows; i += 65_536) t.push(text.slice(i, i + 65_536));
+  if (rows < maxRows) t.end();
+  return t.widest;
 }
 /** Pick the delimiter that gives the most consistent multi-column rows in the sample. */
 export function detectDelimiter(text: string, preferred?: Delimiter): Delimiter {
