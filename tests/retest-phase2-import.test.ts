@@ -93,7 +93,7 @@ test("N6: a column headed Ln (or Ln #, Line Nbr, Seq No) is taken as the line nu
 
 for (const declared of [false, true]) test("reject conflicting money codes with currency column present = " + declared, async () => {
   const lines = [declared ? HEADER : HEADER.replace(",ISO Currency", ""),
-    ...["EUR 100,110", "100,110 cad", "100 USD,110", "(eur\u00a0100),110", "100,USD 110 CAD", "100,JPY 110", "100,110"].map(
+    ...["EUR 100,110", "100,110 cad", "100 USD,110", "(eur\u00a0100),110", "100,USD 110 CAD", "100,JPY 110", "100,110", "MD-PRIVATE-123abc,110"].map(
       (pair, i) => "2026-10-01," + i + ",1,C1,EUR,1," + pair + (declared ? ",USD" : ""))];
   const s = new Studio();
   await s.add([new File([lines.join("\n")], "money.csv")], []);
@@ -102,5 +102,5 @@ for (const declared of [false, true]) test("reject conflicting money codes with 
   const engine = { conn: { query: async () => ({ toArray: () => [{ currency: "USD" }] }) },
     db: { registerFileHandle: async (_: string, file: File) => { staged = await file.text(); throw new Error("staged"); }, dropFile: async () => undefined } };
   await assert.rejects(s.plan(engine as never, "scale", new AbortController().signal, () => undefined), /staged/);
-  assert.deepEqual(staged.trim().split("\n").slice(1).map(l => l.split(",")[0].replaceAll('"', "")), ["4", "8"]);
+  assert.deepEqual(staged.trim().split("\n").slice(1).map(l => l.split(",")[0].replaceAll('"', "")), ["4", "8", "9"], "invalid text stays available for amount validation");
 });

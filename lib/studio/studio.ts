@@ -53,7 +53,7 @@ export type FileView = {
 /** A cell that reads as an amount or quantity: signs, brackets, a currency sign or code, grouping, a trailing %. Dates are not numbers. */
 // Check explicit codes before cleaning strips them. A bare $ is ambiguous.
 function conflictingCurrency(raw: string, want: string) {
-  if (!/[a-z£€₹¥]/i.test(raw) || !/\d/.test(raw)) return null;
+  if (!/[a-z£€₹¥]/i.test(raw) || !/\d/.test(raw) || /[a-z]{4}/i.test(raw)) return null;
   for (const token of raw.match(/[a-z]{3}|[£€₹¥]/gi) ?? []) {
     const code = token === "£" ? "GBP" : token === "€" ? "EUR" : token === "₹" ? "INR" : token.toUpperCase();
     if (code !== want) return code;
