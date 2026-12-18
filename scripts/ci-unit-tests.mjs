@@ -19,6 +19,10 @@ import { pathToFileURL } from "node:url";
 const SIGNATURE = /jit_page_->allocations_\.erase|corrupted size vs\. prev_size/;
 const FILE = /^tests\/[^\s/]+\.test\.(?:js|ts)$/;
 const WATCHDOG = ["--import", "./tests/helpers/watchdog.mjs"];
+// CI #530 reported only a file failure after all three PGlite tests passed. Keep the
+// JS suite on baseline Wasm compilation to avoid background optimization at teardown.
+// TAP exposes exit codes and signals. An unexplained exit must still fail CI.
+const JS_FLAGS = ["--liftoff-only", "--test-reporter=tap"];
 const RETRIES = 2;
 
 /**
@@ -50,7 +54,7 @@ function run(command, args) {
 const runFiles = files => {
   const js = files.filter(f => f.endsWith(".js")), ts = files.filter(f => f.endsWith(".ts"));
   return [
-    ...(js.length ? [["node", ["--test", ...WATCHDOG, ...js]]] : []),
+    ...(js.length ? [["node", ["--test", ...JS_FLAGS, ...WATCHDOG, ...js]]] : []),
     ...(ts.length ? [["pnpm", ["exec", "tsx", "--test", ...WATCHDOG, ...ts]]] : []),
   ];
 };
