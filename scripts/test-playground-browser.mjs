@@ -285,6 +285,9 @@ try {
   await page.getByRole("button", { name: "Check price", exact: true }).click();
   await tid("price-check-result").waitFor(); assert.equal(await tid("price-check-error").count(), 0);
   await tid("check-start-quote").click(); await tid("price-1").waitFor();
+  // S30: Enter in the price applies it, as Update prices does.
+  await tid("price-1").fill("12.345"); await tid("price-1").press("Enter");
+  await nearAndFocused(page, "quote-line-error", "a price with three decimals applied with Enter");
   await tid("price-1").fill("12.345"); await page.getByRole("button", { name: "Update prices", exact: true }).click();
   await nearAndFocused(page, "quote-line-error", "a price with three decimals");
   assert.match(await tid("quote-line-error").innerText(), /two decimal places/);
@@ -293,7 +296,7 @@ try {
     await page.getByLabel(label, { exact: true }).fill(value);
   await page.getByRole("button", { name: "Save guardrails", exact: true }).click();
   await nearAndFocused(page, "guard-error", "a floor above the target");
-  results.checks.errorsInView = { claimPayment: true, overpayment: true, priceCheck: true, quoteLine: true, guardrail: true };
+  results.checks.errorsInView = { claimPayment: true, overpayment: true, priceCheck: true, quoteLine: true, enterApplies: true, guardrail: true };
 
   // ---- Stress test S27 (17 Dec 2026): the skip link keeps the page address and moves focus to the content; after an
   // action the focus is not left on the page body.
@@ -572,6 +575,23 @@ try {
     assert.match(text, /The heading "Extended Price" is used by columns G, I\. Column G is matched automatically/);
     await tid("own-check").getByRole("button", { name: "Cancel", exact: true }).click();
     results.checks.importNotices = { twoWayDates: true, duplicateHeading: true };
+  }
+  // Stress test S29 (17 Dec 2026): a sales quantity of 0 is told it must be above zero, "US$" in an amount or a currency
+  // cell reads as USD, and a count of a thousand or more has its thousands separator.
+  {
+    const head = "Invoice Date,Invoice Number,Line,Customer Number,Item Number,Quantity,Extended Price,Extended Cost,Currency";
+    const csv = [head, "2026-10-01,9000,1,C100,ITEM-1,0,200.00,150.00,USD", "2026-10-02,9001,1,C100,ITEM-2,2,US$1234.00,1000.00,US$",
+      ...Array.from({ length: 1000 }, (_, i) => `2026-10-03,${9100 + i},1,C10${i % 3},ITEM-${i % 50},2,200.00,150.00,USD`)].join("\n");
+    await tid("own-pick").setInputFiles({ name: "copy.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+    await ownGo();
+    const refusal = tid("own-check-error");
+    await refusal.waitFor({ timeout: 60000 });
+    const text = await refusal.innerText();
+    assert.match(text, /^1,001 valid, 1 rejected\./, "the counts lack their thousands separator: " + text.slice(0, 80));
+    assert.match(text, /#2 F · Use a quantity above zero/, "a sales quantity of 0 was not told it must be above zero");
+    assert.doesNotMatch(text, /US\$/, "US$ was refused: " + text.slice(0, 300));
+    await tid("own-check").getByRole("button", { name: "Cancel", exact: true }).click();
+    results.checks.copyFixes = { quantityZero: "above zero", usDollar: true, thousands: "1,001" };
   }
   // QA retest N3 and N4 (16 Dec 2026): the page points to Back to the sample, not a reload; a PDF renamed .csv is refused
   // by name, starting with a capital, under the drop zone with focus (not at the top of the page).

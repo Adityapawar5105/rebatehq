@@ -12,7 +12,9 @@ export const NOTE_TEXT: Record<CleanNote, string> = {
   hidden: msg("cleaned.removedHiddenCharacters"),
 };
 const PLACEHOLDER = /^(tbd|tba|call|call for price|n\/?a|na|null|none|nil|pending|see note|\?+|-+|–|—|#n\/a|#value!|#ref!)$/i;
-const CURRENCY = /^(usd|cad|aud|eur|gbp|inr|mxn)\s*|\s*(usd|cad|aud|eur|gbp|inr|mxn)$|[$£€¥₹]/gi;
+// Stress test S29 (17 Dec 2026): a dollar sign with its country letters (US$, CA$, C$, AU$, A$, NZ$, HK$, S$, MX$) is
+// removed whole; before, only the "$" went and "US1234.00" was then refused as not a number.
+const CURRENCY = /^(usd|cad|aud|eur|gbp|inr|mxn)\s*|\s*(usd|cad|aud|eur|gbp|inr|mxn)$|(?:us|ca|au|nz|hk|mx|c|a|s)\$|[$£€¥₹]/gi;
 type Out = { value: string; notes: CleanNote[] };
 /** Numbers become a plain canonical decimal ("-1234.5"); signs survive so negatives can be reported. */
 export function cleanNumber(raw: string, decimal: "dot" | "comma"): Out {

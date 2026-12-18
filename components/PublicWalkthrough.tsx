@@ -23,7 +23,7 @@ export async function PublicWalkthrough({ searchParams }: { searchParams?: Promi
   ];
   return <div className={styles.site}>
     <header className={styles.header}>
-      <a className="brand" href="/walkthrough"><span className="mark" aria-hidden="true">{t("shell.brandMark")}</span>{t("app.name")}</a>
+      <a className="brand" href="/"><span className="mark" aria-hidden="true">{t("shell.brandMark")}</span>{t("app.name")}</a>
       <Link className={styles.secondary} href="/login" prefetch={false}>{t("walk.signIn")}</Link>
     </header>
     <main className={styles.main}>

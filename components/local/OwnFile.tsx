@@ -123,7 +123,7 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
         if (report.loaded !== "0") setPartial({ loaded: report.loaded, rejected: report.rejected });
         const issues = report.files.flatMap(r => r.issues).slice(0, 5)
           .map(i => "#" + i.row + " " + i.column + " · " + say(i.message)).join(" / ");
-        throw new Error(t("own.rejected", { loaded: report.loaded, rejected: report.rejected, issues }));
+        throw new Error(t("own.rejected", { loaded: fmt.int(report.loaded), rejected: fmt.int(report.rejected), issues }));
       }
       done = await client.call("studioCommit", { acknowledge: acceptRejected });
       skipped = report.files[0]?.rowsSkipped ?? "0";

@@ -10,6 +10,13 @@ const pct = (num: bigint, den: bigint) => {
   const r = Math.round(Number(num * BigInt(1000) / den) / 10);
   return r === 100 && num < den ? 99 : r;
 };
+/** The mean of the parts that apply. Stress test S31 (17 Dec 2026): it follows the parts' rule, so it shows 100 only
+ *  when every part is 100 (four parts at 100 and one at 99 used to round to 100). */
+export function overallScore(scores: number[]): number | null {
+  if (!scores.length) return null;
+  const mean = Math.round(scores.reduce((s, c) => s + c, 0) / scores.length);
+  return mean === 100 && scores.some(c => c < 100) ? 99 : mean;
+}
 export async function health(engine: Engine): Promise<Health> {
   const f = (await engine.conn.query(`WITH u AS (SELECT product_id, list_cents::DOUBLE / quantity::DOUBLE AS unit FROM sales_lines WHERE quantity > 0),
 m AS (SELECT product_id, median(unit) AS med FROM u GROUP BY product_id HAVING count(*) >= 5)
@@ -34,7 +41,7 @@ SELECT (SELECT count(*) FROM sales_lines)::VARCHAR AS lines,
   ];
   const scored = components.filter(c => c.score !== null);
   return {
-    score: scored.length ? Math.round(scored.reduce((s, c) => s + c.score!, 0) / scored.length) : null,
+    score: overallScore(scored.map(c => c.score!)),
     formula: msg("health.healthAverageOfThe"),
     components, linesBelowCost: String(n("below_cost")), openFixLater: String(n("open_rows")),
   };

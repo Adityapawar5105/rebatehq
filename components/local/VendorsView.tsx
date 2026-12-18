@@ -7,7 +7,7 @@ import type { Results, Tier } from "@/lib/vault/protocol";
 import type { GridQuery } from "@/lib/grid/core";
 import { errorText, fmt, t, type MessageKey } from "@/lib/i18n";
 import { Button, ButtonLink, Card, EmptyState, Field, Grid, Notice, Skeleton, StatTile, uiStyles as ui } from "@/components/ui/ui";
-import { DataGrid } from "@/components/ui/DataGrid";
+import { DataGrid, showValue } from "@/components/ui/DataGrid";
 import { CostIndexView } from "./CostIndexView";
 import { DeadStockView } from "./DeadStockView";
 import { NegotiationSheet } from "./Templates";
@@ -65,7 +65,8 @@ function PriceReview({ client, version, canImport }: { client: VaultClient; vers
           { id: "vendor", name: t("vendor.vendor"), value: x => x.vendor, cell: x => <span translate="no">{x.vendor}</span> },
           { id: "effective_date", name: t("vendor.effective"), type: "date", value: x => x.effective_date },
           { id: "new_cost", name: t("vendor.newCost"), type: "money", num: true, value: x => x.new_cost },
-          { id: "previous_cost", name: t("vendor.previousCost"), type: "money", num: true, value: x => x.previous_cost },
+          // Stress test S29 (17 Dec 2026): no earlier sheet price from this vendor is "none on file", not "unknown".
+          { id: "previous_cost", name: t("vendor.previousCost"), type: "money", num: true, value: x => x.previous_cost, cell: x => x.previous_cost === null ? <span className={styles.muted}>{t("vendor.noPreviousCost")}</span> : showValue("money", x.previous_cost) },
           { id: "current_cost", name: t("vendor.itemCost"), type: "money", num: true, value: x => x.current_cost },
           { id: "change", name: t("vendor.change"), type: "money", num: true, value: x => x.change },
           { id: "change_pct", name: t("vendor.changePct"), type: "percent", num: true, value: x => x.change_pct },

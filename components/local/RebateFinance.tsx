@@ -154,9 +154,11 @@ function FinanceReturn({ original }: { original: Blob }) {
   </details>;
 }
 
-export function FinanceExport({ client, busy, operation, revision }: { revision: string; client: VaultClient; busy: boolean; operation: Operation }) {
+export function FinanceExport({ client, busy, operation }: { revision: string; client: VaultClient; busy: boolean; operation: Operation }) {
+  // Stress test S29 (17 Dec 2026): the receipt showed the screen's own refresh counter as "Revision 0.0" and the raw
+  // timestamp; it now gives the currency, the claim count and the local date and time the file was made.
   const receipt = (f: { currency: string; at: string; claims: string }) =>
-    t("finance.receipt", { currency: f.currency, at: f.at, claims: f.claims, revision });
+    t("finance.receipt", { currency: f.currency, at: fmt.dateTime(f.at), claims: fmt.int(f.claims) });
   const [file, setFile] = useState<{ receipt: string; name: string; url: string; blob: Blob; format: string; rows: string } | null>(null);
   useEffect(() => () => { if (file) URL.revokeObjectURL(file.url); }, [file]);
   const make = (format: "csv" | "xlsx") => void operation(async () => { const f = await client.call("rebateFinanceExport", { format }); setFile({ receipt: receipt(f), name: f.name, blob: f.blob, url: URL.createObjectURL(f.blob), format, rows: f.rows }); });

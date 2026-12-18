@@ -1,7 +1,7 @@
 "use client";
 // Quote Desk and Price Check (chunk 7B). Cost and margin appear only when the worker sends them,
 // which it does only for the "cost" capability (decision 16): this screen never derives them.
-import { useEffect, useState } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import { useNearError } from "./useNearError";
 import type { VaultClient } from "@/lib/vault/client";
 import type { Cap } from "@/lib/roles/access";
@@ -187,6 +187,11 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
   const open = (id: string) => void operation(async () => { show(await client.call("quoteGet", { id })); setTab("new"); });
 
   const reset = () => { setConfirmNew(false); setConfirmPdf(false); setQuote(null); setLines([]); setReason(""); setDecisionNote(""); };
+  /** Stress test S30 (17 Dec 2026): Enter in a line's price or quantity applies the typed lines, as Update prices does. */
+  const applyOnEnter = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== "Enter" || e.nativeEvent.isComposing || busy || !lines.length) return;
+    e.preventDefault(); void lineError.run(async () => { await save(lines); });
+  };
   /** The customer PDF of the open quote (prices only). */
   const downloadPdf = () => { if (quote) void operation(async () => { const f = await client.call("quotePdf", { id: quote.id, locale: getLocale() }); saveFile(f.name, new Blob([f.bytes as BlobPart], { type: "application/pdf" })); setNote(msg("qdoc.pdfSaved", { name: f.name })); }); };
   return <>
@@ -269,8 +274,8 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
         // 8.14: the row shows the zone pill; the thermometer opens with the row's "Price position" detail instead of drawing in every row.
         { id: "sku", name: t("quotes.sku"), value: l => l.productId, cell: l => <span className={styles.wrap}><span translate="no">{l.productId}</span><br/><span className={styles.muted}>{l.description}</span>
           <details className={styles.lineDetail} data-testid={`line-position-${l.lineNo}`}><summary>{t("quotes.positionDetail")}</summary><Thermometer value={l.unitCents} floor={l.floorCents} target={l.targetCents} start={l.startCents} label={t("quotes.meterLabel", { sku: l.productId })}/></details></span> },
-        { id: "quantity", name: t("quotes.quantity"), type: "decimal", value: l => trimQty(l.quantity), cell: l => { const i = quote.lines.indexOf(l); return editable ? <input aria-label={t("quotes.quantityFor", { sku: l.productId })} inputMode="decimal" value={lines[i]?.quantity ?? ""} onChange={e => setLines(lines.map((x, j) => j === i ? { ...x, quantity: e.target.value } : x))}/> : fmt.decimal(trimQty(l.quantity)); } },
-        { id: "unit", name: t("quotes.unitPrice"), type: "money", value: l => String(l.unitCents), cell: l => { const i = quote.lines.indexOf(l); return editable ? <MoneyInput aria-label={t("quotes.priceFor", { sku: l.productId })} value={lines[i]?.price ?? ""} onValue={v => setLines(lines.map((x, j) => j === i ? { ...x, price: v } : x))} data-testid={`price-${l.lineNo}`}/> : fmt.currency(l.unitCents); } },
+        { id: "quantity", name: t("quotes.quantity"), type: "decimal", value: l => trimQty(l.quantity), cell: l => { const i = quote.lines.indexOf(l); return editable ? <input aria-label={t("quotes.quantityFor", { sku: l.productId })} onKeyDown={applyOnEnter} inputMode="decimal" value={lines[i]?.quantity ?? ""} onChange={e => setLines(lines.map((x, j) => j === i ? { ...x, quantity: e.target.value } : x))}/> : fmt.decimal(trimQty(l.quantity)); } },
+        { id: "unit", name: t("quotes.unitPrice"), type: "money", value: l => String(l.unitCents), cell: l => { const i = quote.lines.indexOf(l); return editable ? <MoneyInput aria-label={t("quotes.priceFor", { sku: l.productId })} onKeyDown={applyOnEnter} value={lines[i]?.price ?? ""} onValue={v => setLines(lines.map((x, j) => j === i ? { ...x, price: v } : x))} data-testid={`price-${l.lineNo}`}/> : fmt.currency(l.unitCents); } },
         { id: "book", name: t("quotes.book"), type: "money", value: l => l.bookCents === null || l.bookCents === undefined ? null : String(l.bookCents), cell: l => <>{money(l.bookCents)}<br/><span className={styles.muted}>{t(SOURCE[l.source])}</span></> },
         { id: "zone", name: t("quotes.zone"), value: l => t(zoneKey(l.guard, lineBelowFloor(l))), cell: l => <Zone guard={l.guard} floor={lineBelowFloor(l)}/> },
         { id: "suggested", name: t("guidance.column"), type: "money", value: l => guide?.lines.find(g => g.lineNo === l.lineNo)?.suggestedCents ?? null, cell: l => {

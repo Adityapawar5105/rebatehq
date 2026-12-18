@@ -52,16 +52,25 @@ export type FileView = {
 };
 /** A cell that reads as an amount or quantity: signs, brackets, a currency sign or code, grouping, a trailing %. Dates are not numbers. */
 // Check explicit codes before cleaning strips them. A bare $ is ambiguous.
+/** Stress test S29 (17 Dec 2026): dollar signs with their country letters, read as the ISO code they stand for. "$" alone
+ *  names no currency and is left as it is. */
+const DOLLAR_PREFIX: Record<string, string> = { US: "USD", CA: "CAD", C: "CAD", AU: "AUD", A: "AUD", NZ: "NZD", HK: "HKD", S: "SGD", MX: "MXN" };
+const SIGN_CODE: Record<string, string> = { "£": "GBP", "€": "EUR", "₹": "INR" };
+/** A currency cell ("usd", "US$", "€") as an ISO code, upper case; anything else upper case as written. */
+export function currencyCode(raw: string) {
+  const v = raw.trim().toUpperCase(), dollar = /^([A-Z]{1,2})\$$/.exec(v);
+  return dollar && DOLLAR_PREFIX[dollar[1]] ? DOLLAR_PREFIX[dollar[1]] : SIGN_CODE[v] ?? v;
+}
 function conflictingCurrency(raw: string, want: string) {
   if (!/[a-z£€₹¥]/i.test(raw) || !/\d/.test(raw) || /[a-z]{4}/i.test(raw)) return null;
-  for (const token of raw.match(/[a-z]{3}|[£€₹¥]/gi) ?? []) {
-    const code = token === "£" ? "GBP" : token === "€" ? "EUR" : token === "₹" ? "INR" : token.toUpperCase();
+  for (const token of raw.match(/(?:us|ca|au|nz|hk|mx|c|a|s)\$|[a-z]{3}|[£€₹¥]/gi) ?? []) {
+    const code = token.endsWith("$") ? DOLLAR_PREFIX[token.slice(0, -1).toUpperCase()] : SIGN_CODE[token] ?? token.toUpperCase();
     if (code !== want) return code;
   }
   return null;
 }
 
-const NUMBER_CELL = /^[-+(]?\s*(?:[A-Za-z]{3}\s?)?[$€£¥₹]?\s*[-+]?(?:\d[\d.,' \u00a0]*|[.,]\d+)\s*%?\)?-?$/;
+const NUMBER_CELL = /^[-+(]?\s*(?:[A-Za-z]{3}\s?|[A-Za-z]{1,2}(?=\$))?[$€£¥₹]?\s*[-+]?(?:\d[\d.,' \u00a0]*|[.,]\d+)\s*%?\)?-?$/;
 const DATE_CELL = /^\d{1,4}[./-]\d{1,2}[./-]\d{1,4}$/;
 export function isNumberCell(value: string) { const v = value.trim(); return NUMBER_CELL.test(v) && !DATE_CELL.test(v) && /\d/.test(v); }
 /** Stress test F14: a column counts as numeric when at least 90% of its filled sample cells are numbers (a stray "N/A" is tolerated); an empty column counts as numeric. */
@@ -602,7 +611,16 @@ export class Studio {
     return { name: "rebatehq-converted.zip", blob: await zip.generateAsync({ type: "blob", compression: "DEFLATE" }) };
   }
 
+  private planning = false;
+  /** Stress test S31 (17 Dec 2026): checks one batch at a time. The staging tables are shared, and a second check
+   *  started while one runs would reset them under it. The app's worker runs one request at a time, so this guards
+   *  other callers of the service. */
   async plan(engine: Engine, tier: Tier, signal: AbortSignal, progress: Progress, corrections = false) {
+    if (this.planning) throw new StudioError(msg("import.planRunning"));
+    this.planning = true;
+    try { return await this.planBatch(engine, tier, signal, progress, corrections); } finally { this.planning = false; }
+  }
+  private async planBatch(engine: Engine, tier: Tier, signal: AbortSignal, progress: Progress, corrections: boolean) {
     const issueLimit = corrections ? MAX_STORED_ISSUES : 100;
     this.invalidate();
     const currency = await workspaceCurrency(engine);
@@ -679,7 +697,7 @@ export class Studio {
           let refused = false;
           for (const { index: i, amount } of currencies) {
             const raw = cells[i] ?? "";
-            const currencyCell = amount ? conflictingCurrency(raw, want) : raw.trim().toUpperCase();
+            const currencyCell = amount ? conflictingCurrency(raw, want) : currencyCode(raw);
             if (currencyCell === null || currencyCell === want) continue;
             const column = `${letter(i)} (${clip(this.headers(e)[i] ?? "")})`, found = currencyCell.slice(0, 12);
             const [whole, issue] = !currencyCell ? [msg("own.currencyBlank", { currency: want, row, column }), msg("issue.row.currencyBlank", { currency: want })]
@@ -773,7 +791,7 @@ export class Studio {
       for (const f of files) if (f.role === "order_header") cleanups.get(f.ord)!.push({ field: "rows", note: msg("import.orderHeaderRowsOnly"), count: "all" });
       for (const role of sequence) for (const c of await counts(engine, role)) {
         const file = files[c.ord], st = stats.get(c.ord)!, sampled = await sampleIssues(engine, role, c.ord, issueLimit);
-        const issues = [...st.issues.slice(0, issueLimit), ...sampled.map(s => ({ row: s.row, column: issueColumn(s.code, file), message: issueMessage(s.code, file.settings) }))].sort((a, b) => a.row - b.row).slice(0, issueLimit);
+        const issues = [...st.issues.slice(0, issueLimit), ...sampled.map(s => ({ row: s.row, column: issueColumn(s.code, file), message: issueMessage(s.code, file.settings, role) }))].sort((a, b) => a.row - b.row).slice(0, issueLimit);
         const bad = BigInt(c.bad) + BigInt(st.rejected);
         if (role !== "order_header") { loaded += BigInt(c.ok); rejected += bad; }
         reports.push({ id: load[c.ord].id, name: file.name, role, fx: batchFx(file.settings.sourceCurrency ?? currency,currency,file.settings.fxRate ?? "1"), rowsRead: String(st.read), rowsLoaded: c.ok, rowsRejected: String(bad), rowsSkipped: String(st.skipped), issueCount: String(BigInt(c.bad) + BigInt(st.issueCount)), issues, dateRange: null, cleaned: cleanups.get(c.ord) ?? [] });
@@ -823,7 +841,7 @@ export class Studio {
     const kept = staged.files.filter(f => f.role !== "order_header"), headerNames = staged.files.filter(f => f.role === "order_header").map(f => f.name).join(", ");
     const now = new Date().toISOString(), sources = kept.map(() => id());
     const values = kept.map((f, i) => `(${f.ord},${sqlText(sources[i])},${sqlText(f.name)})`).join(",");
-    const messages = kept.flatMap(f => CODES(f.role).map(code => `(${f.ord},${sqlText(code)},${sqlText(issueColumn(code, f))},${sqlText(issueMessage(code, f.settings))})`)).join(",");
+    const messages = kept.flatMap(f => CODES(f.role).map(code => `(${f.ord},${sqlText(code)},${sqlText(issueColumn(code, f))},${sqlText(issueMessage(code, f.settings, f.role))})`)).join(",");
     const compact = staged.compact;
     let release: (() => Promise<void>) | undefined;
     try {

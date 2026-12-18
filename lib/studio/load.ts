@@ -55,13 +55,15 @@ function fieldSql(field: Field, settings: Pick<Settings, "decimal" | "dateFormat
       return { ok: `${num(12, rate === "1" ? 2 : 6)} AND ${value} IS NOT NULL`, value, micro: `${parts.micro} AS ${m}`, pre: `${parts.cents(m)} AS ${value}` }; }
   }
 }
-export function issueMessage(code: string, settings: Settings) {
+/** The message for an issue code. Pass the file's role: field names repeat across roles with other rules (a sales
+ *  quantity must be above zero, a purchases quantity may be zero), and without it the first role's field is used. */
+export function issueMessage(code: string, settings: Settings, role?: Role) {
   if(code==='entry_kind:invalid'||code==='quantity:receipt')return msg('supplier.purchaseIssue');
   if(code==='calculation_mode:invalid')return msg('rebate.modeIssue');
   if(code==='rebate_treatment:invalid')return msg('rebate.treatmentIssue');
   if(code==='party_type:invalid')return msg('rebate.partyIssue');
   if(code.startsWith('program_id:')&&!['program_id:required','program_id:invalid'].includes(code)||['calculation_mode:invalid','rebate_treatment:invalid','party_type:invalid','period_end:range','threshold_amount:required','rate_percent:invalid'].includes(code))return msg('rebate.agreementIssue');
-  const [name, kind] = code.split(":"), field = Object.values(ROLE_FIELDS).flat().find(f => f.name === name);
+  const [name, kind] = code.split(":"), field = (role ? ROLE_FIELDS[role] : Object.values(ROLE_FIELDS).flat()).find(f => f.name === name);
   if (code === "duplicate_row") return msg("issue.exactCopyOfAn");
   if (code === "duplicate_key") return msg("issue.repeatsTheKeyOf");
   if (code === "exists") return msg("issue.alreadyLoadedFromAnother");
