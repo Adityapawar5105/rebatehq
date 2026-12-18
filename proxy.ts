@@ -50,8 +50,10 @@ export async function proxy(request:NextRequest){
   // redirect came after the loading screen had already started a 200 response, so the browser saw 200 and then a refresh.
   // Only a clear "no session" (no claims and no error) is sent away; an error leaves the page to decide.
   if(!data?.claims&&!error&&signedInPage(request.nextUrl.pathname)){
-   // A relative address, as lib/see-other.ts uses: behind a platform proxy request.url can name the deploy host.
-   const login=new NextResponse(null,{status:307,headers:{location:"/login","cache-control":"no-store"}});
+   // Next.js reads a middleware Location as a URL, so a bare "/login" answers 500. Built on the request's own address, the
+   // adapter turns a same-host redirect back into a relative "/login" (the reason lib/see-other.ts uses relative paths).
+   const target=request.nextUrl.clone();target.pathname="/login";target.search="";
+   const login=new NextResponse(null,{status:307,headers:{location:target.toString(),"cache-control":"no-store"}});
    for(const cookie of response.cookies.getAll())login.cookies.set(cookie);
    return login;
   }

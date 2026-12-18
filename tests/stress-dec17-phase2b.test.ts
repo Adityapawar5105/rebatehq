@@ -71,7 +71,7 @@ test("S25: with no session the proxy redirects an app page to /login with a 307 
     for (const p of ["/home", "/setup", "/account/users"]) {
       const res = await proxy(new NextRequest("https://app.example" + p));
       assert.equal(res.status, 307, p);
-      assert.equal(res.headers.get("location"), "/login", p);
+      assert.equal(new URL(res.headers.get("location") ?? "", "http://x.test").pathname, "/login", p);
       assert.equal(res.headers.get("cache-control"), "no-store");
     }
     for (const p of ["/login", "/walkthrough", "/invite/abc"]) {

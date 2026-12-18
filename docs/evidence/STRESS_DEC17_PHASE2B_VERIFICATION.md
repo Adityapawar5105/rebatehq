@@ -48,8 +48,11 @@ en/es/fr.
     then arrived as a client-side refresh.
 - **Fix:**
   - The proxy already reads the session (`getClaims`). When it finds no session at all (no claims and no error), a
-    request for `/home`, `/setup` or `/account…` (`signedInPage` in `proxy.ts`) gets a 307 to `/login`, with a relative
-    address (as `lib/see-other.ts` uses) and `no-store`, before anything renders.
+    request for `/home`, `/setup` or `/account…` (`signedInPage` in `proxy.ts`) gets a 307 to `/login` with `no-store`,
+    before anything renders.
+  - The address is built from the request's own URL. Next.js reads a middleware `Location` as a URL, so the first
+    version's bare `/login` answered 500 in the vault gate (CI on `fa4ae5b`). With the request's own host, Next.js
+    sends it on as a relative `Location: /login`, so the platform host concern in `lib/see-other.ts` still holds.
   - An error reading the session is left to the page, so a network failure never signs anyone out.
   - The page-level redirects stay as a second line.
 
@@ -69,6 +72,8 @@ en/es/fr.
 
 - `pnpm typecheck`: passes.
 - `pnpm test`: 93 JavaScript and 638 TypeScript tests pass.
+- A production build (`pnpm build`, then `pnpm start`) with no session: `/home`, `/setup` and `/account/users` answer 307
+  with `location: /login`, and `/login` answers 200.
 - Not run here: the vault gate (it needs the local Supabase stack), the invitation gate, Firefox and the database steps.
   CI runs them.
 
