@@ -414,6 +414,9 @@ try {
   // reason, and the other rows can still be checked; only a file with no row in its own currency is refused whole.
   for (const [header, valid, last, reason] of [
     ["Document Currency", "EUR", "CAD", /This row is in CAD, and this file is set to EUR/],
+    ["Currency Name", "EUR", "CAD", /This row is in CAD, and this file is set to EUR/],
+    ["Currency (ISO-3)", "EUR", "CAD", /This row is in CAD, and this file is set to EUR/],
+    ["Order Denomination", "EUR", "CAD", /This row is in CAD, and this file is set to EUR/],
     ["ISO Currency", "EUR", "CAD", /This row is in CAD, and this file is set to EUR/],
     ["ISO Currency", "EUR", "", /This row's currency cell is empty, and this file is set to EUR/],
     ["ISO Currency,Currency", "EUR,EUR", "EUR,CAD", /This row is in CAD, and this file is set to EUR/],

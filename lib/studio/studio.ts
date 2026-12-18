@@ -51,6 +51,16 @@ export type FileView = {
   moneyColumns: boolean[];
 };
 /** A cell that reads as an amount or quantity: signs, brackets, a currency sign or code, grouping, a trailing %. Dates are not numbers. */
+// Check explicit codes before cleaning strips them. A bare $ is ambiguous.
+function conflictingCurrency(raw: string, want: string) {
+  if (!/[a-z£€₹¥]/i.test(raw) || !/\d/.test(raw)) return null;
+  for (const token of raw.match(/[a-z]{3}|[£€₹¥]/gi) ?? []) {
+    const code = token === "£" ? "GBP" : token === "€" ? "EUR" : token === "₹" ? "INR" : token.toUpperCase();
+    if (code !== want) return code;
+  }
+  return null;
+}
+
 const NUMBER_CELL = /^[-+(]?\s*(?:[A-Za-z]{3}\s?)?[$€£¥₹]?\s*[-+]?(?:\d[\d.,' \u00a0]*|[.,]\d+)\s*%?\)?-?$/;
 const DATE_CELL = /^\d{1,4}[./-]\d{1,2}[./-]\d{1,4}$/;
 export function isNumberCell(value: string) { const v = value.trim(); return NUMBER_CELL.test(v) && !DATE_CELL.test(v) && /\d/.test(v); }
@@ -596,7 +606,13 @@ export class Studio {
         const keys = role === "sales_history" ? this.headers(e).map(normalizeHeader) : [];
         const unknownCurrency = keys.findIndex(unresolvedCurrencyHeader);
         if (unknownCurrency >= 0) throw new StudioError(msg("own.currencyHeader", { column: letter(unknownCurrency) }));
-        const currencies = keys.flatMap((key, i) => currencyHeader(key) ? [i] : []);
+        const currencies = keys.flatMap((key, index) => currencyHeader(key) ? [{ index, amount: false }] : []);
+        const want = e.settings.sourceCurrency ?? currency;
+        for (const field of ROLE_FIELDS[role]) {
+          const source = mapping[field.name];
+          if (field.type === "amount" && (source?.kind === "column" || source?.kind === "unit"))
+            currencies.push({ index: source.index, amount: true });
+        }
         // Also protect previously saved mappings.
         if ((mapping.list_amount?.kind === "column" || mapping.list_amount?.kind === "unit") && isNetHeader(keys[mapping.list_amount.index]) &&
             mapping.discount_amount && mapping.discount_amount.kind !== "zero") throw new StudioError(msg("own.net"));
@@ -612,10 +628,11 @@ export class Studio {
           // QA retest F8 (16 Dec 2026): a row in another currency is left out with that reason, and the other rows still
           // load; only a file with no row in its own currency is refused whole (its currency setting is likely wrong).
           let refused = false;
-          for (const i of currencies) {
-            const currencyCell = (cells[i] ?? "").trim().toUpperCase();
-            if (currencyCell === e.settings.sourceCurrency) continue;
-            const want = e.settings.sourceCurrency ?? currency, column = `${letter(i)} (${clip(this.headers(e)[i] ?? "")})`, found = currencyCell.slice(0, 12);
+          for (const { index: i, amount } of currencies) {
+            const raw = cells[i] ?? "";
+            const currencyCell = amount ? conflictingCurrency(raw, want) : raw.trim().toUpperCase();
+            if (currencyCell === null || currencyCell === want) continue;
+            const column = `${letter(i)} (${clip(this.headers(e)[i] ?? "")})`, found = currencyCell.slice(0, 12);
             const [whole, issue] = !currencyCell ? [msg("own.currencyBlank", { currency: want, row, column }), msg("issue.row.currencyBlank", { currency: want })]
               : !CURRENCIES.includes(currencyCell) ? [msg("own.currencyUnsupported", { currency: want, row, column, found }), msg("issue.row.currencyUnsupported", { found })]
               : [msg("own.currencyMismatch", { currency: want, row, column, found }), msg("issue.row.currencyOther", { currency: want, found })];
