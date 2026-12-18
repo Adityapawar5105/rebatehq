@@ -74,3 +74,26 @@ blueprint change.
 - The scrollbar jump cannot be measured in headless Chromium, which draws no scrollbar. The fix is a standard CSS
   property, read but not seen.
 - A screen reader was not used.
+
+## Follow-up: an older action's focus restore (18 Dec 2026, CI on PR #159)
+
+- **What failed:**
+  - On PR #159 (a docs-only change) the Firefox lab gate timed out twice in `reportsUi`. After "Submit quote", the
+    quote never showed as submitted.
+  - The same app code passed that gate on PR #158 and on `main` (CI #553).
+- **Likely cause:**
+  1. Firefox drops focus to the body when the focused button is disabled, which Chromium does not.
+  2. The test adds a line with Enter in the type-ahead, then presses Submit as soon as the total updates.
+  3. If Submit was pressed within 60 ms of the line being added, that earlier action's `keepFocus` timer found focus on
+     the body. It then moved focus back into the Add line type-ahead while Submit's action ran.
+  - This was not reproduced here: there is no Firefox on this machine.
+- **Fix:**
+  - `keepFocus` moved to `components/local/focus.ts`.
+  - Each action takes a turn (`nextFocusTurn`), and a focus restore for an earlier action is dropped once a newer one
+    has started.
+- **Checks:**
+  - `tests/focus-turn.test.ts` (3 tests): focus goes back after an action; a newer action cancels an older restore;
+    focus the action moved on purpose is left alone.
+  - `pnpm test`: 93 JavaScript and 647 TypeScript tests pass.
+  - The Playground gate passes in Chromium (30 groups, `keyboard` included).
+  - The Firefox gate itself runs only in CI.
