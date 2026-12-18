@@ -456,6 +456,16 @@ try {
   assert.equal(await tid("own-results").count(),0);
   await tid("own-check").getByRole("button", {name:"Cancel", exact:true}).click();
   results.checks.currencyNamed = { rowLeftOut: true, blank: true, unsupported: "JPY", validRowsChecked: 9, wholeFileRefused: true, columnShown: true };
+  const many = ["Invoice Date,Invoice Number,Line,Customer Number,Item Number,Quantity,Extended Price,Extended Cost",
+    ...Array.from({length:159}, (_,i) => "2026-10-10,INV"+i+",1,C1,P1,1,90,"+(i<9?"85":"INVALID"))].join("\n");
+  await tid("own-pick").setInputFiles({name:"many.csv", mimeType:"text/csv", buffer:Buffer.from(many)});
+  await ownGo();
+  await page.getByRole("alert").filter({hasText:/9 valid, 150 rejected/}).waitFor();
+  const [manyCsv] = await Promise.all([page.waitForEvent("download"),tid("own-corrections").click()]);
+  const manyIssues = readFileSync(await manyCsv.path(),"utf8").trim().split(/\r?\n/);
+  assert.equal(manyIssues.length, 151);
+  assert.match(manyIssues[150], /"160","H",.*"150","150"/);
+  await tid("own-check").getByRole("button", {name:"Cancel", exact:true}).click();
   const malformed = rows("Extended Price","Discount Amount",i=>i===9?"90,INVALID,10":"90,85,10");
   await tid("own-pick").setInputFiles({name:"bad.csv", mimeType:"text/csv", buffer:Buffer.from(malformed)});
   await ownGo();

@@ -14,7 +14,7 @@ import type { RoiSummary } from "./roi";
 import { Doc, BODY, BRAND, INK, LOSS, MUTED, PANEL, RULE, WHITE, type Brand, type Cell } from "../pdf/document";
 import { currency, dateTime, date, integer, percent, say, translate, type Locale, type MessageKey, type Params } from "../i18n/core";
 export type ReportScope = { chosen: number; of: number; affectedLines: string };
-export type ReportInput = { currency?: string; locale?: Locale; generatedAt: string; sample: boolean; lines: string; from: string | null; to: string | null; sources: string[]; waterfall: Waterfall; leaks: LeakResult; roi: RoiSummary; evidence: Record<string, LeakRow[]>; scope?: ReportScope;
+export type ReportInput = { rejected?: number; skipped?: number; currency?: string; locale?: Locale; generatedAt: string; sample: boolean; lines: string; from: string | null; to: string | null; sources: string[]; waterfall: Waterfall; leaks: LeakResult; roi: RoiSummary; evidence: Record<string, LeakRow[]>; scope?: ReportScope;
   /** The workspace's document branding (company name and logo), shown in the header. */ brand?: Brand | null };
 const BAR: Color = [0.75, 0.86, 0.87], LOSS_BAR: Color = [0.93, 0.76, 0.73];
 const PRIORITY = { high: { key: "report.priority.high", color: [0.69, 0.16, 0.12] }, medium: { key: "report.priority.medium", color: [0.76, 0.45, 0.05] }, low: { key: "report.priority.low", color: [0.38, 0.42, 0.48] } } as const satisfies Record<string, { key: MessageKey; color: Color }>;
@@ -67,6 +67,10 @@ function build(r: ReportInput, compact: boolean): { bytes: Uint8Array; pages: nu
     scope && scope.chosen < scope.of ? tr("report.scopeSelected", { chosen: n(scope.chosen), total: n(scope.of) }) : tr("report.scopeAll", { count: findings.length }),
     tr("fx.moneyNote", { code: r.currency ?? "USD" }),
   ]);
+  if (r.rejected || r.skipped) doc.callout(tr("report.partialImport", {
+    total: n(Number(r.lines) + (r.rejected ?? 0) + (r.skipped ?? 0)), loaded: n(Number(r.lines)),
+    rejected: n(r.rejected ?? 0), skipped: n(r.skipped ?? 0),
+  }), { tone: "loss", bold: true, size: 8.5 });
   if (r.sample) doc.callout(tr("report.sampleBanner"), { tone: "loss", bold: true, size: 8.5 });
   if (findings.length) doc.contents(7);
 
