@@ -21,19 +21,22 @@ export const REASON_LABEL: Record<Reason, MessageKey> = { price: "winloss.reason
 
 export function OutcomePanel({ client, quote, busy, operation, onSaved }: { client: VaultClient; quote: QuoteView; busy: boolean; operation: Op; onSaved: (v: QuoteView) => void }) {
   const o = quote.outcome;
-  const [form, setForm] = useState({ outcome: (o?.outcome ?? "won") as Outcome, reason: (o?.reason ?? "price") as Reason, competitor: o?.competitor ?? "", note: o?.note ?? "" });
-  useEffect(() => { setForm({ outcome: o?.outcome ?? "won", reason: o?.reason ?? "price", competitor: o?.competitor ?? "", note: o?.note ?? "" }); }, [quote.id, o?.recordedAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  const canWin = quote.status === "approved" || quote.status === "submitted";
+  const initial: Outcome = o?.outcome ?? (canWin ? "won" : "no_decision");
+  const [form, setForm] = useState({ outcome: initial, reason: (o?.reason ?? "price") as Reason, competitor: o?.competitor ?? "", note: o?.note ?? "" });
+  useEffect(() => { setForm({ outcome: initial, reason: o?.reason ?? "price", competitor: o?.competitor ?? "", note: o?.note ?? "" }); }, [quote.id, o?.recordedAt, initial]); // eslint-disable-line react-hooks/exhaustive-deps
   return <div className={styles.card} data-testid="quote-outcome" data-outcome={o?.outcome ?? ""}>
     <h3>{t("winloss.heading")}</h3>
     <p className={styles.small}>{o ? t("winloss.recorded", { outcome: t(OUTCOME_LABEL[o.outcome]), reason: t(REASON_LABEL[o.reason]), date: fmt.date(o.recordedAt.slice(0, 10)) }) : t("winloss.notRecorded")}</p>
+    {!canWin && <p className={styles.small}>{t("winloss.wonNeedsDecision")}</p>}
     <form onSubmit={e => { e.preventDefault(); void operation(async () => onSaved(await client.call("quoteOutcome", { id: quote.id, input: { outcome: form.outcome, reason: form.reason, competitor: form.competitor.trim() || null, note: form.note.trim() || null } }))); }}>
       <Grid min={170}>
-        <Field label={t("winloss.outcome")}><select value={form.outcome} onChange={e => setForm({ ...form, outcome: e.target.value as Outcome })} data-testid="outcome-select">{OUTCOMES.map(x => <option key={x} value={x}>{t(OUTCOME_LABEL[x])}</option>)}</select></Field>
+        <Field label={t("winloss.outcome")}><select value={form.outcome} onChange={e => setForm({ ...form, outcome: e.target.value as Outcome })} data-testid="outcome-select">{OUTCOMES.map(x => <option disabled={x === "won" && !canWin} key={x} value={x}>{t(OUTCOME_LABEL[x])}</option>)}</select></Field>
         <Field label={t("winloss.reason")}><select value={form.reason} onChange={e => setForm({ ...form, reason: e.target.value as Reason })} data-testid="outcome-reason">{REASONS.map(x => <option key={x} value={x}>{t(REASON_LABEL[x])}</option>)}</select></Field>
         <Field label={t("winloss.competitor")}><input value={form.competitor} maxLength={100} onChange={e => setForm({ ...form, competitor: e.target.value })} data-testid="outcome-competitor"/></Field>
       </Grid>
       <Field label={t("winloss.note")} hint={t("winloss.noteHelp")}><textarea className={styles.textarea} value={form.note} maxLength={1000} onChange={e => setForm({ ...form, note: e.target.value })} data-testid="outcome-note"/></Field>
-      <Button type="submit" variant="primary" disabled={busy} data-testid="outcome-save">{t("winloss.save")}</Button>
+      <Button type="submit" variant="primary" disabled={busy || (!canWin && form.outcome === "won")} data-testid="outcome-save">{t("winloss.save")}</Button>
     </form>
   </div>;
 }
