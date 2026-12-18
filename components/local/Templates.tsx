@@ -24,7 +24,7 @@ export function NegotiationSheet({ client, busy, operation }: { client: VaultCli
   useEffect(() => { let on = true; void client.call("templateVendors", {}).then(v => { if (on) { setVendors(v); setVendor(v[0] ?? ""); } }).catch(() => { if (on) setVendors([]); }); return () => { on = false; }; }, [client]);
   if (!vendors?.length) return null;
   return <Card title={t("templates.sheetHeading")} description={t("templates.sheetHelp", { count: fmt.int(vendors.length) })} data-testid="negotiation-sheet">
-    <div className={styles.row}>
+    <div className={`${styles.row} ${styles.rowEnd}`}>
       <Field label={t("templates.vendor")}><select value={vendor} onChange={e => setVendor(e.target.value)} data-testid="negotiation-vendor">{vendors.map(v => <option key={v} value={v}>{v}</option>)}</select></Field>
       <Button variant="primary" icon="download" disabled={busy || !vendor} data-testid="negotiation-download" onClick={() => void operation(async () => { const f = await client.call("negotiationSheet", { vendor, locale: getLocale() }); download(f.name, f.blob); })}>{t("templates.sheetButton")}</Button>
     </div>

@@ -3855,6 +3855,8 @@ export const fr: Catalog = {
   "own.rejected": "{loaded} valides, {rejected} rejetées. Corrigez les lignes et réessayez. {issues}",
   "own.rateReceipt": "{source} × {rate} = {target}, importé le {date} UTC",
   "qdoc.confirmOpen": "Ce devis n’a pas de date de fin. Télécharger sans limite de validité ?",
+  "qdoc.confirmOpenYes": "Télécharger sans date",
+  "qdoc.confirmOpenNo": "Annuler",
   "own.big.months": { one: "Le dernier mois", other: "Les {count} derniers mois" },
   "own.result.title": "Ce que montre votre fichier",
   "own.result.scope": "{lines} lignes de facture vérifiées, du {from} au {to}.",

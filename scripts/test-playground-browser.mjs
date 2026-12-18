@@ -295,6 +295,42 @@ try {
   await nearAndFocused(page, "guard-error", "a floor above the target");
   results.checks.errorsInView = { claimPayment: true, overpayment: true, priceCheck: true, quoteLine: true, guardrail: true };
 
+  // ---- Stress test S27 (17 Dec 2026): the skip link keeps the page address and moves focus to the content; after an
+  // action the focus is not left on the page body.
+  await page.setViewportSize({ width: 1365, height: 900 });
+  await page.evaluate(() => { location.hash = "quotes-check"; });
+  await tid("check-sku").waitFor();
+  await page.getByTestId("skip-link").focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await page.evaluate(() => location.hash), "#quotes-check", "the skip link changed the page address");
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "local-content", "the skip link did not move focus to the content");
+  await tid("check-sku").fill("P-00001"); await tid("check-customer").fill("C-0001");
+  const checkButton = page.getByRole("button", { name: "Check price", exact: true });
+  await checkButton.focus(); await page.keyboard.press("Enter");
+  await tid("price-check-result").waitFor();
+  await page.waitForTimeout(300);
+  assert.notEqual(await page.evaluate(() => document.activeElement?.tagName), "BODY", "focus fell to the page body after Check price");
+  results.checks.keyboard = { skipLinkKeepsAddress: true, focusAfterAction: true };
+
+  // ---- S28: field labels in one row line up, the negotiation button sits on its select, the whale chart fills its card,
+  // and the margin page keeps its cards in place while its figures are calculated (measured where the browser reports
+  // layout shifts: Chromium, not Firefox).
+  const labelTops = await page.locator("#price-check-heading").locator("xpath=ancestor::section[1]").locator("form label").evaluateAll(ls => ls.map(l => Math.round(l.getBoundingClientRect().top)));
+  assert.ok(labelTops.length >= 3 && Math.max(...labelTops) - Math.min(...labelTops) <= 2, `Price Check labels are not in line: ${labelTops}`);
+  await page.evaluate(() => { location.hash = "vendors-review"; });
+  await tid("negotiation-download").waitFor();
+  const [selectBox, buttonBox] = [await tid("negotiation-vendor").boundingBox(), await tid("negotiation-download").boundingBox()];
+  assert.ok(Math.abs((selectBox.y + selectBox.height) - (buttonBox.y + buttonBox.height)) <= 3, `the negotiation button is ${Math.round((buttonBox.y + buttonBox.height) - (selectBox.y + selectBox.height))}px off its select`);
+  await page.evaluate(() => { location.hash = "home"; });
+  await page.getByTestId("cash-leak-value").waitFor();
+  await page.evaluate(() => { window.__shift = 0; if (PerformanceObserver.supportedEntryTypes.includes("layout-shift")) new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput && e.sources.some(x => x.node instanceof Element && x.node.closest("#local-content"))) window.__shift += e.value; }).observe({ type: "layout-shift" }); location.hash = "margin-waterfall"; });
+  await tid("drill-table").waitFor(); await tid("whale-chart").waitFor(); await page.waitForTimeout(1500);
+  const shift = await page.evaluate(() => window.__shift);
+  assert.ok(shift < 0.1, `the margin page moved its cards by ${shift.toFixed(3)} while loading`);
+  const whale = await tid("whale-chart").evaluate(svg => { const card = svg.closest("section") ?? svg.parentElement; const cs = getComputedStyle(card); return { svg: svg.getBoundingClientRect().width, inner: card.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) }; });
+  assert.ok(whale.svg >= whale.inner * 0.9, `the whale chart is ${Math.round(whale.svg)} of ${Math.round(whale.inner)}px`);
+  results.checks.layout = { labelsInLine: true, negotiationButton: true, marginShift: Number(shift.toFixed(3)), whaleWidth: Math.round(whale.svg / whale.inner * 100) };
+
   // ---- The worker itself: planted leaks, refused commands. A fresh worker, as the page starts one.
   const worker = await page.evaluate(async ({ blocked }) => {
     const w = new Worker("/spike/vault-worker.js", { type: "module" });

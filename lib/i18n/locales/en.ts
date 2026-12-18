@@ -3932,6 +3932,8 @@ export const en = {
   "own.rejected": "{loaded} valid, {rejected} rejected. Correct the source rows and retry. {issues}",
   "own.rateReceipt": "{source} × {rate} = {target}, imported {date} UTC",
   "qdoc.confirmOpen": "This quote has no expiry date. Download it without a validity limit?",
+  "qdoc.confirmOpenYes": "Download without a date",
+  "qdoc.confirmOpenNo": "Cancel",
   "own.big.months": { one: "Last {count} month", other: "Last {count} months" },
   "own.result.title": "What your file shows",
   "own.result.scope": "Checked {lines} invoice lines dated {from} to {to}.",

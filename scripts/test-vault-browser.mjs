@@ -1500,11 +1500,19 @@ try {
   await page.getByRole('table',{name:'Quote history',exact:true}).locator('tbody').getByRole('button',{name:quoteNumber,exact:true}).click();
   await page.locator('[data-testid="quote"][data-status="submitted"]').waitFor();
   const quoteNeedsConsent = await page.getByTestId('quote-valid-until').count() === 0;
-  if (quoteNeedsConsent) page.once('dialog', async dialog => {
-    assert.match(dialog.message(), /no expiry date/);
-    await dialog.accept();
-  });
-  const [pdfDownload]=await Promise.all([page.waitForEvent('download'),page.getByTestId('quote-pdf').click()]);
+  // Stress test S27 (17 Dec 2026): a quote with no expiry date is confirmed in the page, not in a browser dialog; any dialog fails here.
+  const noDialog = dialog => { failures.push('The quote PDF opened a browser dialog: ' + dialog.message()); void dialog.dismiss(); };
+  page.on('dialog', noDialog);
+  let pdfDownload;
+  if (quoteNeedsConsent) {
+    await page.getByTestId('quote-pdf').click();
+    const consent = page.getByTestId('quote-pdf-confirm');
+    assert.match(await consent.innerText(), /no expiry date/);
+    await page.getByTestId('quote-pdf-confirm-no').click(); await consent.waitFor({ state: 'hidden' });
+    await page.getByTestId('quote-pdf').click();
+    [pdfDownload] = await Promise.all([page.waitForEvent('download'), page.getByTestId('quote-pdf-confirm-yes').click()]);
+  } else [pdfDownload] = await Promise.all([page.waitForEvent('download'), page.getByTestId('quote-pdf').click()]);
+  page.off('dialog', noDialog);
   const pdfText=(await readFile(await pdfDownload.path())).toString('latin1');
   assert.ok(pdfText.startsWith('%PDF-')&&pdfText.includes('Gate Supply Co')&&pdfText.includes('Net 30 gate terms')&&pdfText.includes('Quote '+quoteNumber),'The customer PDF lacks the branding or the quote number');
   assert.ok(!/Floor|Target|Margin|margin/.test(pdfText),'The customer PDF shows guardrails or margin');

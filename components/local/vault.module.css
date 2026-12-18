@@ -163,3 +163,5 @@
   .shell .demoBarText { flex-basis: 100%; }
   .shell .demoBarRole { margin-inline-end: auto; }
 }
+/* Stress test S28 (17 Dec 2026): a row of fields and a button lines up on the controls' bottom edge, not the middle of the label and control. */
+.rowEnd{align-items:flex-end}.rowEnd>button,.rowEnd>a{margin-bottom:var(--space-4)}
