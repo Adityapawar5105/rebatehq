@@ -7,7 +7,10 @@ export const LICENCE_REASONS = {
   devicePending: "This device is waiting for your Owner's approval. Ask them to approve it under Settings › Licence, seats and devices, then choose Check again.",
   deviceRevoked: "Your Owner removed this device from the workspace. Ask them to approve it again under Settings › Licence, seats and devices, or use a device that is still approved.",
   renew: "Renew your workspace licence.",
+  tooManyPending: "You already have 5 devices waiting for your Owner's approval. Ask them to approve or remove them under Settings › Licence, seats and devices, then choose Check again.",
 } as const;
+/** Stress test S24 (17 Dec 2026): new devices one person may have waiting for approval at once. */
+export const MAX_PENDING_DEVICES = 5;
 export type LicenceReason = keyof typeof LICENCE_REASONS;
 const OLDER: Record<string, LicenceReason> = {
   "Ask your workspace owner for a licence seat.": "noSeat",

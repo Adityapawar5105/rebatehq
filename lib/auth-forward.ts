@@ -19,3 +19,8 @@ export function inviteFromNext(next: string | null | undefined): string | null {
     return invite && /^[A-Za-z0-9_-]{20,128}$/.test(invite) ? invite : null;
   } catch { return null; }
 }
+/**
+ * Stress test S24 (17 Dec 2026): accept_tenant_invite refuses an invitation that is used, expired, cancelled or for another
+ * address with SQLSTATE 42501 (insufficient_privilege). Such a refusal keeps the sign-in; any other error does not.
+ */
+export function inviteRefused(error: unknown) { return !!error && typeof error === "object" && (error as { code?: unknown }).code === "42501"; }

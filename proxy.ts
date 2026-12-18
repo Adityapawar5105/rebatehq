@@ -22,6 +22,8 @@ export function originVerdict(origin:string,headers:Headers,fallbackHost:string,
  const expected=proto?proto.replace(/:?$/,":"):fallbackProtocol?.toLowerCase();
  return expected&&url.protocol!==expected?"cross":"same";
 }
+/** Pages that need a signed-in person (stress test S25). The account pages, /home and /setup. */
+export function signedInPage(pathname:string){return pathname==="/home"||pathname==="/setup"||pathname==="/account"||pathname.startsWith("/account/");}
 export async function proxy(request:NextRequest){
  const origin=request.headers.get("origin");
  if(origin&&["POST","PUT","PATCH","DELETE"].includes(request.method)){
@@ -43,7 +45,16 @@ export async function proxy(request:NextRequest){
  let response=NextResponse.next({request:{headers:requestHeaders}});
  if(supabaseUrl&&process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY){
   const supabase=createServerClient(supabaseUrl,process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,{cookieOptions:authCookieOptions(),cookies:{getAll:()=>request.cookies.getAll(),setAll(values){values.forEach(({name,value})=>request.cookies.set(name,value));requestHeaders.set("cookie",request.cookies.toString());response=NextResponse.next({request:{headers:requestHeaders}});values.forEach(({name,value,options})=>response.cookies.set(name,value,authCookie(options)));}}});
-  await supabase.auth.getClaims();
+  const {data,error}=await supabase.auth.getClaims();
+  // Stress test S25 (17 Dec 2026): a signed-out request for an app page gets a real redirect to /login here. In the page the
+  // redirect came after the loading screen had already started a 200 response, so the browser saw 200 and then a refresh.
+  // Only a clear "no session" (no claims and no error) is sent away; an error leaves the page to decide.
+  if(!data?.claims&&!error&&signedInPage(request.nextUrl.pathname)){
+   // A relative address, as lib/see-other.ts uses: behind a platform proxy request.url can name the deploy host.
+   const login=new NextResponse(null,{status:307,headers:{location:"/login","cache-control":"no-store"}});
+   for(const cookie of response.cookies.getAll())login.cookies.set(cookie);
+   return login;
+  }
  }
  response.headers.set("Content-Security-Policy",policy);response.headers.set("X-Content-Type-Options","nosniff");response.headers.set("Referrer-Policy","strict-origin-when-cross-origin");response.headers.set("X-Frame-Options","DENY");response.headers.set("Permissions-Policy","camera=(), microphone=(), geolocation=()");response.headers.set("Cross-Origin-Opener-Policy","same-origin");if(!dev)response.headers.set("Strict-Transport-Security","max-age=63072000; includeSubDomains; preload");
  return response;

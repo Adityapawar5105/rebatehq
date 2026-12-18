@@ -59,6 +59,7 @@ const shell = {
   "licence.reason.devicePending": "This device is waiting for your Owner's approval. Ask them to approve it under Settings › Licence, seats and devices (it shows today's date), then choose Check again. Your vault is read-only until then.",
   "licence.reason.deviceRevoked": "Your Owner removed this device from the workspace. Ask them to approve it again under Settings › Licence, seats and devices, or sign in on a device that is still approved. Your data on this device is safe and read-only.",
   "licence.reason.renew": "The workspace licence has ended. Ask your Owner to renew it; your data is safe and read-only until then.",
+  "licence.reason.tooManyPending": "You already have 5 devices waiting for your Owner's approval, so this one was not added. Ask them to approve or remove the others under Settings › Licence, seats and devices, then choose Check again. Your vault is read-only until then.",
   "page.login.errorInviteAs": "You are signed in as {email}. Check that this is the address the invitation was sent to.",
   "page.users.expired": "Expired: invite this address again",
   // The sidebar's Data Hub and Settings sub-pages (23 Nov 2026, blueprint section 22, item 36).
@@ -2829,6 +2830,7 @@ const account = {
   "page.setup.verifiedAccountNoWorkspace": "Verified account · no workspace access",
   "page.setup.createANewWorkspace": "Create a new workspace",
   "page.setup.youAreNotA": "You are not a member of an existing workspace. Create a new company workspace, or sign in using the email address that received your invitation.",
+  "page.setup.inviteUnused": "That invitation could not be used: it was already used, has expired or was cancelled, or was sent to another email address. You are signed in. Ask the workspace Owner to send a new invitation to this address, or create your own workspace below.",
   "page.invite.workspaceInvitation": "Workspace invitation",
   "page.invite.acceptYourInvitation": "Accept your invitation",
   "page.invite.signInUsingThe": "Sign in using the email address the workspace owner invited. The link is single-use and expires after seven days.",
