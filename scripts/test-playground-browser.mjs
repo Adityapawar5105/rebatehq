@@ -524,6 +524,19 @@ try {
   assert.match(warned, /one row has an amount of 100 million or more on a single line/);
   await page.getByRole("button", {name:"Check another file", exact:true}).click();
   results.checks.rangeWarnings = { dates: 2, amounts: 1, loaded: true };
+  // Stress test S20 (17 Dec 2026): before the check, the file's notices are shown: a heading used twice and dates that read two ways.
+  {
+    const twoWay = rows("Extended Price", "Extended Price", () => "100,110,90").split("\n")
+      .map((line, i) => i === 0 ? line : line.replace("2026-10-11", "03/04/2026")).join("\n");
+    await tid("own-pick").setInputFiles({ name: "two-way.csv", mimeType: "text/csv", buffer: Buffer.from(twoWay) });
+    const notes = tid("own-notices");
+    await notes.waitFor();
+    const text = await notes.innerText();
+    assert.match(text, /Dates such as 03\/04\/2025 could be day-first or month-first\. MM\/DD\/YYYY was assumed/);
+    assert.match(text, /The heading "Extended Price" is used by columns G, I\. Column G is matched automatically/);
+    await tid("own-check").getByRole("button", { name: "Cancel", exact: true }).click();
+    results.checks.importNotices = { twoWayDates: true, duplicateHeading: true };
+  }
   // QA retest N3 and N4 (16 Dec 2026): the page points to Back to the sample, not a reload; a PDF renamed .csv is refused
   // by name, starting with a capital, under the drop zone with focus (not at the top of the page).
   const replaces = await tid("own-file").innerText();

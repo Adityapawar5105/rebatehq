@@ -195,6 +195,8 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
       <h3>{t("own.check.title")}</h3>
       <p>{t("own.check.body", { name: file.name })}</p>
       {file.reason && <Notice tone="warn">{say(file.reason)}</Notice>}
+      {/* Stress test S20: what the import noticed about the file (dates that read two ways, a heading used twice, too many columns). */}
+      {file.notices.length > 0 && <Notice tone="warn" data-testid="own-notices"><ul>{file.notices.map(n => <li key={n}>{say(n)}</li>)}</ul></Notice>}
       {file.headers.map(normalizeHeader).some(isNetHeader) && <Notice tone="warn">{t("own.net")}</Notice>}
       {file.headers.map(normalizeHeader).some(billedHeader) && <Notice tone="warn">{t("own.billed")}</Notice>}
       {/* Stress test plan F8: say which column each row's currency is read from, before the check. */}
