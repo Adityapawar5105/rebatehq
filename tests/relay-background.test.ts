@@ -45,8 +45,17 @@ test("S4 background sync: only an unlocked, writable, joined device syncs, on th
     assert.deepEqual(run.quiet, [true, true], "background work never counts as the person being active");
     assert.equal(run.s.quiet, false);
     // A failing network is swallowed: the page never sees a background error.
+    const reconnect = run.s.relaySession;
     run.s.relaySession = async () => { throw new Error("offline"); };
     assert.equal(await run.s.relayBackground(true), false);
+    // A failed poll must release the in-flight guard. The next ring can
+    // fetch updates without a page reload or an unlock.
+    let recovered = 0;
+    run.s.relaySession = async () => ({
+      ...await reconnect(), sync: async () => { recovered++; return {}; },
+    });
+    await run.s.relayBackground(true);
+    assert.equal(recovered, 1, "one successful sync on reconnect");
     // Locking stops it.
     run.s.engine = null; assert.equal(await run.s.relayBackground(true), false);
   } finally { c.close(); }

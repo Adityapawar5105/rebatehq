@@ -1291,10 +1291,16 @@ try {
     const safety=page.waitForEvent('download');await replace.getByTestId('backup-replace-safety').click();assert.ok((await readFile(await(await safety).path())).subarray(0,8).toString()==='MDVAULT1','The safety copy is not an encrypted backup');
     assert.ok(await replace.getByTestId('backup-replace-go').isDisabled(),'Restore is offered before the word is typed');
     await replace.getByTestId('backup-replace-word').fill('REPLACE');
+    const restoreStarted = performance.now();
     await replace.getByTestId('backup-replace-go').click();
     await replace.getByTestId('backup-replace-note').filter({hasText:'Backup restored'}).waitFor({timeout:120000});
     assert.equal(await page.locator('#app-sidebar').count(),1,'The restore locked the vault');
     assert.equal(await page.getByTestId('line-count').getAttribute('data-value'),linesBefore,'The restored vault differs from the backup it came from');
+    results.measurements.restoreToVerifiedRowCountMs = Math.round(performance.now() - restoreStarted);
+    await openSub("reports-audit");
+    await page.getByRole("button", {name:"Verify audit chain"}).click();
+    await page.getByRole("status").filter({hasText:/Audit chain verified/}).waitFor();
+    results.checks.restoredAuditChain = true;
     results.checks.settingsRestore=true;
   }
   results.checks.pricingUi={owner:true,guardrails:true,rule:true,simulation:true,preview:true,approval:true,erpExportAndLog:true,folderHandleSeam:true,encryptedBackup:true};
