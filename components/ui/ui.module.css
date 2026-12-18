@@ -65,7 +65,8 @@
 
 /* Fields */
 .field{display:flex;flex-direction:column;gap:var(--space-1);margin:0 0 var(--space-4);min-width:0}
-.fieldLabel{font-size:var(--fs-sm);font-weight:600;color:var(--text)}
+/* Stress test S28 (17 Dec 2026): the shell gives every label a 16px margin (vault.module.css); a field label sits on its control. */
+.fieldLabel{font-size:var(--fs-sm);font-weight:600;color:var(--text);margin:0}
 .fieldHint{font-size:var(--fs-xs);color:var(--text-muted);font-weight:400}
 .fieldError{font-size:var(--fs-xs);color:var(--bad-text);font-weight:600}
 .fieldWrap{display:flex;flex-direction:column;gap:var(--space-1);min-width:0}
@@ -138,6 +139,11 @@
 
 /* Data views (7V-2): KPI rows, number links, filter chips, waterfall bars and SVG charts */
 .kpis{margin:0 0 var(--space-5)}
+/* Space kept while a page's figures are calculating (stress test S28), so the content below stays where it will end: a row
+   of stat tiles once the leak tile's three-line hint is in, the waterfall table, and a tall grid with its count line. */
+.kpisPending{min-height:177px}
+.reserveWaterfall{min-height:575px}
+.reserveGrid{min-height:calc(min(560px,70vh) + 90px)}
 /* Spacing inside cards (14 Nov 2026): tiles, grids, tables and buttons placed directly in a card never touch. */
 .card > .stat,.card > .grid,.card > .split,.card > form,.card > .gridBox,.card > .tableWrap,.card > .empty,.card > .meter{margin-bottom:var(--space-4)}
 .card > .btn{margin:0 var(--space-2) var(--space-3) 0}
@@ -172,6 +178,8 @@
 .wfBar[data-tone=bad]{background:var(--chart-red)}
 .wfBar[data-tone=muted]{background:var(--chart-track);outline:1px dashed var(--border-strong)}
 .chart{display:block;width:100%;max-width:720px;height:auto;margin:var(--space-3) 0 var(--space-4);overflow:visible}
+/* Stress test S28: a chart that fills its card, kept to 360px high (centred when the height is the limit). */
+.chartWide{max-width:none;max-height:360px}
 .chart .gridLine{stroke:var(--border-subtle);stroke-dasharray:3 4}
 .chart .axis{stroke:var(--border-strong)}
 .chart .tick{fill:var(--text-muted);font-size:var(--fs-xs)}

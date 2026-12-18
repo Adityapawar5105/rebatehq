@@ -66,16 +66,25 @@ function WaterfallView({ client, busy, operation, setMessage, onStatus, status }
   const bars = w ? waterfallBars(w) : [], list = w?.steps.find(s => s.key === "list");
   return <>
     {target && <MathView client={client} target={target} onClose={() => setTarget(null)}/>}
-    {w && <Grid min={200} className={ui.kpis}>
+    {/* Stress test S28 (17 Dec 2026): each part keeps roughly its loaded size while it is calculating, so the cards
+        below do not jump down when the figures arrive. */}
+    {!w && !failed.waterfall && <Grid min={200} className={`${ui.kpis} ${ui.kpisPending}`} aria-busy="true">
+      <StatTile icon="tag" label={t("margin.col.list")} value="…"/>
+      <StatTile icon="coins" label={t("margin.col.netPocket")} value="…"/>
+      <StatTile icon="trend" label={t("margin.col.margin")} value="…"/>
+      <StatTile icon="alert" label={t("margin.leaksAllSales")} value="…" hint={t("margin.calculating")}/>
+    </Grid>}
+    {w && <Grid min={200} className={!leaks && !failed.leaks ? `${ui.kpis} ${ui.kpisPending}` : ui.kpis}>
       {list && <StatTile icon="tag" label={<Term id="listPrice">{t("margin.col.list")}</Term>} value={$(list.cents)}/>}
       <StatTile icon="coins" label={<Term id="netPocket">{t("margin.col.netPocket")}</Term>} value={$(w.netPocket)}/>
       <StatTile icon="trend" tone={w.margin.startsWith("-") ? "bad" : "ok"} label={<Term id="pocketMargin">{t("margin.col.margin")}</Term>} value={$(w.margin)} hint={fmt.percent(w.rate)}/>
+      {!leaks && !failed.leaks && <StatTile icon="alert" label={<Term id="leak">{t("margin.leaksAllSales")}</Term>} value="…" hint={t("margin.calculating")}/>}
       {leaks && <StatTile icon="alert" tone={leaks.result.findings.length ? "warn" : "ok"} label={<Term id="leak">{t("margin.leaksAllSales")}</Term>} value={$(leaks.result.dedupedCents)} hint={t(leaks.sample ? "margin.acrossFindingsSample" : "margin.acrossFindings", { count: leaks.result.findings.length })}/>}
     </Grid>}
     <Card headingId="waterfall-heading" title={<Term id="waterfall">{t("margin.waterfall")}</Term>} description={t("margin.waterfallIntro")}>
       {filters.by.length > 0 && <div className={ui.row} role="group" aria-label={t("margin.activeFilters")}>{filters.by.map(x => <button key={x.dim} className={ui.chip} aria-label={t("margin.filterChip", { dim: dimName(x.dim), value: x.value }) + " · " + t("margin.removeFilter", { dim: dimName(x.dim), value: x.value })} onClick={() => setFilters(f => ({ ...f, by: f.by.filter(y => y.dim !== x.dim) }))}>{t("margin.filterChip", { dim: dimName(x.dim), value: x.value })} <span aria-hidden="true">✕</span></button>)}<Button size="sm" variant="ghost" onClick={() => setFilters(NONE)}>{t("margin.clearFilters")}</Button></div>}
       {retryBox("waterfall")}
-      {!w ? !failed.waterfall && <div aria-busy="true"><p className={styles.muted}>{t("margin.calculating")}</p><Skeleton lines={5}/></div> : <>
+      {!w ? !failed.waterfall && <div aria-busy="true" className={ui.reserveWaterfall}><p className={styles.muted}>{t("margin.calculating")}</p><Skeleton lines={5}/></div> : <>
         {w.rebateReconciliation&&<RebateReconciliation value={w.rebateReconciliation}/>}
         <div className={ui.tableWrap}><table className={`${ui.table} ${ui.waterfall}`} aria-label={t("margin.waterfall")}>
           <thead><tr><th scope="col">{t("margin.step")}</th><th scope="col" className={ui.wfCol}>{t("margin.shareOfList")}</th><th scope="col" className={numCell}>{t("margin.amount")}</th></tr></thead>
@@ -95,6 +104,7 @@ function WaterfallView({ client, busy, operation, setMessage, onStatus, status }
         <Field label={t("margin.by")}><select value={dim} onChange={e => setDim(e.target.value as Dim)}>{(Object.keys(DIM_LABEL) as Dim[]).map(k => <option key={k} value={k}>{dimName(k)}</option>)}</select></Field>
       </Grid>
       {retryBox("drill")}
+      {!d && !failed.drill && <div aria-busy="true" className={ui.reserveGrid}><Skeleton lines={5}/></div>}
       {d && <><p className={styles.small}>{t(Number(d.total) > d.rows.length ? "margin.drillCountShowing" : "margin.drillCount", { count: Number(d.total), dim: dimName(d.dim).toLocaleLowerCase(getLocale()), shown: d.rows.length })}</p>
         <DrillGrid d={d} gq={gq} setGq={setGq} client={client} dim={dim} filters={filters} sort={sort} open={open} addFilter={addFilter}/></>}
     </Card>
@@ -125,7 +135,8 @@ function DrillGrid({ d, gq, setGq, client, dim, filters, sort, open, addFilter }
 function WhaleCard({ whale, open }: { whale: Whale | null; open: (m: Metric, t: string) => void }) {
   if (!whale) return null;
   if (!whale.available) return <Card headingId="whale-heading" title={t("margin.whale")}><Notice tone="info">{say(whale.reason)}</Notice></Card>;
-  const pts = whale.points, ys = pts.map(p => p.y), top = Math.max(100, ...ys), bottom = Math.min(0, ...ys), H = 200, Wd = 560;
+  // Stress test S28 (17 Dec 2026): a wider drawing that fills its card (ui.chartWide) instead of stopping at 720px.
+  const pts = whale.points, ys = pts.map(p => p.y), top = Math.max(100, ...ys), bottom = Math.min(0, ...ys), H = 200, Wd = 760;
   const x = (v: number) => v / 100 * Wd, y = (v: number) => H - (v - bottom) / (top - bottom || 1) * H;
   const path = pts.map((p, i) => `${i ? "L" : "M"}${x(p.x).toFixed(1)},${y(p.y).toFixed(1)}`).join(" ");
   const area = pts.length ? `${path} L${x(pts[pts.length - 1].x).toFixed(1)},${y(0).toFixed(1)} L${x(pts[0].x).toFixed(1)},${y(0).toFixed(1)} Z` : "";
@@ -133,7 +144,7 @@ function WhaleCard({ whale, open }: { whale: Whale | null; open: (m: Metric, t: 
   const grid = [0, 25, 50, 75, 100].filter(v => v <= top && v >= bottom);
   return <Card headingId="whale-heading" title={<Term id="whaleCurve">{t("margin.whale")}</Term>}>
     <p className={styles.small}>{t("margin.whaleSummary", { peakAt: Number(whale.peakAt), count: Number(whale.customers), peakPct: fmt.percent(whale.peakPct) })}{whale.losers !== "0" ? " " + t("margin.whaleLosing", { losers: Number(whale.losers), loserMargin: $(whale.loserMargin.replace(/^-/, "")) }) : ""}{" "}{t("margin.whaleTotal")}{" "}<button className={ui.numLink} aria-label={$(whale.totalMargin) + " · " + t("margin.mathForTotal")} onClick={() => open("margin", t("margin.pocketMargin"))}>{$(whale.totalMargin)}</button>{t("roles.sentenceEnd")}{whale.uncostedCustomers !== "0" ? " " + t("margin.whaleUncosted", { count: Number(whale.uncostedCustomers) }) : ""}</p>
-    <svg className={ui.chart} viewBox={`-48 -12 ${Wd + 64} ${H + 44}`} role="img" aria-label={t("margin.whaleChart", { peakPct: fmt.percent(whale.peakPct), count: Number(whale.peakAt) })}>
+    <svg className={`${ui.chart} ${ui.chartWide}`} data-testid="whale-chart" viewBox={`-48 -12 ${Wd + 64} ${H + 44}`} role="img" aria-label={t("margin.whaleChart", { peakPct: fmt.percent(whale.peakPct), count: Number(whale.peakAt) })}>
       {grid.map(v => <g key={v}><line x1={0} x2={Wd} y1={y(v)} y2={y(v)} className={v === 0 ? ui.axis : ui.gridLine}/><text x={-8} y={y(v) + 4} textAnchor="end" className={ui.tick}>{fmt.percent(v)}</text></g>)}
       <path d={area} className={ui.area}/>
       <path d={path} className={ui.line}/>

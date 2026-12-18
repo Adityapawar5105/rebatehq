@@ -16,6 +16,8 @@ try {
     assert.equal(await page.getByText("$32,500.00 × 4% = $1,300.00 expected. Subtract $950.00 received and $350.00 remains to review.").isVisible(), true);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     assert.match(await page.getByRole("link", { name: "Workspace sign-in" }).getAttribute("href"), /^\/login$/);
+    // Stress test S32 (17 Dec 2026): the logo goes to /, the page's own address, not /walkthrough.
+    assert.equal(await page.locator("header a.brand").getAttribute("href"), "/");
     // Pre-pilot plan 3.1-3.2: the Playground continues this example, and the page says which plans have supplier claims.
     assert.equal(await page.getByTestId("walk-tier").innerText(), "Supplier claims are in the Professional and Scale plans.");
     assert.match(await page.getByTestId("walk-try").innerText(), /\$350\.00 still owed/);

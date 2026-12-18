@@ -285,6 +285,9 @@ try {
   await page.getByRole("button", { name: "Check price", exact: true }).click();
   await tid("price-check-result").waitFor(); assert.equal(await tid("price-check-error").count(), 0);
   await tid("check-start-quote").click(); await tid("price-1").waitFor();
+  // S30: Enter in the price applies it, as Update prices does.
+  await tid("price-1").fill("12.345"); await tid("price-1").press("Enter");
+  await nearAndFocused(page, "quote-line-error", "a price with three decimals applied with Enter");
   await tid("price-1").fill("12.345"); await page.getByRole("button", { name: "Update prices", exact: true }).click();
   await nearAndFocused(page, "quote-line-error", "a price with three decimals");
   assert.match(await tid("quote-line-error").innerText(), /two decimal places/);
@@ -293,7 +296,43 @@ try {
     await page.getByLabel(label, { exact: true }).fill(value);
   await page.getByRole("button", { name: "Save guardrails", exact: true }).click();
   await nearAndFocused(page, "guard-error", "a floor above the target");
-  results.checks.errorsInView = { claimPayment: true, overpayment: true, priceCheck: true, quoteLine: true, guardrail: true };
+  results.checks.errorsInView = { claimPayment: true, overpayment: true, priceCheck: true, quoteLine: true, enterApplies: true, guardrail: true };
+
+  // ---- Stress test S27 (17 Dec 2026): the skip link keeps the page address and moves focus to the content; after an
+  // action the focus is not left on the page body.
+  await page.setViewportSize({ width: 1365, height: 900 });
+  await page.evaluate(() => { location.hash = "quotes-check"; });
+  await tid("check-sku").waitFor();
+  await page.getByTestId("skip-link").focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await page.evaluate(() => location.hash), "#quotes-check", "the skip link changed the page address");
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "local-content", "the skip link did not move focus to the content");
+  await tid("check-sku").fill("P-00001"); await tid("check-customer").fill("C-0001");
+  const checkButton = page.getByRole("button", { name: "Check price", exact: true });
+  await checkButton.focus(); await page.keyboard.press("Enter");
+  await tid("price-check-result").waitFor();
+  await page.waitForTimeout(300);
+  assert.notEqual(await page.evaluate(() => document.activeElement?.tagName), "BODY", "focus fell to the page body after Check price");
+  results.checks.keyboard = { skipLinkKeepsAddress: true, focusAfterAction: true };
+
+  // ---- S28: field labels in one row line up, the negotiation button sits on its select, the whale chart fills its card,
+  // and the margin page keeps its cards in place while its figures are calculated (measured where the browser reports
+  // layout shifts: Chromium, not Firefox).
+  const labelTops = await page.locator("#price-check-heading").locator("xpath=ancestor::section[1]").locator("form label").evaluateAll(ls => ls.map(l => Math.round(l.getBoundingClientRect().top)));
+  assert.ok(labelTops.length >= 3 && Math.max(...labelTops) - Math.min(...labelTops) <= 2, `Price Check labels are not in line: ${labelTops}`);
+  await page.evaluate(() => { location.hash = "vendors-review"; });
+  await tid("negotiation-download").waitFor();
+  const [selectBox, buttonBox] = [await tid("negotiation-vendor").boundingBox(), await tid("negotiation-download").boundingBox()];
+  assert.ok(Math.abs((selectBox.y + selectBox.height) - (buttonBox.y + buttonBox.height)) <= 3, `the negotiation button is ${Math.round((buttonBox.y + buttonBox.height) - (selectBox.y + selectBox.height))}px off its select`);
+  await page.evaluate(() => { location.hash = "home"; });
+  await page.getByTestId("cash-leak-value").waitFor();
+  await page.evaluate(() => { window.__shift = 0; if (PerformanceObserver.supportedEntryTypes.includes("layout-shift")) new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput && e.sources.some(x => x.node instanceof Element && x.node.closest("#local-content"))) window.__shift += e.value; }).observe({ type: "layout-shift" }); location.hash = "margin-waterfall"; });
+  await tid("drill-table").waitFor(); await tid("whale-chart").waitFor(); await page.waitForTimeout(1500);
+  const shift = await page.evaluate(() => window.__shift);
+  assert.ok(shift < 0.1, `the margin page moved its cards by ${shift.toFixed(3)} while loading`);
+  const whale = await tid("whale-chart").evaluate(svg => { const card = svg.closest("section") ?? svg.parentElement; const cs = getComputedStyle(card); return { svg: svg.getBoundingClientRect().width, inner: card.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) }; });
+  assert.ok(whale.svg >= whale.inner * 0.9, `the whale chart is ${Math.round(whale.svg)} of ${Math.round(whale.inner)}px`);
+  results.checks.layout = { labelsInLine: true, negotiationButton: true, marginShift: Number(shift.toFixed(3)), whaleWidth: Math.round(whale.svg / whale.inner * 100) };
 
   // ---- The worker itself: planted leaks, refused commands. A fresh worker, as the page starts one.
   const worker = await page.evaluate(async ({ blocked }) => {
@@ -536,6 +575,23 @@ try {
     assert.match(text, /The heading "Extended Price" is used by columns G, I\. Column G is matched automatically/);
     await tid("own-check").getByRole("button", { name: "Cancel", exact: true }).click();
     results.checks.importNotices = { twoWayDates: true, duplicateHeading: true };
+  }
+  // Stress test S29 (17 Dec 2026): a sales quantity of 0 is told it must be above zero, "US$" in an amount or a currency
+  // cell reads as USD, and a count of a thousand or more has its thousands separator.
+  {
+    const head = "Invoice Date,Invoice Number,Line,Customer Number,Item Number,Quantity,Extended Price,Extended Cost,Currency";
+    const csv = [head, "2026-10-01,9000,1,C100,ITEM-1,0,200.00,150.00,USD", "2026-10-02,9001,1,C100,ITEM-2,2,US$1234.00,1000.00,US$",
+      ...Array.from({ length: 1000 }, (_, i) => `2026-10-03,${9100 + i},1,C10${i % 3},ITEM-${i % 50},2,200.00,150.00,USD`)].join("\n");
+    await tid("own-pick").setInputFiles({ name: "copy.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+    await ownGo();
+    const refusal = tid("own-check-error");
+    await refusal.waitFor({ timeout: 60000 });
+    const text = await refusal.innerText();
+    assert.match(text, /^1,001 valid, 1 rejected\./, "the counts lack their thousands separator: " + text.slice(0, 80));
+    assert.match(text, /#2 F · Use a quantity above zero/, "a sales quantity of 0 was not told it must be above zero");
+    assert.doesNotMatch(text, /US\$/, "US$ was refused: " + text.slice(0, 300));
+    await tid("own-check").getByRole("button", { name: "Cancel", exact: true }).click();
+    results.checks.copyFixes = { quantityZero: "above zero", usDollar: true, thousands: "1,001" };
   }
   // QA retest N3 and N4 (16 Dec 2026): the page points to Back to the sample, not a reload; a PDF renamed .csv is refused
   // by name, starting with a capital, under the drop zone with focus (not at the top of the page).

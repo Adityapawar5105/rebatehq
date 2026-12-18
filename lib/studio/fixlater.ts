@@ -23,7 +23,7 @@ WHERE r.status='open' GROUP BY r.source_id, s.name, r.role, r.code ORDER BY coun
   return rows.map(r => {
     const role = String(r.role) as Role, code = String(r.code);
     return { sourceId: String(r.source_id), sourceName: String(r.name), role, code, field: code === "credit:sign" ? null : fieldOf(code), count: String(r.n), credits: role === "sales_history" && code === "quantity:negative",
-      message: code === "structure" ? msg("fixlater.theRowSLayout") : issueMessage(code, CANONICAL),
+      message: code === "structure" ? msg("fixlater.theRowSLayout") : issueMessage(code, CANONICAL, role),
       fixable: code !== "structure" && LOADABLE.includes(role) };
   });
 }
@@ -79,7 +79,7 @@ export async function recheck(engine: Engine, sourceId: string, code: string, ti
   if (ok === "0") { await resetStage(engine); return { loaded: "0", stillRejected: bad }; }
   const usage = await capUsage(engine, new Set([role]), null), cap = CAPS[tier];
   if (!fitsLicenceCapacity(tier,usage.products,usage.lines)) { await resetStage(engine); throw new StudioError(msg("fixlater.loadingTheseRowsWould", { tier: tierRef(tier), lines: cap.lines, products: cap.products })); }
-  const messages = CODES(role).map(code => `(0,${sqlText(code)},${sqlText(code.includes(":") ? code.split(":")[0] : "")},${sqlText(issueMessage(code, CANONICAL))})`).join(",");
+  const messages = CODES(role).map(code => `(0,${sqlText(code)},${sqlText(code.includes(":") ? code.split(":")[0] : "")},${sqlText(issueMessage(code, CANONICAL, role))})`).join(",");
   await engine.conn.query("BEGIN");
   try {
     await engine.conn.query(`DELETE FROM import_issues WHERE source_id=${s} AND status='open' AND row_number IN (SELECT src_row FROM ty_${role});

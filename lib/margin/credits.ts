@@ -36,7 +36,7 @@ export async function loadCredits(engine: Engine, sourceId: string, tier: Tier) 
   const usage = await capUsage(engine, new Set(["sales_history"]), null), cap = CAPS[tier];
   if (usage.lines > BigInt(cap.lines) || usage.products > BigInt(cap.products)) { await resetStage(engine); throw new StudioError(msg("credits.loadingTheseCreditsWould", { tier: tierRef(tier), lines: cap.lines, products: cap.products })); }
   const codes = [...CODES("sales_history"), "credit:sign"];
-  const messages = codes.map(code => `(0,${sqlText(code)},${sqlText(code.includes(":") ? code.split(":")[0] : "")},${sqlText(code === "credit:sign" ? CREDIT_SIGN_MESSAGE : issueMessage(code, CANONICAL))})`).join(",");
+  const messages = codes.map(code => `(0,${sqlText(code)},${sqlText(code.includes(":") ? code.split(":")[0] : "")},${sqlText(code === "credit:sign" ? CREDIT_SIGN_MESSAGE : issueMessage(code, CANONICAL, "sales_history"))})`).join(",");
   const valid = "(SELECT * FROM ty_sales_history WHERE err IS NULL)";
   await engine.conn.query("BEGIN");
   try {

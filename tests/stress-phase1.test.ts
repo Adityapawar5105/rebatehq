@@ -27,7 +27,9 @@ test("F8: a row in another ISO currency names the row, the value found and the c
 });
 test("F8: a currency the cent-based engine cannot convert is named, with its row and column", async () => {
   assert.match(await refusal("jpy"), /^Row 2 is in JPY \(column I \(ISO Currency\)\), and this file is set to EUR\./);
-  assert.match(await refusal("US$"), /^Row 2 is in US\$ /);
+  assert.match(await refusal("XX$"), /^Row 2 is in XX\$ /);
+  // Stress test S29 (17 Dec 2026): US$ is read as USD, so it is named as another currency, not an unreadable one.
+  assert.match(await refusal("US$"), /^Row 2 needs currency EUR, but column I \(ISO Currency\) says USD\./);
 });
 test("F8: an empty currency cell names the row and the column", async () => {
   assert.match(await refusal(""), /^Row 2 needs currency EUR, but its cell in column I \(ISO Currency\) is empty\./);

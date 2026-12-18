@@ -1,7 +1,7 @@
 "use client";
 // Quote Desk and Price Check (chunk 7B). Cost and margin appear only when the worker sends them,
 // which it does only for the "cost" capability (decision 16): this screen never derives them.
-import { useEffect, useState } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import { useNearError } from "./useNearError";
 import type { VaultClient } from "@/lib/vault/client";
 import type { Cap } from "@/lib/roles/access";
@@ -136,7 +136,7 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
   useEffect(() => { if (example) void operation(async () => { setPoint(await client.call("priceCheck", { productId: example.productId, customerId: example.customerId, quantity: "1" })); }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [customer, setCustomer] = useState(""), [quote, setQuote] = useState<QuoteView | null>(null), [lines, setLines] = useState<{ productId: string; quantity: string; price: string }[]>([]);
   const [add, setAdd] = useState({ productId: "", quantity: "1" }), [reason, setReason] = useState(""), [decisionNote, setDecisionNote] = useState("");
-  const [list, setList] = useState<QuoteSummary[]>([]), [confirmNew, setConfirmNew] = useState(false);
+  const [list, setList] = useState<QuoteSummary[]>([]), [confirmNew, setConfirmNew] = useState(false), [confirmPdf, setConfirmPdf] = useState(false);
   // Simple sharing (15 Dec 2026): a pending quote is sent for approval from here, to the people picked below, and shared
   // quotes sent to this person are decided in the Approval inbox. Both read the sharing roster through quoteRelayInbox.
   const [relay, setRelay] = useState<QuoteRelayInbox | null>(null), [picked, setPicked] = useState<string[]>(["", ""]);
@@ -186,7 +186,14 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
   };
   const open = (id: string) => void operation(async () => { show(await client.call("quoteGet", { id })); setTab("new"); });
 
-  const reset = () => { setConfirmNew(false); setQuote(null); setLines([]); setReason(""); setDecisionNote(""); };
+  const reset = () => { setConfirmNew(false); setConfirmPdf(false); setQuote(null); setLines([]); setReason(""); setDecisionNote(""); };
+  /** Stress test S30 (17 Dec 2026): Enter in a line's price or quantity applies the typed lines, as Update prices does. */
+  const applyOnEnter = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== "Enter" || e.nativeEvent.isComposing || busy || !lines.length) return;
+    e.preventDefault(); void lineError.run(async () => { await save(lines); });
+  };
+  /** The customer PDF of the open quote (prices only). */
+  const downloadPdf = () => { if (quote) void operation(async () => { const f = await client.call("quotePdf", { id: quote.id, locale: getLocale() }); saveFile(f.name, new Blob([f.bytes as BlobPart], { type: "application/pdf" })); setNote(msg("qdoc.pdfSaved", { name: f.name })); }); };
   return <>
     <p role="status">{say(note)}</p>
     <div>
@@ -234,10 +241,14 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
       actions={<>
         {/* Phase 11: copy, revise a sent quote as a new version, and the customer PDF (prices only). */}
         {next.includes("pdf") && <label><input type="checkbox" data-testid="quote-require-expiry" checked={requireExpiry} onChange={e => setRequireExpiry(e.target.checked)}/>{t("qdoc.requireExpiry")}</label>}
-        {next.includes("pdf") && <Button icon="download" disabled={busy || (requireExpiry && !quote.validUntil)} data-testid="quote-pdf" onClick={() => void operation(async () => { if (!quote.validUntil && !window.confirm(t("qdoc.confirmOpen"))) return; const f = await client.call("quotePdf", { id: quote.id, locale: getLocale() }); saveFile(f.name, new Blob([f.bytes as BlobPart], { type: "application/pdf" })); setNote(msg("qdoc.pdfSaved", { name: f.name })); })}>{t("qdoc.pdfButton")}</Button>}
+        {next.includes("pdf") && <Button icon="download" disabled={busy || (requireExpiry && !quote.validUntil)} data-testid="quote-pdf" onClick={() => { if (!quote.validUntil) setConfirmPdf(true); else downloadPdf(); }}>{t("qdoc.pdfButton")}</Button>}
         {next.includes("revise") && <Button disabled={busy} data-testid="quote-revise" onClick={() => void operation(async () => { show(await client.call("quoteRevise", { id: quote.id })); setReason(""); setDecisionNote(""); setNote(msg("qdoc.revised")); })}>{t("qdoc.reviseButton")}</Button>}
         {next.includes("copy") && <Button disabled={busy || dirty} data-testid="quote-copy" onClick={() => void operation(async () => { show(await client.call("quoteCopy", { id: quote.id })); setReason(""); setDecisionNote(""); setNote(msg("qdoc.copied")); })}>{t("qdoc.copyButton")}</Button>}
         <Button icon="plus" disabled={busy} data-testid="quote-new-another" onClick={() => { if (dirty) setConfirmNew(true); else reset(); }}>{t("quotes.new.another")}</Button></>}>
+      {/* Stress test S27 (17 Dec 2026): a quote with no expiry date is confirmed here, in the page, not in the browser's own box. */}
+      {confirmPdf && !quote.validUntil && <Notice tone="warn" role="alert" data-testid="quote-pdf-confirm" actions={<>
+        <Button size="sm" variant="primary" data-testid="quote-pdf-confirm-yes" disabled={busy} onClick={() => { setConfirmPdf(false); downloadPdf(); }}>{t("qdoc.confirmOpenYes")}</Button>
+        <Button size="sm" data-testid="quote-pdf-confirm-no" onClick={() => setConfirmPdf(false)}>{t("qdoc.confirmOpenNo")}</Button></>}>{t("qdoc.confirmOpen")}</Notice>}
       {confirmNew && <Notice tone="warn" role="alert" data-testid="quote-discard-confirm" title={t("quotes.discard.title")} actions={<>
         <Button variant="danger" size="sm" onClick={reset}>{t("quotes.discard.yes")}</Button>
         <Button size="sm" onClick={() => setConfirmNew(false)}>{t("quotes.discard.no")}</Button></>}>{t("quotes.discard.body")}</Notice>}
@@ -263,8 +274,8 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
         // 8.14: the row shows the zone pill; the thermometer opens with the row's "Price position" detail instead of drawing in every row.
         { id: "sku", name: t("quotes.sku"), value: l => l.productId, cell: l => <span className={styles.wrap}><span translate="no">{l.productId}</span><br/><span className={styles.muted}>{l.description}</span>
           <details className={styles.lineDetail} data-testid={`line-position-${l.lineNo}`}><summary>{t("quotes.positionDetail")}</summary><Thermometer value={l.unitCents} floor={l.floorCents} target={l.targetCents} start={l.startCents} label={t("quotes.meterLabel", { sku: l.productId })}/></details></span> },
-        { id: "quantity", name: t("quotes.quantity"), type: "decimal", value: l => trimQty(l.quantity), cell: l => { const i = quote.lines.indexOf(l); return editable ? <input aria-label={t("quotes.quantityFor", { sku: l.productId })} inputMode="decimal" value={lines[i]?.quantity ?? ""} onChange={e => setLines(lines.map((x, j) => j === i ? { ...x, quantity: e.target.value } : x))}/> : fmt.decimal(trimQty(l.quantity)); } },
-        { id: "unit", name: t("quotes.unitPrice"), type: "money", value: l => String(l.unitCents), cell: l => { const i = quote.lines.indexOf(l); return editable ? <MoneyInput aria-label={t("quotes.priceFor", { sku: l.productId })} value={lines[i]?.price ?? ""} onValue={v => setLines(lines.map((x, j) => j === i ? { ...x, price: v } : x))} data-testid={`price-${l.lineNo}`}/> : fmt.currency(l.unitCents); } },
+        { id: "quantity", name: t("quotes.quantity"), type: "decimal", value: l => trimQty(l.quantity), cell: l => { const i = quote.lines.indexOf(l); return editable ? <input aria-label={t("quotes.quantityFor", { sku: l.productId })} onKeyDown={applyOnEnter} inputMode="decimal" value={lines[i]?.quantity ?? ""} onChange={e => setLines(lines.map((x, j) => j === i ? { ...x, quantity: e.target.value } : x))}/> : fmt.decimal(trimQty(l.quantity)); } },
+        { id: "unit", name: t("quotes.unitPrice"), type: "money", value: l => String(l.unitCents), cell: l => { const i = quote.lines.indexOf(l); return editable ? <MoneyInput aria-label={t("quotes.priceFor", { sku: l.productId })} onKeyDown={applyOnEnter} value={lines[i]?.price ?? ""} onValue={v => setLines(lines.map((x, j) => j === i ? { ...x, price: v } : x))} data-testid={`price-${l.lineNo}`}/> : fmt.currency(l.unitCents); } },
         { id: "book", name: t("quotes.book"), type: "money", value: l => l.bookCents === null || l.bookCents === undefined ? null : String(l.bookCents), cell: l => <>{money(l.bookCents)}<br/><span className={styles.muted}>{t(SOURCE[l.source])}</span></> },
         { id: "zone", name: t("quotes.zone"), value: l => t(zoneKey(l.guard, lineBelowFloor(l))), cell: l => <Zone guard={l.guard} floor={lineBelowFloor(l)}/> },
         { id: "suggested", name: t("guidance.column"), type: "money", value: l => guide?.lines.find(g => g.lineNo === l.lineNo)?.suggestedCents ?? null, cell: l => {
