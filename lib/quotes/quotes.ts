@@ -70,7 +70,7 @@ export type QuoteView = {
   validUntil: string | null; expired: boolean; revisionOf: { id: string; number: string } | null;
   costCents?: string | null; marginCents?: string | null; marginRate?: string | null; uncostedLines?: number;
 };
-export type QuoteSummary = { id: string; number: string; customerId: string; customerName: string; status: QuoteStatus; totalCents: string; worst: Guard; updatedAt: string; createdBy: string };
+export type QuoteSummary = { linked: boolean; id: string; number: string; customerId: string; customerName: string; status: QuoteStatus; totalCents: string; worst: Guard; updatedAt: string; createdBy: string };
 export type LineInput = { productId: string; quantity: string; unitCents?: string | null };
 
 const bad = (key: Parameters<typeof msg>[0], params?: Parameters<typeof msg>[1]): never => { throw new VaultError("QUOTE", msg(key, params)); };
@@ -319,10 +319,10 @@ async function revisionRef(e: Engine, id: string) { const r = (await rows(e, `SE
 /** Quote history. `pendingOnly` is the approval inbox; `mineOnly` limits a rep to their own quotes. */
 export async function list(e: Engine, opts: { pendingOnly?: boolean; userId: string; mineOnly: boolean }): Promise<QuoteSummary[]> {
   const where = [opts.pendingOnly ? "q.status='pending'" : "true", opts.mineOnly ? `q.created_by=${Q(opts.userId)}` : "true"].join(" AND ");
-  const r = await rows(e, `SELECT q.id, q.number, q.customer_id, coalesce(c.name,'') AS name, q.status, q.updated_at, q.created_by,
+  const r = await rows(e, `SELECT q.id, q.number, q.customer_id, coalesce(c.name,'') AS name, q.relay_object IS NOT NULL AS linked, q.status, q.updated_at, q.created_by,
  coalesce((SELECT sum(CAST(${rhaSql("CAST(l.unit_price_cents AS HUGEINT)*CAST(CAST(l.quantity AS DECIMAL(38,4))*10000 AS HUGEINT)", "10000")} AS BIGINT)) FROM quote_lines l WHERE l.quote_id=q.id),0)::VARCHAR AS total,
  coalesce((SELECT max(CASE guard_status WHEN 'red' THEN 3 WHEN 'yellow' THEN 2 WHEN 'green' THEN 1 ELSE 0 END) FROM quote_lines l WHERE l.quote_id=q.id),0) AS worst
 FROM quotes q LEFT JOIN customers c USING(customer_id) WHERE ${where} ORDER BY q.updated_at DESC, q.number DESC LIMIT 200`);
   const W: Guard[] = ["unset", "green", "yellow", "red"];
-  return r.map(x => ({ id: String(x.id), number: String(x.number), customerId: String(x.customer_id), customerName: String(x.name), status: String(x.status) as QuoteStatus, totalCents: String(x.total), worst: W[Number(x.worst)], updatedAt: String(x.updated_at), createdBy: String(x.created_by) }));
+  return r.map(x => ({ id: String(x.id), number: String(x.number), customerId: String(x.customer_id), customerName: String(x.name), linked: Boolean(x.linked), status: String(x.status) as QuoteStatus, totalCents: String(x.total), worst: W[Number(x.worst)], updatedAt: String(x.updated_at), createdBy: String(x.created_by) }));
 }

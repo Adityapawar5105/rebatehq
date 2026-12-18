@@ -230,7 +230,7 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
       </form></Card>}
 
     {tab === "new" && quote && <Card headingId="quote-heading" data-testid="quote" data-status={quote.status}
-      title={<><span translate="no">{quote.number}</span> <Badge tone={STATUS_TONE[quote.status]} data-testid="quote-status">{t(quote.status === "pending" && !canShare ? "quotes.status.pendingLocal" : STATUS[quote.status])}</Badge> <Zone guard={quote.worst} floor={quote.lines.some(lineBelowFloor)}/></>}
+      title={<><span translate="no">{quote.number}</span> <Badge tone={STATUS_TONE[quote.status]} data-testid="quote-status">{t(quote.status === "pending" && !quote.relayObject ? "quotes.status.pendingLocal" : STATUS[quote.status])}</Badge> <Zone guard={quote.worst} floor={quote.lines.some(lineBelowFloor)}/></>}
       actions={<>
         {/* Phase 11: copy, revise a sent quote as a new version, and the customer PDF (prices only). */}
         {next.includes("pdf") && <label><input type="checkbox" data-testid="quote-require-expiry" checked={requireExpiry} onChange={e => setRequireExpiry(e.target.checked)}/>{t("qdoc.requireExpiry")}</label>}
@@ -337,7 +337,7 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
       {!list.length ? <p>{t(tab === "inbox" ? "quotes.inbox.empty" : "quotes.history.empty")}</p> : <DataGrid label={t(tab === "inbox" ? "quotes.inbox.heading" : "quotes.history.heading")} testId="quote-list" rows={list} rowKey={q => q.id} columns={[
         { id: "number", name: t("quotes.number"), value: q => q.number, cell: q => <Button size="sm" variant="ghost" disabled={busy} onClick={() => open(q.id)}><span translate="no">{q.number}</span></Button> },
         { id: "customer", name: t("quotes.customer"), value: q => q.customerName || q.customerId },
-        { id: "status", name: t("quotes.statusLabel"), value: q => t(STATUS[q.status]) },
+        { id: "status", name: t("quotes.statusLabel"), value: q => t(q.status === "pending" && !q.linked ? "quotes.status.pendingLocal" : STATUS[q.status]) },
         { id: "zone", name: t("quotes.zone"), value: q => t(zoneKey(q.worst, false)), cell: q => <Zone guard={q.worst} floor={false}/> },
         { id: "total", name: t("quotes.total"), type: "money", value: q => String(q.totalCents) },
         { id: "updated", name: t("quotes.updated"), type: "date", value: q => q.updatedAt.slice(0, 10) },
