@@ -154,6 +154,18 @@ function build(r: ReportInput, compact: boolean): { bytes: Uint8Array; pages: nu
   doc.space(6);
 
   // ---------------------------------------------------------------- 5. Every finding in scope
+  const notes = [
+    tr("report.moneyIsExactInteger"),
+    tr("report.pocketMarginRateOf", { rate: percent(locale, w.rate), count: Number(w.uncostedLines) }),
+    tr("report.returnsAndCreditsCredit", { count: Number(w.credits.lines), pocket: $(w.credits.pocket) }),
+    tr("report.aTierSPeer", { minimum: $(String(RULES.modeMinListCents)) }),
+    tr("report.overDiscountedAtLeast", { value: RULES.excessBp / 100, value2: RULES.patternShare * 100 }),
+    tr("report.unrecoveredFreightFreightAbove", { value: RULES.freightShareBp / 100, count: Number(leaks.checked.uncostedLines) }),
+    tr("report.returnsAndCreditsLines", { count: Number(leaks.checked.creditLines) }),
+    // Priorities, the ROI tracker and "findings to review" only apply when there are findings.
+    ...(findings.length ? [tr("report.priorityRule"), r.sample ? tr("report.sampleFindingsAreNot") : tr("report.roiTrackerFoundAcross", { identifiedCents: $(r.roi.identifiedCents), count: Number(r.roi.findings) })] : []),
+  ], closing = findings.length ? tr("report.theseAreFindingsTo") : undefined;
+  const methodHeight = Doc.columnsHeight(notes, compact ? 7.4 : 7.8, W, closing);
   const evidencePage: Record<string, { page: number; y: number }> = {};
   if (findings.length) {
     doc.space(6).heading(tr("report.allFindings"), 60);
@@ -166,7 +178,7 @@ function build(r: ReportInput, compact: boolean): { bytes: Uint8Array; pages: nu
       { totals });
 
     // -------------------------------------------------------------- 6. Evidence for the largest findings
-    doc.space(4).heading(tr("report.evidence"), 150);
+    doc.space(4).heading(tr("report.evidence"), findings.length === 1 ? 270 + methodHeight : 150);
     doc.para(tr("report.evidenceHelp"), { size: 8, color: MUTED, after: 8 });
     const evCols = [{ label: tr("report.sourceFileRow"), width: 126 }, { label: tr("report.invoice"), width: 62 }, { label: tr("report.product"), width: 106 }, { label: tr("report.customer"), width: 102 },
       { label: tr("report.list"), width: 54, align: "right" as const }, { label: tr("report.leak"), width: 54, align: "right" as const }];
@@ -178,6 +190,9 @@ function build(r: ReportInput, compact: boolean): { bytes: Uint8Array; pages: nu
       }), 7.5, W - 16));
       const cells = rows.map(e => [tr("report.row", { sourceFile: e.sourceFile, sourceRow: Number(e.sourceRow) }), e.invoice, e.product, e.customer, $(e.list), { text: $(e.leak), bold: true, color: LOSS }] as Cell[]);
       const tableOpts = { size: 7.5, maxLines: 1, compact: true, light: true }, h = 22 + 10 + (inputs.length + 1) * 10 + (formula.length + detail.length) * 10 + 4 + (cells.length ? Doc.tableHeight(evCols, cells, tableOpts) : 0) + (more ? 10 : 0) + 12;
+      // Keep the final evidence with the method when both fit on a page.
+      if (f === findings[Math.min(6, findings.length) - 1] && findings.length > 1 && h + methodHeight < 570)
+        doc.need(h + methodHeight + 60);
       doc.block(h, () => {
         let y = doc.y; evidencePage[f.id] = { page: pdf.pageIndex, y };
         pdf.rect(L, y - 6, W, 19, PANEL); pdf.rect(L, y - 6, 3, 19, BRAND);
@@ -197,18 +212,7 @@ function build(r: ReportInput, compact: boolean): { bytes: Uint8Array; pages: nu
   }
 
   // ---------------------------------------------------------------- 7. Method, kept whole with its heading
-  const notes = [
-    tr("report.moneyIsExactInteger"),
-    tr("report.pocketMarginRateOf", { rate: percent(locale, w.rate), count: Number(w.uncostedLines) }),
-    tr("report.returnsAndCreditsCredit", { count: Number(w.credits.lines), pocket: $(w.credits.pocket) }),
-    tr("report.aTierSPeer", { minimum: $(String(RULES.modeMinListCents)) }),
-    tr("report.overDiscountedAtLeast", { value: RULES.excessBp / 100, value2: RULES.patternShare * 100 }),
-    tr("report.unrecoveredFreightFreightAbove", { value: RULES.freightShareBp / 100, count: Number(leaks.checked.uncostedLines) }),
-    tr("report.returnsAndCreditsLines", { count: Number(leaks.checked.creditLines) }),
-    // Priorities, the ROI tracker and "findings to review" only apply when there are findings.
-    ...(findings.length ? [tr("report.priorityRule"), r.sample ? tr("report.sampleFindingsAreNot") : tr("report.roiTrackerFoundAcross", { identifiedCents: $(r.roi.identifiedCents), count: Number(r.roi.findings) })] : []),
-  ], closing = findings.length ? tr("report.theseAreFindingsTo") : undefined;
-  doc.space(2).heading(tr("report.howTheseNumbersAre"), Doc.columnsHeight(notes, compact ? 7.4 : 7.8, W, closing));
+  doc.space(2).heading(tr("report.howTheseNumbersAre"), methodHeight);
   doc.columns(notes, { size: compact ? 7.4 : 7.8, after: closing });
 
   // Page references from each action to its evidence, now that the evidence pages are known.

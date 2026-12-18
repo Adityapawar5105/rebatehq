@@ -203,8 +203,8 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
       {/* 11.4: the chosen customer's book prices at quantity 1, as a file (prices only). */}
       <div className={styles.row} data-testid="price-list-export">
         <span className={styles.muted}>{t("qdoc.priceListHelp")} {t("qdoc.excelHint")}</span>
+        <Button variant="primary" size="sm" icon="download" disabled={busy || !check.customerId.trim()} data-testid="price-list-xlsx" onClick={() => void operation(async () => { const f = await client.call("priceList", { customerId: check.customerId.trim(), format: "xlsx" }); saveFile(f.name, f.blob); setNote(msg("qdoc.priceListSaved", { count: f.rows })); })}>{t("qdoc.priceListXlsx")}</Button>
         <Button size="sm" icon="download" disabled={busy || !check.customerId.trim()} data-testid="price-list-csv" onClick={() => void operation(async () => { const f = await client.call("priceList", { customerId: check.customerId.trim(), format: "csv" }); saveFile(f.name, f.blob); setNote(msg("qdoc.priceListSaved", { count: f.rows })); })}>{t("qdoc.priceListCsv")}</Button>
-        <Button size="sm" icon="download" disabled={busy || !check.customerId.trim()} data-testid="price-list-xlsx" onClick={() => void operation(async () => { const f = await client.call("priceList", { customerId: check.customerId.trim(), format: "xlsx" }); saveFile(f.name, f.blob); setNote(msg("qdoc.priceListSaved", { count: f.rows })); })}>{t("qdoc.priceListXlsx")}</Button>
       </div>
       {point && <div data-testid="price-check-result" data-zone={point.guard}>
         <h3><span translate="no">{point.productId}</span> {point.description}</h3>
