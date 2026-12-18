@@ -675,10 +675,25 @@ export class VaultService {
   readonly studio = new Studio();
   // autoWarm: start the copy-on-write in the background right after unlock.
   constructor(private onIdle: () => void, private idleMs = AUTO_LOCK_MS, private leaseWaitMs = LEASE_WAIT_MS, private autoWarm = true, private onWarn?: () => void) {}
+  private preparedEngine: Promise<Engine> | null = null;
   async init(scope: Scope) {
     if (this.storage) throw new VaultError("STATE", msg("vault.workspaceIsAlreadySelected"));
     if (!navigator.storage?.getDirectory || !navigator.locks) throw new VaultError("BROWSER", msg("vault.useACurrentChrome"));
-    this.identity = { ...scope }; this.storage = await VaultStorage.open(scope); return this.status();
+    this.identity = { ...scope }; this.storage = await VaultStorage.open(scope);
+    const status = await this.status();
+    // Only an empty engine is prepared. Authentication and the lease still
+    // precede any snapshot attachment. Release it if nobody unlocks.
+    if (status.exists && !this.demo) {
+      const pending = this.preparedEngine = bootMemory();
+      void pending.then(engine => {
+        if (this.preparedEngine === pending) setTimeout(() => {
+          if (this.preparedEngine !== pending) return;
+          this.preparedEngine = null;
+          void closeMemory(engine).catch(() => undefined);
+        }, 15_000);
+      }, () => { if (this.preparedEngine === pending) this.preparedEngine = null; });
+    }
+    return status;
   }
   private async lease() {
     if (this.releaseLease || this.demo) return; // Each Playground tab has its own in-memory vault: nothing to share a lease over.
@@ -770,7 +785,8 @@ export class VaultService {
       if (!candidates.length) throw new VaultError("RECOVERY", msg("vault.noValidVaultPointer"));
       const t0 = performance.now(), times: Record<string, number> = {}; let clock = t0; const lap = (k: string) => { const now = performance.now(); times[k] = Math.round(now - clock); clock = now; };
       stage("vault.unlockStage.decrypt", 0);
-      booting = bootMemory().then(engine => ({ engine }), () => ({}));
+      booting = (this.preparedEngine ?? bootMemory()).then(engine => ({ engine }), () => ({}));
+      this.preparedEngine = null;
       let decoded: Awaited<ReturnType<typeof decrypt>> | null = null, chosen = candidates[0];
       for (const candidate of candidates) {
         try {

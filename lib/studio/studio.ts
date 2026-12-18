@@ -121,6 +121,9 @@ function note(notes: Notes, field: string, list: CleanNote[]) {
   for (const n of list) m.set(n, (m.get(n) ?? 0) + 1);
 }
 function clean(type: FieldType, value: string, settings: Settings, notes: Notes, field: string) {
+  // Canonical positive decimals and digit-only identifiers need no normalization.
+  if ((type === "id" || type === "line_id") && /^\d+$/.test(value)) return value;
+  if ((type === "amount" || type.startsWith("quantity")) && settings.decimal === "dot" && /^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value)) return value;
   const r = type === "date" ? cleanDate(value, settings.dateFormat) : type === "rate" ? cleanPercent(value, settings.decimal) : type === "amount" || type.startsWith("quantity") ? cleanNumber(value, settings.decimal) : type === "id" || type === "line_id" ? cleanId(value) : { value, notes: [] };
   note(notes, field, r.notes); return r.value;
 }
@@ -137,19 +140,43 @@ export function nonItemLine(role: Role, mapping: Record<string, FieldSource>, ce
 }
 const STEP: Partial<Record<FieldSource["kind"], number>> = { unit: 1, generate: 1, percent: 2, fraction: 2 };
 /** @internal exported for unit tests. */
-export function canonicalRow(role: Role, mapping: Record<string, FieldSource>, settings: Settings, cells: string[], row: number, invoiceLines: Map<string, number>, notes: Notes) {
+function columnValue(f: (typeof ROLE_FIELDS)[Role][number], raw: string, settings: Settings, notes: Notes) {
+  // SQL still checks date validity, ranges and precision. These values are
+  // already in canonical form and cannot generate a cleanup note.
+  if (f.type === "date" && settings.dateFormat === "YYYY-MM-DD" && /^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  if (f.type === "amount" && settings.decimal === "dot" && /^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(raw)) return raw;
+  const v = clean(f.type, raw, settings, notes, f.name);
+  // Money stored with 4 decimals (SQL Server "money", ERP extended amounts) rounds to the cent; unit prices keep theirs.
+  const cents = f.type === "amount" && (!settings.fxRate || settings.fxRate === "1") ? toCents(v) : null;
+  if (cents !== null && cents !== v) note(notes, f.name, ["rounded"]);
+  return cents ?? v;
+}
+
+// Independent columns need neither a per-row Map nor dependency resolution.
+function directConverter(role: Role, mapping: Record<string, FieldSource>, settings: Settings, notes: Notes) {
+  const fields = ROLE_FIELDS[role];
+  const sources = fields.map(f => mapping[f.name]);
+  if (sources.some(s => s && !["column", "none", "zero"].includes(s.kind))) return null;
+  return (cells: string[]) => fields.map((f, i) => {
+    const source = sources[i];
+    return source?.kind === "column" ? columnValue(f, cells[source.index] ?? "", settings, notes)
+      : source?.kind === "zero" ? "0" : "";
+  });
+}
+
+function conversionOrder(role: Role, mapping: Record<string, FieldSource>) {
+  return [...ROLE_FIELDS[role]].sort((a, b) => (STEP[mapping[a.name]?.kind ?? "none"] ?? 0) - (STEP[mapping[b.name]?.kind ?? "none"] ?? 0));
+}
+
+export function canonicalRow(role: Role, mapping: Record<string, FieldSource>, settings: Settings, cells: string[], row: number, invoiceLines: Map<string, number>, notes: Notes, order = conversionOrder(role, mapping)) {
   const fields = ROLE_FIELDS[role], values = new Map<string, string>();
   const cell = (s: FieldSource) => { const i = columnOf(s); return i === null ? "" : cells[i] ?? ""; };
   // Columns first, then unit x quantity and generated IDs, then shares of the list amount.
-  const order = [...fields].sort((a, b) => (STEP[mapping[a.name]?.kind ?? "none"] ?? 0) - (STEP[mapping[b.name]?.kind ?? "none"] ?? 0));
+
   for (const f of order) {
     const s = mapping[f.name] ?? { kind: "none" as const };
     if (s.kind === "column") {
-      const v = clean(f.type, cell(s), settings, notes, f.name);
-      // Money stored with 4 decimals (SQL Server "money", ERP extended amounts) rounds to the cent; unit prices keep theirs.
-      const cents = f.type === "amount" && (!settings.fxRate || settings.fxRate === "1") ? toCents(v) : null;
-      if (cents !== null && cents !== v) note(notes, f.name, ["rounded"]);
-      values.set(f.name, cents ?? v);
+      values.set(f.name, columnValue(f, cell(s), settings, notes));
     }
     else if (s.kind === "zero") values.set(f.name, "0");
     else if (s.kind === "none" || s.kind === "header" || s.kind === "item_cost") values.set(f.name, ""); // header and item cost are filled in SQL
@@ -617,7 +644,8 @@ export class Studio {
         // Also protect previously saved mappings.
         if ((mapping.list_amount?.kind === "column" || mapping.list_amount?.kind === "unit") && isNetHeader(keys[mapping.list_amount.index]) &&
             mapping.discount_amount && mapping.discount_amount.kind !== "zero") throw new StudioError(msg("own.net"));
-        const invoiceLines = new Map<string, number>(), notes: Notes = new Map();
+        const invoiceLines = new Map<string, number>(), notes: Notes = new Map(), order = conversionOrder(role, mapping);
+        const direct = directConverter(role, mapping, e.settings, notes);
         writer.header(canonical);
         let nonItem = 0, outside = 0, otherCurrency = 0, firstCurrency = "";
         const used = new Set(Object.values(mapping).flatMap(s => { const i = s.kind === "generate" ? s.lineNo : columnOf(s); return i === null ? [] : [i]; }));
@@ -642,7 +670,7 @@ export class Studio {
             refused = true; break;
           }
           if (refused) return;
-          const out = canonicalRow(role, mapping, e.settings, cells, row, invoiceLines, notes);
+          const out = direct ? direct(cells) : canonicalRow(role, mapping, e.settings, cells, row, invoiceLines, notes, order);
           // Rows outside the chosen dates are skipped; an unreadable date still goes to validation (and Fix Later).
           const day = range ? out[dateAt] : "";
           if (range && ISO_DAY.test(day) && ((range.from && day < range.from) || (range.to && day > range.to))) { outside++; normalizer.stats.read--; normalizer.stats.skipped++; return; }

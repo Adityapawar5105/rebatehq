@@ -104,7 +104,13 @@ export class CsvWriter {
   private parts: Blob[] = []; private buffer: string[] = []; private size = 0; rows = 0;
   constructor(private mode: "internal" | "download") {}
   header(names: string[]) { this.push(this.mode === "internal" ? ["__md_row", ...names.map((_, i) => `c${i}`)].map(quote).join(",") : names.map(v => quote(csvSafeCell(v))).join(",")); }
-  row(cells: string[], row: number) { this.rows++; this.push(this.mode === "internal" ? `"${row}",${cells.map(quote).join(",")}` : cells.map(v => quote(csvSafeCell(v))).join(",")); }
+  row(cells: string[], row: number) {
+    this.rows++;
+    if (this.mode !== "internal") return this.push(cells.map(v => quote(csvSafeCell(v))).join(","));
+    // Build the same quoted record without allocating one string per cell.
+    const body = cells.some(v => v.includes('"')) ? cells.map(quote).join(",") : '"' + cells.join('","') + '"';
+    this.push(`"${row}",${body}`);
+  }
   private push(line: string) {
     this.buffer.push(line); this.size += line.length;
     if (this.size > 1 << 20) this.flush();

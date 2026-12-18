@@ -27,13 +27,20 @@ export async function openMemory(bytes?: Uint8Array): Promise<Engine> {
  * 2 to 3 seconds whatever the vault's size, so unlock starts it while the snapshot is still being decrypted.
  */
 export async function bootMemory(): Promise<Engine> {
-  const workerUrl = await verifiedAssetUrl("vault-ram-worker.js");
-  let wasmUrl: string;
-  try { wasmUrl = await verifiedAssetUrl("duckdb-eh.wasm"); }
-  catch (error) { URL.revokeObjectURL(workerUrl); throw error; }
-  let worker: Worker;
-  try { worker = new Worker(workerUrl); }
-  catch (error) { URL.revokeObjectURL(workerUrl); URL.revokeObjectURL(wasmUrl); throw error; }
+  // Start the pinned worker while the much larger module is verified.
+  const launch = async () => {
+    const workerUrl = await verifiedAssetUrl("vault-ram-worker.js");
+    try { return new Worker(workerUrl); }
+    finally { URL.revokeObjectURL(workerUrl); }
+  };
+  const [child, module] = await Promise.allSettled([launch(), verifiedAssetUrl("duckdb-eh.wasm")]);
+  if (child.status === "rejected") {
+    if (module.status === "fulfilled") URL.revokeObjectURL(module.value);
+    throw child.reason;
+  }
+  const worker = child.value;
+  if (module.status === "rejected") { worker.terminate(); throw module.reason; }
+  const wasmUrl = module.value;
   // The child wrapper's configured sync filesystem is RAM-only, not real OPFS.
   const db = new duckdb.AsyncDuckDB(new duckdb.VoidLogger(), worker);
   try {
@@ -43,7 +50,7 @@ export async function bootMemory(): Promise<Engine> {
     await conn.query("SET autoinstall_known_extensions=false; SET autoload_known_extensions=false; SET memory_limit='512MB'; SET temp_directory=''");
     return { db, conn, worker, warm: "writable", warming: null };
   } catch (error) { try { await db.terminate(); } finally { worker.terminate(); } throw error; }
-  finally { URL.revokeObjectURL(workerUrl); URL.revokeObjectURL(wasmUrl); }
+  finally { URL.revokeObjectURL(wasmUrl); }
 }
 /** Attach the decrypted snapshot read-only to a booted engine and read from it (no writes until the copy). */
 export async function attachSnapshot(engine: Engine, bytes: Uint8Array) {

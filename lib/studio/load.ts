@@ -45,6 +45,13 @@ function fieldSql(field: Field, settings: Pick<Settings, "decimal" | "dateFormat
     case "quantity0": return { ok: num(MAX_QUANTITY_DIGITS - 1, 4), value: dec(4) };
     case 'rate':return {ok:`${num(2,3)} AND ${dec(3)}<=100`,value:dec(3)};
     case "amount": { const parts = convertAmountParts(x, rate), m = q(`__m_${field.name}`), value = q(`__v_${field.name}`);
+      // At rate one the converter already rounded to cents. The syntax guard
+      // permits at most 13 whole digits and two decimals, so multiplication
+      // by 100 is exact and fits a BIGINT without the micro-unit FX path.
+      if (rate === "1" && settings.decimal === "dot") return {
+        ok: `${num(12, 2)} AND ${value} IS NOT NULL`, value,
+        pre: `CAST(try_cast(${x} AS DECIMAL(15,2)) * 100 AS BIGINT) AS ${value}`,
+      };
       return { ok: `${num(12, rate === "1" ? 2 : 6)} AND ${value} IS NOT NULL`, value, micro: `${parts.micro} AS ${m}`, pre: `${parts.cents(m)} AS ${value}` }; }
   }
 }
