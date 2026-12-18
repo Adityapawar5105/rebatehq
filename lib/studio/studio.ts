@@ -23,7 +23,7 @@ import { PDF_MIN_GAP, checkBoundaries, detectBoundaries, pdfGrid, type Line } fr
 import { readParquet, type ParquetReader } from "./parquet";
 import { MAX_DOC_BYTES, MAX_SHEET_BYTES, MAX_SHEET_ROWS, checkZip, jsonGrid, sheetGrid, sheetList, xmlGrid, type Grid } from "./sheets";
 import { sampleSheet, sheetSize, streamSheet } from "./xlsxstream";
-import { CsvWriter, Normalizer, emptyStats, headingColumns, headingLevel, streamGrid, streamText, type Stats } from "./rows";
+import { CsvWriter, MAX_STORED_ISSUES, Normalizer, emptyStats, headingColumns, headingLevel, streamGrid, streamText, type Stats } from "./rows";
 /** Line types that are product lines; with a line type column mapped, other lines (G/L accounts, charges, comments) are skipped. */
 const ITEM_LINE = new Set(["item", "items", "inventory", "inventorypart", "noninventorypart", "noninventory", "product", "stock", "nonstock", "goods", "merchandise", "part", "assembly", "kit", "artikel"]);
 export const isItemLine = (value: string) => ITEM_LINE.has(normalizeHeader(value));
@@ -94,7 +94,7 @@ export function moneyColumns(headers: string[], rows: string[][]) {
 export type FileReport = { id: string; name: string; role: Role; rowsRead: string; rowsLoaded: string; rowsRejected: string; rowsSkipped: string; issueCount: string; issues: StudioIssue[]; dateRange: { from: string; to: string } | null; fx: {sourceCurrency:string;workspaceCurrency:string;fxRate:string}; cleaned: { field: string; note: string; count: string }[] };
 export type BatchReport = { rebateTerms?:boolean; /** 8.6: a PDF in the batch had scanned pages; their rows are not imported. */ skippedPages?: boolean; files: FileReport[]; warnings: string[]; loaded: string; rejected: string; capOk: boolean; capMessage: string | null; replaces: string | null };
 export type StudioState = { files: FileView[]; report: BatchReport | null; recipes: { id: string; name: string; role: Role | null }[] };
-export type SourceView = { id: string; name: string; role: string; importedAt: string; rowsLoaded: string; rowsRejected: string; issues: string; sourceCurrency: string; workspaceCurrency: string; fxRate: string; headerFx: string };
+export type SourceView = { id: string; name: string; role: string; importedAt: string; rowsLoaded: string; rowsRejected: string; rowsSkipped: string; issues: string; sourceCurrency: string; workspaceCurrency: string; fxRate: string; headerFx: string };
 /** What a progress step is (audit B-12): "save" writes the encrypted snapshot and offers no Cancel; "sim" and "check"
  * name their own Cancel button (a simulation or a report check). Anything else is an import or a long job. */
 export type ProgressKind = "save" | "sim" | "check";
@@ -555,7 +555,8 @@ export class Studio {
     return { name: "rebatehq-converted.zip", blob: await zip.generateAsync({ type: "blob", compression: "DEFLATE" }) };
   }
 
-  async plan(engine: Engine, tier: Tier, signal: AbortSignal, progress: Progress) {
+  async plan(engine: Engine, tier: Tier, signal: AbortSignal, progress: Progress, corrections = false) {
+    const issueLimit = corrections ? MAX_STORED_ISSUES : 100;
     this.invalidate();
     const currency = await workspaceCurrency(engine);
     const entries = this.order.map(x => this.entries.get(x)!);
@@ -723,15 +724,15 @@ export class Studio {
       let loaded = BigInt(0), rejected = BigInt(0);
       for (const f of files) if (f.role === "order_header") cleanups.get(f.ord)!.push({ field: "rows", note: msg("import.orderHeaderRowsOnly"), count: "all" });
       for (const role of sequence) for (const c of await counts(engine, role)) {
-        const file = files[c.ord], st = stats.get(c.ord)!, sampled = await sampleIssues(engine, role, c.ord);
-        const issues = [...st.issues.slice(0, 50), ...sampled.map(s => ({ row: s.row, column: issueColumn(s.code, file), message: issueMessage(s.code, file.settings) }))].sort((a, b) => a.row - b.row).slice(0, 100);
+        const file = files[c.ord], st = stats.get(c.ord)!, sampled = await sampleIssues(engine, role, c.ord, issueLimit);
+        const issues = [...st.issues.slice(0, issueLimit), ...sampled.map(s => ({ row: s.row, column: issueColumn(s.code, file), message: issueMessage(s.code, file.settings) }))].sort((a, b) => a.row - b.row).slice(0, issueLimit);
         const bad = BigInt(c.bad) + BigInt(st.rejected);
         if (role !== "order_header") { loaded += BigInt(c.ok); rejected += bad; }
         reports.push({ id: load[c.ord].id, name: file.name, role, fx: batchFx(file.settings.sourceCurrency ?? currency,currency,file.settings.fxRate ?? "1"), rowsRead: String(st.read), rowsLoaded: c.ok, rowsRejected: String(bad), rowsSkipped: String(st.skipped), issueCount: String(BigInt(c.bad) + BigInt(st.issueCount)), issues, dateRange: null, cleaned: cleanups.get(c.ord) ?? [] });
       }
       for (const f of files) if (!reports.some(r => r.id === load[f.ord].id)) {
         const st = stats.get(f.ord)!; rejected += BigInt(st.rejected);
-        reports.push({ id: load[f.ord].id, name: f.name, role: f.role, fx: batchFx(f.settings.sourceCurrency ?? currency,currency,f.settings.fxRate ?? "1"), rowsRead: String(st.read), rowsLoaded: "0", rowsRejected: String(st.rejected), rowsSkipped: String(st.skipped), issueCount: String(st.issueCount), issues: st.issues.slice(0, 100), dateRange: null, cleaned: cleanups.get(f.ord) ?? [] });
+        reports.push({ id: load[f.ord].id, name: f.name, role: f.role, fx: batchFx(f.settings.sourceCurrency ?? currency,currency,f.settings.fxRate ?? "1"), rowsRead: String(st.read), rowsLoaded: "0", rowsRejected: String(st.rejected), rowsSkipped: String(st.skipped), issueCount: String(st.issueCount), issues: st.issues.slice(0, issueLimit), dateRange: null, cleaned: cleanups.get(f.ord) ?? [] });
       }
       if (roles.has("sales_history")) {
         const ranges = await salesRanges(engine, replaces);
@@ -836,9 +837,9 @@ export async function removeSource(engine: Engine, source: string) {
   catch { await engine.conn.query("ROLLBACK").catch(() => undefined); return false; }
 }
 export async function listSources(engine: Engine): Promise<SourceView[]> {
-  return (await engine.conn.query(`SELECT s.id, s.name, coalesce(k.kind, s.role) AS role, s.imported_at, coalesce(b.rows_loaded,0)::VARCHAR AS loaded, coalesce(b.rows_rejected,0)::VARCHAR AS rejected, b.source_currency, b.workspace_currency, b.fx_rate, b.header_fx,
+  return (await engine.conn.query(`SELECT s.id, s.name, coalesce(k.kind, s.role) AS role, s.imported_at, coalesce(b.rows_loaded,0)::VARCHAR AS loaded, coalesce(b.rows_rejected,0)::VARCHAR AS rejected, coalesce(b.rows_skipped,0)::VARCHAR AS skipped, b.source_currency, b.workspace_currency, b.fx_rate, b.header_fx,
 (SELECT count(*) FROM import_issues i WHERE i.source_id=s.id)::VARCHAR AS issues FROM source_files s LEFT JOIN source_kinds k ON k.source_id=s.id LEFT JOIN import_batches b ON b.source_id=s.id ORDER BY s.imported_at DESC, s.name`)).toArray()
-    .map(r => ({ id: String(r.id), name: String(r.name), role: String(r.role), importedAt: String(r.imported_at), rowsLoaded: String(r.loaded), rowsRejected: String(r.rejected), issues: String(r.issues), sourceCurrency: String(r.source_currency ?? "USD"), workspaceCurrency: String(r.workspace_currency ?? "USD"), fxRate: String(r.fx_rate ?? "1"), headerFx: String(r.header_fx ?? "[]") }));
+    .map(r => ({ id: String(r.id), name: String(r.name), role: String(r.role), importedAt: String(r.imported_at), rowsLoaded: String(r.loaded), rowsRejected: String(r.rejected), rowsSkipped: String(r.skipped), issues: String(r.issues), sourceCurrency: String(r.source_currency ?? "USD"), workspaceCurrency: String(r.workspace_currency ?? "USD"), fxRate: String(r.fx_rate ?? "1"), headerFx: String(r.header_fx ?? "[]") }));
 }
 export async function loadRecipes(engine: Engine): Promise<Recipe[]> {
   const rows = (await engine.conn.query("SELECT id, name, profile, settings FROM converter_recipes ORDER BY name LIMIT 200")).toArray();

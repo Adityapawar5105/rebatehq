@@ -952,7 +952,7 @@ export class VaultService {
   }
   /** The vault data version the reviewed plan was made against (audit 1.3): Import refuses a plan made before another change. */
   private planVersion: number | null = null;
-  async studioPlan(signal: AbortSignal, progress: Progress) { await this.rebateImportGuard();await this.studio.plan(this.requireEngine(), this.tier, signal, progress); this.planVersion = this.dataVersion; return this.studioState(); }
+  async studioPlan(signal: AbortSignal, progress: Progress) { await this.rebateImportGuard();await this.studio.plan(this.requireEngine(), this.tier, signal, progress, this.demo); this.planVersion = this.dataVersion; return this.studioState(); }
   async studioCommit(acknowledge: boolean, progress: Progress) {
     await this.rebateImportGuard();
     if (this.planVersion !== this.dataVersion) throw new VaultError("STUDIO", msg("studio.planStale"));
@@ -1548,7 +1548,10 @@ export class VaultService {
     const evidence: Record<string, Awaited<ReturnType<typeof leakRows>>["rows"]> = {};
     for (const f of result.findings.slice(0, 6)) evidence[f.id] = (await leakRows(engine, f.id, 0)).rows.slice(0, 5);
     const meta = (await engine.conn.query("SELECT count(*)::VARCHAR AS n, strftime(min(sale_date), '%Y-%m-%d') AS a, strftime(max(sale_date), '%Y-%m-%d') AS b FROM sales_lines")).toArray()[0];
-    const sources = (await listSources(engine)).filter(s => s.role === "sales_history").map(s =>
+    const sales = (await listSources(engine)).filter(s => s.role === "sales_history");
+    const rejected = sales.reduce((sum, s) => sum + Number(s.rowsRejected), 0);
+    const skipped = sales.reduce((sum, s) => sum + Number(s.rowsSkipped), 0);
+    const sources = sales.map(s =>
       s.sourceCurrency === s.workspaceCurrency ? s.name :
         s.name + " (" + translate(isLocale(locale) ? locale : "en", "own.rateReceipt", {
           source: s.sourceCurrency, rate: s.fxRate, target: s.workspaceCurrency, date: s.importedAt.slice(0, 10)
@@ -1557,7 +1560,7 @@ export class VaultService {
           : translate(isLocale(locale) ? locale : "en", "own.unverified")) + ")");
     const generatedAt = new Date().toISOString();
     if (this.demo) setPdfWatermark(translate(isLocale(locale) ? locale : "en", view.sample ? "demo.pdfWatermark" : "demo.uploadWatermark"));
-    const bytes = leakReport({ brand: await documents.documentBrand(engine), currency: await workspaceCurrency(engine), locale: isLocale(locale) ? locale : "en", generatedAt, sample: view.sample, lines: String(meta.n), from: meta.a === null ? null : String(meta.a), to: meta.b === null ? null : String(meta.b), sources, waterfall: await waterfall(engine), leaks: result, roi: view.roi, evidence, scope: { chosen: chosen.length, of: all.findings.length, affectedLines: totals.affectedLines } });
+    const bytes = leakReport({ rejected, skipped, brand: await documents.documentBrand(engine), currency: await workspaceCurrency(engine), locale: isLocale(locale) ? locale : "en", generatedAt, sample: view.sample, lines: String(meta.n), from: meta.a === null ? null : String(meta.a), to: meta.b === null ? null : String(meta.b), sources, waterfall: await waterfall(engine), leaks: result, roi: view.roi, evidence, scope: { chosen: chosen.length, of: all.findings.length, affectedLines: totals.affectedLines } });
     const w = await this.writable();
     await w.conn.query("BEGIN");
     try { await appendAudit(w, "report.leak_pdf", { findings: String(result.findings.length), of: String(all.findings.length), bytes: String(bytes.byteLength), sample: String(view.sample) }); await w.conn.query("COMMIT"); }

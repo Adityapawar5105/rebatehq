@@ -148,7 +148,7 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
       <p data-testid="own-scope">{audit.from && audit.to ? t("own.result.scope", { lines: fmt.int(audit.lines), from: fmt.date(audit.from), to: fmt.date(audit.to) }) : t("own.result.empty")}</p>
       {skipped !== "0" && <Notice tone="warn">{t("studio.skipped")} · {fmt.int(skipped)}</Notice>}
       {leftOut && <Notice tone="warn" data-testid="own-left-out" actions={corrections && <Button size="sm" icon="download" data-testid="own-left-out-download" onClick={() => saveText("rebatehq-corrections.csv", corrections)}>{t("own.corrections")}</Button>}>
-        {t("own.leftOut", { read: fmt.int(leftOut.read), loaded: fmt.int(leftOut.loaded), count: Number(leftOut.rejected) })}</Notice>}
+        {t("own.leftOut", { read: fmt.int(leftOut.read), loaded: fmt.int(leftOut.loaded), count: Number(leftOut.rejected) })} {t("own.correctionScope")}</Notice>}
       {checkWarnings.length > 0 && <Notice tone="warn" data-testid="own-warnings"><ul>{checkWarnings.map(w => <li key={w}>{say(w)}</li>)}</ul></Notice>}
       {audit.fx && <p data-testid="own-fx">{t("fx.provenance", { source: audit.fx.source, rate: audit.fx.rate, workspace: audit.fx.workspace })} · {audit.fx.at}
         {audit.fx.source !== audit.fx.workspace && <> · {audit.fx.evidence ? t("own.evidence", { ...audit.fx.evidence }) : t("own.unverified")}</>}</p>}
