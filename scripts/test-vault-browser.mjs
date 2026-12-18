@@ -43,6 +43,19 @@ const browserOptions = { ...(["chromium","firefox"].includes(channel) ? {} : { c
 let context = await browserType.launchPersistentContext(profile, browserOptions);
 const results = { date: new Date().toISOString(), auth, channel, browser: context.browser().version(), machine: { cpu: os.cpus()[0].model, ram: String(os.totalmem()), os: os.type() + " " + os.release() }, checks: {}, measurements: {} };
 let quotaActive = false;
+// Stress test S25 (17 Dec 2026): a signed-out request for an app page is redirected to /login by the server itself (a 307 with
+// a relative address), not answered 200 and then refreshed. Plain fetch has no session cookie.
+if (auth) {
+  const signedOut = {};
+  for (const page of ["/home", "/setup", "/account/users", "/account/licence"]) {
+    const res = await fetch(base + page, { redirect: "manual" });
+    assert.equal(res.status, 307, `${page} answered ${res.status} to a signed-out request`);
+    assert.equal(res.headers.get("location"), "/login", `${page} did not send a signed-out request to /login`);
+    signedOut[page] = res.status;
+  }
+  assert.equal((await fetch(base + "/login", { redirect: "manual" })).status, 200, "the login page itself was redirected");
+  results.checks.signedOutRedirect = signedOut;
+}
 async function configureContext() {
 // Firefox has no CDP quota/crash APIs. Test-only interception injects a real
 // QuotaExceededError at OPFS createWritable, without a production test switch.

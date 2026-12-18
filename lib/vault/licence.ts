@@ -23,6 +23,7 @@ const REASON_TEXT: Record<LicenceReason, () => string> = {
   devicePending: () => msg("licence.reason.devicePending"),
   deviceRevoked: () => msg("licence.reason.deviceRevoked"),
   renew: () => msg("licence.reason.renew"),
+  tooManyPending: () => msg("licence.reason.tooManyPending"),
 };
 /** A reason this device does not know is shown in the server's words, but never as a bare identifier such as "seatMissing" (stress test S10). */
 function readonlyText(reason: string | undefined) { const code = licenceReasonCode(reason); return code ? REASON_TEXT[code]() : reason && !/^[A-Za-z0-9_.:-]+$/.test(reason.trim()) ? reason : msg("licence.yourLicenceIsUnavailable"); }
