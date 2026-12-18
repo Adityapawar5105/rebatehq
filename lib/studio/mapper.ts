@@ -194,11 +194,11 @@ function candidates(role: Role, headers: string[], profile: ErpProfile) {
 }
 export const isNetHeader = (key: string) => /^(netamount|netsales|netsalesamount|netrevenue|netextendedprice|netprice|netunitprice|unitnetprice|netamt)$/.test(key);
 export const billedHeader = (key: string) => /^(deliverycharge|shippingcharge|freightcharge|freightbilled|shippingbilled)$/.test(key);
-export const currencyHeader = (key: string) => /^((?:(?:invoice|transaction|sales|document|doc|line|order|billing|source|price)?(?:currency|curr|ccy)(?:code|iso|isocode)?)|iso(?:4217)?currency(?:code)?|devise|moneda|waehrung)$/.test(key);
+export const currencyHeader = (key: string) => /^((?:(?:invoice|transaction|sales|document|doc|line|order|billing|source|price)?(?:currency|curr|ccy|denomination)(?:code|name|iso3?|iso4217|isocode)?)|iso(?:4217)?currency(?:code)?|devise|moneda|waehrung)$/.test(key);
 // An unrecognized code column must not silently inherit the workspace currency.
 // Amounts and exchange rates are not currency identifiers.
 export const unresolvedCurrencyHeader = (key: string) =>
-  !currencyHeader(key) && /(?:currency|ccy)(?:iso|isocode|code|id|key|type|iso4217)?$/.test(key);
+  !currencyHeader(key) && /(?:currency|ccy|denomination)(?:name|iso3?|isocode|code|id|key|type|iso4217)?$/.test(key);
 /** Suggest a mapping: best candidates assigned greedily, one column per field. */
 export function suggestMapping(role: Role, headers: string[], profile: ErpProfile = detectProfile(headers)): MappedField[] {
   const fields = ROLE_FIELDS[role], alt = ALTERNATIVES[role] ?? {};
