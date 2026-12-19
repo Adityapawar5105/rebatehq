@@ -45,7 +45,7 @@ import { backupConfig, storeBackupConfig, writeBackup } from './backup';
 import { openMemory, bootMemory, attachSnapshot, snapshotBytes, closeMemory, makeWritable, readyToWrite, startWarmup, type Engine } from "./engine";
 import { VaultStorage } from "./storage";
 import { classifySaveError, publishWithRetry, type SaveFailure } from "./save-errors";
-import { MAX_VAULT_BYTES, NEAR_VAULT_BYTES, decrypt, deriveKey, type Key } from "./crypto";
+import { MAX_VAULT_BYTES, NEAR_VAULT_BYTES, decrypt, deriveKey, enrolledKey, type Key } from "./crypto";
 /** Whole MiB, for the size messages. */
 export const mib = (bytes: number) => String(Math.ceil(bytes / (1024 * 1024)));
 /** Ten seconds plus one for every 4 MiB of the last snapshot, at most three minutes (review flaw 11). */
@@ -650,6 +650,7 @@ export class VaultService {
   private identity!: Scope;
   storage!: VaultStorage;
   private key: Key | null = null;
+  private verifyRotation?: { passphrase: string; code?: string };
   private generation = "0";
   private lastSaved: string | null = null;
   private dirty = false;
@@ -773,7 +774,7 @@ export class VaultService {
       throw new VaultError("UPGRADE", msg("vault.upgradeFailed", { from: String(version), to: String(SCHEMA_VERSION) }));
     }
   }
-  async unlock(passphrase: string, progress?: Progress) {
+  async unlock(passphrase: string, progress?: Progress, recovery = false) {
     if (this.engine) throw new VaultError("STATE", msg("vault.theVaultIsAlready"));
     await this.lease();
     // QA 30 Nov 2026: the engine takes 2 to 3 seconds to start whatever the vault's size, so it starts while the snapshot
@@ -788,9 +789,11 @@ export class VaultService {
       booting = (this.preparedEngine ?? bootMemory()).then(engine => ({ engine }), () => ({}));
       this.preparedEngine = null;
       let decoded: Awaited<ReturnType<typeof decrypt>> | null = null, chosen = candidates[0];
-      for (const candidate of candidates) {
+      // Never silently roll back to a predecessor with a revoked code.
+      for (const candidate of recovery ? candidates.slice(0, 1) : candidates) {
+        if (recovery && candidate.recovered) break;
         try {
-          const value = await decrypt(await this.storage.file(candidate.name), passphrase, this.storage.scope);
+          const value = await decrypt(await this.storage.file(candidate.name), passphrase, this.storage.scope, recovery);
           if (candidate.sequence !== null && candidate.sequence !== value.sequence) { value.bytes.fill(0); continue; }
           decoded = value; chosen = candidate; break;
         } catch { /* Try only retained, committed pointers; never orphan files. */ }
@@ -836,18 +839,37 @@ export class VaultService {
    * under a key from the new one, and every older snapshot on this device is removed, so the old passphrase opens nothing
    * here. Backups already downloaded keep the passphrase they were made with.
    */
-  async passphraseChange(current: string, next: string) {
+  async recoverVault(code: string, next: string, file?: Blob) {
+    if (this.engine || this.demo || !/^[0-9A-F]{40}$/.test(code) || code === next)
+      throw new VaultError("PASSPHRASE", msg("recovery.invalid"));
+    const fresh = await deriveKey(next);
+    if (file) return this.backupRestore(file, code, { fresh, next });
+    await this.unlock(code, undefined, true);
+    try {
+      this.key = fresh;
+      this.verifyRotation = { passphrase: next };
+      await this.write("vault.passphrase_changed", { method: "recovery" }, async () => undefined);
+      try { await this.storage.dropOlder(); }
+      catch { throw new VaultError("SAVE", msg("vault.passphrase.cleanupFailed")); }
+      return await this.status();
+    } catch (error) { await this.dispose(); throw error; }
+    finally { this.verifyRotation = undefined; }
+  }
+
+  async passphraseChange(current: string, next: string, enroll?: string) {
     this.requireEngine();
-    if (typeof current !== "string" || typeof next !== "string" || next === current) throw new VaultError("PASSPHRASE", msg("vault.passphrase.same"));
+    if (typeof current !== "string" || typeof next !== "string" || (enroll === undefined ? next === current : next !== current)) throw new VaultError("PASSPHRASE", msg("vault.passphrase.same"));
     const head = this.storage.activeHead;
     if (!head) throw new VaultError("STATE", msg("vault.unlockYourVaultFirst"));
     try { const check = await decrypt(await this.storage.file(head.current), current, this.storage.scope); check.bytes.fill(0); }
     catch { throw new VaultError("PASSPHRASE", msg("vault.passphrase.currentWrong")); }
     current = "";
-    const key = await deriveKey(next); next = "";
+    const key = enroll === undefined ? await deriveKey(next) : await enrolledKey(next, enroll, this.storage.scope);
+    this.verifyRotation = { passphrase: next, code: enroll }; next = "";
     const old = this.key; this.key = key;
-    try { await this.write("vault.passphrase_changed", {}, async () => undefined); }
+    try { await this.write("vault.passphrase_changed", enroll ? { method: "enroll" } : {}, async () => undefined); }
     catch (error) { this.key = old; throw error; }
+    finally { this.verifyRotation = undefined; }
     try { await this.storage.dropOlder(); } catch { throw new VaultError("SAVE", msg("vault.passphrase.cleanupFailed")); }
     return this.status();
   }
@@ -863,7 +885,7 @@ export class VaultService {
     }
     try {
       const sequence = (BigInt(this.generation) + BigInt(1)).toString();
-      const head = await publishWithRetry(() => this.storage.publish(bytes, this.key!, sequence));
+      const head = await publishWithRetry(() => this.storage.publish(bytes, this.key!, sequence, this.verifyRotation));
       this.generation = sequence; this.lastSaved = head.savedAt; this.dirty = false; this.snapshotSize = bytes.byteLength;
     } catch (error) { throw new VaultError("SAVE", saveMessage(classifySaveError(error))); }
     finally { if (bytes.byteLength) bytes.fill(0); }
@@ -1866,15 +1888,17 @@ export class VaultService {
   /** The person confirms the prepared download is saved: the backup date becomes the time that file was made. */
   async backupSaved(){const at=this.preparedBackup;if(!at)throw new VaultError('BACKUP',msg('vault.backup.nothingPrepared'));this.preparedBackup=null;
     const c=await backupConfig(this.storage.scope);await storeBackupConfig(this.storage.scope,{...c,last:at});return this.backupStatus();}
-  async backupRestore(file:Blob,passphrase:string){
+  async backupRestore(file:Blob,passphrase:string,recovery?: { fresh: Key; next: string }){
     if(this.engine||await this.storage.exists())throw new VaultError('BACKUP',msg("vault.restoreIntoAnEmpty"));
     if(file.size>600*1024*1024)throw new VaultError('BACKUP',msg("vault.thisBackupExceedsThe"));
     await this.lease();let bytes:Uint8Array|undefined;
-    try {const value=await decrypt(file,passphrase,this.storage.scope);passphrase='';bytes=value.bytes;this.snapshotSize=bytes.byteLength;this.engine=await openMemory(bytes);this.key=value.key;
+    try {const value=await decrypt(file,passphrase,this.storage.scope,!!recovery);passphrase='';bytes=value.bytes;this.snapshotSize=bytes.byteLength;this.engine=await openMemory(bytes);this.key=recovery?.fresh ?? value.key;
+      if (recovery) this.verifyRotation = { passphrase: recovery.next };
       const meta=(await this.engine.conn.query('SELECT scope,tier FROM vault_meta WHERE id=1')).toArray()[0];if(meta.scope!==this.storage.scope||!['starter','professional','scale'].includes(meta.tier))throw new Error('metadata');
       if(!(await verifyAudit(this.engine)).valid)throw new Error('audit');this.vaultTier=meta.tier as Tier;this.tier=this.licence.effective(this.vaultTier);await this.migrate();await makeWritable(this.engine);
       await this.engine.conn.query('BEGIN');await appendAudit(this.engine,'backup.restored',{});await this.engine.conn.query('COMMIT');this.dirty=true;this.generation=value.sequence;await this.save();this.touch();return this.status();
     }catch(error){await this.dispose();throw error instanceof VaultError?error:new VaultError('BACKUP',msg("vault.wrongPassphraseWorkspaceOr"));}
+    finally { this.verifyRotation = undefined; }
   }
 
   /**
@@ -1941,7 +1965,7 @@ export class VaultService {
     return this.status();
   }
   async status(): Promise<VaultStatus> {
-    const base: VaultStatus = { phase: "none", licence:this.licence.view(), state: this.engine ? "unlocked" : "locked", exists: await this.storage.exists(), dirty: this.dirty,
+    const base: VaultStatus = { phase: "none", recoveryEnabled: !!this.key?.slots, licence:this.licence.view(), state: this.engine ? "unlocked" : "locked", exists: await this.storage.exists(), dirty: this.dirty,
       writable: !!this.engine && readyToWrite(this.engine), preparing: this.engine?.warm === "copying", recovered: this.recovered, lines: "0", products: "0", customers: "0", auditEntries: "0", currency: "USD", schemaVersion: "0", generation: this.generation, tier: this.tier, lastSaved: this.lastSaved, ...(this.demo ? { demo: true as const } : {}) };
     base.phase = vaultPhase(base); // 9.2: one value beside the flags, from the same facts
     if (!this.engine) return base;

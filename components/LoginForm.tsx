@@ -16,7 +16,7 @@ const SUPPORT = "support@rebatehq.app", RESEND_WAIT = 30;
 const looksLikeEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 
 export type LoginMode = "signin" | "create";
-export function LoginForm({ inviteToken, modes, initialMode = "signin", notice }: { inviteToken?: string; modes?: boolean; initialMode?: LoginMode; notice?: string }) {
+export function LoginForm({ recovery, inviteToken, modes, initialMode = "signin", notice }: { recovery?: boolean; inviteToken?: string; modes?: boolean; initialMode?: LoginMode; notice?: string }) {
   useLocale();
   const [mode, setMode] = useState<LoginMode>(initialMode);
   const create = !!modes && mode === "create";
@@ -31,7 +31,7 @@ export function LoginForm({ inviteToken, modes, initialMode = "signin", notice }
     if (!looksLikeEmail(value)) { setFieldError(msg("api.login.enterAValidEmail")); input.current?.focus(); return; }
     setFieldError(""); setError(""); setBusy(true);
     try {
-      const response = await fetch("/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: value, inviteToken }) });
+      const response = await fetch("/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: value, inviteToken, recovery }) });
       const result = await response.json().catch(() => ({})) as { error?: string };
       if (response.status === 400) { setFieldError(result.error || msg("api.login.enterAValidEmail")); if (!again) input.current?.focus(); return; }
       if (!response.ok) throw new Error(result.error || msg("login.weCouldNotSend"));

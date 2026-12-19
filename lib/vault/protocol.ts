@@ -36,7 +36,7 @@ export function vaultPhase(s: { state: "locked" | "unlocked"; exists: boolean; d
   return s.dirty ? "unsaved" : s.preparing ? "preparing" : "ready";
 }
 export type VaultStatus = {
-  phase: VaultPhase;
+  phase: VaultPhase; recoveryEnabled?: boolean;
   licence?: {writable:boolean;tier:Tier;offline:boolean;until:string|null;reason:string;problem:import("../licence-policy").LicenceProblem|""};
   state: "locked" | "unlocked"; exists: boolean; dirty: boolean; recovered: boolean;
   /** Open Playground (blueprint item 44): this worker is in demo mode, in memory only. */
@@ -218,7 +218,8 @@ export type Commands = {
   search: { text: string };
   priceCheck: { productId: string; customerId: string | null; quantity: string };
   quoteCreate: { customerId: string }; quoteLines: { id: string; lines: LineInput[] }; quoteSubmit: { id: string; reason: string | null }; quoteWithdraw: { id: string }; quoteCopy: { id: string }; quoteRevise: { id: string }; quoteValidity: { id: string; validUntil: string | null }; quotePdf: { id: string; locale: import("../i18n/core").Locale }; brandingGet: Record<string, never>; brandingSet: { input: unknown }; priceList: { customerId: string; format: "csv" | "xlsx" }; priceMailing: { runId: string };
-  vaultReset: Record<string, never>; passphraseChange: { current: string; next: string };
+  vaultReset: Record<string, never>; passphraseChange: { current: string; next: string; enroll?: string } |
+    { recover: true; code: string; next: string; file?: Blob };
   quoteDecide: { id: string; decision: "approve" | "reject"; note: string | null }; quoteGet: { id: string }; quoteList: { pendingOnly?: boolean };
   quoteGuidance: { id: string }; quoteCrossSell: { id: string }; relayLocal: Record<string, never>;
   shareState: Record<string, never>; shareCounts: Record<string, never>; shareExport: { packs: string[]; role: RoleId; name: string };
