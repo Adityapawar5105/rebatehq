@@ -87,6 +87,23 @@ export class Normalizer {
    *  rejected, with its issue, and goes to Fix Later like a row with too many values; the other rows still load. */
   rejectRow(row: number, issue: StudioIssue) { this.reject(row); addIssue(this.stats, issue); }
 }
+/** Filter the canonical stream in bounded chunks before sending Fix Later
+ * rows back to DuckDB. Embedded newlines must not shift source-row IDs. */
+export async function rejectedCsv(file: Blob, ids: Set<number>, signal?: AbortSignal) {
+  const out = new CsvWriter("internal");
+  const parser = new CsvTokenizer(",", (cells, record, oversized) => {
+    if (record === 1) { out.header(cells.slice(1)); return; }
+    const id = Number(cells[0]);
+    if (!ids.delete(id)) return;
+    if (oversized) throw new Error(msg("import.reviewTheBatchAgain"));
+    out.row(cells.slice(1), id);
+  });
+  for await (const { text } of decodeChunks(file, "utf-8", signal)) parser.push(text);
+  parser.end();
+  if (ids.size) throw new Error(msg("import.reviewTheBatchAgain"));
+  return out.blob();
+}
+
 export async function streamText(file: Blob, settings: Settings, normalizer: Normalizer, signal?: AbortSignal, progress?: (bytes: number) => void) {
   let index = 0;
   const sink = (cells: string[], record: number, oversized: boolean, cut: number[], wide?: boolean) => { normalizer.accept(cells, record, index++, oversized, cut, wide); };

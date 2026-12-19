@@ -187,6 +187,63 @@ async function warmup() {
   return { importDuringWarmupWaits: true, warmupFailureFallsBack: true };
 }
 /** Measurement: 1M-line CSV through the full studio path (convert, stage, validate, commit, encrypted save). */
+/** Opt-in Scale lifecycle. The fixture has no relationship to a user's workspace. */
+async function scaleLifecycle(mixed = false) {
+  const scope = {userId:"capacity-"+crypto.randomUUID(),tenantId:"capacity-"+crypto.randomUUID()};
+  let s = new VaultService(()=>undefined);
+  const timings: Record<string,number> = {};
+  let stage = "create", start = performance.now();
+  const mark = (name:string) => { timings[stage]=Math.round(performance.now()-start);stage=name;start=performance.now(); };
+  const verify = async (n:number) => {
+    const w=await s.marginWaterfall();
+    const signed = mixed && n===2000000 ? 1900000 : n;
+    assert(w.lines===String(n) && w.netPocket===String(signed*8500) && w.margin===String(signed*2500), "unreconciled "+JSON.stringify([w.lines,w.netPocket,w.margin]));
+    const filtered=await s.marginWaterfall({by:[],to:"2025-12"});
+    assert(filtered.lines==="1000000" && filtered.margin==="2500000000","filtered margin");
+    assert((await s.verify()).valid,"invalid audit chain");
+  };
+  try {
+    await s.init(scope); await s.create(secret,"scale","Capacity owner");
+    for (const batch of [0,1,2]) {
+      mark("generate"+batch);
+      const parts=[fx.SALES_HEADER.join(",")+"\n"];
+      const n=batch===2?1:1_000_000;
+      for(let i=0;i<n;i+=10000) {
+        let block="";
+        for(let j=i;j<Math.min(n,i+10000);j++) block+=(batch*1000000+j+1)+",P"+j%10000+",C"+j%500+",202"+(5+batch)+"-01-01,"+(mixed && batch===1 && j%20===0?"-1,-100,-10,-2,-3,-60":"1,100,10,2,3,60")+"\n";
+        parts.push(block);
+      }
+      const file=new File(parts, "batch-"+batch+".csv");parts.length=0;
+      mark("review"+batch);await s.studioAdd([file]);
+      const report=(await s.studioPlan(signal(),noop)).report!;
+      if(batch===2) {
+        assert(!report.capOk,"line 2,000,001 accepted");await s.studioClear();break;
+      }
+      const returns=mixed && batch===1 ? 50000 : 0;
+      assert(report.capOk && report.loaded===String(n-returns) && Number(report.files[0].credits)===returns,report.capMessage??"rows missing");
+      mark("save"+batch);const committed=await s.studioCommit(!!returns,noop);
+      if(returns){
+        mark("credits");
+        const candidate=committed.result.returns?.[0];
+        assert(candidate && Number(candidate.count)===returns,"missing return offer");
+        const result=await s.creditsLoad(candidate!.sourceId);
+        assert(Number(result.loaded)===returns && result.stillRejected==="0","credit recovery failed");
+      }
+      mark("reopen"+batch);await s.lock();await s.unlock(secret);
+      mark("verify"+batch);await verify((batch+1)*n);
+    }
+    mark("backup");
+    const backup=new Blob([await (await s.backupExport()).blob.arrayBuffer()]);
+    await s.lock();await reset(scope);
+    mark("restore");
+    s=new VaultService(()=>undefined);await s.init(scope);
+    await s.backupRestore(backup,secret);
+    await verify(2000000);mark("done");
+    return {timings,bytes:backup.size,stored:2000000,marginCents:mixed?"4750000000":"5000000000",credits:mixed?50000:0,overCapRejected:true};
+  } catch(e) {throw Error(stage+" "+JSON.stringify(timings)+" "+String(e));}
+  finally {await s.lock().catch(()=>undefined);await reset(scope);}
+}
+
 async function studioBenchmark(rows: number) {
   assert(rows === 1_000_000, "benchmark scope");
   const scope = { userId: "bench-" + crypto.randomUUID(), tenantId: "bench-" + crypto.randomUUID() };
@@ -1117,7 +1174,7 @@ async function backupSource(){
  const service=new VaultService(()=>undefined);await reset(backupScope).catch(()=>undefined);await service.init(backupScope);await service.create(secret,'professional','Synthetic backup owner');
  const call=backupCall(service,'backup-source');
  try{
-  const csv='line_id,receipt_ref,supplier,product_id,receipt_date,quantity,purchase_amount,entry_kind,uom\n1,PO1,N,P,2026-03-31,1,30000.00,receipt,EA\n2,PO2,N,P,2026-03-31,1,400.00,return,EA\n3,PO3,S,Q,2026-03-31,2,5000.00,receipt,EA\n';
+  const csv='line_id,receipt_ref,supplier,product_id,receipt_date,quantity,purchase_amount,entry_kind,uom\n1,PO1,N,P,2026-03-31,1,325868.00,receipt,EA\n2,PO2,N,P,2026-03-31,1,400.00,return,EA\n3,PO3,S,Q,2026-03-31,2,5000.00,receipt,EA\n';
   assert((await call('status')).ownData===false,'An empty vault counts as holding data');
   await call('studioAdd',{files:[new File([csv],'po-receipts.csv')]});const st=await call('studioPlan');assert(st.report.rejected==='0','Synthetic receipts rejected');await call('studioCommit',{acknowledge:true});
   // A purchase-only workspace has no invoice lines but still gets the backup reminder.
@@ -1125,9 +1182,10 @@ async function backupSource(){
   const claim=async(reference:string,supplier:string)=>{const input={reference,supplier,program:'Quarterly',type:'rebate',from:'2026-01-01',to:'2026-03-31',due:'2026-04-30',mode:'retroactive',eligible:'',excluded:'',requested:'',authorization:'',tiers:[{from:'0',to:'',rate:'2'}],confirmed:true};
    const p=await call('supplierClaimSave',{input});await call('supplierClaimExport',{id:p.claim.id,format:'csv',fingerprint:p.fingerprint});for(const status of ['submitted','approved'])await call('supplierClaimStatus',{id:p.claim.id,status});return p.claim.id as string;};
   const north=await claim('BACKUP-NORTH','N');await claim('BACKUP-SOUTH','S');
-  await call('supplierPaymentRecord',{input:{claim:north,received:'2026-05-02',amount:'200.00',reference:'REM-1',method:'transfer'}});
+  await call('supplierPaymentRecord',{input:{claim:north,received:'2026-05-02',amount:'6000.00',reference:'REM-1',method:'transfer'}});
+  await call('supplierPaymentRecord',{input:{claim:north,received:'2026-05-03',amount:'300.00',reference:'CM-2',method:'credit_memo'}});
   const totals=await claimTotals(call);
-  assert(totals.rows.length===2&&totals.rows.some((r:any)=>r.paid==='20000'&&r.outstanding!=='0')&&totals.auditValid,'Backup source claims differ: '+JSON.stringify(totals));
+  assert(totals.rows.length===2&&totals.rows.some((r:any)=>r.paid==='630000'&&r.outstanding==='20936')&&totals.auditValid,'Backup source claims differ: '+JSON.stringify(totals));
   // Preparing the file alone records nothing; confirming it records the backup once.
   assert((await call('backupStatus')).last===null,'A new vault already shows a backup');
   let refused=false;try{await call('backupSaved');}catch{refused=true;}assert(refused,'A backup was recorded with nothing prepared');
@@ -1148,6 +1206,7 @@ async function backupRestoreFresh(backup:string){
   await service.backupRestore(new Blob([bytes]),secret);
   const totals=await claimTotals(call);
   await service.lock();await call('unlock',{passphrase:secret});const again=await claimTotals(call);
+  assert(again.rows.some((r:any)=>r.paid==='630000'&&r.outstanding==='20936'),'Reopened balance must equal 209.36');
   assert(JSON.stringify(again)===JSON.stringify(totals),'Restored totals changed after unlock');
   // Exercise an existing populated vault and a fresh-device restore using
   // exactly the same passphrase and recovery operations as the app.
@@ -1264,7 +1323,7 @@ self.onmessage = async event => {
       assert(!opened, "Tampered engine asset was executed");
       self.postMessage({ result: { tamperedAssetRejected: true } }); return;
     }
-    const result = action === "backupSource" ? await backupSource() : action === "backupRestoreFresh" ? await backupRestoreFresh(event.data.backup) : action === "converters" ? await convertersFlow() : action === "reports" ? await reportsFlow() : action === "suppliers" ? await suppliersFlow() : action === "rebates" ? await rebatesFlow() : action === "monitor" ? await monitorFlow() : action === "currency" ? await currencyFlow() : action === "pricingTools" ? await pricingToolsFlow() : action === "pricingOps" ? await pricingOpsFlow() : action === "phase5aBenchmark" ? await phase5aBenchmark() : action === "phase5a" ? await phase5a() : action === "pricing" ? await pricingFlow() : action === "legacyStorage" ? await legacyStorage() : action === "pricingBenchmark" ? await pricingBenchmark() : action === "fixture" ? await fixture() : action === "v1" ? await testFixture(event.data.bytes) : action === "seed" ? await seed(event.data.rows) : action === "firstChange" ? await firstChange(event.data.rows) : action === "integrity" ? await integrity() : action === "studio" ? await studio() : action === "mapper" ? await mapper() : action === "playground" ? await playground() : action === "margin" ? await margin() : action === "marginBenchmark" ? await marginBenchmark(event.data.rows) : action === "phase14Benchmark" ? await phase14Benchmark(event.data.rows) : action === "studioBenchmark" ? await studioBenchmark(event.data.rows) : action === "warmup" ? await warmup() : action === "cipherOnly" ? await cipherOnly() : await storageStatus();
+    const result = action === "scaleLifecycle" ? await scaleLifecycle(!!event.data.mixed) : action === "backupSource" ? await backupSource() : action === "backupRestoreFresh" ? await backupRestoreFresh(event.data.backup) : action === "converters" ? await convertersFlow() : action === "reports" ? await reportsFlow() : action === "suppliers" ? await suppliersFlow() : action === "rebates" ? await rebatesFlow() : action === "monitor" ? await monitorFlow() : action === "currency" ? await currencyFlow() : action === "pricingTools" ? await pricingToolsFlow() : action === "pricingOps" ? await pricingOpsFlow() : action === "phase5aBenchmark" ? await phase5aBenchmark() : action === "phase5a" ? await phase5a() : action === "pricing" ? await pricingFlow() : action === "legacyStorage" ? await legacyStorage() : action === "pricingBenchmark" ? await pricingBenchmark() : action === "fixture" ? await fixture() : action === "v1" ? await testFixture(event.data.bytes) : action === "seed" ? await seed(event.data.rows) : action === "firstChange" ? await firstChange(event.data.rows) : action === "integrity" ? await integrity() : action === "studio" ? await studio() : action === "mapper" ? await mapper() : action === "playground" ? await playground() : action === "margin" ? await margin() : action === "marginBenchmark" ? await marginBenchmark(event.data.rows) : action === "phase14Benchmark" ? await phase14Benchmark(event.data.rows) : action === "studioBenchmark" ? await studioBenchmark(event.data.rows) : action === "warmup" ? await warmup() : action === "cipherOnly" ? await cipherOnly() : await storageStatus();
     self.postMessage({ result });
   } catch (e) { self.postMessage({ error: e instanceof Error ? e.message : "test worker failed" }); }
 };
