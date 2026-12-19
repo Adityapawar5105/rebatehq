@@ -623,9 +623,37 @@ async function passphraseUi(){
  await page.getByRole('button',{name:'Lock vault',exact:true}).first().click();await ready();
  const help = page.getByTestId("recovery-help");
  await help.locator("summary").click();
- assert.ok(await help.locator("p").isVisible());
- assert.equal(await help.locator("button").count(), 0);
+ await help.locator("p").first().waitFor();
+ assert.equal(await help.getByTestId("start-again-button").count(), 0);
  assert.equal(await page.getByTestId("start-again-open").isVisible(), false);
+ await page.getByLabel('Vault passphrase',{exact:true}).fill(next);
+ await page.getByRole('button',{name:'Unlock vault',exact:true}).click();
+ await page.getByRole('button',{name:'Lock vault',exact:true}).first().waitFor({timeout:60000});
+ await openSub('settings-passphrase');
+ await page.getByTestId("recovery-generate").click();
+ const recoveryCode = await page.getByTestId("recovery-secret").innerText();
+ assert.equal(await page.getByTestId("recovery-enable").isDisabled(),true);
+ await page.getByTestId("recovery-confirm").fill(recoveryCode);
+ await page.getByTestId("recovery-current").fill(next);
+ await page.getByTestId("recovery-enable").click();
+ await page.getByTestId("recovery-enroll").getByText(/Recovery is active/).waitFor({timeout:90000});
+ await page.getByRole('button',{name:'Lock vault',exact:true}).first().click();await ready();
+ await help.locator("summary").click();
+ const recoveredSecret = next + "-recovered";
+ await help.getByTestId("recover-code").fill(recoveryCode);
+ await help.getByTestId("recover-next").fill(recoveredSecret);
+ await help.getByTestId("recover-again").fill(recoveredSecret);
+ await help.getByTestId("recover-submit").click();
+ await page.getByRole('button',{name:'Lock vault',exact:true}).first().waitFor({timeout:90000});
+ await openSub("reports-audit");
+ await page.getByRole("button",{name:"Verify audit chain"}).click();
+ await page.getByRole("status").filter({hasText:/Audit chain verified/}).waitFor();
+ await page.getByRole('button',{name:'Lock vault',exact:true}).first().click();await ready();
+ await page.getByLabel('Vault passphrase',{exact:true}).fill(recoveredSecret);
+ await page.getByRole('button',{name:'Unlock vault',exact:true}).click();
+ await page.getByRole('button',{name:'Lock vault',exact:true}).first().waitFor({timeout:60000});
+ await page.getByRole('button',{name:'Lock vault',exact:true}).first().click();await ready();
+ results.checks.recoveryCode=true;
  await page.getByTestId("start-again-open").locator("..").locator("summary").click();
  await page.getByTestId('start-again-open').click();await page.getByTestId('start-again').waitFor();
  const label=await page.getByTestId('start-again').locator('label').first().innerText(),name=/^Type (.+) to confirm/.exec(label.trim())?.[1];assert.ok(name,'The start-again confirmation does not name the workspace');
@@ -1008,7 +1036,14 @@ throw error;}
 await build({ entryPoints: ["tests/helpers/studio-fixtures.ts"], outfile: "test-results/studio-fixtures.mjs", bundle: true, platform: "node", format: "esm" });
 const fixtures = await import(new URL("../test-results/studio-fixtures.mjs", import.meta.url).href);
 try {
- if(process.argv.includes('--relay-off-only')){assert.notEqual(process.env.RELAY_ENABLED,'true','The relay-off pass needs RELAY_ENABLED off');await relayOffUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);assert.ok(results.checks.relayOffUi,'The relay-off pass ran no checks');results.status='passed';console.log('Relay-off focused gate passed ('+channel+'): '+JSON.stringify(results.checks.relayOffUi));}else if(process.argv.includes('--share-ui-only')){await shareUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Share UI focused gate passed ('+channel+').');}else if(process.argv.includes('--bench-ui-only')){await benchUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Benchmarks UI focused gate passed ('+channel+').');}else if(process.argv.includes('--offline-ui-only')){await offlineUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Offline UI focused gate passed ('+channel+').');}else if(process.argv.includes('--winloss-ui-only')){await winLossUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Win/loss UI focused gate passed ('+channel+').');}else if(process.argv.includes('--dead-ui-only')){await deadStockUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Dead-stock UI focused gate passed ('+channel+').');}else if(process.argv.includes('--agents-ui-only')){await agentsUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Agents UI focused gate passed ('+channel+').');}else if(process.argv.includes('--guidance-ui-only')){await guidanceUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Guidance UI focused gate passed ('+channel+').');}else if(process.argv.includes('--converters-ui-only')){await convertersUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Converters UI focused gate passed ('+channel+').');}else if(process.argv.includes('--reports-ui-only')){await reportsUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Reports UI focused gate passed ('+channel+').');}else if(process.argv.includes('--sim-ui-only')){await simUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Simulator UI focused gate passed ('+channel+').');}else if(process.argv.includes('--vendors-ui-only')){await vendorsUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Vendor UI focused gate passed ('+channel+').');}else if(process.argv.includes('--monitor-ui-only')){await monitorUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);assert.ok(results.checks.monitorUi,'The monitor pass ran no checks');results.status='passed';console.log('Monitor UI focused gate passed ('+channel+').');}else if(process.argv.includes('--suppliers-ui-only')){await suppliersUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Supplier UI focused gate passed ('+channel+').');}else{
+ if (process.argv.includes("--recovery-only")) {
+   await passphraseUi();
+   await Promise.all(headerChecks);
+   assert.deepEqual(failures, []);
+   assert.ok(results.checks.recoveryCode);
+   results.status = "passed";
+   console.log("Recovery gate passed", channel);
+ } else if(process.argv.includes('--relay-off-only')){assert.notEqual(process.env.RELAY_ENABLED,'true','The relay-off pass needs RELAY_ENABLED off');await relayOffUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);assert.ok(results.checks.relayOffUi,'The relay-off pass ran no checks');results.status='passed';console.log('Relay-off focused gate passed ('+channel+'): '+JSON.stringify(results.checks.relayOffUi));}else if(process.argv.includes('--share-ui-only')){await shareUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Share UI focused gate passed ('+channel+').');}else if(process.argv.includes('--bench-ui-only')){await benchUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Benchmarks UI focused gate passed ('+channel+').');}else if(process.argv.includes('--offline-ui-only')){await offlineUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Offline UI focused gate passed ('+channel+').');}else if(process.argv.includes('--winloss-ui-only')){await winLossUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Win/loss UI focused gate passed ('+channel+').');}else if(process.argv.includes('--dead-ui-only')){await deadStockUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Dead-stock UI focused gate passed ('+channel+').');}else if(process.argv.includes('--agents-ui-only')){await agentsUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Agents UI focused gate passed ('+channel+').');}else if(process.argv.includes('--guidance-ui-only')){await guidanceUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Guidance UI focused gate passed ('+channel+').');}else if(process.argv.includes('--converters-ui-only')){await convertersUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Converters UI focused gate passed ('+channel+').');}else if(process.argv.includes('--reports-ui-only')){await reportsUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Reports UI focused gate passed ('+channel+').');}else if(process.argv.includes('--sim-ui-only')){await simUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Simulator UI focused gate passed ('+channel+').');}else if(process.argv.includes('--vendors-ui-only')){await vendorsUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Vendor UI focused gate passed ('+channel+').');}else if(process.argv.includes('--monitor-ui-only')){await monitorUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);assert.ok(results.checks.monitorUi,'The monitor pass ran no checks');results.status='passed';console.log('Monitor UI focused gate passed ('+channel+').');}else if(process.argv.includes('--suppliers-ui-only')){await suppliersUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Supplier UI focused gate passed ('+channel+').');}else{
   if (auth) {
     assert.notEqual(process.env.LEGACY_BUSINESS_ENABLED,'true','Privacy gate must run with legacy business routes OFF');
     await signInLocal(context,page,base);
@@ -1686,7 +1721,7 @@ try {
   await Promise.all(headerChecks); assert.deepEqual(failures, []); results.checks.privacy = true;
   // Review R1: the relay gate pins its check count; this gate pins the sections that must run in every mode, so one
   // skipped or removed section fails here instead of passing silently. offlineUi runs in Chrome and Edge only.
-  const required = ["activationUi","agentsUi","benchUi","convertersUi","currencyUi","deadStockUi","gridTrustUi","gridsUi","guidanceUi","licenceOutageUi","marginUi","monitorUi","notesUi","passphraseUi","pricingOpsUi","pricingToolsUi","pricingUi","quoteDeskUi","quoteFlowUi","quotesUi","rebatesUi","reportsUi","roiUi","roleViewsUi","shareUi","simUi","suppliersUi","vendorsUi","winLossUi", ...(channel === "firefox" ? [] : ["offlineUi"])];
+  const required = ["activationUi","agentsUi","benchUi","convertersUi","currencyUi","deadStockUi","gridTrustUi","gridsUi","guidanceUi","licenceOutageUi","marginUi","monitorUi","notesUi","passphraseUi","recoveryCode","pricingOpsUi","pricingToolsUi","pricingUi","quoteDeskUi","quoteFlowUi","quotesUi","rebatesUi","reportsUi","roiUi","roleViewsUi","shareUi","simUi","suppliersUi","vendorsUi","winLossUi", ...(channel === "firefox" ? [] : ["offlineUi"])];
   const missing = required.filter(name => !results.checks[name]); assert.deepEqual(missing, [], "Vault gate sections did not run");
   results.requests = { count: requests.length, paths: [...new Set(requests)].filter(p => !p.startsWith("/_next/")) };
   results.status = "passed"; console.log(JSON.stringify({ status: "passed", auth, browser: results.browser, checks: Object.keys(results.checks), startupTargets: full ? { oneMillion: results.checks.startup1000000Under3s, twoMillion: results.checks.startup2000000Under3s } : undefined, measurements: results.measurements }, null, 2));

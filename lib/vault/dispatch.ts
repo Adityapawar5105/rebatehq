@@ -225,7 +225,15 @@ async function run(service: VaultService, request: Request, hooks: Hooks): Promi
     case "priceList": return service.priceList(request.data.customerId, request.data.format);
     case "priceMailing": return service.priceMailing(request.data.runId);
     case "vaultReset": return service.vaultReset();
-    case "passphraseChange": return service.passphraseChange(request.data.current, request.data.next);
+    case "passphraseChange": {
+      const d = request.data;
+      if ("recover" in d) {
+        const result = await service.recoverVault(d.code, d.next, d.file);
+        hooks.unlocked?.();
+        return result;
+      }
+      return service.passphraseChange(d.current, d.next, d.enroll);
+    }
     case "quoteDecide": return service.quoteDecide(request.data.id, request.data.decision, request.data.note);
     case "quoteGet": return service.quoteGet(request.data.id);
     case "quoteOutcome": return service.quoteOutcome(request.data.id, request.data.input);

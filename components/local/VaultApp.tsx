@@ -52,7 +52,7 @@ import { forgetInviteRoles } from '@/lib/invite-roles';
 import { BenchmarksView } from './BenchmarksView';
 import { CommandPalette, OPEN_PALETTE_EVENT } from "./CommandPalette";
 import { GlossaryCard } from "./Glossary";
-import { PassphraseCard, StartAgain } from "./Recovery";
+import { PassphraseCard, StartAgain, Recover } from "./Recovery";
 import { waitingDevices } from "@/lib/licence-devices";
 import { openAtTop, scrollToHeading } from "./scroll";
 import { Badge } from "@/components/ui/ui";
@@ -78,7 +78,7 @@ const PAGE_DESC: Record<string, MessageKey> = {
 const SECTION_ICON: Record<Section, IconName> = { Home: "home", "Data Hub": "database", Margin: "chart", Pricing: "tag", Quotes: "quote", "Rebates & Contracts": "coins", Vendors: "inbox", Reports: "report", Settings: "settings" };
 export const sectionHash = (s: Section) => s === "Rebates & Contracts" ? "rebates" : s.toLowerCase().replace(" ", "-");
 const NAV_KEY = "rebatehq.nav";
-export function VaultApp({ scope, email, workspace, lab = false, demo = false, relayEnabled = false, account = [], team = null, workspaceRole = null }: { scope: Scope; email: string; workspace: string; lab?: boolean; /** The open Playground (blueprint item 44): sample data in memory, no sign-in, nothing saved. */ demo?: boolean; relayEnabled?: boolean; account?: AccountLink[]; /** Members and invitations for Team and roles (null in the lab). */ team?: TeamDirectory | null; /** The server membership role, to recognise an invited colleague (review R2). */ workspaceRole?: string | null }) {
+export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = false, demo = false, relayEnabled = false, account = [], team = null, workspaceRole = null }: { verifiedUntil?: number; scope: Scope; email: string; workspace: string; lab?: boolean; /** The open Playground (blueprint item 44): sample data in memory, no sign-in, nothing saved. */ demo?: boolean; relayEnabled?: boolean; account?: AccountLink[]; /** Members and invitations for Team and roles (null in the lab). */ team?: TeamDirectory | null; /** The server membership role, to recognise an invited colleague (review R2). */ workspaceRole?: string | null }) {
   useLocale(); // re-render every screen when the language changes
   const client = useRef<VaultClient | null>(null);
   // Every grid totals its selected rows through the worker (DuckDB), never in the page.
@@ -301,12 +301,12 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
               <Button type="submit" variant="primary" size="lg" block icon={status.exists ? "key" : "shield"} disabled={busy || (!status.exists && (!ownerName.trim() || repeat !== passphrase))}>{busy ? t("shell.openingButton") : t(status.exists ? "shell.unlockButton" : "shell.createButton")}</Button>
             </form>
             {licenceLine}
-            {status.exists && client.current && <StartAgain client={client.current} workspace={workspace} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}
+            {status.exists && client.current && <StartAgain verifiedUntil={lab ? Number.MAX_SAFE_INTEGER : verifiedUntil} client={client.current} workspace={workspace} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}
             <p className={sh.authFoot}>{t("shell.autoLockNote")}</p>
           </section>
           <div className={sh.authAccount}><span translate="no">{email}</span>{signOut}</div>
           {/* Restoring only works into an empty vault, so the restore card is offered only before a vault exists. */}
-          {client.current && !status.exists && <div className={sh.authSide}><BackupView client={client.current} busy={busy} operation={operation} unlocked={false} onStatus={setStatus}/></div>}
+          {client.current && !status.exists && <div className={sh.authSide}><BackupView client={client.current} busy={busy} operation={operation} unlocked={false} onStatus={setStatus}/><Recover backup verifiedUntil={lab ? Number.MAX_SAFE_INTEGER : verifiedUntil} client={client.current} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/></div>}
         </div> : <>
           <div className={sh.notices}>
             {access?.viewAs && <Notice tone="warn" role="status" data-testid="preview-banner" actions={<Button size="sm" disabled={busy} onClick={() => void operation(async () => { await client.current!.call("rolePreview", { role: null }); setStatus(await client.current!.call("status", {})); })}>{t("shell.returnView")}</Button>}>{t("shell.previewBanner", { role: say(access.roleLabel) })}</Notice>}
@@ -357,7 +357,7 @@ export function VaultApp({ scope, email, workspace, lab = false, demo = false, r
           {shown === "Settings" && page === "settings-general" && <Card headingId="prefs-heading" title={t("shell.prefs.heading")} description={t("shell.prefs.body")}><Preferences pseudo={lab} demo={demo} className={styles.row}/><AccentPicker demo={demo}/><p>{t("fx.moneyNote", {code:status.currency})}</p></Card>}
           {shown === "Settings" && page === "settings-currency" && client.current && <CurrencySettings client={client.current} status={status} busy={busy} operation={operation} onStatus={setStatus}/>}
           {shown === "Settings" && page === "settings-backup" && client.current && caps.includes("backup") && <BackupView client={client.current} busy={busy} operation={operation} unlocked onStatus={setStatus}/>}
-          {shown === "Settings" && page === "settings-passphrase" && client.current && <PassphraseCard client={client.current} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}
+          {shown === "Settings" && page === "settings-passphrase" && client.current && <PassphraseCard enabled={status.recoveryEnabled} client={client.current} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}
           {shown === "Settings" && page === "settings-team" && client.current && <RolesView client={client.current} tenantId={scope.tenantId} busy={busy} operation={operation} team={team} refresh={async () => setStatus(await client.current!.call("status", {}))}>
             {caps.includes('collaborate') && status.licence?.tier !== 'starter' && <RelaySetupLine client={client.current} userId={scope.userId} tenantId={scope.tenantId} relayEnabled={relayEnabled}/>}
           </RolesView>}

@@ -1,4 +1,6 @@
 import { databaseContext, requireAppPageContext } from "@/lib/context";
+import { recoveryUntil } from "@/lib/recovery-session";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { accountLinks } from "@/lib/account-nav";
 import { can } from "@/lib/permissions";
 import { withDatabase } from "@/lib/db";
@@ -16,5 +18,12 @@ export default async function Home() {
     (await db.query("SELECT user_id,email,role,status,created_at FROM membership WHERE tenant_id=$1 ORDER BY created_at LIMIT 500", [context.tenantId])).rows,
     (await db.query("SELECT email,role,expires_at,created_at FROM invite WHERE tenant_id=$1 AND accepted_at IS NULL AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 200", [context.tenantId])).rows,
     context.role === "owner")) : null;
-  return <VaultApp scope={{ userId: context.userId, tenantId: context.tenantId }} email={context.email} workspace={context.tenantName} relayEnabled={process.env.RELAY_ENABLED === "true"} account={account} team={team} workspaceRole={context.role}/>;
+  let verifiedUntil = 0;
+  if (!context.impersonated) {
+    try {
+      const {data} = await (await createSupabaseServerClient()).auth.getClaims();
+      verifiedUntil = recoveryUntil(data?.claims, context.userId);
+    } catch { /* An unavailable verification service must never prevent normal unlock. */ }
+  }
+  return <VaultApp verifiedUntil={verifiedUntil} scope={{ userId: context.userId, tenantId: context.tenantId }} email={context.email} workspace={context.tenantName} relayEnabled={process.env.RELAY_ENABLED === "true"} account={account} team={team} workspaceRole={context.role}/>;
 }

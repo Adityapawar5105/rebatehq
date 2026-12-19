@@ -1,5 +1,5 @@
 import { z } from "zod";
-export const LoginSchema=z.object({email:z.string().trim().email().max(254),inviteToken:z.string().min(32).max(200).optional()});
+export const LoginSchema=z.object({recovery:z.boolean().optional(),email:z.string().trim().email().max(254),inviteToken:z.string().min(32).max(200).optional()});
 export const CreateTenantSchema=z.object({name:z.string().trim().min(1).max(120)});
 export const InviteSchema=z.object({email:z.string().trim().email().max(254),role:z.enum(["manager","analyst","rep"])});
 export const QuoteRequestSchema=z.object({customerId:z.string().uuid(),lines:z.array(z.object({productId:z.string().uuid(),qty:z.coerce.number().positive().max(100000),uom:z.string().trim().min(1).max(16).optional(),discountPct:z.coerce.number().min(0).max(100),rebatePct:z.coerce.number().min(0).max(100),accessory:z.coerce.number().min(0).max(10000000)})).min(1).max(100)});

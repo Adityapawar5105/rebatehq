@@ -13,9 +13,11 @@ export async function POST(request:Request){
   const limit=await rateLimit(request,"login",8,10*60_000);if(!limit.ok)return NextResponse.json({error:msg("api.login.tooManySignIn")},{status:429});
   const parsed=LoginSchema.safeParse(await readJsonLimited(request));if(!parsed.success)return NextResponse.json({error:msg("api.login.enterAValidEmail")},{status:400});
   const email=parsed.data.email.trim().toLowerCase();const origin=process.env.APP_BASE_URL||new URL(request.url).origin;const callback=new URL("/auth/callback",origin);if(parsed.data.inviteToken)callback.searchParams.set("invite",parsed.data.inviteToken);
-  const supabase=await createSupabaseServerClient();const {error}=await supabase.auth.signInWithOtp({email,options:{shouldCreateUser:true,emailRedirectTo:callback.toString()}});
+  const supabase=await createSupabaseServerClient();const {error}=await supabase.auth.signInWithOtp({email,options:{shouldCreateUser:!parsed.data.recovery,emailRedirectTo:callback.toString()}});
   // Supabase's email sender has its own hourly limit (very low on the built-in mailer): say so instead of blaming the address.
   if(error&&(error.status===429||/rate limit|over_email_send/i.test(error.message+" "+((error as {code?:string}).code??"")))){logSecurityEvent("auth.login_email_limited",{ip:clientIp(request.headers)});return NextResponse.json({error:msg("api.login.emailLimit")},{status:429});}
+  // Keep the account-existence response uniform on the recovery path.
+  if(error && parsed.data.recovery) return NextResponse.json({ok:true});
   if(error){logSecurityEvent("auth.login_failed",{email,ip:clientIp(request.headers),reason:error.name});await withDatabase({headers:request.headers},db=>db.query("SELECT public.record_failed_login($1,$2,$3)",[email,clientIp(request.headers),request.headers.get("user-agent")||""])).catch(()=>undefined);return NextResponse.json({error:msg("api.login.weCouldnTSend2")},{status:400});}
   logSecurityEvent("auth.magic_link_requested",{email,ip:clientIp(request.headers)});const ok=NextResponse.json({ok:true});
   // The invite also rides in a short-lived cookie, for email links that cannot carry it (token-hash template links).

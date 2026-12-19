@@ -1,6 +1,6 @@
 // Chromium File System Access async iteration is not yet in TypeScript DOM.
 declare global { interface FileSystemDirectoryHandle { entries(): AsyncIterableIterator<[string, FileSystemHandle]>; } }
-import { digest, encrypt, type Key } from "./crypto";
+import { decrypt, digest, encrypt, type Key } from "./crypto";
 import { VaultError, type Scope, type StorageStatus } from "./protocol";
 import { msg } from "../i18n/core";
 export type Head = { format: 1; current: string; previous: string | null; sequence: string; savedAt: string };
@@ -44,24 +44,30 @@ export class VaultStorage {
     const candidates: Array<{ name: string; sequence: string | null; recovered: boolean; savedAt: string | null }> = [];
     if (head) candidates.push({ name: head.current, sequence: head.sequence, recovered: false, savedAt: head.savedAt });
     if (head?.previous) candidates.push({ name: head.previous, sequence: null, recovered: true, savedAt: backup?.current === head.previous ? backup.savedAt : null });
-    if (backup) candidates.push({ name: backup.current, sequence: backup.sequence, recovered: true, savedAt: backup.savedAt });
+    if (backup && (!head || head.previous)) candidates.push({ name: backup.current, sequence: backup.sequence, recovered: true, savedAt: backup.savedAt });
     return candidates.filter((v, i, a) => a.findIndex(x => x.name === v.name) === i);
   }
   async exists() {
     for await (const [name, entry] of this.directory.entries()) if (entry.kind === "file" && (validName(name) || name === "head.json")) return true;
     return false;
   }
-  async publish(bytes: Uint8Array, key: Key, sequence: string): Promise<Head> {
+  async publish(bytes: Uint8Array, key: Key, sequence: string, verify?: { passphrase: string; code?: string }): Promise<Head> {
     let old: Head | null = this.activeHead;
     if (!old) try { old = await this.readHead(); } catch { old = await this.readHead("head.previous.json"); }
     const name = `snapshot-${crypto.randomUUID()}.enc`;
     const handle = await this.directory.getFileHandle(name, { create: true });
     // createWritable commits an atomic replacement at close. Never edit a live
     // snapshot in place; old pointers remain valid if any earlier write fails.
-    const head: Head = { format: 1, current: name, previous: old?.current || null, sequence, savedAt: new Date().toISOString() };
+    const head: Head = { format: 1, current: name, previous: verify ? null : old?.current || null, sequence, savedAt: new Date().toISOString() };
     try {
       await encrypt(bytes, await handle.createWritable(), key, this.scope, sequence);
-      if (old) await this.writeJson("head.previous.json", old);
+      if (verify) {
+        // Verify the sealed file before switching pointers. No second full
+        // plaintext snapshot is required, even for the largest vaults.
+        const file = await handle.getFile();
+        await decrypt(file, verify.passphrase, this.scope, false, true);
+        if (verify.code) await decrypt(file, verify.code, this.scope, true, true);
+      } else if (old) await this.writeJson("head.previous.json", old);
       await this.writeJson("head.json", head);
     } catch (error) {
       // Remove only this unpublished attempt. In particular an initial failed

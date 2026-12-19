@@ -4,7 +4,7 @@ RebateHQ is pricing, margin and rebate software for wholesale distributors with 
 
 ## How it works
 
-- **Business data stays in the browser.** Prices, costs, invoices, rules and results live in an encrypted vault on the user's device: DuckDB-Wasm in a Web Worker, saved to the browser's private file storage (OPFS) with AES-GCM. There is no passphrase recovery; encrypted backups are the way back.
+- **Business data stays in the browser.** Prices, costs, invoices, rules and results live in an encrypted vault on the user's device: DuckDB-Wasm in a Web Worker, saved to the browser's private file storage (OPFS) with AES-GCM. An optional [offline recovery code](docs/VAULT_RECOVERY.md) can reset access to an enrolled vault. Keep a separate encrypted backup for device loss.
 - **A small server (the control plane).** A Next.js app on Vercel, with Supabase for:
   - sign-in by email link;
   - workspaces, members and invitations;

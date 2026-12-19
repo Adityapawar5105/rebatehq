@@ -1149,6 +1149,29 @@ async function backupRestoreFresh(backup:string){
   const totals=await claimTotals(call);
   await service.lock();await call('unlock',{passphrase:secret});const again=await claimTotals(call);
   assert(JSON.stringify(again)===JSON.stringify(totals),'Restored totals changed after unlock');
+  // Exercise an existing populated vault and a fresh-device restore using
+  // exactly the same passphrase and recovery operations as the app.
+  const code = "ABCDEF1234".repeat(4), changed = secret + "-after-recovery";
+  await call("passphraseChange", {current:secret, next:secret, enroll:code});
+  // A downloaded backup survives removal of the original OPFS generation.
+  const enrolled = new Blob([await (await call("backupExport")).blob.arrayBuffer()]);
+  await service.lock();
+  let badCode = false;
+  try { await call("passphraseChange", {recover:true, code:"0".repeat(40), next:changed}); } catch { badCode = true; }
+  assert(badCode && (await service.status()).state === "locked", "Wrong recovery code opened the vault");
+  await call("passphraseChange", {recover:true, code, next:changed});
+  assert(JSON.stringify(await claimTotals(call)) === JSON.stringify(totals), "Recovery changed claim balances");
+  await service.lock();
+  await call("unlock", {passphrase:changed});
+  assert(JSON.stringify(await claimTotals(call)) === JSON.stringify(totals), "Rekey lost saved payments");
+  await service.lock();
+  const other = new VaultService(()=>undefined);
+  await reset(backupScope); await other.init(backupScope);
+  try {
+    const fresh = backupCall(other,"recovery-fresh");
+    await fresh("passphraseChange", {recover:true, file:enrolled, code, next:changed});
+    assert(JSON.stringify(await claimTotals(fresh)) === JSON.stringify(totals), "Restoring with a code lost data");
+  } finally { await other.lock(); }
   return {totals,wrongPassphraseRefused:true,survivesUnlock:true};
  }finally{await service.lock();await reset(backupScope);}
 }

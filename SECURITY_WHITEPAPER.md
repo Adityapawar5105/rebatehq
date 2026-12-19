@@ -14,7 +14,12 @@ AES-256-GCM authenticated chunks and a key derived on the device with
 PBKDF2-SHA256 at 600,000 iterations. Working data is held in memory. Tests reject
 a wrong passphrase, modified chunks, changed scope and damaged files. Encryption
 cannot rescue a weak passphrase; keep a long, unique phrase and a separate backup.
-There is no recovery escrow.
+There is no recovery escrow. An optional [recovery code](docs/VAULT_RECOVERY.md)
+enrolls the current vault in a second envelope format. It protects a random
+data key with separate passphrase and recovery-code wraps. Email verifies
+account access in the app. A matching encrypted file and its recovery code
+are sufficient to decrypt the file offline. Protect the code as a password.
+The older CI evidence below predates this feature.
 [Tests](https://github.com/Adityapawar5105/rebatehq/blob/ade310e/tests/vault.test.ts)
 · [CI #75](https://github.com/Adityapawar5105/rebatehq/actions/runs/41989796464).
 
