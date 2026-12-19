@@ -603,7 +603,7 @@ async function passphraseUi(){
  const savedContext=context,savedPage=page,active=dataPlaneActive,next=secret+'-changed';
  context=await browserType.launchPersistentContext(await mkdtemp(path.join(os.tmpdir(),'rebatehq-passphrase-')),browserOptions);await configureContext();page=await openPage();
  try{
- dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();
+ dataPlaneActive=false;if(auth)await signInLocal(context,page,base,{verifyExisting:true});await page.goto(base+route);await ready();
  // UI audit I06 and I07 (30 Nov 2026): the passphrase field's name is its label alone (the hint is a description), and Show passphrase reveals it without moving focus.
  assert.equal(await page.getByLabel('Vault passphrase',{exact:true}).count(),1,'The vault passphrase field name includes its hint');
  assert.equal(await page.getByLabel('Vault passphrase',{exact:true}).getAttribute('aria-describedby').then(v=>(v||'').split(' ').filter(Boolean).length),1,'The passphrase hint is not described once');

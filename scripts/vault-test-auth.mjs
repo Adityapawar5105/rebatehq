@@ -15,7 +15,7 @@ export function localDatabaseUrl(value, label) {
   assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(url.hostname), `${label} must target the disposable local stack`);
   assert.ok(["postgres:", "postgresql:"].includes(url.protocol), `${label} must be a Postgres connection string`); return url;
 }
-export async function emailLink(mailUrl, email, authUrl) {
+export async function emailLink(mailUrl, email, authUrl, previous = null) {
   const mailbox = email.split("@")[0];
   for (let attempt = 0; attempt < 45; attempt++) {
     for (const mode of ["mailpit", "inbucket"]) {
@@ -27,7 +27,7 @@ export async function emailLink(mailUrl, email, authUrl) {
           if (mode === "mailpit" && !(message.To || []).some(to => to.Address === email)) continue;
           const id = mode === "mailpit" ? message.ID : message.id;
           const item = await (await fetch(new URL(mode === "mailpit" ? `/api/v1/message/${id}` : `/api/v1/mailbox/${mailbox}/${id}`, mailUrl), { signal: AbortSignal.timeout(3000) })).json();
-          const link = extractMagicLink(item, authUrl); if (link) return link;
+          const link = extractMagicLink(item, authUrl); if (link && link !== previous) return link;
         }
       } catch { /* Both local mail API shapes are supported; fail after deadline. */ }
     }
@@ -71,6 +71,26 @@ export async function signInLocal(context, page, base, options = {}) {
    await seedPrivacyLicence(admin,tenant,data.user.id,email,options);
    await admin.query('COMMIT');}catch(e){await admin.query('ROLLBACK');throw e;}finally{await admin.end();}
   if(options.deviceId)await context.addInitScript(({tenant,user,device})=>localStorage.setItem('rebatehq-device-v1:'+tenant+':'+user,device),{tenant,user:data.user.id,device:options.deviceId});
+  // The original PKCE link creates a user (email/signup). Exercise the
+  // distinct existing-account link required by the recovery form.
+  if (options.verifyExisting) {
+    const request = () => supabase.auth.signInWithOtp({email, options:{
+      emailRedirectTo:new URL("/auth/callback", base).href, shouldCreateUser:false
+    }});
+    let login = await request();
+    if (login.error?.status === 429) {
+      await new Promise(resolve => setTimeout(resolve, 61000));
+      login = await request();
+    }
+    assert.ok(!login.error, "Existing-account email verification failed");
+    const fresh = await emailLink(mailUrl, email, authUrl, link);
+    await page.goto(fresh);
+    await page.waitForURL(url => url.pathname === "/home");
+    const verified = await supabase.auth.getClaims();
+    assert.equal(verified.data?.claims?.sub, data.user.id, "Email verification switched users");
+    const methods = verified.data.claims.amr?.map(entry => entry.method) ?? [];
+    assert.ok(methods.some(method => ["otp","magiclink"].includes(method)), "Missing email verification method: " + methods.join(","));
+  }
   // A locked vault shows only the unlock card, with no navigation (blueprint section 22, item 33), so wait for that card.
   await page.goto(new URL("/home", base).href); await page.getByRole("button", { name: /Create encrypted vault|Unlock vault/ }).waitFor();
   return {tenantId:tenant,userId:data.user.id,deviceId:options.deviceId,email};
