@@ -107,9 +107,16 @@ test("7B quote lifecycle: soft warnings, a red line needs a reason, nobody appro
     assert.match(v.number, /^Q-\d{4}-0001$/); assert.equal(v.status, "draft");
     const id = v.id;
     let view = await call(rep, "quoteLines", { id, lines: [{ productId: "P1", quantity: "10" }, { productId: "P2", quantity: "2.5" }] }) as Record<string, never>;
+    assert.equal(view.needsApproval, true, "missing cost overrides a soft warning");
+    await assert.rejects(call(rep, "quoteSubmit", { id, reason: null }), code("QUOTE"));
+    c.query("UPDATE products SET current_cost=7500 WHERE product_id='P2'");
+    view = await call(rep, "quoteLines", { id, lines: [{ productId: "P1", quantity: "10" }, { productId: "P2", quantity: "2.5" }] }) as Record<string, never>;
     const lines = view.lines as unknown as { unitCents: string; guard: string; totalCents: string }[];
     assert.deepEqual(lines.map(l => [l.unitCents, l.guard, l.totalCents]), [["10500", "green", "105000"], ["9500", "yellow", "23750"]]);
     assert.equal(view.totalCents, "128750"); assert.equal(view.needsApproval, false);
+    c.query("UPDATE products SET current_cost=NULL WHERE product_id='P2'");
+    await assert.rejects(call(rep, "quoteSubmit", { id, reason: null }), code("QUOTE"));
+    c.query("UPDATE products SET current_cost=7500 WHERE product_id='P2'");
     assert.ok((view.warnings as string[]).some(w => plainText(w).includes("below its target")));
     assert.ok((view.warnings as string[]).some(w => plainText(w).includes("pays slowly")), "a slow payer with a discount is flagged");
     view = await call(rep, "quoteLines", { id, lines: [{ productId: "P1", quantity: "10", unitCents: "7000" }] }) as Record<string, never>;
@@ -164,7 +171,8 @@ test("S2: a line below cost needs approval for a cost role, guardrail or not; a 
   assert.equal(needsApproval("unset", BigInt(99), "500", "100", true), "red", "below cost, no guardrail");
   assert.equal(needsApproval("green", BigInt(9000), "9500", "9100", true), "red", "below cost even at or above the guardrail target");
   assert.equal(needsApproval("unset", BigInt(100), "500", "100", true), "unset", "at cost is not below it");
-  assert.equal(needsApproval("unset", BigInt(1), "500", null, true), "unset", "no cost known: nothing to compare");
+  assert.equal(needsApproval("unset", BigInt(1), "500", null, true), "red", "missing master cost requires review");
+  assert.equal(needsApproval("green", BigInt(500), "500", null, false), "red", "missing cost on a restricted seat");
   assert.equal(needsApproval("unset", BigInt(499), "500", "100", false), "red", "rep, no guardrail, below book");
   assert.equal(needsApproval("unset", BigInt(500), "500", "9999", false), "unset", "rep, no guardrail, at book: cost plays no part");
   assert.equal(needsApproval("unset", BigInt(1), null, null, false), "red", "rep, no guardrail and no book price: fail closed");

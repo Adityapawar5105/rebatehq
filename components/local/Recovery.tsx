@@ -13,12 +13,21 @@ type Op = (work: () => Promise<void>) => Promise<void>;
 /** Shown on the unlock card only. Deletes this device's copy of the vault after the workspace name is typed. */
 export function StartAgain({ client, workspace, busy, operation, onStatus, setMessage }: { client: VaultClient; workspace: string; busy: boolean; operation: Op; onStatus: (s: VaultStatus) => void; setMessage: (m: string) => void }) {
   const [open, setOpen] = useState(false), [typed, setTyped] = useState("");
-  if (!open) return <p><button type="button" className={styles.linkish} data-testid="start-again-open" onClick={() => setOpen(true)}>{t("shell.reset.link")}</button></p>;
+  if (!open) return <>
+    <details data-testid="recovery-help">
+      <summary>{t("shell.reset.link")}</summary>
+      <p>{t("shell.reset.help")}</p>
+    </details>
+    <details>
+      <summary>{t("shell.reset.title")}</summary>
+      <Button variant="danger" data-testid="start-again-open" onClick={() => setOpen(true)}>{t("shell.reset.button")}</Button>
+    </details>
+  </>;
   return <Notice tone="warn" title={t("shell.reset.title")} data-testid="start-again">
     <p>{t("shell.reset.body")}</p>
     <Field label={t("shell.reset.confirmLabel", { workspace })}><input value={typed} onChange={e => setTyped(e.target.value)} autoComplete="off" data-testid="start-again-confirm"/></Field>
     <div className={styles.row}>
-      <Button variant="danger" disabled={busy || typed !== workspace} data-testid="start-again-button" onClick={() => void operation(async () => { onStatus(await client.call("vaultReset", {})); setOpen(false); setTyped(""); setMessage(msg("shell.reset.done")); })}>{t("shell.reset.button")}</Button>
+      <Button variant="danger" disabled={busy || !workspace.trim() || typed !== workspace} data-testid="start-again-button" onClick={() => void operation(async () => { onStatus(await client.call("vaultReset", {})); setOpen(false); setTyped(""); setMessage(msg("shell.reset.done")); })}>{t("shell.reset.button")}</Button>
       <Button variant="ghost" onClick={() => { setOpen(false); setTyped(""); }}>{t("notes.cancel")}</Button>
     </div>
   </Notice>;

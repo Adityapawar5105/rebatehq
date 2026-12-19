@@ -237,6 +237,17 @@ function withHiddenNotice(grid: Grid, entry: Entry, sheet: string): Grid {
   grid.notices.unshift(entry.hiddenSheets.includes(sheet) ? msg("sheet.hiddenChosen", { sheet }) : msg("sheet.hiddenSkipped", { sheets: entry.hiddenSheets.join(", "), sheet }));
   return grid;
 }
+/** Input safety ceiling, independent of stored capacity. */
+export function importLimit(tier: Tier) { return Math.min(1_000_000, CAPS[tier].lines); }
+
+export function detailBudget(tier: Tier) {
+  const rowCap = importLimit(tier);
+  let read = 0;
+  return () => {
+    if (++read > rowCap) throw new StudioError(msg("import.thisBatchHasMore", { rowCap, tier: tierRef(tier) }), "ROW_CAP");
+  };
+}
+
 export class Studio {
   private entries = new Map<string, Entry>();
   private order: string[] = [];
@@ -657,8 +668,7 @@ export class Studio {
     // Staging more data rows than the plan's line cap cannot load and can exhaust the 512 MB
     // engine budget, so the batch stops with the cap message instead (6A).
     let salesCount = 0, salesBytes = 0, headerCount = 0;
-    const rowCap = CAPS[tier].lines; let batchRows = 0;
-    const tooBig = () => new StudioError(msg("import.thisBatchHasMore", { rowCap: rowCap, tier: tierRef(tier) }), "ROW_CAP");
+    const countDetail = detailBudget(tier);
     const dateAt = ROLE_FIELDS.sales_history.findIndex(f => f.name === "sale_date");
     const timings: Record<string, number> = { convert: 0, stage: 0, validate: 0, report: 0 }; this.timings = timings;
     let clock = performance.now(); const lap = (step: string) => { const now = performance.now(); timings[step] = Math.round(timings[step] + now - clock); clock = now; };
@@ -712,9 +722,9 @@ export class Studio {
           // Rows outside the chosen dates are skipped; an unreadable date still goes to validation (and Fix Later).
           const day = range ? out[dateAt] : "";
           if (range && ISO_DAY.test(day) && ((range.from && day < range.from) || (range.to && day > range.to))) { outside++; normalizer.stats.read--; normalizer.stats.skipped++; return; }
-          if ((role === "sales_history" || role === "purchases") && ++batchRows > rowCap) throw tooBig();
           writer.row(out, row);
-        }, emptyStats(), letter, cut => cut.every(i => !used.has(i)));
+        }, emptyStats(), letter, cut => cut.every(i => !used.has(i)),
+          role === "sales_history" || role === "purchases" ? countDetail : undefined);
         const read = await this.run(e, normalizer, signal, bytes => progress(msg("import.convertingOf", { name: e.file.name, value: ord + 1, length: load.length }), String(bytes), String(e.file.size)));
         if (otherCurrency && !writer.rows) throw new StudioError(firstCurrency);
         const headers = normalizer.headers ?? [];

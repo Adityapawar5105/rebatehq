@@ -597,7 +597,7 @@ async function phase8Ui(){
  }catch(error){console.error('Phase 8 UI diagnostics:',JSON.stringify(await diagnose()));throw error;}finally{await context.close();context=savedContext;page=savedPage;dataPlaneActive=active;}
 }
 // Recovery (audit B-3, 20 Nov 2026), in a fresh vault: change the passphrase, then the old one opens nothing and the new
-// one opens the vault; then "Forgot your passphrase?" deletes this device's vault after the workspace name is typed,
+// one opens the vault; then the separate erase control deletes this device's vault after the workspace name is typed,
 // and the empty-vault screen (create or restore) is back.
 async function passphraseUi(){
  const savedContext=context,savedPage=page,active=dataPlaneActive,next=secret+'-changed';
@@ -621,6 +621,12 @@ async function passphraseUi(){
  assert.equal(await page.getByRole('button',{name:'Lock vault',exact:true}).count(),0,'The old passphrase still opens the vault');
  await page.getByLabel('Vault passphrase').fill(next);await page.getByRole('button',{name:'Unlock vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).first().waitFor({timeout:60000});
  await page.getByRole('button',{name:'Lock vault',exact:true}).first().click();await ready();
+ const help = page.getByTestId("recovery-help");
+ await help.locator("summary").click();
+ assert.ok(await help.locator("p").isVisible());
+ assert.equal(await help.locator("button").count(), 0);
+ assert.equal(await page.getByTestId("start-again-open").isVisible(), false);
+ await page.getByTestId("start-again-open").locator("..").locator("summary").click();
  await page.getByTestId('start-again-open').click();await page.getByTestId('start-again').waitFor();
  const label=await page.getByTestId('start-again').locator('label').first().innerText(),name=/^Type (.+) to confirm/.exec(label.trim())?.[1];assert.ok(name,'The start-again confirmation does not name the workspace');
  assert.ok(await page.getByTestId('start-again-button').isDisabled(),'Start again is possible without typing the workspace name');

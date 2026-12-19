@@ -42,7 +42,8 @@ export async function changeRole(db: Db, ctx: AdminContext, userId: string, role
   const owners = await lockOwners(db, ctx);
   const target = (await db.query<{ role: string; email: string; status: string }>("SELECT role,email,status FROM membership WHERE tenant_id=$1 AND user_id=$2 FOR UPDATE", [ctx.tenantId, userId])).rows[0];
   if (!target) throw new HttpError(404, msg("api.users.workspaceMemberNotFound"));
-  if (target.role === "owner" && target.status === "active" && role !== "owner" && owners <= 1) throw new HttpError(409, msg("api.users.aWorkspaceMustKeep"));
+  if (target.status !== "active") throw new HttpError(409, msg("api.users.alreadyRemoved", { email: target.email }));
+  if (target.role === "owner" && role !== "owner" && owners <= 1) throw new HttpError(409, msg("api.users.aWorkspaceMustKeep"));
   await db.query("UPDATE membership SET role=$3 WHERE tenant_id=$1 AND user_id=$2", [ctx.tenantId, userId, role]);
   await appendAudit(db as PoolClient, { tenantId: ctx.tenantId, actorId: ctx.actorId, action: "membership.role_changed", entityType: "membership", entityId: userId,
     before: { role: target.role }, after: { role, email: target.email } });
@@ -56,7 +57,7 @@ export async function removeMember(db: Db, ctx: AdminContext, userId: string) {
   if (!target) throw new HttpError(404, msg("api.users.workspaceMemberNotFound"));
   if (target.status !== "active") throw new HttpError(409, msg("api.users.alreadyRemoved", { email: target.email }));
   if (target.role === "owner" && owners <= 1) throw new HttpError(409, msg("api.users.aWorkspaceMustKeep"));
-  await db.query("UPDATE membership SET status='suspended' WHERE tenant_id=$1 AND user_id=$2", [ctx.tenantId, userId]);
+  await db.query("UPDATE membership SET role='rep',status='suspended' WHERE tenant_id=$1 AND user_id=$2", [ctx.tenantId, userId]);
   // Revoking a device needs an active licence (enforce_licence_limits). The suspension alone already shuts the person out,
   // so an expired licence must not block a removal: the devices then stay as they are and drop out with the membership.
   const devices = await attempt(db, "remove_devices", async () => (await db.query("UPDATE licence_device SET status='revoked' WHERE tenant_id=$1 AND user_id=$2 AND status<>'revoked' RETURNING id", [ctx.tenantId, userId])).rows.length, e => code(e) === "23514");
@@ -67,21 +68,26 @@ export async function removeMember(db: Db, ctx: AdminContext, userId: string) {
   return result;
 }
 
-/** Gives a removed member their access back with the same role. Their devices stay revoked: the Owner approves them again
+/** Gives a removed member their access back with an explicitly selected role. Their devices stay revoked: the Owner approves them again
  *  in Licence, so nothing removed comes back without a decision. A seat is taken again if theirs was released. */
-export async function restoreMember(db: Db, ctx: AdminContext, userId: string) {
+export async function restoreMember(db: Db, ctx: AdminContext, userId: string, role: "manager" | "analyst" | "rep") {
+  if (!["manager", "analyst", "rep"].includes(role)) throw new HttpError(400, msg("api.users.chooseAValidWorkspace"));
+  await lockOwners(db, ctx);
   const target = (await db.query<{ role: string; email: string; status: string }>("SELECT role,email,status FROM membership WHERE tenant_id=$1 AND user_id=$2 FOR UPDATE", [ctx.tenantId, userId])).rows[0];
   if (!target) throw new HttpError(404, msg("api.users.workspaceMemberNotFound"));
   if (target.status === "active") throw new HttpError(409, msg("api.users.alreadyActive", { email: target.email }));
-  await db.query("UPDATE membership SET status='active' WHERE tenant_id=$1 AND user_id=$2", [ctx.tenantId, userId]);
+  // Expiry may have prevented revocation on removal. Restore only after
+  // any leftover devices are revoked, never with their prior approval.
+  await db.query("UPDATE licence_device SET status='revoked' WHERE tenant_id=$1 AND user_id=$2 AND status<>'revoked'", [ctx.tenantId, userId]);
+  await db.query("UPDATE membership SET status='active',role=$3 WHERE tenant_id=$1 AND user_id=$2", [ctx.tenantId, userId, role]);
   const hasSeat = (await db.query("SELECT 1 FROM licence_seat WHERE tenant_id=$1 AND user_id=$2", [ctx.tenantId, userId])).rows.length > 0;
   if (!hasSeat) {
     try { await db.query("INSERT INTO licence_seat(tenant_id,user_id) VALUES($1,$2)", [ctx.tenantId, userId]); }
     catch (e) { if (code(e) === "23514") throw new HttpError(409, msg("api.users.noSeatToRestore")); throw e; }
   }
   await appendAudit(db as PoolClient, { tenantId: ctx.tenantId, actorId: ctx.actorId, action: "membership.restored", entityType: "membership", entityId: userId,
-    before: { status: target.status }, after: { status: "active", role: target.role, email: target.email, seat_taken: !hasSeat } });
-  return { userId, email: target.email, role: target.role };
+    before: { status: target.status }, after: { status: "active", role, email: target.email, seat_taken: !hasSeat } });
+  return { userId, email: target.email, role };
 }
 
 /** Cancels a pending invitation: its link stops working at once (accept_tenant_invite requires revoked_at IS NULL) and
