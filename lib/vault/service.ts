@@ -1475,9 +1475,9 @@ export class VaultService {
   // 8A: explainable deal guidance and cross-sell for a quote the caller may open. Both are rep-safe (decision 16).
   async quoteGuidance(id: string) { this.quoteTier(); await this.ownQuote(id); return quoteGuidance(this.requireEngine(), id); }
   async quoteCrossSell(id: string) { this.quoteTier(); const v = await this.ownQuote(id); return { quoteId: id, suggestions: await crossSell(this.requireEngine(), v.customerId, v.lines.map(l => l.productId)) }; }
-  async quoteList(pendingOnly: boolean) {
+  async quoteList(pendingOnly: boolean, latestDraft = false) {
     this.quoteTier(); const a = await this.access();
-    return quotes.list(this.requireEngine(), { pendingOnly, userId: this.identity.userId, mineOnly: !a.caps.includes("quoteApprove") && !a.caps.includes("cost") });
+    return quotes.list(this.requireEngine(), { pendingOnly, latestDraft, userId: this.identity.userId, mineOnly: !a.caps.includes("quoteApprove") && !a.caps.includes("cost") });
   }
   /**
    * Send a pending quote for approval on another device (simple sharing, 15 Dec 2026): the shared reference is the quote

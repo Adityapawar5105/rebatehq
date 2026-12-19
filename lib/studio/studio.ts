@@ -844,7 +844,7 @@ export class Studio {
       this.report = { rebateTerms:roles.has("rebate_agreement"),skippedPages:load.some(e => e.blankPages.length > 0),files: reports.sort((a, b) => load.findIndex(e => e.id === a.id) - load.findIndex(e => e.id === b.id)), warnings, loaded: loaded.toString(), rejected: rejected.toString(), capOk,
         capMessage: capOk ? null : workload ? msg("import.memoryBudget", {
           lines: salesCount, products: String(usage.products), customers: workload.customers, rejects: String(rejected)
-        }) : msg("import.thisImportExceedsYour", { tier: tierRef(tier), lines: cap.lines, products: cap.products, lines2: usage.lines.toString(), products2: usage.products.toString() }), replaces };
+        }) : msg("import.thisImportExceedsYour", { tier: tierRef(tier), lines: cap.lines, products: cap.products, lines2: Number(usage.lines), products2: Number(usage.products) }), replaces };
       this.staged = { compact: !!workload?.compact, files, stats, entries: load, replaces, roles }; lap("report");
       return this.report;
     } catch (error) { await resetStage(engine).catch(() => undefined); throw error; }

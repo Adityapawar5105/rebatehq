@@ -743,6 +743,12 @@ async function winLossUi(){
   {name:'vendor-costs.csv',mimeType:'text/csv',buffer:Buffer.from('vendor,product_id,cost,effective_date\nVendor A,'+sku+',70.00,'+day+'\nVendor B,'+sku+',65.00,'+day+'\n')}],'1');
  await page.locator('nav a[href="#quotes"]').click();await page.getByTestId('quotes-tab-new').click();await page.getByTestId('quote-customer').fill(customer);await page.getByTestId('quote-customer').press('Enter');
  await page.getByTestId('add-sku').fill(sku);await page.getByTestId('add-sku').press('Enter');await page.getByTestId('quote-total').filter({hasText:'$120.00'}).waitFor();
+ await page.locator('nav a[href="#home"]').click();
+ await page.getByTestId('quote-total').waitFor({state:'detached'});
+ await page.locator('nav a[href="#quotes"]').click();
+ await page.getByTestId('quotes-tab-new').click();
+ await page.getByTestId('resume-draft').click();
+ await page.getByTestId('quote-total').filter({hasText:'$120.00'}).waitFor();
  await page.getByRole('button',{name:'Submit quote',exact:true}).click();await page.locator('[data-testid="quote"][data-status="submitted"]').waitFor({timeout:60000});
  const panel=page.getByTestId('quote-outcome');await panel.waitFor();await page.getByTestId('outcome-select').selectOption('lost');await page.getByTestId('outcome-reason').selectOption('competitor');await page.getByTestId('outcome-competitor').fill('Rival '+marker);await page.getByTestId('outcome-note').fill('Lost on price '+marker);
  await page.getByTestId('outcome-save').click();await page.locator('[data-testid="quote-outcome"][data-outcome="lost"]').waitFor({timeout:60000});
