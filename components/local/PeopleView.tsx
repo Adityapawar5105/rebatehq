@@ -27,7 +27,7 @@ type Row = {
   suggested?: boolean;
 };
 const WORKSPACE: Record<WorkspaceRole, MessageKey> = { owner: "users.owner", manager: "users.manager", analyst: "users.analyst", rep: "users.rep" };
-const STATUS: Record<Status, MessageKey> = { active: "people.status.active", suspended: "people.status.suspended", invited: "people.status.invited", local: "people.status.local" };
+const STATUS: Record<Status, MessageKey> = { active: "people.status.active", suspended: "people.status.removed", invited: "people.status.invited", local: "people.status.local" };
 const TONE: Record<Status, "ok" | "bad" | "warn" | "info"> = { active: "ok", suspended: "bad", invited: "warn", local: "info" };
 const AVATAR = ["a", "b", "c", "d", "e"];
 const roleLabel = (r: RoleId) => say(ROLES.find(x => x.id === r)!.label);
@@ -40,7 +40,7 @@ function rowsOf(list: RoleList, team: TeamDirectory | null, invited: Record<stri
     const v = vault.get(m.userId); seen.add(m.userId);
     const hint = v ? undefined : invited[m.email.toLowerCase()];
     out.push({ key: m.userId, userId: m.userId, name: v?.name || m.email.split("@")[0] || m.email, email: m.email, role: v?.role ?? hint ?? "sales_rep", assigned: !!v, suggested: !!hint, you: v?.you ?? false,
-      workspace: m.role, status: m.status === "active" ? "active" : "suspended", joined: m.joinedAt, receives: receives?.[m.userId] ?? null });
+      workspace: m.status === "active" ? m.role : null, status: m.status === "active" ? "active" : "suspended", joined: m.joinedAt, receives: receives?.[m.userId] ?? null });
   }
   for (const v of list.people) if (!seen.has(v.userId))
     out.push({ key: v.userId, userId: v.userId, name: v.name, email: "", role: v.role, assigned: true, you: v.you, workspace: null, status: "local", joined: v.assignedAt, receives: receives?.[v.userId] ?? null });

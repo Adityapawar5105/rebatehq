@@ -33,11 +33,12 @@ test("F2: an Owner removes a member: membership suspended, devices revoked, seat
     assert.equal((await db.query("SELECT count(*)::int AS n FROM licence_device WHERE id=$1 AND status='active'", [device])).rows[0].n, 0);
     await assert.rejects(removeMember(db, ctx, rep), status(409), "a second removal is refused");
     // Restore: active again with a seat; devices stay revoked until the Owner approves one again.
-    const back = await restoreMember(db, ctx, rep);
-    assert.equal(back.role, "rep");
+    await assert.rejects(restoreMember(db, ctx, rep, "owner" as never), status(400));
+    const back = await restoreMember(db, ctx, rep, "analyst");
+    assert.equal(back.role, "analyst");
     assert.equal((await db.query("SELECT status FROM membership WHERE tenant_id=$1 AND user_id=$2", [ctx.tenantId, rep])).rows[0].status, "active");
     assert.equal((await db.query("SELECT count(*)::int AS n FROM licence_seat WHERE tenant_id=$1 AND user_id=$2", [ctx.tenantId, rep])).rows[0].n, 1);
-    await assert.rejects(restoreMember(db, ctx, rep), status(409), "restoring an active member is refused");
+    await assert.rejects(restoreMember(db, ctx, rep, "rep"), status(409), "restoring an active member is refused");
     await db.exec("RESET ROLE");
     const actions = (await db.query("SELECT action FROM audit_log WHERE tenant_id=$1 AND action IN ('membership.removed','membership.restored') ORDER BY created_at", [ctx.tenantId])).rows.map((r: { action: string }) => r.action);
     assert.deepEqual(actions, ["membership.removed", "membership.restored"]);
@@ -52,6 +53,11 @@ test("F2: an Owner cannot remove themselves, and a missing member is a 404; anot
     await assert.rejects(removeMember(db, ctx, randomUUID()), status(404));
     const out = await removeMember(db, ctx, other);
     assert.equal(out.seatReleased, false, "this Owner had no seat to release");
+    const removed = await db.query("SELECT role,status FROM membership WHERE tenant_id=$1 AND user_id=$2", [ctx.tenantId, other]);
+    assert.deepEqual(removed.rows[0], { role: "rep", status: "suspended" });
+    await assert.rejects(changeRole(db, ctx, other, "owner"), status(409));
+    await assert.rejects(restoreMember(db, ctx, other, undefined as never), status(400));
+    assert.equal((await restoreMember(db, ctx, other, "rep")).role, "rep");
     await db.exec("ROLLBACK");
   } finally { await db.close(); }
 });

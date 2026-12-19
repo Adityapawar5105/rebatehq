@@ -49,7 +49,7 @@ export class Normalizer {
    * allowLong: whether a row may load although these cells were cut at 4,000 characters.
    * The import passes "none of them is mapped"; the clean-CSV download never allows it.
    */
-  constructor(private settings: Pick<Settings, "headerRow" | "headerDepth">, private onData: DataSink, public stats: Stats = emptyStats(), private letter: (index: number) => string = String, private allowLong: (cut: number[]) => boolean = () => false) {}
+  constructor(private settings: Pick<Settings, "headerRow" | "headerDepth">, private onData: DataSink, public stats: Stats = emptyStats(), private letter: (index: number) => string = String, private allowLong: (cut: number[]) => boolean = () => false, private countDetail?: () => void) {}
   accept(cells: string[], row: number, index: number, oversized = false, cut: number[] = [], wide = false) {
     const { headerRow, headerDepth } = this.settings;
     if (!this.headers) {
@@ -73,6 +73,7 @@ export class Normalizer {
     }
     const width = this.headers.length, verdict = classifyRow(cells, width);
     if (verdict !== "data") { this.stats.skipped++; return; }
+    this.countDetail?.();
     this.stats.read++;
     if (oversized && cut.length && this.allowLong(cut)) { this.longCellsIgnored++; oversized = false; }
     if (wide) { this.reject(row); addIssue(this.stats, { row, column: "", message: msg("issue.row.tooManyColumns", { max: MAX_COLUMNS }) }); return; }

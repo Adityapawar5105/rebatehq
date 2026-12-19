@@ -149,14 +149,16 @@ UPDATE quotes SET status='draft', updated_at=${Q(at)}, decided_by=NULL, decided_
 /**
  * Stress test S2 (17 Dec 2026): a price below cost must not go out unchecked when no guardrail is set. A line becomes
  * red (an exception reason and the Pricing Owner's approval on submit) when:
+ *  - master cost is missing, even for a price inside the guardrail;
  *  - the person pricing it can see cost (`withCost`) and the price is below the item's cost, guardrail or not;
  *  - the person cannot see cost (a Sales Rep), the line has no guardrail, and the price is below the book price or there
- *    is no book price. Their lines never depend on cost: otherwise trying prices until a line turned red would reveal
+ *    is no book price. Their lines never depend on the cost amount: otherwise trying prices until a line turned red would reveal
  *    it (decision 16). A guardrail floor based on cost is already replaced by the target for them (`costFloors`).
  */
 export function needsApproval(guard: Guard, unit: bigint, bookCents: string | null, costCents: string | null, withCost: boolean): Guard {
+  if (costCents === null) return "red";
   if (guard === "red") return guard;
-  if (withCost) return costCents !== null && unit < BigInt(costCents) ? "red" : guard;
+  if (withCost) return unit < BigInt(costCents) ? "red" : guard;
   return guard === "unset" && (bookCents === null || unit < BigInt(bookCents)) ? "red" : guard;
 }
 /** quote_lines rows for a quote: each line priced and checked against today's guardrail, keeping that snapshot. */
@@ -228,11 +230,11 @@ export async function submitSql(e: Engine, id: string, reason: string | null, us
   const q = await quoteRow(e, id);
   assertMove(String(q.status), "submitted", "quote.notEditable");
   if (String(q.created_by) !== userId) bad("quote.notYours");
-  const lines = await rows(e, `SELECT guard_status FROM quote_lines WHERE quote_id=${Q(id)}`);
+  const lines = await rows(e, `SELECT l.guard_status, (l.cost_cents IS NULL OR p.current_cost IS NULL) AS missing_cost FROM quote_lines l LEFT JOIN products p USING(product_id) WHERE l.quote_id=${Q(id)}`);
   if (!lines.length) bad("quote.noLines");
   const text = (reason ?? "").trim();
   if (text.length > 500 || /[\x00-\x08\x0b-\x1f]/.test(text)) bad("quote.reasonInvalid");
-  const red = lines.some(l => l.guard_status === "red");
+  const red = lines.some(l => l.missing_cost || l.guard_status === "red");
   if (red && !text) bad("quote.reasonRequired");
   const status: QuoteStatus = red ? "pending" : "submitted";
   return { status, sql: `UPDATE quotes SET status=${Q(status)}, exception_reason=${text ? Q(text) : "NULL"}, updated_at=${Q(at)} WHERE id=${Q(id)};` };
@@ -270,7 +272,7 @@ export async function view(e: Engine, id: string, userId: string, withCost: bool
   const c = (await rows(e, `SELECT name, tier FROM customers WHERE customer_id=${Q(String(q.customer_id))}`))[0];
   const total = (qty: string, unit: string) => rhaSql(`CAST(${unit} AS HUGEINT)*CAST(${qty}*10000 AS HUGEINT)`, "10000");
   const ls = await rows(e, `SELECT l.line_no, l.product_id, coalesce(p.description,'') AS description, l.quantity::VARCHAR AS qty, l.unit_price_cents::VARCHAR AS unit, l.book_price_cents::VARCHAR AS book, l.price_source,
- l.start_cents::VARCHAR AS s, l.target_cents::VARCHAR AS t, l.floor_cents::VARCHAR AS f, l.guard_status, l.cost_cents::VARCHAR AS cost,
+ l.start_cents::VARCHAR AS s, l.target_cents::VARCHAR AS t, l.floor_cents::VARCHAR AS f, l.guard_status, l.cost_cents::VARCHAR AS cost, p.current_cost IS NULL AS missing_cost,
  CAST(${total("l.quantity", "l.unit_price_cents")} AS BIGINT)::VARCHAR AS line_total,
  CASE WHEN l.cost_cents IS NULL THEN NULL ELSE CAST(${total("l.quantity", "l.cost_cents")} AS BIGINT)::VARCHAR END AS line_cost,
  CASE WHEN l.target_cents IS NULL THEN NULL ELSE CAST(${total("l.quantity", "l.target_cents")} AS BIGINT)::VARCHAR END AS line_target
@@ -280,7 +282,7 @@ FROM quote_lines l LEFT JOIN products p USING(product_id) WHERE l.quote_id=${Q(i
     const lineTotal = BigInt(String(r.line_total)); sum += lineTotal;
     if (r.line_cost === null) uncosted++; else { cost += BigInt(String(r.line_cost)); costedPrice += lineTotal; }
     if (r.line_target !== null) { targeted += lineTotal; targetSum += BigInt(String(r.line_target)); }
-    const base: QuoteLineView = { lineNo: Number(r.line_no), productId: String(r.product_id), description: String(r.description), quantity: String(r.qty), unitCents: String(r.unit), bookCents: str(r.book), source: String(r.price_source) as PriceSource, startCents: str(r.s), targetCents: str(r.t), floorCents: str(r.f), guard: String(r.guard_status) as Guard, totalCents: lineTotal.toString() };
+    const base: QuoteLineView = { lineNo: Number(r.line_no), productId: String(r.product_id), description: String(r.description), quantity: String(r.qty), unitCents: String(r.unit), bookCents: str(r.book), source: String(r.price_source) as PriceSource, startCents: str(r.s), targetCents: str(r.t), floorCents: str(r.f), guard: q.status === "draft" && (r.cost === null || r.missing_cost) ? "red" : String(r.guard_status) as Guard, totalCents: lineTotal.toString() };
     if (!withCost) return base;
     const lc = r.line_cost === null ? null : BigInt(String(r.line_cost)), margin = lc === null ? null : lineTotal - lc;
     return { ...base, costCents: str(r.cost), marginCents: margin === null ? null : margin.toString(), marginRate: margin === null ? null : bp(rateBp(margin, lineTotal)) };
@@ -321,7 +323,9 @@ export async function list(e: Engine, opts: { pendingOnly?: boolean; userId: str
   const where = [opts.pendingOnly ? "q.status='pending'" : "true", opts.mineOnly ? `q.created_by=${Q(opts.userId)}` : "true"].join(" AND ");
   const r = await rows(e, `SELECT q.id, q.number, q.customer_id, coalesce(c.name,'') AS name, q.relay_object IS NOT NULL AS linked, q.status, q.updated_at, q.created_by,
  coalesce((SELECT sum(CAST(${rhaSql("CAST(l.unit_price_cents AS HUGEINT)*CAST(CAST(l.quantity AS DECIMAL(38,4))*10000 AS HUGEINT)", "10000")} AS BIGINT)) FROM quote_lines l WHERE l.quote_id=q.id),0)::VARCHAR AS total,
- coalesce((SELECT max(CASE guard_status WHEN 'red' THEN 3 WHEN 'yellow' THEN 2 WHEN 'green' THEN 1 ELSE 0 END) FROM quote_lines l WHERE l.quote_id=q.id),0) AS worst
+ coalesce((SELECT max(CASE WHEN q.status='draft' AND (l.cost_cents IS NULL OR p.current_cost IS NULL) THEN 3
+ ELSE CASE guard_status WHEN 'red' THEN 3 WHEN 'yellow' THEN 2 WHEN 'green' THEN 1 ELSE 0 END END)
+ FROM quote_lines l LEFT JOIN products p USING(product_id) WHERE l.quote_id=q.id),0) AS worst
 FROM quotes q LEFT JOIN customers c USING(customer_id) WHERE ${where} ORDER BY q.updated_at DESC, q.number DESC LIMIT 200`);
   const W: Guard[] = ["unset", "green", "yellow", "red"];
   return r.map(x => ({ id: String(x.id), number: String(x.number), customerId: String(x.customer_id), customerName: String(x.name), linked: Boolean(x.linked), status: String(x.status) as QuoteStatus, totalCents: String(x.total), worst: W[Number(x.worst)], updatedAt: String(x.updated_at), createdBy: String(x.created_by) }));
