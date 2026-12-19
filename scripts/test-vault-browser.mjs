@@ -928,11 +928,11 @@ assert.ok(d.suggestedFilename().endsWith('.'+format)&&bytes.length>100,'Empty cl
  // Deliberately expire transient activation: asynchronous export work must not auto-download.
  await page.evaluate(()=>{const original=Worker.prototype.postMessage;Worker.prototype.postMessage=function(message,...args){if(message.action==='supplierClaimExport')setTimeout(()=>original.call(this,message,...args),6500);else original.call(this,message,...args);};});
  await checkDownload('Prepare claim CSV','csv');await claim.getByText('Recorded claimed amount: CA$590.00',{exact:false}).waitFor();await checkDownload('Prepare claim XLSX','xlsx');
- for(const [name,status] of [['Mark submitted','Sent to the supplier'],['Mark approved','Approved by supplier']]){
+ for(const [name,status] of [['Mark submitted','Marked as submitted'],['Mark approved','Approved by supplier']]){
    await claim.getByRole('button',{name,exact:true}).click();
    await page.getByTestId('supplier-claims-grid').getByRole('cell',{name:status,exact:true}).waitFor();
    // Stress test S16 (17 Dec 2026): the claim was due 30 Apr 2026 with money owed, so it carries a days-past-due badge; its status cell above is unchanged.
-   if(status==='Sent to the supplier')assert.match(await page.getByTestId('supplier-claims-grid').getByRole('row').filter({hasText:ref}).getByTestId('claim-days-past-due').innerText(),/^\d[\d,]* days past due$/,'Stress test S16: an overdue claim is not flagged');
+   if(status==='Marked as submitted')assert.match(await page.getByTestId('supplier-claims-grid').getByRole('row').filter({hasText:ref}).getByTestId('claim-days-past-due').innerText(),/^\d[\d,]* days past due$/,'Stress test S16: an overdue claim is not flagged');
  }
  const recon=page.getByTestId('credit-reconciliation');
  await recon.getByText('Review a credit statement',{exact:true}).click();
@@ -1087,6 +1087,12 @@ try {
     console.log("Created committed synthetic encrypted v1 fixture.");
   }
   if (process.argv.includes("--margin-bench")) { const m = await worker("marginBenchmark", { rows: Number(process.env.MARGIN_BENCH_ROWS || 2000000) }, 900000); console.log(JSON.stringify(m, null, 2)); await writeFile(`test-results/vault-margin-bench-${channel}.json`, JSON.stringify({ date: new Date().toISOString(), browser: results.browser, machine: results.machine, margin2M: m }, null, 2)); process.exit(0); }
+  if (process.argv.includes("--scale-lifecycle")) {
+    const lifecycle=await worker("scaleLifecycle", {mixed:process.argv.includes("--mixed")}, 1200000);
+    const record={date:new Date().toISOString(),browser:results.browser,machine:results.machine,lifecycle};
+    await writeFile(process.argv.includes("--mixed")?"test-results/scale-mixed.json":"test-results/scale-lifecycle.json",JSON.stringify(record,null,2));
+    console.log(JSON.stringify(record));process.exit(0);
+  }
   if (process.argv.includes("--studio-bench")) { const m = await worker("studioBenchmark", { rows: 1000000 }, 900000); console.log(JSON.stringify(m, null, 2)); await writeFile(`test-results/vault-studio-bench-${channel}.json`, JSON.stringify({ date: new Date().toISOString(), browser: results.browser, machine: results.machine, studio1M: m }, null, 2)); process.exit(0); }
   if(process.argv.includes('--pricing-bench')){const m=await worker('pricingBenchmark',{},900000);console.log(JSON.stringify(m,null,2));await writeFile('test-results/pricing-benchmark-'+channel+'.json',JSON.stringify({browser:results.browser,machine:results.machine,...m},null,2));process.exit(0);}
   if(process.argv.includes('--phase5a-bench')){const m=await worker('phase5aBenchmark',{},900000);console.log(JSON.stringify(m,null,2));await writeFile('test-results/phase5a-benchmark-'+channel+'.json',JSON.stringify({browser:results.browser,machine:results.machine,...m},null,2));process.exit(0);}

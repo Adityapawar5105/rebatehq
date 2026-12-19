@@ -33,9 +33,15 @@ test("controller workbook: $100 expected, $60 received, $40 written off, $0 owed
     const run = (sql: string) => { if (sql) c.query(sql); };
     const saved = await supplier.saveSql(e, { reference: "NORTH-Q3", supplier: "North Supply", program: "Quarterly", type: "rebate", from: "2026-07-01", to: "2026-09-30", due: "2026-10-31", mode: "retroactive", eligible: "", excluded: "", requested: "", authorization: "", tiers: [{ from: "0", to: "", rate: "2" }], confirmed: true } as never, "owner");
     run(saved.sql);
+    const draft = await controllerRows(e, TODAY, AT);
+    assert.equal(draft.drafts, "1");
+    assert.equal(draft.claims.length, 0);
+    const draftBook = XLSX.read(new Uint8Array(await controllerFile(draft, TODAY).blob.arrayBuffer()), {type:"array"});
+    assert.match(draftBook.Sheets["Read me"].A3.v, /Drafts excluded.*1/);
     const preview = await supplier.preview(e, saved.id);
     assert.equal(preview.live.earned, "10000", "2% of $5,000 is $100.00");
     const frozen = await supplier.exportPlan(e, saved.id, preview.fingerprint); run(frozen.sql);
+    assert.equal((await controllerRows(e, TODAY, AT)).prepared, "1");
     run(await supplier.statusSql(e, saved.id, "submitted"));
 
     // The supplier's credit statement: one $60 credit memo against the claim.

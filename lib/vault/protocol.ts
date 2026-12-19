@@ -240,7 +240,7 @@ export type Commands = {
 };
 export type LeaksView = { result: LeakResult; roi: RoiSummary; sample: boolean; recorded: number };
 /** totalsStale (review flaw 16): the rows were imported and saved, but the margin totals could not be rebuilt; the next change rebuilds them. */
-export type CommitResult = { loaded: string; rejected: string; files: string; cleanup: boolean; totalsStale?: boolean };
+export type CommitResult = { returns?: {sourceId:string;name:string;count:string}[]; loaded: string; rejected: string; files: string; cleanup: boolean; totalsStale?: boolean };
 export type Results = {
   reportState:Awaited<ReturnType<VaultService["reportState"]>>;
   reportCheck:Awaited<ReturnType<VaultService["reportCheck"]>>;

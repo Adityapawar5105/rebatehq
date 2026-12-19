@@ -188,13 +188,19 @@ WHERE ${t}.file_ord=d.file_ord AND ${t}.src_row=d.src_row`);
 }
 const SALES = stage("sales_history"), TY_SALES = typed("sales_history");
 /** Fix Later needs the original strings only for rejected rows. Drop the CSV handles after copying those rows. */
-export async function retainRejectedSales(engine: Engine, sources: ReadonlyMap<number, string>) {
+export async function retainRejectedSales(engine: Engine, sources: ReadonlyMap<number, string>,
+  retain?: (ord: number, ids: Set<number>) => Promise<void>) {
   await createStage(engine, "sales_history");
   const files = await counts(engine, "sales_history");
   const rejected = files.filter(file => file.bad !== "0");
   const bad = rejected.reduce((n, f) => n + Number(f.bad), 0);
   if (bad) checkStageSize(files.reduce((n, f) => n + Number(f.ok), bad), 0, false, 0, bad);
-  for (const { ord } of rejected) {
+  for (const { ord, ok, bad } of rejected) {
+    if (retain && Number(ok) + Number(bad) >= 100_000) {
+      const result = await engine.conn.query(`SELECT src_row FROM ${TY_SALES} WHERE file_ord=${ord} AND err IS NOT NULL`);
+      await retain(ord, new Set(result.toArray().map(r => Number(r.src_row))));
+      continue;
+    }
     await engine.conn.query(`INSERT INTO ${SALES} SELECT s.* FROM (${sources.get(ord)}) s
  SEMI JOIN (SELECT src_row FROM ${TY_SALES} WHERE file_ord=${ord} AND err IS NOT NULL) r USING (src_row)`);
   }
@@ -276,7 +282,7 @@ WHERE ${TY_SALES}.product_id=c.product_id AND ${TY_SALES}.${scope} AND ${TY_SALE
   return { costed: Number(r.costed), unknown: Number(r.unknown) };
 }
 export async function counts(engine: Engine, role: Role) {
-  return (await engine.conn.query(`SELECT file_ord, count(*) FILTER (WHERE err IS NULL)::VARCHAR AS ok, count(*) FILTER (WHERE err IS NOT NULL)::VARCHAR AS bad FROM ${typed(role)} GROUP BY file_ord`)).toArray().map(r => ({ ord: Number(r.file_ord), ok: String(r.ok), bad: String(r.bad) }));
+  return (await engine.conn.query(`SELECT file_ord, count(*) FILTER (WHERE err IS NULL)::VARCHAR AS ok, count(*) FILTER (WHERE err IS NOT NULL)::VARCHAR AS bad, count(*) FILTER (WHERE err='quantity:negative')::VARCHAR AS credits FROM ${typed(role)} GROUP BY file_ord`)).toArray().map(r => ({ ord: Number(r.file_ord), ok: String(r.ok), bad: String(r.bad), credits: String(r.credits) }));
 }
 export async function sampleIssues(engine: Engine, role: Role, ord: number, limit = 100) {
   return (await engine.conn.query(`SELECT src_row::VARCHAR AS row, err FROM ${typed(role)} WHERE file_ord=${ord} AND err IS NOT NULL ORDER BY src_row LIMIT ${limit}`)).toArray().map(r => ({ row: Number(r.row), code: String(r.err) }));
@@ -328,7 +334,7 @@ const WORKING_BYTES = 448 * 1024 * 1024;
 export function checkStageSize(lines: number, bytes: number, joined: boolean, headers: number, rejects = 0) {
   // Joins hold original strings, typed sales and a header lookup simultaneously.
   const estimate = Math.max(bytes, lines * 112) + lines * (joined ? 300 : 64)
-    + headers * 256 + rejects * 768;
+    + headers * 256 + rejects * 1024;
   if (estimate > WORKING_BYTES) throw new StudioError(msg("import.memoryReview", { lines, headers, rejects }), "MEMORY");
 }
 export async function salesWorkload(engine: Engine, products: bigint, lines: bigint, rejected: bigint) {

@@ -92,3 +92,17 @@ test("import workload includes existing products, sales, long IDs and rejects", 
     assert.equal((await assess(500000)).fits, false);
   } finally { c.close(); }
 });
+
+test("Large rejects preserve original source numbers, Unicode and quoted records", async () => {
+  const { CsvWriter, rejectedCsv } = await import("../lib/studio/rows");
+  const all = new CsvWriter("internal"), expected = new CsvWriter("internal");
+  for (const writer of [all, expected]) {
+    writer.header(["invoice", "notes"]);
+    if (writer === all) writer.row(["001", "valid"], 2);
+    writer.row(["001", 'Crédit "A"\nsecond line'], 5);
+    writer.row(["001", "雪, 2"], 8);
+  }
+  const input = all.blob();
+  assert.equal(await (await rejectedCsv(input, new Set([8,5]))).text(), await expected.blob().text());
+  await assert.rejects(rejectedCsv(input, new Set([7])));
+});

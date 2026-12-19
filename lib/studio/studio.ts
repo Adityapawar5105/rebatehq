@@ -23,7 +23,7 @@ import { PDF_MIN_GAP, checkBoundaries, detectBoundaries, pdfGrid, type Line } fr
 import { readParquet, type ParquetReader } from "./parquet";
 import { MAX_DOC_BYTES, MAX_SHEET_BYTES, MAX_SHEET_ROWS, checkZip, jsonGrid, sheetGrid, sheetList, xmlGrid, type Grid } from "./sheets";
 import { sampleSheet, sheetSize, streamSheet } from "./xlsxstream";
-import { CsvWriter, MAX_STORED_ISSUES, Normalizer, emptyStats, headingColumns, headingLevel, streamGrid, streamText, type Stats } from "./rows";
+import { CsvWriter, rejectedCsv, MAX_STORED_ISSUES, Normalizer, emptyStats, headingColumns, headingLevel, streamGrid, streamText, type Stats } from "./rows";
 /** Line types that are product lines; with a line type column mapped, other lines (G/L accounts, charges, comments) are skipped. */
 const ITEM_LINE = new Set(["item", "items", "inventory", "inventorypart", "noninventorypart", "noninventory", "product", "stock", "nonstock", "goods", "merchandise", "part", "assembly", "kit", "artikel"]);
 export const isItemLine = (value: string) => ITEM_LINE.has(normalizeHeader(value));
@@ -100,7 +100,7 @@ export async function unlikelyValues(engine: Engine, today = businessToday()) {
 export function moneyColumns(headers: string[], rows: string[][]) {
   return numericColumns(headers.length, rows).map((numeric, i) => numeric && !identifierHeader(headers[i] ?? ""));
 }
-export type FileReport = { id: string; name: string; role: Role; rowsRead: string; rowsLoaded: string; rowsRejected: string; rowsSkipped: string; issueCount: string; issues: StudioIssue[]; dateRange: { from: string; to: string } | null; fx: {sourceCurrency:string;workspaceCurrency:string;fxRate:string}; cleaned: { field: string; note: string; count: string }[] };
+export type FileReport = { returnSample?: {row:number; quantity:string; list:string}[]; credits?: string; id: string; name: string; role: Role; rowsRead: string; rowsLoaded: string; rowsRejected: string; rowsSkipped: string; issueCount: string; issues: StudioIssue[]; dateRange: { from: string; to: string } | null; fx: {sourceCurrency:string;workspaceCurrency:string;fxRate:string}; cleaned: { field: string; note: string; count: string }[] };
 export type BatchReport = { rebateTerms?:boolean; /** 8.6: a PDF in the batch had scanned pages; their rows are not imported. */ skippedPages?: boolean; files: FileReport[]; warnings: string[]; loaded: string; rejected: string; capOk: boolean; capMessage: string | null; replaces: string | null };
 export type StudioState = { files: FileView[]; report: BatchReport | null; recipes: { id: string; name: string; role: Role | null }[] };
 export type SourceView = { id: string; name: string; role: string; importedAt: string; rowsLoaded: string; rowsRejected: string; rowsSkipped: string; issues: string; sourceCurrency: string; workspaceCurrency: string; fxRate: string; headerFx: string };
@@ -663,6 +663,7 @@ export class Studio {
     }
     const roles = new Set(load.map(e => e.role!)), files: StagedFile[] = [], stats = new Map<number, Stats>(), cleanups = new Map<number, FileReport["cleaned"]>();
     // Sales already containing their own header fields can be typed from the converted CSV.
+    const rawSales = new Map<number, Blob>();
     const salesScans = new Map<number, string>();
     const closeScans: (() => Promise<void>)[] = [];
     // Staging more data rows than the plan's line cap cannot load and can exhaust the 512 MB
@@ -740,7 +741,9 @@ export class Studio {
           checkStageSize(salesCount, salesBytes, !!headerMapped, headerCount);
         }
         if (role === "sales_history" && !headerMapped) {
-          const source = await openStageFile(engine, staged, writer.blob());
+          const csv = writer.blob();
+          rawSales.set(ord, csv);
+          const source = await openStageFile(engine, staged, csv);
           salesScans.set(ord, source.select);
           closeScans.push(source.close);
         } else await stageFile(engine, staged, writer.blob());
@@ -781,7 +784,9 @@ export class Studio {
             if (cost.costed) cleanups.get(f.ord)!.push({ field: "cost_amount", note: msg("import.quantityXTheItem"), count: String(cost.costed) });
             if (cost.unknown) cleanups.get(f.ord)!.push({ field: "cost_amount", note: msg("import.leftUnknownTheItem"), count: String(cost.unknown) });
           }
-          if (scans) await retainRejectedSales(engine, scans);
+          if (scans) await retainRejectedSales(engine, scans, async (ord, ids) => {
+            await stageFile(engine, files[ord], await rejectedCsv(rawSales.get(ord)!, ids, signal));
+          });
           else {
             // Header values have been applied. Only Fix Later needs original strings now.
             await engine.conn.query("DROP TABLE IF EXISTS temp.studio_headers; DROP TABLE IF EXISTS temp.studio_unjoined");
@@ -804,7 +809,13 @@ export class Studio {
         const issues = [...st.issues.slice(0, issueLimit), ...sampled.map(s => ({ row: s.row, column: issueColumn(s.code, file), message: issueMessage(s.code, file.settings, role) }))].sort((a, b) => a.row - b.row).slice(0, issueLimit);
         const bad = BigInt(c.bad) + BigInt(st.rejected);
         if (role !== "order_header") { loaded += BigInt(c.ok); rejected += bad; }
-        reports.push({ id: load[c.ord].id, name: file.name, role, fx: batchFx(file.settings.sourceCurrency ?? currency,currency,file.settings.fxRate ?? "1"), rowsRead: String(st.read), rowsLoaded: c.ok, rowsRejected: String(bad), rowsSkipped: String(st.skipped), issueCount: String(BigInt(c.bad) + BigInt(st.issueCount)), issues, dateRange: null, cleaned: cleanups.get(c.ord) ?? [] });
+        const returnSample = role === "sales_history" && Number(c.credits) > 0
+          ? (await engine.conn.query(`SELECT s.src_row, s.quantity, s.list_amount FROM st_sales_history s
+              JOIN (SELECT src_row FROM ty_sales_history WHERE file_ord=${c.ord} AND err='quantity:negative' ORDER BY src_row LIMIT 3) t USING(src_row)
+              WHERE s.file_ord=${c.ord} ORDER BY s.src_row`)).toArray()
+              .map(r => ({row:Number(r.src_row),quantity:String(r.quantity),list:String(r.list_amount ?? "—")}))
+          : undefined;
+        reports.push({ returnSample, credits: role === "sales_history" ? c.credits : "0", id: load[c.ord].id, name: file.name, role, fx: batchFx(file.settings.sourceCurrency ?? currency,currency,file.settings.fxRate ?? "1"), rowsRead: String(st.read), rowsLoaded: c.ok, rowsRejected: String(bad), rowsSkipped: String(st.skipped), issueCount: String(BigInt(c.bad) + BigInt(st.issueCount)), issues, dateRange: null, cleaned: cleanups.get(c.ord) ?? [] });
       }
       for (const f of files) if (!reports.some(r => r.id === load[f.ord].id)) {
         const st = stats.get(f.ord)!; rejected += BigInt(st.rejected);
@@ -890,7 +901,11 @@ INSERT INTO import_batches(id,source_id,rows_loaded,rows_rejected,imported_at,co
       try { await engine.conn.query(`BEGIN; ${finishRemovalSql(staged.replaces,await hasSupplier(engine))} COMMIT`); } catch { await engine.conn.query("ROLLBACK").catch(() => undefined); cleanup = false; }
     }
     await resetStage(engine).catch(() => undefined);
-    const result = { loaded: report.loaded, rejected: report.rejected, files: String(kept.length), cleanup };
+    const returns = kept.flatMap((file,i) => {
+      const r = report.files.find(x => x.id === staged.entries[file.ord].id);
+      return r?.credits && r.credits !== "0" ? [{sourceId:sources[i],name:file.name,count:r.credits}] : [];
+    });
+    const result = { returns, loaded: report.loaded, rejected: report.rejected, files: String(kept.length), cleanup };
     this.clear(); return result;
   }
 }

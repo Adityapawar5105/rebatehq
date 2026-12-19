@@ -203,3 +203,36 @@ test("finance XLSX keeps codes as text, signed cents numeric and overprecision e
   assert.throws(() => finance.financeFile(data, "xlsx", TODAY), /precision/);
   assert.match(await finance.financeFile(data, "csv", TODAY).blob.text(), /123456789012345\.67/);
 });
+
+test("Pilot claim reconciles through a duplicate refusal, void and supplier deduction", async () => {
+  const { c, e } = await fixture();
+  try {
+    c.query(claim("pilot", "approved", 650936));
+    const record = async (amount:string, reference:string, method:finance.PaymentInput["method"]) =>
+      finance.paymentSql(e, pay("pilot", amount, {reference, method}), "acct", "2026-11-22T10:00:00Z", TODAY);
+    const balance = () => finance.balance(e, "pilot", TODAY);
+    c.query((await record("6000.00", "WIRE", "transfer")).sql);
+    assert.equal((await balance()).outstanding, "50936");
+    c.query((await record("300.00", "CM", "credit_memo")).sql);
+    assert.equal((await balance()).outstanding, "20936");
+    await assert.rejects(record("300.00", " cm ", "credit_memo"), /already recorded/);
+    await assert.rejects(record("209.37", "EXTRA", "transfer"), /more than/);
+    const b = await balance();
+    assert.equal(b.outstanding, "20936");
+    const memo = b.payments.find(p => p.reference === "CM")!;
+    c.query((await finance.voidSql(e, memo.id, {reason:"wrong_amount"}, "acct", "2026-11-22T11:00:00Z", TODAY)).sql);
+    assert.equal((await balance()).outstanding, "50936");
+    c.query((await finance.adjustmentSql(e, {claim:"pilot",amount:"9.36",reason:"supplier_deduction"}, "acct", "2026-11-22T12:00:00Z", TODAY)).sql);
+    assert.equal((await balance()).outstanding, "50000");
+  } finally { c.close(); }
+});
+
+test("Pilot tiers use inclusive lower boundaries and round once per period", async () => {
+  const { accrueCents } = await import("../lib/rebate/engine");
+  const bands = [{from:"0",to:"10000000",rate:"2"},{from:"10000000",to:"50000000",rate:"3"},{from:"50000000",to:null,rate:"4"}];
+  for (const spend of [49999999,50000000,50000001]) {
+    assert.equal(accrueCents(BigInt(spend),"retroactive",bands).earned,spend < 50000000 ? "1500000" : "2000000");
+    assert.equal(accrueCents(BigInt(spend),"incremental",bands).earned,"1400000");
+  }
+  assert.equal(accrueCents(BigInt(1675*3),"retroactive",[{from:"0",to:null,rate:"3"}]).earned,"151");
+});

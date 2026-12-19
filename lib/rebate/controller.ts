@@ -29,7 +29,7 @@ export type ControllerEvidence = {
   claimId: string; claim: string; sourceFile: string; sourceRow: string; lineId: string; receiptRef: string; productId: string;
   receiptDate: string; quantity: string; amount: string; entryKind: string;
 };
-export type ControllerData = { currency: string; exportedAt: string; claims: ControllerClaim[]; entries: ControllerEntry[]; evidence: ControllerEvidence[]; evidenceCapped: boolean };
+export type ControllerData = { drafts?: string; prepared?: string; currency: string; exportedAt: string; claims: ControllerClaim[]; entries: ControllerEntry[]; evidence: ControllerEvidence[]; evidenceCapped: boolean };
 
 /** Evidence rows across all claims; past this the evidence sheet says it was cut and the claim's own export has them. */
 export const MAX_CONTROLLER_EVIDENCE = MAX_CLAIM_EXPORT_ROWS;
@@ -38,6 +38,8 @@ const s = (v: unknown) => v === null || v === undefined ? "" : String(v);
 
 export async function controllerRows(e: Engine, today: string, at: string): Promise<ControllerData> {
   const currency = await workspaceCurrency(e);
+  const exclusions = (await rows(e, `SELECT count(*) FILTER (WHERE status='draft') AS drafts,
+    count(*) FILTER (WHERE status='prepared') AS prepared FROM supplier_claims`))[0];
   const list = await rows(e, `SELECT c.id,c.reference,c.supplier,c.program,c.period_start::VARCHAR lo,c.period_end::VARCHAR hi,c.status,c.due_date::VARCHAR due,
  coalesce(c.amount_claimed,0)::VARCHAR claimed,coalesce(s.received,0)::VARCHAR received,coalesce(s.adjusted,0)::VARCHAR adjusted,${OPEN_SQL}::VARCHAR open,c.snapshot_json
  FROM supplier_claims c LEFT JOIN (${SETTLED_SQL}) s ON s.claim_id=c.id WHERE c.status IN ('submitted','approved','paid') ORDER BY c.supplier,c.period_end,c.reference`);
@@ -73,7 +75,7 @@ export async function controllerRows(e: Engine, today: string, at: string): Prom
       evidence.push({ claimId: s(r.id), claim: reference, sourceFile: s(l.source_file), sourceRow: s(l.source_row), lineId: s(l.line_id), receiptRef: s(l.receipt_ref), productId: s(l.product_id), receiptDate: s(l.receipt_date), quantity: s(l.quantity), amount: s(l.amount_cents), entryKind: s(l.entry_kind) });
     }
   }
-  return { currency, exportedAt: at, claims, entries, evidence, evidenceCapped: capped };
+  return { currency, drafts: String(exclusions.drafts), prepared: String(exclusions.prepared), exportedAt: at, claims, entries, evidence, evidenceCapped: capped };
 }
 
 const COL = (n: number) => XLSX.utils.encode_col(n);
@@ -121,6 +123,7 @@ export function controllerFile(data: ControllerData, today: string, locale: Loca
   const evidence = sheet(CONTROLLER_EVIDENCE_HEADERS, evidenceBody, [18, 26, 10, 10, 16, 14, 12, 10, 14, 12, 40]);
   const about = XLSX.utils.aoa_to_sheet([
     [msg("controller.aboutTitle")], [msg("controller.aboutExported", { at: data.exportedAt, currency: data.currency })],
+    [msg("controller.excluded", { drafts: Number(data.drafts ?? 0), prepared: Number(data.prepared ?? 0) })],
     ...(data.evidenceCapped ? [[msg("controller.evidenceCapped", { count: MAX_CONTROLLER_EVIDENCE })]] : []),
     [msg("controller.aboutClaims")], [msg("controller.aboutDifferences")], [msg("controller.aboutEvidence")], [msg("controller.aboutCheck")],
   ].map(r => r.map(csvSafeCell)));
@@ -131,7 +134,7 @@ export function controllerFile(data: ControllerData, today: string, locale: Loca
   XLSX.utils.book_append_sheet(wb, evidence, "Evidence");
   XLSX.utils.book_append_sheet(wb, about, "Read me");
   const blob = new Blob([XLSX.write(wb, { type: "array", bookType: "xlsx", compression: true })], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-  return { name: `rebatehq-controller-${today}.xlsx`, blob, claims: String(n), entries: String(data.entries.length), evidence: String(data.evidence.length) };
+  return { name: `rebatehq-controller-${today}.xlsx`, blob, drafts: data.drafts ?? "0", prepared: data.prepared ?? "0", claims: String(n), entries: String(data.entries.length), evidence: String(data.evidence.length) };
 }
 
 /** Exact totals in minor units for the regression test and the UI line: expected = received + written off + still owed. */

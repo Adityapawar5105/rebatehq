@@ -67,7 +67,7 @@ export function ImportStudio({ part = "import", client, status, caps = [], busy,
   // The sample banner can remove the Playground from any screen: re-read the file list when the vault changes.
   useEffect(() => { void client.call("sources", {}).then(setSources).catch(() => undefined); }, [client, status.generation, status.lines]);
   // After an import, lead the user to the number (20 Nov 2026).
-  const [after, setAfter] = useState<{ loaded: string; rejected: string } | null>(null);
+  const [after, setAfter] = useState<{ loaded: string; rejected: string; returns?: {sourceId:string; name:string; count:string}[] } | null>(null);
   // 8.6: the name of a fully scanned PDF that could not be added, and whether other files in the same drop were held back with it.
   const [scanned, setScanned] = useState<{ name: string; others: boolean } | null>(null);
   const [version, setVersion] = useState(0), bump = () => setVersion(v => v + 1);
@@ -109,12 +109,23 @@ export function ImportStudio({ part = "import", client, status, caps = [], busy,
       <Reconciliation {...shared}/>
       <HealthCard {...shared}/>
     </> : <>
-    {after && <Notice tone="ok" data-testid="after-import" actions={caps.includes("cost") ? <>
+    {after && <Notice tone="ok" data-testid="after-import" actions={caps.includes("cost") && status.lines !== "0" ? <>
       <ButtonLink size="sm" variant="primary" icon="coins" href="#home">{t("studio.after.seeLeak")}</ButtonLink>
       <ButtonLink size="sm" variant="ghost" icon="chart" href="#margin">{t("home.openMargin")}</ButtonLink>
     </> : <UiButton size="sm" onClick={() => { location.hash = "data-hub-fix"; scrollToHeading("fix-heading"); }}>{t("studio.after.reviewFix")}</UiButton>}>
       {t(after.rejected === "0" ? "studio.after.imported" : "studio.after.importedFix", { loaded: fmt.int(after.loaded), rejected: fmt.int(after.rejected) })}
     </Notice>}
+    {after?.returns?.map(item => <Notice key={item.sourceId} tone="warn" actions={
+      <UiButton size="sm" disabled={busy || status.dirty} onClick={() => void operation(async () => {
+        const result = await client.call("creditsLoad", {sourceId:item.sourceId});
+        onStatus(result.status);
+        setAfter(prev => prev && ({ ...prev, loaded:String(Number(prev.loaded)+Number(result.loaded)),
+          rejected:String(Number(prev.rejected)-Number(result.loaded)), returns:prev.returns?.filter(x=>x.sourceId!==item.sourceId) }));
+        await refreshSources(); bump();
+        setMessage(msg("studio.loadedReturnsCreditsAs", {loaded:Number(result.loaded),still:Number(result.stillRejected)}));
+      })}>{t("studio.loadAsReturnsAnd")}</UiButton>}>
+      {t("studio.reviewReturns", {file:item.name, rows:Number(item.count)})}
+    </Notice>)}
     <Card headingId="studio-heading" title={t("studio.importStudio")}>
       <p>{t("studio.dropTheFilesYou")}</p>
       <div className={styles.drop} data-over={over || undefined} onDragOver={event => { event.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
@@ -171,6 +182,10 @@ export function ImportStudio({ part = "import", client, status, caps = [], busy,
     {report && <Card headingId="report-heading" title={t("studio.batchReport")}>
       <p><strong>{fmt.int(report.loaded)}</strong>{" "}{t("studio.rowsReadyToLoad")}{" "}<strong>{fmt.int(report.rejected)}</strong>{" "}{t("studio.rowsRejected")}</p>
       {!report.capOk && <Notice tone="bad" role="alert">{say(report.capMessage)}</Notice>}
+      {report.files.filter(f=>Number(f.credits)>0).map(f=><Notice key={f.id} tone="warn" data-testid="review-returns">
+        {t("studio.reviewReturns",{file:f.name,rows:Number(f.credits)})}
+        {f.returnSample?.map(r => <div key={r.row}>{t("studio.returnExample", { ...r, currency:f.fx.sourceCurrency })}</div>)}
+      </Notice>)}
       {report.warnings.map(w => <Notice key={w} tone="warn">{say(w)}</Notice>)}
       <DataGrid label={t("studio.batchReport")} testId="studio-report" rows={report.files} rowKey={r => r.id} columns={[
         { id: "file", name: t("studio.file3"), value: r => r.name, cell: r => <span className={styles.wrap}><span translate="no">{r.name}</span><small>{t('fx.provenance',{source:r.fx.sourceCurrency,workspace:r.fx.workspaceCurrency,rate:fmt.decimal(r.fx.fxRate)})}</small></span> },
@@ -193,7 +208,7 @@ export function ImportStudio({ part = "import", client, status, caps = [], busy,
       {report.loaded === "0" && <Notice tone="bad" role="alert">{t("studio.noValidRowsTo")}</Notice>}
       <UiButton variant="primary" disabled={busy || !canCommit || status.dirty || !!importLock} title={importLock ?? undefined} onClick={() => void commitError.run(async () => {
         const out = await client.call("studioCommit", { acknowledge: ack }); onStatus(out.status); setStudio(out.studio); setAck(false); setOpen(null); await refreshSources(); bump();
-        setAfter({ loaded: out.result.loaded, rejected: out.result.rejected }); window.scrollTo({ top: 0 });
+        setAfter({ loaded: out.result.loaded, rejected: out.result.rejected, returns: out.result.returns }); window.scrollTo({ top: 0 });
         setMessage(msg("studio.imported", { rows: fmt.int(out.result.loaded), count: Number(out.result.files) }) + (out.result.cleanup ? "" : " " + msg("studio.cleanupHarmless")) + (out.result.totalsStale ? " " + msg("studio.totalsStale") : ""));
       }, refreshStatus)}>{t("studio.confirmAndImportLocally")}</UiButton>
       {commitError.node}
