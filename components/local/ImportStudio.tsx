@@ -398,7 +398,8 @@ function Reconciliation({ client, busy, operation, onStatus, setMessage, version
       "rebatehq-reconciliation-"+recon.checkedAt.slice(0,10)+".csv"
     )}>{t("studio.downloadCsv")}</UiButton>
     {recon.reconciled ? <p role="status" data-testid="recon-ok">{t("studio.reconciled", { invoices: fmt.int(recon.invoices), months: fmt.int(recon.customerMonths) })}{recon.accepted !== "0" ? " " + t("studio.acceptedDifferenceSAre", { count: Number(recon.accepted) }) : ""}</p>
-      : <><Notice tone="warn">{t("studio.differenceSBetweenThe", { count: recon.open.length })}</Notice>
+      : <><Notice tone="warn">{t("studio.differenceSBetweenThe", { count: recon.openCount })}</Notice>
+        {recon.openCount > recon.open.length && <Notice tone="warn">{t("checks.preview",{shown:recon.open.length,total:recon.openCount})}</Notice>}
         <DataGrid label={t("studio.reconciliationDifferences")} testId="recon-open" rows={recon.open} rowKey={i => i.id} columns={[
           { id: "level", name: t("studio.level"), value: i => t(RECON_LEVEL[i.level]) },
           { id: "difference", name: t("studio.difference"), value: i => say(i.message), cell: i => <span className={styles.wrap}>{say(i.message)}</span> },
@@ -407,7 +408,7 @@ function Reconciliation({ client, busy, operation, onStatus, setMessage, version
           { id: "row", name: t("studio.firstSourceRow"), type: "int", value: i => i.sourceRow ? String(i.sourceRow) : null, cell: i => i.sourceRow ? fmt.int(i.sourceRow) : "" },
           { id: "actions", name: t("margin.col.actions"), cell: i => <UiButton size="sm" variant="ghost" disabled={busy} aria-label={t("studio.acceptDifference", { scopeKey: i.scopeKey, component: i.component })} onClick={() => void operation(async () => { const out = await client.call("reconAccept", { id: i.id }); onStatus(out.status); setRecon(out.recon); bump(); setMessage(msg("studio.differenceAcceptedAndRecorded")); })}>{t("studio.accept")}</UiButton> },
         ]}/>
-        <UiButton disabled={busy} onClick={() => void operation(async () => { const out = await client.call("reconAccept", { id: null }); onStatus(out.status); setRecon(out.recon); bump(); setMessage(msg("studio.allOpenDifferencesAccepted")); })}>{t("studio.acceptAllDifferences")}</UiButton>{" "}
+        <UiButton disabled={busy || recon.openCount > recon.open.length} onClick={() => void operation(async () => { const out = await client.call("reconAccept", { id: null }); onStatus(out.status); setRecon(out.recon); bump(); setMessage(msg("studio.allOpenDifferencesAccepted")); })}>{t("studio.acceptAllDifferences")}</UiButton>{" "}
         <UiButton disabled={busy} onClick={() => void operation(async () => { const out = await client.call("reconRebuild", {}); onStatus(out.status); setRecon(out.recon); bump(); setMessage(msg(out.recon.reconciled ? "studio.marginTotalsRebuiltFrom" : "studio.totalsRebuiltSomeDifferences")); })}>{t("studio.rebuildTotalsFromThe")}</UiButton></>}
   </Card>;
 }

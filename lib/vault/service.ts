@@ -70,7 +70,7 @@ import { health } from "../studio/health";
 import { PLAYGROUND_PREFIX, SAMPLE_COUNTS_SQL, generatePlayground, playgroundRebateFile, sampleState } from "../studio/playground";
 import { REMOVE_PLAYGROUND_CLAIMS_SQL, loadPlaygroundClaims, playgroundPurchasesFile } from "../studio/playground-supplier";
 import { AUTO_LOCK_MS, WARM_QUIET_MS, WARM_LATEST_MS, LOCK_WARNING_MS, LEASE_WAIT_MS, VaultError, vaultPhase, type LeaksView, type Scope, type Tier, type VaultStatus } from "./protocol";
-import { REBUILD_SQL, differencesChanged, effectiveRebuildSql, findDifferences, reconSummary, recordSql } from "../margin/aggregate";
+import { RECON_PREVIEW, REBUILD_SQL, differencesChanged, effectiveRebuildSql, findDifferences, reconSummary, recordSql } from "../margin/aggregate";
 import { drill, math, waterfall, whale, type Dim, type Filters, type Metric } from "../margin/views";
 import { findLeaks, leakRows, scopeTotals, type LeakResult, type LeakWatch } from "../margin/leaks";
 import { REMOVE_SAMPLE_SQL, ledgerSql, roiSummary } from "../margin/roi";
@@ -1311,10 +1311,12 @@ export class VaultService {
   async reportState(){this.opsTier();return {...await cadence.state(this.requireEngine()),ready:this.currentPack()};}
   async reportCheck(kind:cadence.PackKind,month:string|undefined,signal:AbortSignal,progress:Progress){
     this.opsTier();const e=await this.writable(progress);this.packLast=null;
+    if(this.derivedStale)throw new VaultError("REPORT",msg("finance.staleTotals"));
     try{const {stamp,...data}=await cadence.check(e,kind,month,signal,progress);if(signal.aborted)throw cadence.cancelled();progress(msg('vault.savingEncryptedSnapshot'),'0','1','save');await this.write('report.checked',{id:data.id,kind},engine=>engine.conn.query(stamp).then(()=>undefined));this.packLast={engine:e,version:this.dataVersion,data};return data;}
     catch(error){if(signal.aborted)throw cadence.cancelled();if(error instanceof VaultError)throw error;throw new VaultError('REPORT',msg('cadence.failed'));}finally{if(this.leakCache)this.leakCache.tables=null;}
   }
-  async reportExport(id:string,locale?:string){this.opsTier();const p=this.currentPack();if(!p||p.id!==id)throw new VaultError('REPORT',msg('cadence.stale'));if(!isLocale(locale))throw new VaultError('REPORT',msg('cadence.invalid'));const bytes=reportPdf(p,locale,await documents.documentBrand(this.requireEngine()));await this.write('report.cadence_pdf',{id:p.id,kind:p.kind,locale},async()=>undefined);this.packLast={engine:this.requireEngine(),version:this.dataVersion,data:p};return {name:'rebatehq-'+p.kind+'-'+p.window.from+'.pdf',blob:new Blob([bytes as Uint8Array<ArrayBuffer>],{type:'application/pdf'})};}
+  async reportExport(id:string,locale?:string,acknowledge=false){this.opsTier();const p=this.currentPack();if(!p||p.id!==id)throw new VaultError('REPORT',msg('cadence.stale'));if(!isLocale(locale))throw new VaultError('REPORT',msg('cadence.invalid'));if(p.needsReview&&!acknowledge)throw new VaultError("REPORT",msg("checks.review",{rows:p.openIssues}));
+    const bytes=reportPdf(p,locale,await documents.documentBrand(this.requireEngine()));await this.write('report.cadence_pdf',{id:p.id,kind:p.kind,locale,exceptionsAcknowledged:String(p.needsReview)},async()=>undefined);this.packLast={engine:this.requireEngine(),version:this.dataVersion,data:p};return {name:'rebatehq-'+p.kind+'-'+p.window.from+'.pdf',blob:new Blob([bytes as Uint8Array<ArrayBuffer>],{type:'application/pdf'})};}
   async roiV2(){return recovery.summary(this.requireEngine());}
   async roiRows(kind:recovery.RoiKind,offset=0,grid?:unknown){return recovery.page(this.requireEngine(),kind,offset,grid);}
   async roiRecord(input:recovery.RecoveryInput){await this.guard('cost');const p=await recovery.recordSql(this.requireEngine(),input,this.identity.userId);await this.write('roi.recovery_recorded',{id:p.id,ledger:input.ledger,run:input.run},e=>e.conn.query(p.sql).then(()=>undefined));return this.roiV2();}
@@ -1645,18 +1647,20 @@ export class VaultService {
       const w = await this.writable();
       await w.conn.query("BEGIN");
       try { await w.conn.query(await recordSql(d.found, at)); await appendAudit(w, "reconcile.recorded", { open: String(d.found.length) }); await w.conn.query("COMMIT"); } catch (error) { await w.conn.query("ROLLBACK").catch(() => undefined); throw error; }
-      this.dirty = true; await this.save();
+      this.packLast=null; this.dirty = true; await this.save();
     }
     return reconSummary(engine, d, at);
   }
   async reconAccept(id: string | null) {
     const engine = await this.writable();
+    if (id === null && Number((await engine.conn.query("SELECT count(*) AS n FROM recon_issues WHERE status='open'")).toArray()[0].n)>RECON_PREVIEW)
+      throw new VaultError("REPORT",msg("checks.unseen"));
     await engine.conn.query("BEGIN");
     try {
       await engine.conn.query(`UPDATE recon_issues SET status='accepted' WHERE status='open'${id === null ? "" : ` AND id=${sqlText(id)}`}`);
       await appendAudit(engine, "reconcile.accepted", { issue: id ?? "all open" }); await engine.conn.query("COMMIT");
     } catch (error) { await engine.conn.query("ROLLBACK").catch(() => undefined); throw error; }
-    this.dirty = true; await this.save();
+    this.packLast=null; this.dirty = true; await this.save();
     const d = await findDifferences(engine);
     return { status: await this.status(), recon: await reconSummary(engine, d, new Date().toISOString()) };
   }

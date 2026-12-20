@@ -79,7 +79,7 @@ export type ImportEstimate = { bytes: string; estimatedMemoryBytes: string; maxL
 export type Commands = {
   reportState:{};
   reportCheck:{kind:import('../reports/pack').PackKind;month?:string};
-  reportExport:{id:string;locale?:string};
+  reportExport:{id:string;locale?:string;acknowledge?:boolean};
   roiV2:{};
   roiRows:{kind:import('../reports/roi').RoiKind;offset?:number;grid?:GridQuery};
   roiRecord:{input:import('../reports/roi').RecoveryInput};

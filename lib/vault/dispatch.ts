@@ -24,7 +24,7 @@ async function run(service: VaultService, request: Request, hooks: Hooks): Promi
   switch (request.action) {
     case "reportState":return service.reportState();
     case "reportCheck":return service.reportCheck(request.data.kind,request.data.month,hooks.signal(),progress);
-    case "reportExport":return service.reportExport(request.data.id,request.data.locale);
+    case "reportExport":return service.reportExport(request.data.id,request.data.locale,request.data.acknowledge===true);
     case "roiV2":return service.roiV2();
     case "roiRows":return service.roiRows(request.data.kind,request.data.offset,request.data.grid);
     case "roiRecord":return service.roiRecord(request.data.input);
