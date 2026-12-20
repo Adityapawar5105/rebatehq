@@ -19,6 +19,18 @@ type Handle = FileSystemDirectoryHandle & {
 type Picker = (o: { mode: "read"; id?: string }) => Promise<FileSystemDirectoryHandle>;
 /** At most this many supported files are read from the folder at a time (the batch limit). */
 const MAX_FOLDER_FILES = 64;
+const REASONS = {
+  cap: "pickup.reason.cap",
+  rows: "pickup.reason.rows",
+  warnings: "pickup.reason.warnings",
+  terms: "pickup.reason.terms",
+  pages: "pickup.reason.pages",
+  replace: "pickup.reason.replace",
+  mapping: "pickup.reason.mapping",
+  shared: "pickup.reason.shared",
+  manual: "pickup.reason.manual",
+  readonly: "pickup.reason.readonly",
+} as const;
 const EVERY_LABEL = { 0: "pickup.every.0", 15: "pickup.every.15", 60: "pickup.every.60", 240: "pickup.every.240", 1440: "pickup.every.1440" } as const;
 
 export function FolderReimport({ client, busy, operation, setMessage, onAdded }: { client: VaultClient; busy: boolean; operation: (work: () => Promise<void>) => Promise<void>; setMessage: (m: string) => void; onAdded: (s: StudioState) => void }) {
@@ -75,7 +87,7 @@ export function FolderReimport({ client, busy, operation, setMessage, onAdded }:
     <select aria-label={t("pickup.title")} value={pickup.every} disabled={busy} onChange={e => savePickup(Number(e.target.value), pickup.auto)} data-testid="pickup-every">{PICKUP_EVERY.map(m => <option key={m} value={m}>{t(EVERY_LABEL[m])}</option>)}</select>
     <Checkbox label={t("pickup.auto")} checked={pickup.auto} disabled={busy || pickup.every === 0} onChange={e => savePickup(pickup.every, e.target.checked)} data-testid="pickup-auto"/>
     {pickup.every > 0 && (pickup.permission === "granted" ? <span className={styles.small} data-testid="pickup-allowed">{t("pickup.allowed")}</span> : <><span className={styles.small}>{t("pickup.needsAllow")}</span><button type="button" disabled={busy} onClick={allow} data-testid="pickup-allow">{t("pickup.allow")}</button></>)}
-    <p className={styles.small} data-testid="pickup-last">{lastLine} {t("pickup.help")}</p>
+    <p className={styles.small} data-testid="pickup-last">{lastLine} {last?.reason && <strong>{t(REASONS[last.reason])}</strong>} {t("pickup.help")}</p>
   </fieldset>}
   </section>;
 }

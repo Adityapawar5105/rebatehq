@@ -2,7 +2,7 @@
 // planning and importing) runs in the browser gate's converters flow; these are the rules it applies.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkPickupSettings, cleanForAuto, pickupDue, PICKUP_EVERY } from "../lib/vault/folder";
+import { checkPickupSettings, cleanForAuto, reviewReason, pickupDue, PICKUP_EVERY } from "../lib/vault/folder";
 
 test("15.1 pickup is due only when switched on and the last check is old enough", () => {
   const now = Date.parse("2026-11-22T10:00:00Z");
@@ -21,6 +21,12 @@ test("15.1 settings accept only the offered intervals and a yes/no for automatic
 test("15.1 only a batch with nothing to decide is imported without a person", () => {
   const clean = { rejected: "0", warnings: [] as string[], rebateTerms: false, skippedPages: false, capOk: true, replaces: null };
   assert.equal(cleanForAuto(clean, ["sales_history"]), true);
+  assert.equal(reviewReason(clean, ["sales_history"]), undefined);
+  assert.equal(reviewReason({...clean, capOk:false}, ["sales_history"]), "cap");
+  assert.equal(reviewReason({...clean, rejected:"2"}, ["sales_history"]), "rows");
+  assert.equal(reviewReason({...clean, warnings:["private detail"]}, ["sales_history"]), "warnings");
+  assert.equal(reviewReason(clean, ["purchases"]), "terms");
+  assert.equal(reviewReason({...clean, replaces:"private file"}, ["sales_history"]), "replace");
   assert.equal(cleanForAuto(null, ["sales_history"]), false, "no plan");
   assert.equal(cleanForAuto({ ...clean, rejected: "1" }, ["sales_history"]), false, "rejected rows need a confirmation");
   assert.equal(cleanForAuto({ ...clean, warnings: ["x"] }, ["sales_history"]), false, "warnings wait for review");
