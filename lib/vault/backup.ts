@@ -1,6 +1,6 @@
 import { VaultError } from './protocol';
 import { msg } from "../i18n/core";
-export type BackupConfig = { directory: FileSystemDirectoryHandle | null; hours: number; last: string | null; error: boolean };
+export type BackupConfig = { directory: FileSystemDirectoryHandle | null; hours: number; last: string | null; error: boolean; pendingWrite?: boolean };
 const defaults = (): BackupConfig => ({directory:null,hours:24,last:null,error:false});
 async function db() { return new Promise<IDBDatabase>((resolve,reject)=>{const r=indexedDB.open('rebatehq-backup-handles',1);r.onupgradeneeded=()=>r.result.createObjectStore('handles');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(new Error(msg("vault.backup.backupSettingsUnavailable")));}); }
 /** Settings saved before the RebateHQ rename sit in the legacy database. Opening a missing database would create it, so abort the upgrade to detect that. */
@@ -19,10 +19,41 @@ export async function backupConfig(scope: string): Promise<BackupConfig> {
   return defaults();
 }
 export async function storeBackupConfig(scope: string, value: BackupConfig) {const d=await db();try{await new Promise<void>((resolve,reject)=>{const tx=d.transaction('handles','readwrite');tx.objectStore('handles').put(value,scope);tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});}finally{d.close();}}
-/** Inject a directory handle in tests; the UI obtains a real handle with the user-gesture picker. */
-export async function writeBackup(source: Blob, directory: FileSystemDirectoryHandle) {
-  // createWritable.close atomically replaces the file. Keep an earlier backup too.
-  try {const old=await (await directory.getFileHandle('rebatehq-backup.enc')).getFile();const previous=await (await directory.getFileHandle('rebatehq-backup.previous.enc',{create:true})).createWritable();await old.stream().pipeTo(previous);} catch(e){if(!(e instanceof DOMException&&e.name==='NotFoundError'))throw e;}
-  const stream=await (await directory.getFileHandle('rebatehq-backup.enc',{create:true})).createWritable();
-  try {await source.stream().pipeTo(stream);} catch{throw new VaultError('BACKUP',msg("vault.backup.backupCouldNotBe"));}
+
+type Queryable = FileSystemDirectoryHandle & {queryPermission?:(options:{mode:'readwrite'})=>Promise<PermissionState>};
+export async function folderPermission(directory:Queryable|null) {
+  if (!directory) return null;
+  // Some private browser file systems have no permission API.
+  if (!directory.queryPermission) return 'unknown' as const;
+  try { return await directory.queryPermission({mode:'readwrite'}); }
+  catch { return 'denied' as const; }
+}
+export function paused(permission:Awaited<ReturnType<typeof folderPermission>>) {
+  return permission==='prompt'||permission==='denied';
+}
+async function copyVerified(source:Blob,target:FileSystemFileHandle) {
+  await source.stream().pipeTo(await target.createWritable());
+  const saved=await target.getFile();
+  if(!saved.size||saved.size!==source.size) throw new Error('size');
+  const chunk=1024*1024;
+  for(let i=0;i<saved.size;i+=chunk){
+    const [a,b]=await Promise.all([source,saved].map(async file=>new Uint8Array(await file.slice(i,i+chunk).arrayBuffer())));
+    if(a.length!==b.length||a.some((byte,j)=>byte!==b[j])) throw new Error('content');
+  }
+}
+export async function writeBackup(source:Blob,directory:FileSystemDirectoryHandle,preservePrevious=false,beforePublish?:()=>Promise<void>) {
+  if(paused(await folderPermission(directory))) throw new VaultError('BACKUP',msg("backup.reconnect"));
+  const name='rebatehq-backup.enc';
+  try {
+    if(!source.size) throw new Error('empty');
+    // Never rotate an interrupted or unverified write over the previous copy.
+    if(!preservePrevious){
+      let old:File|undefined;
+      try { old=await (await directory.getFileHandle(name)).getFile(); }
+      catch(e){if(!(e instanceof DOMException&&e.name==='NotFoundError')) throw e;}
+      if(old?.size) await copyVerified(old,await directory.getFileHandle('rebatehq-backup.previous.enc',{create:true}));
+    }
+    await beforePublish?.();
+    await copyVerified(source,await directory.getFileHandle(name,{create:true}));
+  } catch { throw new VaultError('BACKUP',msg("vault.backup.backupCouldNotBe")); }
 }

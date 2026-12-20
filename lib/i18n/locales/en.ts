@@ -2930,6 +2930,7 @@ const account = {
   "checks.review": "Review required. Open workspace differences: {rows}. Check these differences and rebate totals before using this report.",
   "checks.ack": "I understand this report has unresolved checks.",
   "checks.mismatch": "Claim balances disagree. Check payments and write-offs before exporting.",
+  "backup.reconnect": "Folder access paused. Select the folder again to resume automatic backups or download an encrypted copy.",
   "audit.loading": "Loading…",
   "audit.applyFilters": "Apply filters",
   "audit.exportCsv": "Export CSV",
