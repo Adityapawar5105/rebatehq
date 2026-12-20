@@ -1,0 +1,73 @@
+name: Pilot operations
+on:
+  schedule:
+    - cron: "43 2 * * *"
+    - cron: "22 3 1 * *"
+  workflow_dispatch:
+    inputs:
+      scale:
+        description: Include the two Scale lifecycle tests
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: pilot-operations
+  cancel-in-progress: false
+jobs:
+  restore:
+    if: github.event.schedule == '22 3 1 * *'
+    uses: ./.github/workflows/restore-drill.yml
+    with:
+      target: local
+  nightly:
+    if: github.event.schedule != '22 3 1 * *'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+      PLAYGROUND_EXTRA_ORIGINS: http://try.localhost:3200
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v5
+        with:
+          version: 10
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24.22.1
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/pilot-checks.mjs scan
+      - run: pnpm check:migrations-lock
+      - run: node --test --liftoff-only --test-concurrency=2 --import tsx tests/{studio,studio-amounts,mapper,import-no-data,roles,nav-and-roles,invite-roles-and-restore,offline,ops-status,rebate-controller,account-audit}.test.ts
+      - name: Determine weekly capacity run
+        id: cadence
+        run: echo "day=$(date -u +%u)" >> "$GITHUB_OUTPUT"
+      - name: Import, verify, back up and restore Scale fixtures
+        if: steps.cadence.outputs.day == '7' || inputs.scale
+        run: /usr/bin/time -v -o test-results-memory.txt node scripts/pilot-lab.mjs --scale
+      - name: Synthetic browser rehearsal and seven role captures
+        run: node scripts/pilot-lab.mjs
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: pilot-evidence-${{ github.run_id }}
+          retention-days: 60
+          path: |
+            test-results/role-*.png
+            test-results/scale-*.json
+            test-results-memory.txt
+      - run: pnpm audit --audit-level high
+        if: always()
+      - name: Compare remote migration versions without writing
+        if: always() && github.ref == 'refs/heads/main'
+        env:
+          PILOT_DRIFT_URL: ${{ secrets.PILOT_DRIFT_READONLY_URL }}
+        run: node scripts/pilot-checks.mjs drift
+      - name: Check public routes and security contact
+        if: always()
+        env:
+          SITE_LAUNCHED: ${{ vars.PILOT_SITE_LAUNCHED }}
+        run: node scripts/pilot-checks.mjs public

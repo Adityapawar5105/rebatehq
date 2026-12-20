@@ -1,5 +1,10 @@
 name: RebateHQ Restore Drill
 on:
+  workflow_call:
+    inputs:
+      target:
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       target:
@@ -60,7 +65,7 @@ jobs:
       - name: Configure hosted source and target URLs
         if: inputs.target == 'hosted'
         env:
-          RESTORE_TEST_SOURCE_DATABASE_URL: ${{ secrets.RESTORE_TEST_SOURCE_DATABASE_URL }}
+          RESTORE_TEST_SOURCE_DATABASE_URL: ${{ inputs.target == 'hosted' && secrets.RESTORE_TEST_SOURCE_DATABASE_URL || '' }}
           RESTORE_TEST_TARGET_DATABASE_URL: ${{ secrets.RESTORE_TEST_TARGET_DATABASE_URL }}
         shell: bash
         run: |
@@ -82,7 +87,7 @@ jobs:
       - name: Dump source roles, schema, and data
         shell: bash
         env:
-          RESTORE_TEST_SOURCE_DATABASE_URL: ${{ secrets.RESTORE_TEST_SOURCE_DATABASE_URL }}
+          RESTORE_TEST_SOURCE_DATABASE_URL: ${{ inputs.target == 'hosted' && secrets.RESTORE_TEST_SOURCE_DATABASE_URL || '' }}
         run: |
           mkdir -p "$RUNNER_TEMP/rebatehq-dump"
           cp scripts/restore-platform-acl-cleanup.sql "$RUNNER_TEMP/rebatehq-dump/restore-platform-acl-cleanup.sql"

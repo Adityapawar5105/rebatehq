@@ -24,6 +24,8 @@ import ui from "@/components/ui/ui.module.css";
 import { PricingView } from "./PricingView";
 import { RebatesView } from "./RebatesView";
 import { QuotesView } from "./QuotesView";
+import { supportFile } from "@/lib/ops-status";
+import { download as downloadSupport } from "./PricingView";
 import { BackupView } from "./BackupView";
 import { ImportStudio } from "./ImportStudio";
 import { OwnFile } from "./OwnFile";
@@ -166,7 +168,19 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
   // device, publishes new keys by itself. Nothing reaches the relay while sharing is off; the lab turns this on only for the
   // relay gate (a lab-only flag in this browser's storage).
   const autoSharing = sharing && (relayEnabled || (lab && (() => { try { return localStorage.getItem("rebatehq.lab.relayAuto") === "1"; } catch { return false; } })()));
-  useEffect(() => { if (unlocked && autoSharing && client.current) void client.current.call("relayAuto", {}).catch(() => undefined); }, [unlocked, autoSharing]);
+  const [syncWarning, setSyncWarning] = useState(false);
+  useEffect(() => {
+    const c = client.current;
+    let active = true;
+    setSyncWarning(false);
+    if (!unlocked || !autoSharing || !c) return;
+    const check = () => void c.call("relayAuto", {}).then(view => {
+      if (active) setSyncWarning(view.sync.status === "conflict");
+    }).catch(() => { if (active) setSyncWarning(true); });
+    check();
+    window.addEventListener("online", check);
+    return () => { active = false; window.removeEventListener("online", check); };
+  }, [unlocked, autoSharing]);
   const visible = (access?.sections ?? [...sections]).filter(s => s !== "Settings" || settingsAdmin || sharing), shown: Section = visible.includes(section) ? section : "Home";
   const primary = unlocked ? primarySection(caps) : null;
   const navItems = sections.filter(item => !unlocked || visible.includes(item)).sort((a, b) => (a === "Home" ? -2 : a === primary ? -1 : 0) - (b === "Home" ? -2 : b === primary ? -1 : 0));
@@ -309,6 +323,10 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
           {client.current && !status.exists && <div className={sh.authSide}><BackupView client={client.current} busy={busy} operation={operation} unlocked={false} onStatus={setStatus}/><Recover backup verifiedUntil={lab ? Number.MAX_SAFE_INTEGER : verifiedUntil} client={client.current} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/></div>}
         </div> : <>
           <div className={sh.notices}>
+            {autoSharing && syncWarning && <Notice tone="warn" role="status" actions={<Button size="sm" disabled={busy} onClick={() => void operation(async () => {
+              const view = await client.current!.call("relaySync", {});
+              setSyncWarning(view.sync.status !== "synced");
+            })}>{t("ops.retry")}</Button>}>{t("ops.sync")}</Notice>}
             {access?.viewAs && <Notice tone="warn" role="status" data-testid="preview-banner" actions={<Button size="sm" disabled={busy} onClick={() => void operation(async () => { await client.current!.call("rolePreview", { role: null }); setStatus(await client.current!.call("status", {})); })}>{t("shell.returnView")}</Button>}>{t("shell.previewBanner", { role: say(access.roleLabel) })}</Notice>}
             {demo && <DemoBar own={ownFile} viewAs={access?.viewAs ?? null} busy={busy} onView={role => void operation(async () => { await client.current!.call("rolePreview", { role }); setStatus(await client.current!.call("status", {})); })}/>}
             {status.dirty && !demo && <Notice tone="bad" actions={<Button size="sm" onClick={() => void operation(async () => { setStatus(await client.current!.call("save", {})); setMessage(msg("shell.saved")); })}>{t("shell.retrySave")}</Button>}>{t("shell.unsaved")}</Notice>}
@@ -354,7 +372,14 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
           {shown === "Reports" && page === "reports-benchmarks" && caps.includes("cost") && status.licence?.tier !== "starter" && client.current && <BenchmarksView client={client.current} version={`${status.lines}|${status.generation}`} busy={busy} operation={operation} pendingKey={`rebatehq.bench.withdrawPending:${scope.tenantId}:${scope.userId}`}/>}
           {shown === "Reports" && page === "reports-audit" && caps.includes("audit") && <Card headingId="audit-heading" title={t("shell.audit.heading")} description={t("shell.audit.body", { entries: Number(status.auditEntries), version: status.schemaVersion })}><Button variant="primary" icon="shield" disabled={busy} onClick={() => void operation(async () => { const result = await client.current!.call("verify", {}); if (!result.valid) throw new Error(msg("shell.audit.failed")); setMessage(msg("shell.audit.verified", { entries: Number(result.entries) })); })}>{t("shell.audit.button")}</Button> <AuditPackButton client={client.current!} busy={busy} operation={operation} setMessage={setMessage}/><p className={styles.muted}>{t("shell.audit.note")}</p><p className={styles.muted}>{t("auditpack.help")}</p></Card>}
           {/* D2 (23 Nov 2026): Settings is three sub-pages (general, security and storage, team); account pages follow in the sidebar. */}
-          {shown === "Settings" && page === "settings-general" && <Card headingId="prefs-heading" title={t("shell.prefs.heading")} description={t("shell.prefs.body")}><Preferences pseudo={lab} demo={demo} className={styles.row}/><AccentPicker demo={demo}/><p>{t("fx.moneyNote", {code:status.currency})}</p></Card>}
+          {shown === "Settings" && page === "settings-general" && <Card headingId="prefs-heading" title={t("shell.prefs.heading")} description={t("shell.prefs.body")}><Preferences pseudo={lab} demo={demo} className={styles.row}/><AccentPicker demo={demo}/>
+              {!demo && settingsAdmin && <Button data-testid="support-status" disabled={busy} onClick={() => void operation(async () => {
+                const start = performance.now();
+                const backup = caps.includes("backup") ? await client.current!.call("backupStatus", {}).catch(() => null) : null;
+                const record = supportFile({build:process.env.NEXT_PUBLIC_BUILD_REVISION, backup, online:navigator.onLine,
+                  syncWarning, sharing:autoSharing, writable:!!status.licence?.writable, elapsed:performance.now()-start});
+                downloadSupport("rebatehq-diagnostics.json",record);
+              })}>{t("ops.diagnostics")}</Button>}<p>{t("fx.moneyNote", {code:status.currency})}</p></Card>}
           {shown === "Settings" && page === "settings-currency" && client.current && <CurrencySettings client={client.current} status={status} busy={busy} operation={operation} onStatus={setStatus}/>}
           {shown === "Settings" && page === "settings-backup" && client.current && caps.includes("backup") && <BackupView client={client.current} busy={busy} operation={operation} unlocked onStatus={setStatus}/>}
           {shown === "Settings" && page === "settings-passphrase" && client.current && <PassphraseCard enabled={status.recoveryEnabled} client={client.current} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}

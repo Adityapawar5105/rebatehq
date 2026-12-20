@@ -14,6 +14,7 @@ const playground: NextConfig = {
 };
 
 const nextConfig: NextConfig = process.env.PLAYGROUND_BUILD === "1" ? playground : {
+  env: { NEXT_PUBLIC_BUILD_REVISION: process.env.VERCEL_GIT_COMMIT_SHA || process.env.GITHUB_SHA || "unknown" },
   poweredByHeader: false,
   serverExternalPackages: ["pg"],
   // The restricted database login verifies Supabase's certificate from this file (sslrootcert=/var/task/certs/...).

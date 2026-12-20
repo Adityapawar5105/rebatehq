@@ -10,6 +10,7 @@ import type { FileView, SourceView, StudioState } from "@/lib/studio/studio";
 import { columnOf, currencyHeader, type ErpProfile, type FieldSource } from "@/lib/studio/mapper";
 import type { FixGroup, FixRow } from "@/lib/studio/fixlater";
 import type { Health } from "@/lib/studio/health";
+import { reconciliationCsv } from "@/lib/margin/recon-csv";
 import type { ReconSummary } from "@/lib/margin/aggregate";
 import { PLAYGROUND_PREFIX, type PlaygroundManifest } from "@/lib/studio/playground";
 import { fmt, msg, say, t, type MessageKey } from "@/lib/i18n";
@@ -106,7 +107,7 @@ export function ImportStudio({ part = "import", client, status, caps = [], busy,
   return <>
     {part === "fix" ? <>
       <FixLater {...shared} onSources={refreshSources}/>
-      <Reconciliation {...shared}/>
+      <Reconciliation {...shared} currency={status.currency}/>
       <HealthCard {...shared}/>
     </> : <>
     {after && <Notice tone="ok" data-testid="after-import" actions={caps.includes("cost") && status.lines !== "0" ? <>
@@ -381,11 +382,16 @@ function FixLater({ client, busy, operation, onStatus, setMessage, version, bump
   </Card>;
 }
 /** Reconciliation (4D): waterfall totals vs imported lines per invoice, customer x month and in total. Differences are listed, never adjusted. */
-function Reconciliation({ client, busy, operation, onStatus, setMessage, version, bump }: Shared) {
+function Reconciliation({ client, busy, operation, onStatus, setMessage, version, bump, currency }: Shared & {currency:string}) {
   const [recon, setRecon] = useState<ReconSummary | null>(null);
   useEffect(() => { let active = true; void client.call("reconcile", {}).then(r => { if (active) setRecon(r); }).catch(() => undefined); return () => { active = false; }; }, [client, version]);
   if (!recon || recon.lines === "0") return null;
   return <Card headingId="recon-heading" title={t("studio.reconciliation")}>
+    <p id="recon-detail" className={styles.small}>{t("ops.reconCsv")}</p>
+    <UiButton size="sm" disabled={busy} aria-describedby="recon-detail" data-testid="recon-csv" onClick={() => save(
+      new Blob([reconciliationCsv(recon,currency)], {type:"text/csv;charset=utf-8"}),
+      "rebatehq-reconciliation-"+recon.checkedAt.slice(0,10)+".csv"
+    )}>{t("studio.downloadCsv")}</UiButton>
     {recon.reconciled ? <p role="status" data-testid="recon-ok">{t("studio.reconciled", { invoices: fmt.int(recon.invoices), months: fmt.int(recon.customerMonths) })}{recon.accepted !== "0" ? " " + t("studio.acceptedDifferenceSAre", { count: Number(recon.accepted) }) : ""}</p>
       : <><Notice tone="warn">{t("studio.differenceSBetweenThe", { count: recon.open.length })}</Notice>
         <DataGrid label={t("studio.reconciliationDifferences")} testId="recon-open" rows={recon.open} rowKey={i => i.id} columns={[

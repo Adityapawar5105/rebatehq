@@ -26,6 +26,8 @@ jobs:
           node-version: 24.22.1
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Scan tracked files for credential patterns
+        run: node scripts/pilot-checks.mjs scan
       - name: Reject high and critical dependency advisories
         run: pnpm audit --audit-level high
       - name: Generate disposable signing keys (masked)
