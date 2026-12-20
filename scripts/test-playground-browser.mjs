@@ -122,7 +122,7 @@ try {
   const amounts = page.getByTestId("leak-amount");
   await amounts.first().waitFor({timeout: 60000});
   assert.equal(await amounts.count(), 8, "the sample has eight finding rows");
-  for (const [width,height] of [[1366,900],[683,450]]) {
+  for (const [width,height] of [[1366,900],[683,450],[390,844],[320,700]]) {
     await page.setViewportSize({width,height});
     for (const button of await amounts.all()) {
       assert.ok((await button.getAttribute("aria-label")).includes(await button.innerText()));
@@ -130,6 +130,10 @@ try {
     }
     for (const button of [amounts.first(), amounts.last()]) {
       await button.focus();
+      if (width <= 390) assert.ok(await button.evaluate(el => {
+        const label = el.previousElementSibling;
+        return label?.getBoundingClientRect().height > 0 && el.getAttribute("aria-label").includes(label.textContent);
+      }), "phone amount lacks its visible finding");
       await page.keyboard.press("Enter");
       await page.getByRole("dialog").waitFor();
       await page.getByRole("dialog").getByRole("heading").first().focus();
@@ -651,6 +655,8 @@ try {
   results.measurements.requests = requests.length;
   results.checks.privacy = { ownOriginOnly: true, cookies: 0 };
   results.console = consoleLines;
+  assert.equal(consoleLines.filter(x=>/Content-Security-Policy:.*blocked a JavaScript eval/i.test(x)).length,0,
+    "A UI dependency tried to compile JavaScript at runtime. Check imports without relaxing CSP.");
   assert.deepEqual(errors, [], "page errors");
 
   // ---- After the tab closes: nothing left on the origin.

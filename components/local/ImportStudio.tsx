@@ -4,7 +4,7 @@ import type { VaultStatus } from "@/lib/vault/protocol";
 import { currencyChoices } from '@/lib/vault/currency';
 import { DATE_FORMATS, ROLES, ROLE_LABELS, kindOf, normalizeHeader, type Role, type Settings, type SettingsPatch } from "@/lib/studio/formats";
 import { parseBoundaries } from "@/lib/studio/layout";
-import { RECIPE_FILE_MAX_BYTES } from "@/lib/studio/recipe-file";
+import { RECIPE_FILE_MAX_BYTES } from "@/lib/studio/recipe-limit";
 import { FolderReimport } from "./FolderReimport";
 import type { FileView, SourceView, StudioState } from "@/lib/studio/studio";
 import { columnOf, currencyHeader, type ErpProfile, type FieldSource } from "@/lib/studio/mapper";
