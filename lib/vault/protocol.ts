@@ -220,7 +220,7 @@ export type Commands = {
   quoteCreate: { customerId: string }; quoteLines: { id: string; lines: LineInput[] }; quoteSubmit: { id: string; reason: string | null }; quoteWithdraw: { id: string }; quoteCopy: { id: string }; quoteRevise: { id: string }; quoteValidity: { id: string; validUntil: string | null }; quotePdf: { id: string; locale: import("../i18n/core").Locale }; brandingGet: Record<string, never>; brandingSet: { input: unknown }; priceList: { customerId: string; format: "csv" | "xlsx" }; priceMailing: { runId: string };
   vaultReset: Record<string, never>; passphraseChange: { current: string; next: string; enroll?: string } |
     { recover: true; code: string; next: string; file?: Blob };
-  quoteDecide: { id: string; decision: "approve" | "reject"; note: string | null }; quoteGet: { id: string }; quoteList: { pendingOnly?: boolean };
+  quoteDecide: { id: string; decision: "approve" | "reject"; note: string | null }; quoteGet: { id: string }; quoteList: { pendingOnly?: boolean; latestDraft?: boolean };
   quoteGuidance: { id: string }; quoteCrossSell: { id: string }; relayLocal: Record<string, never>;
   shareState: Record<string, never>; shareCounts: Record<string, never>; shareExport: { packs: string[]; role: RoleId; name: string };
   shareImportPreview: { file: Blob; code: string }; shareImport: { file: Blob; code: string };

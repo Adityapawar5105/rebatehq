@@ -112,7 +112,7 @@ export function ImportStudio({ part = "import", client, status, caps = [], busy,
     {after && <Notice tone="ok" data-testid="after-import" actions={caps.includes("cost") && status.lines !== "0" ? <>
       <ButtonLink size="sm" variant="primary" icon="coins" href="#home">{t("studio.after.seeLeak")}</ButtonLink>
       <ButtonLink size="sm" variant="ghost" icon="chart" href="#margin">{t("home.openMargin")}</ButtonLink>
-    </> : <UiButton size="sm" onClick={() => { location.hash = "data-hub-fix"; scrollToHeading("fix-heading"); }}>{t("studio.after.reviewFix")}</UiButton>}>
+    </> : after.rejected !== "0" && <UiButton size="sm" onClick={() => { location.hash = "data-hub-fix"; scrollToHeading("fix-heading"); }}>{t("studio.after.reviewFix")}</UiButton>}>
       {t(after.rejected === "0" ? "studio.after.imported" : "studio.after.importedFix", { loaded: fmt.int(after.loaded), rejected: fmt.int(after.rejected) })}
     </Notice>}
     {after?.returns?.map(item => <Notice key={item.sourceId} tone="warn" actions={
@@ -159,7 +159,7 @@ export function ImportStudio({ part = "import", client, status, caps = [], busy,
       <DataGrid label={t("studio.filesInThisBatch")} testId="studio-batch" rows={files} rowKey={f => f.id} columns={[
         { id: "file", name: t("studio.file4"), value: f => f.name, cell: f => <span className={styles.wrap}><strong translate="no">{f.name}</strong>{f.skippedPages > 0 && <> <Badge tone="warn" data-testid="pages-skipped">{t("studio.pagesSkipped", { count: f.skippedPages })}</Badge></>}<br/><span className={styles.small}>{t("studio.fileKindBytes", { kind: f.kind.toUpperCase(), bytes: Number(f.bytes) })}</span></span> },
         { id: "contains", name: t("studio.contains"), value: f => f.role ? say(ROLE_LABELS[f.role]) : null, cell: f => <><select aria-label={t("studio.roleFor", { name: f.name })} value={f.role ?? ""} disabled={busy} onChange={event => void update(f.id, {}, (event.target.value || null) as Role | null)}><option value="">{t("studio.choose")}</option>{ROLES.map(r => <option key={r} value={r}>{say(ROLE_LABELS[r])}</option>)}</select>
-            {f.role && <span className={styles.small}>{t("studio.headerMatch", { match: fmt.percent(Math.round(f.roleConfidence * 100)) })}</span>}</> },
+            {f.role && <span className={styles.small}>{t("studio.headerMatch", { match: fmt.int(f.fields.filter(m => m.source.kind !== "none").length), total: fmt.int(f.fields.length) })}</span>}</> },
         { id: "status", name: t("studio.status"), value: f => statusText(f), cell: f => <Badge tone={f.loadable ? "ok" : "bad"}>{statusText(f)}</Badge> },
         { id: "rows", name: t("studio.rowsAbout"), type: "int", value: f => String(f.estimatedRows) },
         { id: "actions", name: t("studio.actions3"), cell: f => <div className={styles.row}>
@@ -188,7 +188,7 @@ export function ImportStudio({ part = "import", client, status, caps = [], busy,
       </Notice>)}
       {report.warnings.map(w => <Notice key={w} tone="warn">{say(w)}</Notice>)}
       <DataGrid label={t("studio.batchReport")} testId="studio-report" rows={report.files} rowKey={r => r.id} columns={[
-        { id: "file", name: t("studio.file3"), value: r => r.name, cell: r => <span className={styles.wrap}><span translate="no">{r.name}</span><small>{t('fx.provenance',{source:r.fx.sourceCurrency,workspace:r.fx.workspaceCurrency,rate:fmt.decimal(r.fx.fxRate)})}</small></span> },
+        { id: "file", name: t("studio.file3"), value: r => r.name, cell: r => <span className={styles.wrap}><span translate="no">{r.name}</span>{" "}<small style={{display:"block"}}>{t('fx.provenance',{source:r.fx.sourceCurrency,workspace:r.fx.workspaceCurrency,rate:fmt.decimal(r.fx.fxRate)})}</small></span> },
         { id: "role", name: t("studio.role2"), value: r => say(ROLE_LABELS[r.role]) },
         { id: "read", name: t("studio.rowsRead"), type: "int", value: r => String(r.rowsRead) },
         { id: "loaded", name: t("studio.loaded2"), type: "int", value: r => String(r.rowsLoaded) },
@@ -216,7 +216,7 @@ export function ImportStudio({ part = "import", client, status, caps = [], busy,
     <Playground {...shared} sources={sources} onSources={refreshSources}/>
     <Card headingId="sources-heading" title={t("studio.importedFiles")}>
       {!sources.length ? <p className={styles.muted}>{t("studio.noFilesImportedYet")}</p> : <DataGrid label={t("studio.importedFiles")} testId="studio-sources" rows={sources} rowKey={s => s.id} columns={[
-        { id: "file", name: t("studio.file2"), value: s => s.name, cell: s => <span className={styles.wrap}><span translate="no">{s.name}</span><small>{t('fx.provenance',{source:s.sourceCurrency,workspace:s.workspaceCurrency,rate:fmt.decimal(s.fxRate)})}</small>{s.headerFx !== '[]' && <small>{t('fx.headerProvenance',{details:s.headerFx})}</small>}</span> },
+        { id: "file", name: t("studio.file2"), value: s => s.name, cell: s => <span className={styles.wrap}><span translate="no">{s.name}</span>{" "}<small style={{display:"block"}}>{t('fx.provenance',{source:s.sourceCurrency,workspace:s.workspaceCurrency,rate:fmt.decimal(s.fxRate)})}</small>{s.headerFx !== '[]' && <small>{t('fx.headerProvenance',{details:s.headerFx})}</small>}</span> },
         { id: "role", name: t("studio.role"), value: s => ROLE_LABELS[s.role as Role] ? say(ROLE_LABELS[s.role as Role]) : s.role },
         { id: "loaded", name: t("studio.loaded"), type: "int", value: s => String(s.rowsLoaded) },
         { id: "rejected", name: t("studio.rejected"), type: "int", value: s => String(s.rowsRejected) },

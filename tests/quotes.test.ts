@@ -145,6 +145,8 @@ test("7B quote lifecycle: soft warnings, a red line needs a reason, nobody appro
     await assert.rejects(call(po, "quoteSubmit", { id: own, reason: null }), code("QUOTE"));
     assert.equal((await call(po, "quoteSubmit", { id: own, reason: "Clearance" }) as Record<string, never>).status, "pending");
     const own2 = (await call(po, "quoteCreate", { customerId: "C1" }) as { id: string; number: string });
+    assert.deepEqual((await call(po, "quoteList", { latestDraft: true }) as { id: string }[]).map(x => x.id), [own2.id]);
+    assert.deepEqual(await call(rep, "quoteList", { latestDraft: true }), []);
     assert.match(own2.number, /-0003$/);
     await call(po, "quoteLines", { id: own2.id, lines: [{ productId: "P1", quantity: "1", unitCents: "1" }] });
     await call(po, "quoteSubmit", { id: own2.id, reason: "Sample" });

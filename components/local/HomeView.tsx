@@ -136,7 +136,6 @@ export function HomeView({ client, userId, version, busy, operation, refresh, on
   if (!home) return <Card aria-busy="true"><p role="status" className={styles.muted}>{say(note) || t("home.loadingYourHome")}</p><Skeleton lines={4}/></Card>;
   const { access } = home, has = (c: string) => access.caps.some(x => x === c), dataHub = access.sections.includes("Data Hub");
   return <>
-    {access.viewAs && <Notice tone="warn">{t("home.previewingTheViewYou", { roleLabel: access.roleLabel })}</Notice>}
     {!access.assigned && <Notice tone="warn">{t("home.youHaveNoRole")}</Notice>}
     {!home.pricingOwner && has("roles") && <Notice tone="warn" role="group" aria-label={t("home.nameThePricingOwner2")} title={t("home.required")}>
       <p>{t("home.nameThePricingOwner")}</p>

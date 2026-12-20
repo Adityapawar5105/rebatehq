@@ -155,6 +155,17 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
     void Promise.all([client.call("quoteGuidance", { id: quote.id }), client.call("quoteCrossSell", { id: quote.id })]).then(([g, x]) => { if (on) { setGuide(g); setCross(x); } }).catch(() => { if (on) { setGuide(null); setCross(null); } });
     return () => { on = false; };
   }, [client, quoteKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [recent, setRecent] = useState<QuoteSummary | null>(null);
+  useEffect(() => {
+    let active = true;
+    setRecent(null);
+    if (tab === "new" && !quote && tier !== "starter") {
+      void client.call("quoteList", { latestDraft: true }).then(rows => {
+        if (active && rows[0]?.createdBy === userId) setRecent(rows[0]);
+      }).catch(() => { if (active) setNote(msg("common.operationFailed")); });
+    }
+    return () => { active = false; };
+  }, [client, userId, tier, tab, quote]);
   const load = async (pendingOnly: boolean) => setList(await client.call("quoteList", { pendingOnly }));
   useEffect(() => { if (tab === "inbox" || tab === "history") void load(tab === "inbox").catch(e => setNote(e instanceof Error ? e.message : msg("common.operationFailed"))); }, [tab, client]);
   if (tier === "starter") return <Card title={t("quotes.heading")}><p>{t("quotes.needsProfessional")}</p></Card>;
@@ -231,6 +242,9 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
     </Card>}
 
     {tab === "new" && !quote && <Card title={t("quotes.new.heading")} headingId="new-quote-heading">
+      {recent && <Button data-testid="resume-draft" disabled={busy} onClick={() => open(recent.id)}>
+        {t("quotes.resumeDraft", { number: recent.number, customer: recent.customerName || recent.customerId })}
+      </Button>}
       <form className={styles.quoteForm} onSubmit={e => { e.preventDefault(); void operation(async () => { show(await client.call("quoteCreate", { customerId: customer.trim() })); }); }}>
         <Lookup client={client} kind="customer" label={t("quotes.customer")} value={customer} onChange={setCustomer} testId="quote-customer"/>
         <Button variant="primary" type="submit" disabled={busy || !customer.trim()}>{t("quotes.new.start")}</Button>

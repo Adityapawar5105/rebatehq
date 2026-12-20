@@ -242,7 +242,7 @@ async function run(service: VaultService, request: Request, hooks: Hooks): Promi
     case "templateVendors": return service.templateVendors();
     case "negotiationSheet": return service.negotiationSheet(request.data.vendor, request.data.locale);
     case "rebateAgreement": return service.rebateAgreement(request.data.id, request.data.locale);
-    case "quoteList": return service.quoteList(!!request.data.pendingOnly);
+    case "quoteList": return service.quoteList(!!request.data.pendingOnly, !!request.data.latestDraft);
     case "quoteShare": return service.quoteShare(request.data.id, request.data.preset, request.data.approvers, hooks.signal());
     case "quoteRelayInbox": return service.quoteRelayInbox(hooks.signal());
     case "quoteRelayDecide": return service.quoteRelayDecide(request.data.id, request.data.decision, hooks.signal());
