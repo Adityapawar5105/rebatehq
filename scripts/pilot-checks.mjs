@@ -16,11 +16,11 @@ function scan() {
   else if (outcome.status !== 1) fail("Credential scan unavailable");
 }
 
-async function probe(url, check) {
+async function probe(url, check, hosts = [new URL(url).hostname]) {
   try {
     const response = await fetch(url,{redirect:"follow",signal:AbortSignal.timeout(15000)});
     const body = await response.text();
-    return response.status === 200 && new URL(response.url).hostname === new URL(url).hostname && check(body);
+    return response.status === 200 && hosts.includes(new URL(response.url).hostname) && check(body);
   } catch { return false; }
 }
 
@@ -31,7 +31,9 @@ async function publicChecks() {
   if (!contact(readFileSync("public/.well-known/security.txt","utf8"))) fail("Renew security contact within 30 days");
   if (!await probe("https://app.rebatehq.app/.well-known/security.txt",contact)) fail("Live security contact unavailable or due for renewal");
   if (!await probe("https://try.rebatehq.app/",hasBrand)) fail("Playground unavailable");
-  for (const path of ["/","/pricing","/legal/privacy","/legal/terms","/legal/pilot-terms"]) {
+  if (!await probe("https://rebatehq.app/pricing",html=>hasBrand(html)&&html.includes('data-tier="scale"'),
+    ["rebatehq.app","app.rebatehq.app"])) fail("Pricing route or Scale card unavailable");
+  for (const path of ["/","/legal/privacy","/legal/terms","/legal/pilot-terms"]) {
     const ok=await probe("https://rebatehq.app"+path,html=>hasBrand(html)&&!/not published yet|placeholder text/i.test(html));
     if (!ok) {
       if (process.env.SITE_LAUNCHED === "true") fail("Site route failed "+path);

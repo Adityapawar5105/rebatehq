@@ -58,6 +58,7 @@ jobs:
           path: |
             test-results/role-*.png
             test-results/scale-*.json
+            test-results/scale-summary.md
             test-results-memory.txt
       - run: pnpm audit --audit-level high
         if: always()

@@ -9,6 +9,17 @@ try {
     const path = process.env.TEST_PUBLIC_ROOT === "1" && width === 390 ? "/" : "/walkthrough";
     const res = await page.goto(base + path);
     assert.equal(res.status(), 200);
+    assert.equal(await page.getByRole("link",{name:"Plans and pricing"}).getAttribute("href"),"/pricing");
+    const pricing = await browser.newPage({ viewport: { width, height: 900 }, locale: "en-US" });
+    const response = await pricing.goto(base+"/pricing");
+    assert.equal(response.status(),200);
+    const cards = pricing.getByTestId("pricing-plans");
+    assert.equal(await cards.locator("[data-tier]").count(),3);
+    const scale = cards.locator('[data-tier="scale"]');
+    assert.deepEqual(await scale.locator("dd").allTextContents(),["15","200,000","1,000,000","2,000,000"]);
+    assert.match(await scale.innerText(),/1,999/);
+    assert.ok(await pricing.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await pricing.close();
     assert.match(await page.locator("h1").innerText(), /supplier credits/);
     await page.getByRole("link", { name: "See a supplier claim checked" }).click();
     await page.getByText("Check the credit statement", { exact: false }).click();

@@ -1,0 +1,9 @@
+.title { font-size: clamp(2rem, 5vw, 3.8rem); letter-spacing: -.04em; margin: 3rem 0 1rem; }
+.plans { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr)); gap:1rem; }
+.plan { background:var(--surface); border:1px solid var(--border); border-radius:1rem; padding:clamp(1rem,2vw,1.5rem); overflow-wrap:anywhere; }
+.plan h2 { margin:0 0 1rem; }
+.plan strong { color:var(--link); font-size:2rem; }
+.plan dl { display:grid; grid-template-columns:1fr auto; gap:1rem; margin:1.5rem 0 0; }
+.plan dd { margin:0; font-variant-numeric:tabular-nums; font-weight:650; text-align:end; }
+.note { margin:1.5rem 0; max-width:70ch; line-height:1.55; }
+.plans + .note + a { margin-bottom:3rem; }
