@@ -284,6 +284,17 @@ WHERE ${TY_SALES}.product_id=c.product_id AND ${TY_SALES}.${scope} AND ${TY_SALE
 export async function counts(engine: Engine, role: Role) {
   return (await engine.conn.query(`SELECT file_ord, count(*) FILTER (WHERE err IS NULL)::VARCHAR AS ok, count(*) FILTER (WHERE err IS NOT NULL)::VARCHAR AS bad, count(*) FILTER (WHERE err='quantity:negative')::VARCHAR AS credits FROM ${typed(role)} GROUP BY file_ord`)).toArray().map(r => ({ ord: Number(r.file_ord), ok: String(r.ok), bad: String(r.bad), credits: String(r.credits) }));
 }
+/** Count all validation failures, independent of the row preview limit. */
+export async function issueGroups(engine: Engine, file: StagedFile) {
+  const result = await engine.conn.query(`SELECT err, count(*) AS n, min(src_row) AS first_row
+    FROM ${typed(file.role)} WHERE file_ord=${file.ord} AND err IS NOT NULL
+    GROUP BY err ORDER BY n DESC, err`);
+  return result.toArray().map(row => ({
+    count: Number(row.n), row: Number(row.first_row), column: issueColumn(String(row.err), file),
+    message: issueMessage(String(row.err), file.settings, file.role)
+  }));
+}
+
 export async function sampleIssues(engine: Engine, role: Role, ord: number, limit = 100) {
   return (await engine.conn.query(`SELECT src_row::VARCHAR AS row, err FROM ${typed(role)} WHERE file_ord=${ord} AND err IS NOT NULL ORDER BY src_row LIMIT ${limit}`)).toArray().map(r => ({ row: Number(r.row), code: String(r.err) }));
 }

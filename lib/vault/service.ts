@@ -29,6 +29,7 @@ import { auditPack } from '../reports/auditpack';
 import * as templates from '../reports/templates';
 import { crossSell } from '../quotes/crosssell';
 import { parquetReader } from './parquet-engine';
+import { importLimit, LICENCE_LIMITS } from '../licence-policy';
 import { kindOf, StudioError } from '../studio/formats';
 import { financePackage } from "../rebate/finance-package";
 import { fileFingerprint } from '../studio/studio';
@@ -927,7 +928,15 @@ export class VaultService {
     return engine;
   }
   private async recipes() { return loadRecipes(this.requireEngine()); }
-  async studioState() { return this.studio.state(await this.recipes()); }
+  async studioState() {
+    const state = this.studio.state(await this.recipes());
+    if (this.demo) return state;
+    const limit = LICENCE_LIMITS[this.tier].lines;
+    const used = (await this.requireEngine().conn.query(
+      "SELECT (SELECT count(*) FROM sales_lines) + (SELECT count(*) FROM purchases) AS used_lines"
+    )).toArray()[0].used_lines;
+    return { ...state, capacity:{limit,batch:importLimit(this.tier),remaining:Math.max(0,limit-Number(used))} };
+  }
   async studioAdd(files: File[], replaces: string | null = null) { const e = this.requireEngine(); await this.studio.add(files, await this.recipes(), replaces, await workspaceCurrency(e), { parquet: parquetReader(e) }); return this.studioState(); }
   // 7F-2 folder re-import: the remembered folder handle, and adding the folder's files that match a saved recipe.
   async folderGet() { const d = await importFolder(this.storage.scope); return { directory: d, name: d?.name ?? null }; }

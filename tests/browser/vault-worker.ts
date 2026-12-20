@@ -220,6 +220,8 @@ async function scaleLifecycle(mixed = false) {
         assert(!report.capOk,"line 2,000,001 accepted");await s.studioClear();break;
       }
       const returns=mixed && batch===1 ? 50000 : 0;
+      assert(report.usage?.batch===1000000 && report.usage.input===n && report.usage.projected===(batch+1)*n-returns,"preflight count mismatch");
+      assert(report.files[0].groups?.reduce((sum,g)=>sum+g.count,0)===returns,"groups must include issues beyond the visible sample");
       assert(report.capOk && report.loaded===String(n-returns) && Number(report.files[0].credits)===returns,report.capMessage??"rows missing");
       mark("save"+batch);const committed=await s.studioCommit(!!returns,noop);
       if(returns){

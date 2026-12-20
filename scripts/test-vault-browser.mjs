@@ -175,6 +175,7 @@ const header = "line_id,product_id,customer_id,sale_date,quantity,list_amount,di
 function csv(rows, first = 1) { const lines = []; for (let i = first; i < first + rows; i++) lines.push(`${i},${i % 19990 + 1},${i % 2000 + 1},2025-01-01,1,${numericMarker},0.50,0.25,0.00,8.00\n`); return Buffer.from(header + lines.join("")); }
 // Import Studio flow: add files, review the batch report, optionally confirm.
 async function review(paths) {
+  await page.getByTestId("studio-headroom").waitFor();
   await page.getByTestId("studio-files").setInputFiles(paths);
   if(!results.checks.currencyUi){
     const rate=page.getByLabel('Rate to workspace currency',{exact:true});await rate.fill('');await rate.pressSequentially('1.000',{delay:25});
