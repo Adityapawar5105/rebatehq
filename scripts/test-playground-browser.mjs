@@ -366,6 +366,21 @@ try {
     "2026-10-20,300,1,C100,ITEM-8,1,100.00,130.00,0", "2026-10-21,301,1,C101,ITEM-9,5,50.00,62.50,0", "2026-11-02,302,1,C102,ITEM-7,1,100.00,60.00,40.00"].join("\n");
   await page.goto(origin + "/#data-hub-import");
   assert.match(await page.getByTestId("own-privacy").innerText(), /Your file is read by this browser tab\. RebateHQ's servers never receive it\./);
+  // Optional real boundary run. The small file below also proves recovery without a page reload.
+  if (process.argv.includes("--import-boundary")) {
+    const header = ownCsv.split("\n")[0];
+    const rows = "2026-10-01,200,1,C100,ITEM-1,2,200.00,150.00,0\n".repeat(1_000_001);
+    await tid("own-pick").setInputFiles({name:"oversized.csv",mimeType:"text/csv",buffer:Buffer.from(header+"\n"+rows)});
+    await mappingBox().check();
+    await tid("own-from").fill("2026-10-02");
+    await tid("own-to").fill("2026-10-03");
+    await tid("own-check-go").click();
+    await tid("own-big").waitFor({timeout:180000});
+    assert.match(await tid("own-big").innerText(), /1,000,000 invoice lines per import/);
+    assert.equal(await tid("own-from").count(),0);
+    assert.equal(await tid("own-results").count(),0);
+    results.checks.importBoundary = true;
+  }
   await page.getByTestId("own-pick").setInputFiles({ name: "invoice-lines.csv", mimeType: "text/csv", buffer: Buffer.from(ownCsv) });
   // S7: the mapping box starts unticked; Check my file without it says so beside the button and loads nothing.
   await mappingBox().waitFor();

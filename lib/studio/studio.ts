@@ -3,7 +3,7 @@ import { CURRENCIES, batchFx, workspaceCurrency } from '../vault/currency';
 import {rebuildAccruals} from '../rebate/store';
 import {hasSupplier} from '../rebate/input';
 import {hasRebates} from '../rebate/input';
-import { fitsLicenceCapacity } from "../licence-policy";
+import { fitsLicenceCapacity, importLimit } from "../licence-policy";
 import { addDays, businessToday } from "../vault/today";
 // Import Studio orchestration inside the vault worker. Files stay in worker memory
 // (File handles; bounded grids for spreadsheets/JSON/XML) and nothing is uploaded.
@@ -237,8 +237,7 @@ function withHiddenNotice(grid: Grid, entry: Entry, sheet: string): Grid {
   grid.notices.unshift(entry.hiddenSheets.includes(sheet) ? msg("sheet.hiddenChosen", { sheet }) : msg("sheet.hiddenSkipped", { sheets: entry.hiddenSheets.join(", "), sheet }));
   return grid;
 }
-/** Input safety ceiling, independent of stored capacity. */
-export function importLimit(tier: Tier) { return Math.min(1_000_000, CAPS[tier].lines); }
+export { importLimit };
 
 export function detailBudget(tier: Tier) {
   const rowCap = importLimit(tier);

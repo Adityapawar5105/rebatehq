@@ -7,7 +7,7 @@
 //
 //   node scripts/test-capacity-boundary.mjs <starter|professional|scale> <lines|skus> [size ...]
 //
-//   CAPACITY_DENSE=1 node scripts/test-capacity-boundary.mjs scale lines 1218750 2000000 2000001
+//   CAPACITY_DENSE=1 node scripts/test-capacity-boundary.mjs scale lines 999999 1000000 1000001
 // Needs a running lab build (VAULT_LAB_ENABLED=true) whose worker was built with the matching public licence key,
 // and LICENCE_SIGNING_KEY in the environment: the page's licence request is answered locally with a short-lived,
 // correctly signed licence for the tier under test, so no control plane is needed. Nothing here touches real data.
@@ -23,7 +23,8 @@ import path from "node:path";
 import assert from "node:assert/strict";
 
 const [tier, kind, ...rest] = process.argv.slice(2);
-const caps = { starter: [20000, 200000], professional: [100000, 1000000], scale: [200000, 2000000] };
+// Independent expected per-file limits. Two sequential Scale imports are tested by pilot-lab --scale.
+const caps = { starter: [20000, 200000], professional: [100000, 1000000], scale: [200000, 1000000] };
 assert.ok(caps[tier] && ["lines", "skus"].includes(kind), "usage: test-capacity-boundary.mjs <starter|professional|scale> <lines|skus> [size ...]");
 assert.ok(process.env.LICENCE_SIGNING_KEY, "LICENCE_SIGNING_KEY is required (the lab's signing key, from .env.local)");
 const cap = caps[tier][kind === "skus" ? 0 : 1];
@@ -98,7 +99,7 @@ for (const n of sizes) {
     await page.getByTestId("studio-files").setInputFiles(await fixture(n), { timeout: 120000 });
     await page.getByRole("button", { name: "Review import", exact: true }).click();
     const report = page.getByRole("heading", { name: "Batch report", exact: true });
-    const alert = page.getByRole("alert").filter({ hasText: /more than|exceeds your|out of memory|local operation failed|could not be saved|worker stopped/i }).first();
+    const alert = page.getByRole("alert").filter({ hasText: /allows up to|more than|exceeds your|out of memory|local operation failed|could not be saved|worker stopped/i }).first();
     await report.or(alert).first().waitFor({ timeout: 600000 });
     const confirm = page.getByRole("button", { name: "Confirm and import locally" });
     test.reviewed = await report.isVisible() && await confirm.isEnabled();
@@ -114,6 +115,8 @@ for (const n of sizes) {
       if (await failure.isVisible()) assert.fail("commit failed: " + await failure.innerText());
     } else {
       assert.ok(!test.reviewed, "review accepted a file over the cap");
+      if (kind === "lines") assert.ok(test.message.includes(cap.toLocaleString("en-US")) && /per import/i.test(test.message),
+        "Expected the input limit, not an unrelated error: " + test.message);
     }
     test.after = await counts(page);
     // The reopened vault must hold exactly what the screen showed.

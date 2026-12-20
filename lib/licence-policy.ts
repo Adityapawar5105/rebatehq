@@ -5,6 +5,8 @@ export const LICENCE_LIMITS = {
   scale: { users: 15, locations: null, products: 200_000, lines: 2_000_000 },
 } as const;
 export type LicenceTier = keyof typeof LICENCE_LIMITS;
+/** Per batch, before filtering and validation. Stored capacity is a separate entitlement. */
+export function importLimit(tier: LicenceTier) { return Math.min(1_000_000, LICENCE_LIMITS[tier].lines); }
 export const ASSERTION_SECONDS = 3600;
 export const OFFLINE_GRACE_SECONDS = 86400;
 export const REFRESH_MS = 300_000;
