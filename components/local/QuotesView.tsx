@@ -9,7 +9,7 @@ import type { Guard, LineInput, PricePoint, PriceSource, QuoteStatus, QuoteSumma
 import type { CreditSignal } from "@/lib/quotes/credit";
 import type { Basis, Reason } from "@/lib/quotes/guidance";
 import type { QuoteRelayInbox, Results } from "@/lib/vault/protocol";
-import { levelsFor } from "@/lib/relay/protocol";
+import { levelsFor } from "@/lib/relay/approval-levels";
 import { fmt, getLocale, msg, say, t, type MessageKey } from "@/lib/i18n";
 import styles from "./vault.module.css";
 import { DataGrid } from "@/components/ui/DataGrid";

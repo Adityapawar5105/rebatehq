@@ -3,7 +3,7 @@
 // mark in the footer, a contents list and bookmarks, then a summary with headline figures and plain sentences,
 // recommended actions worked out from the pack's own figures and ranked by money at stake, one table per section,
 // and the notes in two columns.
-import {Doc,LOSS,MUTED,type Brand,type Cell} from '../pdf/document';
+import {Doc,LOSS,MUTED,type Brand,type Cell,type Column} from '../pdf/document';
 import {currency,date,dateTime,integer,percent,say,translate,type Locale,type MessageKey,type Params} from '../i18n/core';
 import {basisPointsDecimal} from '../margin/decimal';
 import type {Pack} from './pack';
@@ -107,15 +107,23 @@ export function reportPdf(p:Pack,locale:Locale,brand:Brand|null=null){
 
  // ---------------------------------------------------------------- 9. Recovery and rule activity
  const notes=[tr('cadence.roiHelp'),...(p.health?[tr('cadence.healthLimit')]:[])];
- // Reserve the recovery table and its explanatory notes as a single block.
- doc.space(4).heading(tr('cadence.roi'),180+Doc.columnsHeight(notes,7.8,doc.W)+(p.roi.consistent?0:55));
- doc.table([{label:tr('cadence.col.measure'),width:354},{label:tr('cadence.col.value'),width:150,align:'right'}],
-  [[tr('cadence.found'),money(p.roi.identifiedCents)],[tr('cadence.recovered'),money(p.roi.recoveredCents)],[tr('cadence.linked'),money(p.roi.linkedCents)],[tr('cadence.unlinked'),money(p.roi.unlinkedCents)],[tr('cadence.exportedRuns'),n(p.roi.runs.exported)],[tr('cadence.sample'),money(p.roi.sampleCents)]],{compact:true,size:8});
+ // Measure translated labels and notes before deciding where to break the page.
+ const columns:Column[] = [{label:tr('cadence.col.measure'),width:354},{label:tr('cadence.col.value'),width:150,align:'right'}];
+ const recovery:Cell[][] = [[tr('cadence.found'),money(p.roi.identifiedCents)],[tr('cadence.recovered'),money(p.roi.recoveredCents)],[tr('cadence.linked'),money(p.roi.linkedCents)],[tr('cadence.unlinked'),money(p.roi.unlinkedCents)],[tr('cadence.exportedRuns'),n(p.roi.runs.exported)],[tr('cadence.sample'),money(p.roi.sampleCents)]];
+ const tableStyle = {compact:true,size:8};
+ const noteSize = 8;
+ const noteHeight = notes.length === 1
+   ? Doc.lines(notes[0],noteSize,doc.W).length*noteSize*1.42+4
+   : Doc.columnsHeight(notes,noteSize,doc.W);
+ const keep = Doc.tableHeight(columns,recovery,tableStyle)+4+30+noteHeight+(p.roi.consistent?0:55);
+ doc.space(4).heading(tr('cadence.roi'),keep);
+ doc.table(columns,recovery,tableStyle);
  if(!p.roi.consistent)doc.callout(tr('cadence.inconsistent'),{tone:'loss',size:9});
 
  // ---------------------------------------------------------------- Notes
  // "Checks run only while this app is open" is already on page 1, under the title.
- doc.space(4).heading(tr('cadence.notes'),Doc.columnsHeight(notes,7.8,doc.W));
- doc.columns(notes,{size:7.8});
+ doc.space(4).heading(tr('cadence.notes'),noteHeight);
+ if(notes.length===1)doc.para(notes[0],{size:noteSize});
+ else doc.columns(notes,{size:noteSize});
  return doc.finish({subject:tr(title)});
 }

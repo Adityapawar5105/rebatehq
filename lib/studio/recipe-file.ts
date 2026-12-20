@@ -5,7 +5,8 @@ import { fingerprint, type Kind } from "./formats";
 import { recipeSettings, type Recipe } from "./studio";
 
 export const RECIPE_FORMAT = "rebatehq-column-recipe";
-export const RECIPE_FILE_MAX_BYTES = 64 * 1024;
+import { RECIPE_FILE_MAX_BYTES } from "./recipe-limit";
+export { RECIPE_FILE_MAX_BYTES };
 const MAX_HEADERS = 500, MAX_HEADER_CHARS = 200;
 
 export type RecipeFile = { format: typeof RECIPE_FORMAT; version: 1; name: string; headers: string[]; settings: Recipe["settings"] };
