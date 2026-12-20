@@ -80,7 +80,7 @@ export function reportPdf(p:Pack,locale:Locale,brand:Brand|null=null){
  doc.space(4).heading(tr('cadence.contracts'),60);
  doc.para(tr('cadence.currentAt',{at:date(locale,p.asOf)}),{size:8,color:[0.42,0.45,0.49],after:6});
  if(p.contracts.rows.length){doc.table([{label:tr('cadence.col.item'),width:200},{label:tr('report.customer'),width:180},{label:tr('cadence.col.expires'),width:124,align:'right'}],
-  p.contracts.rows.map(r=>[String(r.product_id??r.category??''),String(r.customer_id??r.tier??''),date(locale,String(r.valid_to))] as Cell[]));
+  p.contracts.rows.map(r=>[String(r.product_id??r.category??''),String(r.customer_id??r.tier??''),date(locale,String(r.valid_to))] as Cell[]),{compact:true});
   doc.para(tr('cadence.topRows',{shown:n(p.contracts.rows.length),total:n(p.contracts.count)}),{size:8,color:[0.42,0.45,0.49]});}
  else doc.para(`${tr('cadence.expiring')}: ${n(p.contracts.count)}`,{size:9.5});
 

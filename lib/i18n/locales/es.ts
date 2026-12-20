@@ -694,6 +694,7 @@ export const es: Catalog = {
   "cadence.reviewNeedsPro": "Las revisiones mensuales requieren Professional o Scale.",
   "cadence.scoreNeedsPro": "El cumplimiento del equipo requiere Professional o Scale.",
   "cadence.openOnly":"Las comprobaciones solo se ejecutan con la aplicación abierta. Use Comprobar ahora; no hay servicio en segundo plano ni envío de correo.",
+  "cadence.quick":"Comprobar y descargar PDF",
   "cadence.checked":"Última comprobación: {at}",
   "cadence.never":"Aún no hay paquete. Pulse Comprobar ahora para prepararlo con sus ventas importadas.",
   "cadence.stale":"Los datos cambiaron o se volvió a abrir la bóveda. Compruebe de nuevo antes de preparar el PDF.",
