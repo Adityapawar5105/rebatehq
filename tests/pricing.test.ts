@@ -40,3 +40,36 @@ assert.throws(()=>guardSql({tier:'T01',category:'Valves',start:'1',target:'2',fl
 assert.equal(tablesFor(6).length,25);assert.ok(upgradeSql(5).includes('rule_changes'));
 }finally{c.close();}
 });
+
+test('folder permission loss never prompts or opens a file',async()=>{
+ for(const state of ['prompt','denied','error']){
+  let accessed=false;
+  const dir={async queryPermission({mode}:{mode:string}){assert.equal(mode,'readwrite');if(state==='error')throw Error();return state;},
+    getFileHandle(){accessed=true;},requestPermission(){accessed=true;}} as unknown as FileSystemDirectoryHandle;
+  await assert.rejects(writeBackup(new Blob(['cipher']),dir),{code:'BACKUP'});
+  assert.equal(accessed,false);
+ }
+});
+test('truncated and altered folder writes fail verification and retry keeps the good copy',async()=>{
+ for(const corruption of ['short','wrong']){
+  const current='rebatehq-backup.enc',previous='rebatehq-backup.previous.enc';
+  const files=new Map([[current,new Blob(['good'])]]);
+  let fail=true,pending=false;
+  const dir={async queryPermission(){return 'granted';},async getFileHandle(name:string){
+   return {async getFile(){return files.get(name);},async createWritable(){
+    const chunks:Uint8Array<ArrayBuffer>[]=[];
+    return new WritableStream<Uint8Array>({write(chunk){chunks.push(chunk.slice());},close(){
+      const file=new Blob(chunks);
+      files.set(name,fail&&name===current?new Blob([file.slice(0,-1),corruption==='short'?'':'!']):file);
+    }});
+   }};
+  }} as unknown as FileSystemDirectoryHandle;
+  const source=new Blob([new Uint8Array(1024*1024),'end']);
+  await assert.rejects(writeBackup(source,dir,false,async()=>{pending=true;}),{code:'BACKUP'});
+  assert.equal(pending,true);
+  fail=false;
+  await writeBackup(source,dir,pending);
+  assert.equal(await files.get(previous)!.text(),'good');
+  assert.equal(files.get(current)!.size,source.size);
+ }
+});

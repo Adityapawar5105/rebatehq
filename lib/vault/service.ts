@@ -43,7 +43,7 @@ import {bridge,type BridgeInput} from "../margin/bridge";
 import { VaultLicence, capacitySql } from "./licence";
 import type { Action } from "./protocol";
 import * as pricing from '../pricing/rules';
-import { backupConfig, storeBackupConfig, writeBackup } from './backup';
+import { folderPermission, paused, backupConfig, storeBackupConfig, writeBackup } from './backup';
 import { openMemory, bootMemory, attachSnapshot, snapshotBytes, closeMemory, makeWritable, readyToWrite, startWarmup, type Engine } from "./engine";
 import { VaultStorage } from "./storage";
 import { classifySaveError, publishWithRetry, type SaveFailure } from "./save-errors";
@@ -1903,15 +1903,25 @@ export class VaultService {
     await this.pricingWrite('pricing.exported',async e=>{await e.conn.query(`UPDATE rule_runs SET status='exported' WHERE id=${sqlText(id)};${receiptSql}`);});
     return {...file,logName:'rebatehq-change-log.csv',log:market.csvBlob(market.receiptTable(receipt)),warning:msg('layout.unverified',{name:l.name})};
   }
-  async backupStatus(){const c=await backupConfig(this.storage.scope);const settings=this.engine?(await this.pricingState()).owner:null;const days=settings?.backupDays??7;return {configured:!!c.directory,hours:c.hours,last:c.last,error:c.error,days,reminder:!c.last||Date.now()-Date.parse(c.last)>days*86400000};}
+  async backupStatus(){const c=await backupConfig(this.storage.scope);const settings=this.engine?(await this.pricingState()).owner:null;const days=settings?.backupDays??7;const permission=await folderPermission(c.directory);return {permission,accessPaused:paused(permission),configured:!!c.directory,hours:c.hours,last:c.last,error:c.error||!!c.pendingWrite,days,reminder:paused(permission)||!!c.pendingWrite||!c.last||Date.now()-Date.parse(c.last)>days*86400000};}
   async backupConfigure(directory:FileSystemDirectoryHandle|null,hours:number){this.requireEngine();if(!Number.isInteger(hours)||hours<1||hours>168)throw new VaultError('BACKUP',msg("vault.chooseABackupInterval"));const old=await backupConfig(this.storage.scope);await storeBackupConfig(this.storage.scope,{...old,directory,hours});return this.backupStatus();}
   async backupNow(){
     const c=await backupConfig(this.storage.scope);if(!c.directory)throw new VaultError('BACKUP',msg("vault.chooseABackupFolder"));
-    try {if(this.licence.writable)await this.pricingWrite('backup.folder_export',async()=>{});const h=await this.storage.readHead();await writeBackup(await this.storage.file(h!.current),c.directory);await storeBackupConfig(this.storage.scope,{...c,last:new Date().toISOString(),error:false});}
+    if(paused(await folderPermission(c.directory))) throw new VaultError('BACKUP',msg('backup.reconnect'));
+    try {
+      if(this.licence.writable)await this.pricingWrite('backup.folder_export',async()=>{});
+      const h=await this.storage.readHead();
+      const preserve=!!c.pendingWrite;
+      await writeBackup(await this.storage.file(h!.current),c.directory,preserve,async()=>{
+        await storeBackupConfig(this.storage.scope,{...c,pendingWrite:true});
+        c.pendingWrite=true;
+      });
+      await storeBackupConfig(this.storage.scope,{...c,pendingWrite:false,last:new Date().toISOString(),error:false});
+    }
     catch(error){await storeBackupConfig(this.storage.scope,{...c,error:true});throw error;}
     return this.backupStatus();
   }
-  async backupDue(){if(!this.engine||this.dirty||this.demo)return;const c=await backupConfig(this.storage.scope);if(c.directory&&(!c.last||Date.now()-Date.parse(c.last)>=c.hours*3600000))await this.backupNow();}
+  async backupDue(){if(!this.engine||this.dirty||this.demo)return;const c=await backupConfig(this.storage.scope);if(c.directory&&(c.pendingWrite||!c.last||Date.now()-Date.parse(c.last)>=c.hours*3600000)&&!paused(await folderPermission(c.directory)))await this.backupNow();}
   async backupExport(){if(this.licence.writable)await this.pricingWrite('backup.file_export',async()=>{});
     // The file is the saved snapshot, so anything not yet saved is saved first and is in it.
     if(this.engine&&this.dirty)await this.save();

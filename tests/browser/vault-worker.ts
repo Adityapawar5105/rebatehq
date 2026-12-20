@@ -863,7 +863,22 @@ async function pricingFlow() {
   const lines=customText.trim().split(/\r?\n/);assert(lines[0]==='ItemNo;Amount;ValidFrom;Co'&&lines.length===generic.trim().split(/\r?\n/).length&&/^[^;]+;\d+,\d{2};\d{2}\.\d{2}\.\d{4};01$/.test(lines[1])&&!customText.includes(noteText),'Custom layout export differs: '+lines.slice(0,2).join(' | '));
   assert((await service.exportLayoutDelete(custom.id)).length===0,'Layout was not deleted');
   // Save the audit of exports in the final backup too.
-  const cfg=await backupConfig(service.storage.scope);await storeBackupConfig(service.storage.scope,{...cfg,last:'2020-01-01T00:00:00Z'});await service.backupDue();assert((await service.backupStatus()).last!=='2020-01-01T00:00:00Z','Due scheduled backup did not run');
+  const cfg=await backupConfig(service.storage.scope);await storeBackupConfig(service.storage.scope,{...cfg,last:'2020-01-01T00:00:00Z'});
+  // Simulate a persisted folder that needs a new user gesture after restart.
+  const prototype=Object.getPrototypeOf(dir);
+  const original=Object.getOwnPropertyDescriptor(prototype,'queryPermission');
+  try {
+    Object.defineProperty(prototype,'queryPermission',{configurable:true,value:async()=>'prompt'});
+    const blocked=await service.backupStatus();
+    assert(blocked.accessPaused&&blocked.permission==='prompt','Missing permission warning');
+    await service.backupDue();
+    const after=await service.backupStatus();
+    assert(after.last===blocked.last&&!after.error,'Paused backup attempted a write');
+  } finally {
+    if(original)Object.defineProperty(prototype,'queryPermission',original);
+    else delete prototype.queryPermission;
+  }
+  await service.backupDue();assert((await service.backupStatus()).last!=='2020-01-01T00:00:00Z','Due scheduled backup did not run');
   await service.backupNow();const backup=await (await dir.getFileHandle('rebatehq-backup.enc')).getFile();
   const wf=await service.marginWaterfall(),leaks=await service.leaks();await service.backupNow();const finalBackup=new Blob([await (await (await dir.getFileHandle('rebatehq-backup.enc')).getFile()).arrayBuffer()]);
   const prices=await service.engine!.conn.query('SELECT product_id,tier,price::VARCHAR AS price FROM price_matrix ORDER BY product_id,tier,id');

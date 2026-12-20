@@ -29,10 +29,10 @@ export function OnboardingSteps() {
  * backup was ever made, and again when the last one is older than the Pricing Owner's backup interval (pilot plan item 1).
  */
 export function RecoveryCheck({ client, version }: { client: VaultClient; version: string }) {
-  const [state, setState] = useState<{ last: string | null; days: number; failed: boolean } | null>(null);
-  useEffect(() => { let on = true; void client.call("backupStatus", {}).then(b => { if (on) setState(b.reminder || b.error ? { last: b.last, days: b.days, failed: !!b.error } : null); }).catch(() => undefined); return () => { on = false; }; }, [client, version]);
+  const [state, setState] = useState<{ last: string | null; days: number; accessPaused:boolean; failed: boolean } | null>(null);
+  useEffect(() => { let on = true; void client.call("backupStatus", {}).then(b => { if (on) setState(b.reminder || b.error ? { last: b.last, days: b.days, accessPaused:b.accessPaused, failed: !!b.error } : null); }).catch(() => undefined); return () => { on = false; }; }, [client, version]);
   if (!state) return null;
-  if (state.failed) return <Notice role="status" tone="warn" actions={<ButtonLink href="#settings-backup">{t("recover.action")}</ButtonLink>}>{t("backup.theLastFolderBackup")}</Notice>;
+  if (state.failed||state.accessPaused) return <Notice role="status" tone="warn" actions={<ButtonLink href="#settings-backup">{t("recover.action")}</ButtonLink>}>{t(state.accessPaused?"backup.reconnect":"backup.theLastFolderBackup")}</Notice>;
   return <Notice tone="warn" data-testid="recovery-check" data-state={state.last ? "stale" : "never"} actions={<ButtonLink size="sm" variant="primary" icon="download" href="#settings-backup">{t(state.last ? "recover.actionStale" : "recover.action")}</ButtonLink>}>
     <strong>{t("recover.title")}</strong> {state.last ? t("recover.stale", { date: fmt.date(state.last), days: fmt.int(state.days) }) : t("recover.body")}
   </Notice>;

@@ -3178,6 +3178,7 @@ export const fr: Catalog = {
   "checks.review": "Vérification requise. Écarts ouverts dans cet espace : {rows}. Vérifiez ces écarts et les totaux des remises avant de consulter ce rapport.",
   "checks.ack": "Je comprends que certaines vérifications restent en suspens.",
   "checks.mismatch": "Les soldes divergent. Vérifiez les paiements et les radiations avant d’exporter.",
+  "backup.reconnect": "Accès au dossier suspendu. Sélectionnez à nouveau le dossier pour reprendre les sauvegardes automatiques ou téléchargez une copie chiffrée.",
   "audit.loading": "Chargement…",
   "audit.applyFilters": "Appliquer les filtres",
   "audit.exportCsv": "Exporter en CSV",

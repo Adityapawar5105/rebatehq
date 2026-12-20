@@ -3178,6 +3178,7 @@ export const es: Catalog = {
   "checks.review": "Se requiere revisión. Diferencias pendientes en el espacio: {rows}. Revise estas diferencias y los totales de bonificaciones antes de usar el informe.",
   "checks.ack": "Entiendo que quedan verificaciones pendientes.",
   "checks.mismatch": "Los saldos no coinciden. Revise pagos y bajas antes de exportar.",
+  "backup.reconnect": "Acceso a la carpeta en pausa. Vuelva a seleccionar la carpeta para reanudar las copias automáticas o descargue una copia cifrada.",
   "audit.loading": "Cargando…",
   "audit.applyFilters": "Aplicar filtros",
   "audit.exportCsv": "Exportar CSV",
