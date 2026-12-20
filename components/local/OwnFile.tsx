@@ -12,10 +12,9 @@ import type { VaultClient } from "@/lib/vault/client";
 import type { VaultStatus } from "@/lib/vault/protocol";
 import type { FileView } from "@/lib/studio/studio";
 import type { Finding } from "@/lib/margin/leaks";
-import { monthsBack, type DemoAudit } from "@/lib/vault/demo";
+import type { DemoAudit } from "@/lib/vault/demo";
 import { VaultClientError } from "@/lib/vault/client";
-import { CAPS } from "@/lib/vault/protocol";
-import { businessToday } from "@/lib/vault/today";
+import { importLimit } from "@/lib/licence-policy";
 import { fmt, msg, say, t } from "@/lib/i18n";
 import { Icon } from "@/components/ui/Icon";
 import { Button, ButtonLink, Card, FilePick, Grid, Notice, StatTile } from "@/components/ui/ui";
@@ -27,7 +26,7 @@ import styles from "./vault.module.css";
 
 const ACCEPT = ".csv,.tsv,.txt,.xlsx,.xlsm,.xls,.xlsb,.ods";
 /** The most lines one Playground tab checks: the Scale plan's import limit (P3). */
-const CAP = CAPS.scale.lines;
+const CAP = importLimit("scale");
 type Props = { client: VaultClient; busy: boolean; own: boolean; operation: (work: () => Promise<void>) => Promise<void>; onStatus: (s: VaultStatus) => void };
 
 /** The column recipe of the last file checked in this tab. Kept in memory only, so it is gone when the tab closes. */
@@ -96,7 +95,7 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
     // Stress test S7 (17 Dec 2026): the person ticks "I checked this mapping" themselves; the check never ticks it for them.
     if (f.needsConfirmation && !f.confirmed) throw new Error(msg("own.confirmFirst"));
     if (!f.loadable) { setStage("check"); return; }
-    // The normalizer enforces the exact cap after date filtering. Samples can overestimate.
+    // The input cap applies before this date filter.
     await client.call("studioUpdate", { id: f.id, range: { from: from || null, to } });
     // Phase 3: keep the column choices (header names and field choices only) before the batch is loaded and cleared.
     keptRecipe = await client.call("recipeExport", { id: f.id, name: t("own.recipe.name") }).then(r => r.text, () => null);
@@ -133,8 +132,9 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
       const back = await restoreSample();
       if (e instanceof VaultClientError && e.code === "ROW_CAP") {
         setStage("big");
-        if (!from) return;
-        throw new Error(t("own.split") + (back ? " " + back : ""));
+        setFile(null);
+        setPartial(null);
+        return;
       }
       throw new Error(msg("own.failed", { reason: e instanceof Error && e.message ? e.message : msg("common.operationFailed") }) + (back ? " " + back : "")); }
     mappedCost = f.fields.some(field => field.field === "cost_amount" && field.source.kind !== "none");
@@ -180,15 +180,19 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
 
   return <Card headingId="own-heading" title={t("own.title")} data-testid="own-file">
     <p>{t("own.intro")}</p>
-    <p className={styles.muted}>{t("own.needs")}</p>
-    {stage === "pick" && <div className={styles.drop} data-over={over || undefined} onDragOver={e => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+    <p className={styles.muted}>{t("own.needs")}{" "}{t("own.inputLimit", { cap: fmt.int(CAP) })}</p>
+    {stage === "big" && <div role="alert" data-testid="own-big">
+      <h3>{t("own.big.title")}</h3>
+      <p>{t("own.big.body", { cap: fmt.int(CAP) })}</p>
+    </div>}
+    {stage !== "check" && <div className={styles.drop} data-over={over || undefined} onDragOver={e => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
       onDrop={e => { e.preventDefault(); setOver(false); if (!busy) add(e.dataTransfer.files[0]); }}>
       <span aria-hidden="true"><Icon name="upload" size={22}/></span>
       <p><strong>{t("own.drop")}</strong></p>
       <FilePick primary label={t("own.choose")} data-testid="own-pick" accept={ACCEPT} disabled={busy} onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; add(f); }}/>
       <p className={styles.small} data-testid="own-privacy"><Icon name="shield" size={14}/> {t("own.privacy")}</p>
     </div>}
-    {stage === "pick" && pickError.node}
+    {stage !== "check" && pickError.node}
     {stage === "pick" && <p className={styles.muted}>{t("own.replaces")}</p>}
     {corrections && stage !== "pick" && <Notice tone="warn" actions={<Button data-testid="own-corrections" icon="download" onClick={() => saveText("rebatehq-corrections.csv", corrections)}>{t("own.corrections")}</Button>}>{t("own.correctionScope")}</Notice>}
     {stage === "check" && file && <div data-testid="own-check">
@@ -226,15 +230,6 @@ export function OwnFile({ client, busy, own, operation, onStatus }: Props) {
           setFile(updated.files[0]);
           await check(updated.files[0], start, end || null, true);
         })}>{t("own.loadValid", { loaded: fmt.int(partial.loaded), rejected: fmt.int(partial.rejected), count: Number(partial.rejected) })}</Button></div>}
-    </div>}
-    {stage === "big" && file && <div data-testid="own-big">
-      <h3 role="alert">{t("own.big.title")}</h3>
-      <p>{t("own.big.body", { cap: fmt.int(String(CAP)) })}</p>
-      {dates}
-      <Button variant="primary" data-testid="own-range-go" disabled={busy || invalidRange || !start || !end} onClick={() => void checkError.run(() => check(file, start, end))}>{t("own.check.go")}</Button>
-      <div className={styles.row}>{[12, 6, 3].map(n => <Button key={n} disabled={busy} onClick={() => void checkError.run(() => check(file, monthsBack(businessToday(), n)))}>{t("own.big.months", { count: n })}</Button>)}
-        <Button variant="ghost" disabled={busy} onClick={() => { checkError.clear(); setStage("pick"); setFile(null); void client.call("studioClear", {}); }}>{t("own.cancel")}</Button></div>
-      {checkError.node}
     </div>}
   </Card>;
 }

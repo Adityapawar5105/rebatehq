@@ -25,13 +25,13 @@ Proves: an encrypted backup made on one device opens on another, with the same c
 
 ## 3. Two million lines on a 16 GB laptop
 
-Proves: the Scale capacity target on the laptop size a pilot is likely to have. CI and the local benchmark proved 2,000,000 lines accepted and 2,000,001 refused, on bigger machines.
+Scale permits up to 1,000,000 detail rows per batch and 2,000,000 stored lines. Dates selected inside the app do not reduce the input count. Split upstream by invoice date and keep each invoice together.
 
-1. Use a laptop with 16 GB of memory and Chrome or Edge, with other heavy applications closed. Record the model, memory, browser version and free disk space.
-2. Get the 2,000,000-line fixture: `node scripts/test-capacity-boundary.mjs scale lines 2000000` on a developer machine writes it to `test-results/capacity/` (147 MB; see the script's header). Copy the CSV to the 16 GB laptop.
-3. Import it through Data Hub › Import into a Scale vault. Record the review time, the import time, and the browser's memory use at its peak (Chrome's Task Manager).
-4. Open Margin, Show the math on a branch, and the Leak Report. Record each time and whether any page said it ran out of memory.
-5. Lock and unlock the vault. Record the unlock time.
+1. Record computer model, RAM, free storage and Chrome or Edge version. Use a disposable test workspace.
+2. On the 16 GB test laptop run `node scripts/pilot-lab.mjs --scale` in the prepared developer environment. Keep both JSON reports. This uses two distinct million-line batches, refuses an additional stored row and restores a backup. One run includes 50,000 returns.
+3. For buyer acceptance repeat with two approved non-overlapping exports in Data Hub. Measure review, save, reopen, memory peak, waterfall, drill-down and Leak Report after each batch. Check totals against source controls. Never truncate a file to pass the limit.
+4. Time recovery from file selection through verification separately from engine restore. Record device, file size, totals and audit status. Keep a verified backup on a different device.
+5. Run `node scripts/test-playground-browser.mjs --browser=chrome --import-boundary` after building the local playground with the documented test origin. Confirm the eligible replacement file can be selected after refusal.
 
 ## 4. A screen reader pass
 
