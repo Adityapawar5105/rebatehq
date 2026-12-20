@@ -22,6 +22,7 @@ export function reportPdf(p:Pack,locale:Locale,brand:Brand|null=null){
 
  // ---------------------------------------------------------------- 1. Summary
  doc.heading(tr('cadence.summary'),100);
+ if(p.needsReview)doc.callout(tr('checks.review',{rows:p.openIssues}),{tone:'loss',size:9});
  doc.figures([
   {label:tr('cadence.leakValue'),value:money(p.leaks.dedupedCents),note:tr('cadence.sum.findingsNote',{count:Number(p.leaks.findingCount)}),tone:big(p.leaks.dedupedCents)>BigInt(0)?'loss':'ink'},
   p.bridge?{label:tr('cadence.marginChange'),value:money(p.bridge.delta),note:tr('cadence.sum.bridgeNote'),tone:big(p.bridge.delta)<BigInt(0)?'loss':'brand'}:{label:tr('cadence.healthCount'),value:n(p.health?.count??'0'),note:tr('cadence.sum.healthNote'),tone:big(p.health?.count)>BigInt(0)?'loss':'ink'},

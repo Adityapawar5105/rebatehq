@@ -30,7 +30,8 @@ const COMPONENTS = ["lines", "list", "discount", "rebate", "freight", "cost", "c
 const lineSide = `count(*) AS lines, sum(list_cents) AS list, sum(discount_cents) AS discount, sum(rebate_cents) AS rebate, sum(freight_cents) AS freight, coalesce(sum(cost_cents),0) AS cost, count(cost_cents) AS costed_lines, coalesce(sum(${POCKET}) FILTER (WHERE cost_cents IS NOT NULL),0) AS costed_pocket`;
 const aggSide = `sum(lines) AS lines, sum(list_cents) AS list, sum(discount_cents) AS discount, sum(rebate_cents) AS rebate, sum(freight_cents) AS freight, sum(cost_cents) AS cost, sum(costed_lines) AS costed_lines, sum(costed_pocket_cents) AS costed_pocket`;
 export type ReconIssue = { id: string; level: "invoice" | "customer_month" | "total"; scopeKey: string; component: string; imported: string | null; waterfall: string | null; sourceId: string | null; sourceRow: string | null; message: string; status: "open" | "accepted" };
-export type ReconSummary = { checkedAt: string; invoices: string; customerMonths: string; lines: string; open: ReconIssue[]; accepted: string; reconciled: boolean };
+export const RECON_PREVIEW = 200;
+export type ReconSummary = { openCount: number; checkedAt: string; invoices: string; customerMonths: string; lines: string; open: ReconIssue[]; accepted: string; reconciled: boolean };
 const LABEL: Record<string, string> = { lines: msg("recon.lineCount"), list: "list", discount: "discounts", rebate: "rebates", freight: "freight", cost: msg("recon.knownCost"), costed_lines: msg("recon.linesWithKnownCost"), costed_pocket: msg("recon.pocketOfLinesWith") };
 async function idFor(parts: string[]) {
   const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(parts.join("\u0001"))));
@@ -91,8 +92,10 @@ export async function recordSql(found: Omit<ReconIssue, "id" | "status">[], at: 
 ${values.length ? `INSERT INTO recon_issues VALUES ${values.join(",")} ON CONFLICT (id) DO NOTHING;` : ""}`;
 }
 export async function reconSummary(engine: Engine, counts: { invoices: string; customerMonths: string; lines: string }, at: string): Promise<ReconSummary> {
-  const open = (await engine.conn.query(`SELECT id, level, scope_key, component, imported_cents::VARCHAR AS imported, waterfall_cents::VARCHAR AS waterfall, source_id, source_row::VARCHAR AS source_row, message, status FROM recon_issues WHERE status='open' ORDER BY level, scope_key, component LIMIT 200`)).toArray()
+  const open = (await engine.conn.query(`SELECT id, level, scope_key, component, imported_cents::VARCHAR AS imported, waterfall_cents::VARCHAR AS waterfall, source_id, source_row::VARCHAR AS source_row, message, status FROM recon_issues WHERE status='open' ORDER BY level, scope_key, component, id LIMIT ${RECON_PREVIEW}`)).toArray()
     .map(r => ({ id: String(r.id), level: r.level, scopeKey: String(r.scope_key), component: String(r.component), imported: r.imported === null ? null : String(r.imported), waterfall: r.waterfall === null ? null : String(r.waterfall), sourceId: r.source_id === null ? null : String(r.source_id), sourceRow: r.source_row === null ? null : String(r.source_row), message: String(r.message), status: "open" }) as ReconIssue);
-  const accepted = String((await engine.conn.query("SELECT count(*)::VARCHAR AS n FROM recon_issues WHERE status='accepted'")).toArray()[0].n);
-  return { checkedAt: at, ...counts, open, accepted, reconciled: open.length === 0 };
+  const totals = (await engine.conn.query("SELECT count(*) FILTER(WHERE status='accepted') AS accepted, count(*) FILTER(WHERE status='open') AS remaining FROM recon_issues")).toArray()[0];
+  const openCount = Number(totals.remaining);
+  return { checkedAt: at, invoices:counts.invoices,customerMonths:counts.customerMonths,lines:counts.lines,
+    open, openCount, accepted:String(totals.accepted), reconciled: openCount === 0 };
 }

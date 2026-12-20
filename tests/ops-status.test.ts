@@ -19,10 +19,11 @@ test("Reconciliation CSV retains signs, nulls, count units and neutralizes formu
   const issue = {id:"rc-1",level:"invoice" as const,scopeKey:"=unsafe",component:"cost",imported:"-151",
     waterfall:null,sourceId:"file",sourceRow:"2",message:"",status:"open" as const};
   const csv = reconciliationCsv({checkedAt:"2026-12-20",lines:"3",invoices:"1",customerMonths:"1",
-    accepted:"2",reconciled:false,open:[issue,{...issue,id:"rc-2",component:"lines"}]},"USD");
+    accepted:"2",openCount:201,reconciled:false,open:[issue,{...issue,id:"rc-2",component:"lines"}]},"USD");
   const result = Papa.parse<Record<string,string>>(csv,{header:true});
   assert.deepEqual(result.errors,[]);
   const [summary,a,b] = result.data;
   assert.deepEqual([summary.accepted_count,summary.displayed_open,summary.currency],["2","2","USD"]);
+  assert.deepEqual([summary.open_total,summary.omitted_open],["201","199"]);
   assert.deepEqual([a.scope_key,a.imported,a.waterfall,a.unit,b.unit],["'=unsafe","-151","","cents","count"]);
 });

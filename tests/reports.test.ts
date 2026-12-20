@@ -83,3 +83,32 @@ test('7F-1 dispatcher enforces private reports/ROI, Professional packs and score
  const p=await call(owner,'reportCheck',{kind:'monthly',month:'2026-11'}) as any;const f=await call(owner,'reportExport',{id:p.id,locale:'fr'}) as any;assert.ok(f.blob.size>1000);await assert.rejects(call(owner,'reportExport',{id:p.id,locale:'unknown'}),code('REPORT'));assert.equal((await call(owner,'reportState') as any).ready.id,p.id);
  await call(owner,'roiRecord',{input:input(ids,{reference:'PRIVATE-EVIDENCE-123'})});await assert.rejects(call(owner,'reportExport',{id:p.id,locale:'en'}),code('REPORT'));const recovery=q(c,'SELECT id FROM roi_recoveries')[0].id!;await call(owner,'roiVoid',{id:recovery});await call(rep,'scorecardOptIn',{optIn:true});const mine=await call(rep,'scorecard',{...period,view:'mine',userId:ids.other});assert.equal((mine as any).total.protectedPoints,'3');const audit=q(c,'SELECT action,details FROM audit_log');assert.equal(audit.length,5);assert.ok(audit.every(r=>!/(PRIVATE-EVIDENCE|125\.25|12525|8000|NEVER-EXPORT)/.test(r.details!)));assert.equal(q(c,'SELECT user_id FROM scorecard_consent')[0].user_id,ids.rep);
 }finally{c.close();}});
+
+import {reconSummary} from '../lib/margin/aggregate';
+import {claimsAgree} from '../lib/rebate/finance-package';
+test('unseen differences block bulk acceptance and unattended PDF export',async()=>{
+ const {c,e,ids}=await fixture();
+ try{
+  await sales(c,e,ids);
+  const owner=service(c,e,ids.owner);
+  c.query("INSERT INTO recon_issues SELECT 'test-'||i,'total','scope','cost',1,2,NULL,NULL,'difference','open','2026-11-01' FROM range(201) t(i)");
+  await assert.rejects(call(owner,'reconAccept',{id:null}),code('REPORT'));
+  const s=await reconSummary(e,{invoices:'1',customerMonths:'1',lines:'1'},'2026-11-01');
+  assert.equal(s.openCount,201);
+  assert.equal(s.open.length,200);
+  const p=await call(owner,'reportCheck',{kind:'monthly',month:'2026-11'}) as any;
+  assert.equal(p.openIssues,201);
+  await assert.rejects(call(owner,'reportExport',{id:p.id,locale:'en'}),code('REPORT'));
+  const f=await call(owner,'reportExport',{id:p.id,locale:'en',acknowledge:true}) as any;
+  assert.ok(f.blob.size>0);
+ }finally{c.close();}
+});
+test('finance bundle balances must agree to the cent and retain repeated references',()=>{
+ const row={record_type:'supplier_claim',currency:'USD',reference:'R',counterparty:'S',claimed:'10.00',paid:'7.00',written_off:'1.00',outstanding:'2.00'};
+ const data={currency:'USD',claims:[{reference:'R',supplier:'S',expected:'1000',received:'700',writtenOff:'100',owed:'200'}]} as any;
+ assert.ok(claimsAgree([row],data));
+ assert.ok(!claimsAgree([row,row],data));
+ assert.ok(!claimsAgree([{...row,paid:'7.01'}],data));
+ data.claims[0].owed='201';
+ assert.ok(!claimsAgree([{...row,outstanding:'2.01'}],data));
+});
