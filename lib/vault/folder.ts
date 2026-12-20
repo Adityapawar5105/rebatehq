@@ -24,7 +24,8 @@ export async function storeImportFolder(scope: string, directory: FileSystemDire
 
 /** Minutes between checks; 0 is off. */
 export const PICKUP_EVERY = [0, 15, 60, 240, 1440] as const;
-export type PickupResult = { at: string; added: number; skipped: number; imported: boolean; review: boolean; error: boolean };
+export type PickupReason = "cap" | "rows" | "warnings" | "terms" | "pages" | "replace" | "mapping" | "shared" | "manual" | "readonly";
+export type PickupResult = { reason?: PickupReason; at: string; added: number; skipped: number; imported: boolean; review: boolean; error: boolean };
 export type PickupConfig = { every: number; auto: boolean; last: string | null; result: PickupResult | null };
 const PICKUP_DEFAULTS: PickupConfig = { every: 0, auto: false, last: null, result: null };
 export async function pickupConfig(scope: string): Promise<PickupConfig> { return { ...PICKUP_DEFAULTS, ...(await read<Partial<PickupConfig>>(scope + "#pickup")) }; }
@@ -37,9 +38,18 @@ export function checkPickupSettings(every: unknown, auto: unknown) {
 export function pickupDue(c: PickupConfig, now: number) { return c.every > 0 && (!c.last || now - Date.parse(c.last) >= c.every * 60_000); }
 /** Only a batch with nothing to decide is imported without a person: no rejected rows, no warnings, no rebate terms
  * (they need an explicit confirmation), no skipped PDF pages, within the licence and replacing no file. */
-export function cleanForAuto(report: { rejected: string; warnings: string[]; rebateTerms?: boolean; skippedPages?: boolean; capOk: boolean; replaces?: string | null } | null, roles: (string | null)[]) {
-  return !!report && report.rejected === "0" && report.warnings.length === 0 && !report.rebateTerms && !report.skippedPages && report.capOk && !report.replaces
-    && roles.length > 0 && roles.every(r => r !== null && r !== "rebate_agreement" && r !== "purchases");
+type AutoReport = { rejected: string; warnings: string[]; rebateTerms?: boolean; skippedPages?: boolean; capOk: boolean; replaces?: string | null };
+export function reviewReason(report: AutoReport | null, roles: (string | null)[]): PickupReason | undefined {
+  if (!report || !roles.length || roles.includes(null)) return "mapping";
+  if (!report.capOk) return "cap";
+  if (report.replaces) return "replace";
+  if (report.rebateTerms || roles.some(r => r === "purchases" || r === "rebate_agreement")) return "terms";
+  if (report.skippedPages) return "pages";
+  if (report.rejected !== "0") return "rows";
+  if (report.warnings.length) return "warnings";
+}
+export function cleanForAuto(report: AutoReport | null, roles: (string | null)[]) {
+  return !reviewReason(report, roles);
 }
 type ReadHandle = FileSystemDirectoryHandle & { queryPermission?: (o: { mode: "read" }) => Promise<PermissionState>; values?: () => AsyncIterable<FileSystemHandle> };
 /** The read permission already granted in this session, asked without a prompt (a prompt needs the person's click). */

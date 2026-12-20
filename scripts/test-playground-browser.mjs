@@ -11,6 +11,7 @@
 // The build must allow http://try.localhost:<port>: PLAYGROUND_EXTRA_ORIGINS=http://try.localhost:3200 node scripts/build-playground.mjs
 // Usage: node scripts/test-playground-browser.mjs --browser=chromium|chrome|firefox [--port=3200]
 import assert from "node:assert/strict";
+import JSZip from "jszip";
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -256,6 +257,14 @@ try {
   await tid("payment-reference").fill("Bank-OVER"); await tid("payment-amount").fill("9000.00"); await tid("payment-record").click();
   await nearAndFocused(tid("claim-payment-form"), "claim-payment-error", "an overpayment");
   await balance("22465","$224.65");
+  const [bundleDownload] = await Promise.all([page.waitForEvent("download"),tid("finance-package").click()]);
+  const bundleZip = await JSZip.loadAsync(readFileSync(await bundleDownload.path()));
+  const bundleManifest = JSON.parse(await bundleZip.file("manifest.json").async("string"));
+  assert.equal(bundleManifest.totalsCents.owed,"132465");
+  assert.equal(bundleManifest.files.length,3);
+  assert.equal(bundleZip.file(/\.xlsx$/).length,2);
+  assert.match(await bundleZip.file(/\.csv$/)[0].async("string"),/HAR-2026-Q3[^\n]*224\.65/);
+  results.checks.financePackage = true;
   await prepare();
   assert.match(await tid("controller-ready").innerText(), /1,324\.65/);
   const [finance] = await Promise.all([page.waitForEvent("download"),tid("finance-download").click()]);

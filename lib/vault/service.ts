@@ -29,9 +29,10 @@ import { auditPack } from '../reports/auditpack';
 import * as templates from '../reports/templates';
 import { crossSell } from '../quotes/crosssell';
 import { parquetReader } from './parquet-engine';
-import { kindOf } from '../studio/formats';
+import { kindOf, StudioError } from '../studio/formats';
+import { financePackage } from "../rebate/finance-package";
 import { fileFingerprint } from '../studio/studio';
-import { importFolder, storeImportFolder, pickupConfig, storePickupConfig, checkPickupSettings, pickupDue, cleanForAuto, readPermission, folderFiles, type PickupResult } from "./folder";
+import { importFolder, storeImportFolder, pickupConfig, storePickupConfig, checkPickupSettings, pickupDue, reviewReason, readPermission, folderFiles, type PickupResult } from "./folder";
 import * as grid from '../pricing/grid';
 import * as market from '../pricing/market';
 import {whatIf} from '../pricing/whatif';
@@ -954,12 +955,19 @@ export class VaultService {
       // Review R1: the page's commands pass sharedGuard in dispatch; this background import must too, or a receiving
       // seat would write data its publisher shares. A refusal leaves the files staged for review.
       const shared = added && c.auto && this.licence.writable ? await this.sharedGuard("studioCommit").then(() => false, () => true) : false;
-      if (added && c.auto && this.licence.writable && !shared) {
+      let reason: PickupResult["reason"] = !added ? undefined : !c.auto ? "manual" :
+        !this.licence.writable ? "readonly" : shared ? "shared" : undefined;
+      if (added && !reason) {
         const planned = await this.studioPlan(new AbortController().signal, () => undefined);
-        if (cleanForAuto(planned.report, planned.files.map(f => f.role))) { await this.studioCommit(false, () => undefined); imported = true; await this.sharedChanged(); }
+        reason = reviewReason(planned.report, planned.files.map(f => f.role));
+        if (!reason) { await this.studioCommit(false, () => undefined); imported = true; await this.sharedChanged(); }
       }
-      result = { at, added, skipped, imported, review: added > 0 && !imported, error: false };
-    } catch { result = { at, added: 0, skipped: 0, imported: false, review: (await this.studioState()).files.length > 0, error: true }; }
+      result = { at, added, skipped, imported, reason, review: added > 0 && !imported, error: false };
+    } catch (e) {
+      const review = (await this.studioState()).files.length > 0;
+      result = { at, added: 0, skipped: 0, imported: false, review, error: true,
+        reason: e instanceof StudioError && e.code === "ROW_CAP" ? "cap" : undefined };
+    }
     finally { this.quiet = false; }
     await storePickupConfig(scope, { ...c, last: at, result });
     return result;
@@ -1200,9 +1208,22 @@ export class VaultService {
     return this.supplierClaimBalance(p.claim);
   }
   async supplierPaymentVoid(id:string,input:{reason:import('../rebate/settlement').VoidReason;note?:string}){this.rebateTier();const p=await finance.voidSql(this.requireEngine(),id,input,this.identity.userId,new Date().toISOString(),businessToday());await this.write('supplier.payment_voided',{id,claim:p.claim,reason:p.reason,actor:this.identity.userId},e=>e.conn.query(p.sql).then(()=>undefined));return this.supplierClaimBalance(p.claim);}
-  async rebateFinanceExport(format:'csv'|'xlsx'){this.rebateTier();if(!['csv','xlsx'].includes(format))throw new VaultError('SUPPLIER',msg('payment.invalid'));const today=businessToday(),data=await finance.financeRows(this.requireEngine(),today,new Date().toISOString()),file=await freezeHeaders(finance.financeFile(data,format,today));await this.write('rebate.finance_exported',{format,rows:file.rows,actor:this.identity.userId},async()=>undefined);return {...file,claims:String(data.filter(r=>r.record_type==='supplier_claim').length),currency:data[0]?.currency??await workspaceCurrency(this.requireEngine()),at:data[0]?.exported_at??new Date().toISOString()};}
+  private requireFinanceTotals() {
+    this.rebateTier();
+    if (this.derivedStale) throw new VaultError("SUPPLIER",msg("finance.staleTotals"));
+  }
+  async rebateFinancePackage(locale?:unknown) {
+    this.requireFinanceTotals();
+    const file = await financePackage(this.requireEngine(),businessToday(),new Date().toISOString(),isLocale(locale)?locale:"en");
+    await this.write("rebate.finance_package_exported", {
+      actor:this.identity.userId, generatedAt:file.manifest.generatedAt,
+      hashes:file.manifest.files.map(f=>f.sha256).join(",")
+    },async()=>undefined);
+    return file;
+  }
+  async rebateFinanceExport(format:'csv'|'xlsx'){this.requireFinanceTotals();if(!['csv','xlsx'].includes(format))throw new VaultError('SUPPLIER',msg('payment.invalid'));const today=businessToday(),data=await finance.financeRows(this.requireEngine(),today,new Date().toISOString()),file=await freezeHeaders(finance.financeFile(data,format,today));await this.write('rebate.finance_exported',{format,rows:file.rows,actor:this.identity.userId},async()=>undefined);return {...file,claims:String(data.filter(r=>r.record_type==='supplier_claim').length),currency:data[0]?.currency??await workspaceCurrency(this.requireEngine()),at:data[0]?.exported_at??new Date().toISOString()};}
   /** Pilot plan item 3: the controller workbook, expected, received, written off and still owed per claim with the source behind each difference. */
-  async rebateControllerExport(locale?:unknown){this.rebateTier();const today=businessToday(),data=await controller.controllerRows(this.requireEngine(),today,new Date().toISOString()),file=await freezeHeaders(controller.controllerFile(data,today,isLocale(locale)?locale:"en"));await this.write('rebate.controller_exported',{claims:file.claims,actor:this.identity.userId},async()=>undefined);return {...file,at:data.exportedAt,currency:data.currency,totals:controller.controllerTotals(data)};}
+  async rebateControllerExport(locale?:unknown){this.requireFinanceTotals();const today=businessToday(),data=await controller.controllerRows(this.requireEngine(),today,new Date().toISOString()),file=await freezeHeaders(controller.controllerFile(data,today,isLocale(locale)?locale:"en"));await this.write('rebate.controller_exported',{claims:file.claims,actor:this.identity.userId},async()=>undefined);return {...file,at:data.exportedAt,currency:data.currency,totals:controller.controllerTotals(data)};}
   async rebateProgress(offset=0,grid?:unknown){this.rebateTier();return rebates.progress(this.requireEngine(),offset,grid);}
   async rebateState(){this.rebateTier();return rebates.state(this.requireEngine());}
   async rebateRows(id:string,offset=0,grid?:unknown){this.rebateTier();return rebates.evidence(this.requireEngine(),id,offset,grid);}

@@ -13,6 +13,7 @@ import type { Payment, PaymentMethod } from "@/lib/rebate/finance";
 import { ADJUST_REASONS, REOPEN_REASONS, VOID_REASONS, type AdjustReason, type ReopenReason, type VoidReason } from "@/lib/rebate/settlement";
 import { centsText } from "@/lib/margin/decimal";
 import { getLocale, errorText, fmt, t, type MessageKey } from "@/lib/i18n";
+import { download } from "./PricingView";
 import { businessToday } from "@/lib/vault/today";
 import { Button, ButtonLink, Card, DataTable, Field, Grid, Notice } from "@/components/ui/ui";
 
@@ -166,8 +167,13 @@ export function FinanceExport({ client, busy, operation }: { revision: string; c
   useEffect(() => () => { if (book) URL.revokeObjectURL(book.url); }, [book]);
   const makeController = () => void operation(async () => { const f = await client.call("rebateControllerExport", { locale: getLocale() }); setBook({ receipt: receipt(f), name: f.name, url: URL.createObjectURL(f.blob), claims: f.claims, drafts:f.drafts, prepared:f.prepared, totals: f.totals }); });
   return <Card title={t("finance.heading")} description={t("finance.help")} data-testid="finance-export">
-    <Button disabled={busy} onClick={() => make("csv")} data-testid="finance-csv">{t("finance.csv")}</Button>
+    <p>{t("finance.packageHelp")}</p>
+    <Button variant="primary" icon="download" disabled={busy} data-testid="finance-package" onClick={() => void operation(async () => {
+      const bundle = await client.call("rebateFinancePackage",{locale:getLocale()});
+      download(bundle.name,bundle.blob);
+    })}>{t("finance.package")}</Button>
     <Button disabled={busy} onClick={() => make("xlsx")}>{t("finance.xlsx")}</Button>
+    <Button disabled={busy} onClick={() => make("csv")} data-testid="finance-csv">{t("finance.csv")}</Button>
     <Button disabled={busy} onClick={makeController} data-testid="controller-xlsx">{t("controller.button")}</Button>
     {!busy && book && <><p data-testid="controller-ready">{t("controller.ready", { claims: Number(book.claims), expected: fmt.currency(book.totals.expected), received: fmt.currency(book.totals.received), writtenOff: fmt.currency(book.totals.writtenOff), owed: fmt.currency(book.totals.owed) })} {" "}{t("controller.excluded", { drafts:Number(book.drafts), prepared:Number(book.prepared) })} · {book.receipt}</p><ButtonLink variant="primary" href={book.url} onClick={e => { e.currentTarget.download = book.name; }} data-testid="controller-download">{t("controller.download")}</ButtonLink></>}
     {!busy && file && <><p data-testid="finance-rows">{t("finance.ready", { count: Number(file.rows) })} · {file.receipt}</p><ButtonLink variant="primary" href={file.url} onClick={e => { e.currentTarget.download = file.name; }} data-testid="finance-download">{t("finance.download", { format: file.format.toUpperCase() })}</ButtonLink>

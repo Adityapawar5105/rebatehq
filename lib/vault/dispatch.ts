@@ -81,6 +81,7 @@ async function run(service: VaultService, request: Request, hooks: Hooks): Promi
     case "supplierClaimAdjust":return service.supplierClaimAdjust(request.data.input);
     case "supplierClaimReopen":return service.supplierClaimReopen(request.data.id,request.data.reason);
     case "supplierSettlementExceptions":return service.supplierSettlementExceptions();
+    case "rebateFinancePackage":return service.rebateFinancePackage(request.data.locale);
     case "rebateFinanceExport":return service.rebateFinanceExport(request.data.format);
     case "rebateControllerExport":return service.rebateControllerExport(request.data?.locale);
     case "folderPickupSet":return service.folderPickupSet(request.data.every, request.data.auto);
