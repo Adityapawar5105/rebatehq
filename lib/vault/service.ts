@@ -1913,12 +1913,33 @@ export class VaultService {
     if(this.engine||await this.storage.exists())throw new VaultError('BACKUP',msg("vault.restoreIntoAnEmpty"));
     if(file.size>600*1024*1024)throw new VaultError('BACKUP',msg("vault.thisBackupExceedsThe"));
     await this.lease();let bytes:Uint8Array|undefined;
-    try {const value=await decrypt(file,passphrase,this.storage.scope,!!recovery);passphrase='';bytes=value.bytes;this.snapshotSize=bytes.byteLength;this.engine=await openMemory(bytes);this.key=recovery?.fresh ?? value.key;
+    // As on unlock, boot an empty engine while authenticating the backup. Never attach unauthenticated bytes.
+    const booting = (this.preparedEngine ?? bootMemory()).then(engine => engine, () => null);
+    this.preparedEngine = null;
+    let attached = false;
+    try {
+      const value = await decrypt(file,passphrase,this.storage.scope,!!recovery);
+      passphrase = "";
+      bytes = value.bytes;
+      this.snapshotSize = bytes.byteLength;
+      const engine = await booting;
+      if (!engine) throw new VaultError("ENGINE",msg("vault.engineFailed"));
+      this.engine = engine;
+      attached = true; // dispose now owns the engine even if attachment fails.
+      await attachSnapshot(engine,bytes);
+      this.key = recovery?.fresh ?? value.key;
       if (recovery) this.verifyRotation = { passphrase: recovery.next };
       const meta=(await this.engine.conn.query('SELECT scope,tier FROM vault_meta WHERE id=1')).toArray()[0];if(meta.scope!==this.storage.scope||!['starter','professional','scale'].includes(meta.tier))throw new Error('metadata');
       if(!(await verifyAudit(this.engine)).valid)throw new Error('audit');this.vaultTier=meta.tier as Tier;this.tier=this.licence.effective(this.vaultTier);await this.migrate();await makeWritable(this.engine);
       await this.engine.conn.query('BEGIN');await appendAudit(this.engine,'backup.restored',{});await this.engine.conn.query('COMMIT');this.dirty=true;this.generation=value.sequence;await this.save();this.touch();return this.status();
-    }catch(error){await this.dispose();throw error instanceof VaultError?error:new VaultError('BACKUP',msg("vault.wrongPassphraseWorkspaceOr"));}
+    }catch(error){
+      if (!attached) {
+        bytes?.fill(0);
+        await booting.then(e=>e ? closeMemory(e) : undefined).catch(()=>undefined);
+      }
+      await this.dispose();
+      throw error instanceof VaultError?error:new VaultError('BACKUP',msg("vault.wrongPassphraseWorkspaceOr"));
+    }
     finally { this.verifyRotation = undefined; }
   }
 

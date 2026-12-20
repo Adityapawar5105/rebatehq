@@ -36,6 +36,7 @@ export async function PublicWalkthrough({ searchParams }: { searchParams?: Promi
             {/* The pitch's one path: the supplier claim checked first, then a guided pilot. */}
             <a className={styles.primary} href="#sample-review">{t("walk.start")}</a>
             <a className={styles.secondary} href={PLAYGROUND_URL}>{t("walk.quickDemo")}</a>
+            <Link className={styles.secondary} href="/pricing" prefetch={false}>{t("plans.heading")}</Link>
             <a className={styles.secondary} href="#pilot-request">{t("walk.pilotCta")}</a>
             <a className={styles.secondary} href="/samples/rebatehq-sample-review.xlsx" download>{t("walk.download")}</a>
           </div>

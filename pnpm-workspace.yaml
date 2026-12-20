@@ -6,3 +6,7 @@ allowBuilds:
 # RebateHQ reads workbooks with xlsx.load (JSZip), not the streaming reader that uses unzipper, but the gate rejects it all the same.
 overrides:
   unzipper: 0.12.5
+  # Keep the CommonJS uuid API for ExcelJS and glob.sync for the archiver helper.
+  "exceljs>uuid": 11.1.1
+  "archiver-utils>glob": 14.0.6
+  "sharp>semver": 7.8.6
