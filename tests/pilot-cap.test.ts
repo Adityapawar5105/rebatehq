@@ -22,3 +22,12 @@ for (const tier of ["starter", "professional", "scale"] as const) {
     detailBudget(tier)();
   });
 }
+
+test("Fix Later refuses an oversized subset rather than applying a partial dismissal", async () => {
+  const { dismissSql } = await import("../lib/studio/fixlater");
+  const rows = Array.from({length:500},(_,n)=>n+1);
+  assert.match(dismissSql("s","code",rows), /499,500\)/);
+  assert.throws(()=>dismissSql("s","code",[...rows,501]),StudioError);
+  assert.throws(()=>dismissSql("s","code",[0]),StudioError);
+  assert.match(dismissSql("s","code",[]),/IN \(NULL\)/);
+});

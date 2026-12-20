@@ -139,6 +139,7 @@ export function ImportStudio({ part = "import", client, status, caps = [], busy,
         </div>
         <details className={styles.small}><summary>{t("studio.formatsSummary")}</summary><p className={styles.muted}>{t("studio.csvTsvTxtXlsx")}</p><p className={styles.muted}>{t("layout.formats")}</p></details>
       </div>
+      {studio?.capacity && <p className={styles.small} data-testid="studio-headroom">{t("preflight.space",studio.capacity)}</p>}
       {addError.node}
       {scanned && <Notice tone="bad" role="alert" data-testid="scanned-pdf" title={t("studio.scanned.title", { name: scanned.name })}
         actions={<UiButton size="sm" onClick={() => setScanned(null)}>{t("studio.scanned.remove")}</UiButton>}>
@@ -182,6 +183,7 @@ export function ImportStudio({ part = "import", client, status, caps = [], busy,
       saveRecipe={() => operation(async () => { setStudio(await client.call("recipeSave", { id: current.id, name: recipeName })); setMessage(msg("studio.recipeSavedInYour", { recipeName: recipeName.trim() })); setRecipeName(""); })}/>}
     {report && <Card headingId="report-heading" title={t("studio.batchReport")}>
       <p><strong>{fmt.int(report.loaded)}</strong>{" "}{t("studio.rowsReadyToLoad")}{" "}<strong>{fmt.int(report.rejected)}</strong>{" "}{t("studio.rowsRejected")}</p>
+      {report.usage && report.usage.input > 0 && <p data-testid="studio-usage">{t("preflight.usage",report.usage)}</p>}
       {!report.capOk && <Notice tone="bad" role="alert">{say(report.capMessage)}</Notice>}
       {report.files.filter(f=>Number(f.credits)>0).map(f=><Notice key={f.id} tone="warn" data-testid="review-returns">
         {t("studio.reviewReturns",{file:f.name,rows:Number(f.credits)})}
@@ -202,6 +204,9 @@ export function ImportStudio({ part = "import", client, status, caps = [], busy,
       {report.files.filter(r => r.cleaned.length).map(r => <p key={r.id} className={styles.small}><strong>{t("studio.cleanedIn", { name: r.name })}</strong> {r.cleaned.map(c => t("studio.cleanedNote", { field: c.field, note: say(c.note), count: Number(c.count) })).join(" · ")}</p>)}
       {report.files.filter(r => r.issues.length).map(r => <details key={r.id} open={report.files.length === 1}>
         <summary>{t("studio.issuesIn", { name: r.name, count: Number(r.issueCount) })}</summary>
+        {!!r.groups?.length && <ul data-testid="studio-issue-groups">{r.groups.map((g,k)=>
+          <li key={k}><strong>{t("preflight.group",{rows:g.count,first:g.row})}</strong>{" "}
+            {g.column && <code>{g.column} </code>}{say(g.message)}</li>)}</ul>}
         <ul className={styles.small}>{r.issues.map((i, n) => <li key={n}>{t(i.column ? "studio.issueAtCell" : "studio.issueAtRow", { row: Number(i.row), column: i.column, message: say(i.message) })}</li>)}</ul>
         {Number(r.issueCount) > r.issues.length && <p className={styles.small}>{t("studio.showingTheFirstAll", { count: r.issues.length })}</p>}
       </details>)}

@@ -45,14 +45,21 @@ export function correction(role: Role, field: string, value: string) {
   if (v.length > 500) throw new StudioError(msg("fixlater.keepCorrectionsUnder500"));
   return type === "date" ? cleanDate(v, "YYYY-MM-DD").value : type === "amount" || type === 'rate' || type.startsWith("quantity") ? cleanNumber(v, "dot").value : type === "id" || type === "line_id" ? cleanId(v).value : v;
 }
+/** A selected subset must be applied in full or refused, never silently truncated. */
+function selectedRows(rows: number[] | null) {
+  if (rows === null) return "";
+  if (!Array.isArray(rows) || rows.length > 500 || rows.some(r => !Number.isSafeInteger(r) || r < 1))
+    throw new StudioError(msg("preflight.selection"));
+  return ` AND source_row IN (${rows.join(",") || "NULL"})`;
+}
 /** Set one field on all open rows of a group (or the listed rows). Returns the SQL to run in a transaction. */
 export async function fixSetSql(engine: Engine, sourceId: string, code: string, field: string, value: string, rows: number[] | null) {
   const role = await roleOf(engine, sourceId), v = correction(role, field, value);
-  const only = rows ? ` AND source_row IN (${rows.filter(Number.isInteger).slice(0, 500).join(",") || "NULL"})` : "";
+  const only = selectedRows(rows);
   return { sql: `UPDATE rejected_rows SET ${slot(role, field)}=${v === "" ? "NULL" : sqlText(v)} WHERE source_id=${sqlText(sourceId)} AND code=${sqlText(code)} AND status='open'${only}`, role };
 }
 export function dismissSql(sourceId: string, code: string, rows: number[] | null) {
-  const only = rows ? ` AND source_row IN (${rows.filter(Number.isInteger).slice(0, 500).join(",") || "NULL"})` : "";
+  const only = selectedRows(rows);
   const pick = `SELECT source_row FROM rejected_rows WHERE source_id=${sqlText(sourceId)} AND code=${sqlText(code)} AND status='open'${only}`;
   return `UPDATE import_issues SET status='resolved' WHERE source_id=${sqlText(sourceId)} AND status='open' AND row_number IN (${pick});
 UPDATE rejected_rows SET status='dismissed' WHERE source_id=${sqlText(sourceId)} AND code=${sqlText(code)} AND status='open'${only};`;

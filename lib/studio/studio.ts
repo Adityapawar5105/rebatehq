@@ -27,7 +27,7 @@ import { CsvWriter, rejectedCsv, MAX_STORED_ISSUES, Normalizer, emptyStats, head
 /** Line types that are product lines; with a line type column mapped, other lines (G/L accounts, charges, comments) are skipped. */
 const ITEM_LINE = new Set(["item", "items", "inventory", "inventorypart", "noninventorypart", "noninventory", "product", "stock", "nonstock", "goods", "merchandise", "part", "assembly", "kit", "artikel"]);
 export const isItemLine = (value: string) => ITEM_LINE.has(normalizeHeader(value));
-import { CODES, capUsage, checkStageSize, salesWorkload, compactSales, commitSql, counts, createStage, dropOutsideRange, fillItemCost, finishRemovalSql, issueColumn, issueMessage, joinHeaders, markUnjoined, openStageFile, removeChildrenSql, resetStage, retainRejectedSales, salesInsertRanges, salesRanges, sampleIssues, spreadFreight, stageFile, validate, type StagedFile } from "./load";
+import { CODES, capUsage, checkStageSize, salesWorkload, compactSales, commitSql, counts, createStage, dropOutsideRange, fillItemCost, finishRemovalSql, issueColumn, issueGroups, issueMessage, joinHeaders, markUnjoined, openStageFile, removeChildrenSql, resetStage, retainRejectedSales, salesInsertRanges, salesRanges, sampleIssues, spreadFreight, stageFile, validate, type StagedFile } from "./load";
 import { msg, tierRef } from "../i18n/core";
 
 export const MAX_TEXT_BYTES = 256 * 1024 * 1024, MAX_FILES = 64, SAMPLE_BYTES = 256 * 1024;
@@ -92,17 +92,17 @@ export async function unlikelyValues(engine: Engine, today = businessToday()) {
   const from = `${Number(today.slice(0, 4)) - 20}-01-01`, to = addDays(today, 366);
   const big = ["list_cents", "discount_cents", "freight_cents", "rebate_cents", "cost_cents"].map(c => `abs(coalesce(${c}, 0)::HUGEINT) >= ${UNLIKELY_LINE_CENTS}`).join(" OR ");
   const rows = (await engine.conn.query(`SELECT file_ord, count(*) FILTER (WHERE sale_date < DATE ${sqlText(from)} OR sale_date > DATE ${sqlText(to)})::VARCHAR AS dates,
- count(*) FILTER (WHERE ${big})::VARCHAR AS amounts FROM ty_sales_history WHERE err IS NULL GROUP BY file_ord ORDER BY file_ord`)).toArray();
-  return rows.map(r => ({ ord: Number(r.file_ord), dates: Number(r.dates), amounts: Number(r.amounts), from, to }));
+ count(*) FILTER (WHERE ${big})::VARCHAR AS amounts, count(*) FILTER (WHERE cost_cents IS NULL)::VARCHAR AS missing_cost FROM ty_sales_history WHERE err IS NULL GROUP BY file_ord ORDER BY file_ord`)).toArray();
+  return rows.map(r => ({ ord: Number(r.file_ord), dates: Number(r.dates), amounts: Number(r.amounts), missingCost: Number(r.missing_cost), from, to }));
 }
 /** QA retest N2 (16 Dec 2026): number columns whose heading does not name an identifier, quantity or date ("Invoice
  *  Number", "Line", "Qty"), so "Invoice Number × quantity" and "% of list" on an ID column are never offered. */
 export function moneyColumns(headers: string[], rows: string[][]) {
   return numericColumns(headers.length, rows).map((numeric, i) => numeric && !identifierHeader(headers[i] ?? ""));
 }
-export type FileReport = { returnSample?: {row:number; quantity:string; list:string}[]; credits?: string; id: string; name: string; role: Role; rowsRead: string; rowsLoaded: string; rowsRejected: string; rowsSkipped: string; issueCount: string; issues: StudioIssue[]; dateRange: { from: string; to: string } | null; fx: {sourceCurrency:string;workspaceCurrency:string;fxRate:string}; cleaned: { field: string; note: string; count: string }[] };
-export type BatchReport = { rebateTerms?:boolean; /** 8.6: a PDF in the batch had scanned pages; their rows are not imported. */ skippedPages?: boolean; files: FileReport[]; warnings: string[]; loaded: string; rejected: string; capOk: boolean; capMessage: string | null; replaces: string | null };
-export type StudioState = { files: FileView[]; report: BatchReport | null; recipes: { id: string; name: string; role: Role | null }[] };
+export type FileReport = { groups?: (StudioIssue & {count:number})[]; returnSample?: {row:number; quantity:string; list:string}[]; credits?: string; id: string; name: string; role: Role; rowsRead: string; rowsLoaded: string; rowsRejected: string; rowsSkipped: string; issueCount: string; issues: StudioIssue[]; dateRange: { from: string; to: string } | null; fx: {sourceCurrency:string;workspaceCurrency:string;fxRate:string}; cleaned: { field: string; note: string; count: string }[] };
+export type BatchReport = { usage?: { input:number; batch:number; projected:number; limit:number }; rebateTerms?:boolean; /** 8.6: a PDF in the batch had scanned pages; their rows are not imported. */ skippedPages?: boolean; files: FileReport[]; warnings: string[]; loaded: string; rejected: string; capOk: boolean; capMessage: string | null; replaces: string | null };
+export type StudioState = { capacity?: { remaining: number; limit: number; batch: number }; files: FileView[]; report: BatchReport | null; recipes: { id: string; name: string; role: Role | null }[] };
 export type SourceView = { id: string; name: string; role: string; importedAt: string; rowsLoaded: string; rowsRejected: string; rowsSkipped: string; issues: string; sourceCurrency: string; workspaceCurrency: string; fxRate: string; headerFx: string };
 /** What a progress step is (audit B-12): "save" writes the encrypted snapshot and offers no Cancel; "sim" and "check"
  * name their own Cancel button (a simulation or a report check). Anything else is an import or a long job. */
@@ -668,7 +668,9 @@ export class Studio {
     // Staging more data rows than the plan's line cap cannot load and can exhaust the 512 MB
     // engine budget, so the batch stops with the cap message instead (6A).
     let salesCount = 0, salesBytes = 0, headerCount = 0;
-    const countDetail = detailBudget(tier);
+    const consume = detailBudget(tier);
+    let input = 0;
+    const countDetail = () => { consume(); input++; };
     const dateAt = ROLE_FIELDS.sales_history.findIndex(f => f.name === "sale_date");
     const timings: Record<string, number> = { convert: 0, stage: 0, validate: 0, report: 0 }; this.timings = timings;
     let clock = performance.now(); const lap = (step: string) => { const now = performance.now(); timings[step] = Math.round(timings[step] + now - clock); clock = now; };
@@ -814,11 +816,13 @@ export class Studio {
               WHERE s.file_ord=${c.ord} ORDER BY s.src_row`)).toArray()
               .map(r => ({row:Number(r.src_row),quantity:String(r.quantity),list:String(r.list_amount ?? "—")}))
           : undefined;
-        reports.push({ returnSample, credits: role === "sales_history" ? c.credits : "0", id: load[c.ord].id, name: file.name, role, fx: batchFx(file.settings.sourceCurrency ?? currency,currency,file.settings.fxRate ?? "1"), rowsRead: String(st.read), rowsLoaded: c.ok, rowsRejected: String(bad), rowsSkipped: String(st.skipped), issueCount: String(BigInt(c.bad) + BigInt(st.issueCount)), issues, dateRange: null, cleaned: cleanups.get(c.ord) ?? [] });
+        const groups = c.bad !== "0" ? await issueGroups(engine,file) : [];
+        if (st.rejected) groups.push({count:st.rejected, row:st.rejectedRows[0], column:"", message:msg("preflight.sourceRows")});
+        reports.push({ groups, returnSample, credits: role === "sales_history" ? c.credits : "0", id: load[c.ord].id, name: file.name, role, fx: batchFx(file.settings.sourceCurrency ?? currency,currency,file.settings.fxRate ?? "1"), rowsRead: String(st.read), rowsLoaded: c.ok, rowsRejected: String(bad), rowsSkipped: String(st.skipped), issueCount: String(BigInt(c.bad) + BigInt(st.issueCount)), issues, dateRange: null, cleaned: cleanups.get(c.ord) ?? [] });
       }
       for (const f of files) if (!reports.some(r => r.id === load[f.ord].id)) {
         const st = stats.get(f.ord)!; rejected += BigInt(st.rejected);
-        reports.push({ id: load[f.ord].id, name: f.name, role: f.role, fx: batchFx(f.settings.sourceCurrency ?? currency,currency,f.settings.fxRate ?? "1"), rowsRead: String(st.read), rowsLoaded: "0", rowsRejected: String(st.rejected), rowsSkipped: String(st.skipped), issueCount: String(st.issueCount), issues: st.issues.slice(0, issueLimit), dateRange: null, cleaned: cleanups.get(f.ord) ?? [] });
+        reports.push({ groups:st.rejected ? [{count:st.rejected,row:st.rejectedRows[0],column:"",message:msg("preflight.sourceRows")}] : [], id: load[f.ord].id, name: f.name, role: f.role, fx: batchFx(f.settings.sourceCurrency ?? currency,currency,f.settings.fxRate ?? "1"), rowsRead: String(st.read), rowsLoaded: "0", rowsRejected: String(st.rejected), rowsSkipped: String(st.skipped), issueCount: String(st.issueCount), issues: st.issues.slice(0, issueLimit), dateRange: null, cleaned: cleanups.get(f.ord) ?? [] });
       }
       if (roles.has("sales_history")) {
         const ranges = await salesRanges(engine, replaces);
@@ -830,8 +834,16 @@ export class Studio {
         }
         for (const r of await unlikelyValues(engine)) {
           if (r.dates) warnings.push(msg("import.datesOutOfRange", { name: files[r.ord].name, count: r.dates, from: r.from, to: r.to }));
+          if (r.missingCost) warnings.push(msg("preflight.noCost",{name:files[r.ord].name,rows:r.missingCost}));
           if (r.amounts) warnings.push(msg("import.amountsOutOfRange", { name: files[r.ord].name, count: r.amounts }));
         }
+      }
+      const seen = new Map<string,string>();
+      for (const f of files) {
+        const key = JSON.stringify([f.fingerprint,f.role,f.settings.sheet]);
+        const previous = seen.get(key);
+        if (previous !== undefined) warnings.push(msg("preflight.similar",{first:previous,second:f.name}));
+        else seen.set(key,f.name);
       }
       const prints = files.map(f => sqlText(f.fingerprint)).join(",");
       for (const r of (await engine.conn.query(`SELECT b.fingerprint, s.name, s.imported_at FROM import_batches b JOIN source_files s ON s.id=b.source_id WHERE b.fingerprint IN (${prints})${replaces ? ` AND s.id<>${sqlText(replaces)}` : ""}`)).toArray())
@@ -840,7 +852,7 @@ export class Studio {
       const licensed = fitsLicenceCapacity(tier,usage.products,usage.lines);
       const workload = licensed && salesCount ? await salesWorkload(engine, usage.products, usage.lines, rejected) : null;
       const capOk = licensed && (workload?.fits ?? true);
-      this.report = { rebateTerms:roles.has("rebate_agreement"),skippedPages:load.some(e => e.blankPages.length > 0),files: reports.sort((a, b) => load.findIndex(e => e.id === a.id) - load.findIndex(e => e.id === b.id)), warnings, loaded: loaded.toString(), rejected: rejected.toString(), capOk,
+      this.report = { usage:{ input,batch:importLimit(tier),projected:Number(usage.lines),limit:cap.lines }, rebateTerms:roles.has("rebate_agreement"),skippedPages:load.some(e => e.blankPages.length > 0),files: reports.sort((a, b) => load.findIndex(e => e.id === a.id) - load.findIndex(e => e.id === b.id)), warnings, loaded: loaded.toString(), rejected: rejected.toString(), capOk,
         capMessage: capOk ? null : workload ? msg("import.memoryBudget", {
           lines: salesCount, products: String(usage.products), customers: workload.customers, rejects: String(rejected)
         }) : msg("import.thisImportExceedsYour", { tier: tierRef(tier), lines: cap.lines, products: cap.products, lines2: Number(usage.lines), products2: Number(usage.products) }), replaces };

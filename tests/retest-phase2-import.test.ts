@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { Studio, moneyColumns, unlikelyValues } from "../lib/studio/studio";
 import { StudioError, ROLE_FIELDS } from "../lib/studio/formats";
 import { identifierHeader, suggestMapping } from "../lib/studio/mapper";
-import { createStage, resetStage, validate, type StagedFile } from "../lib/studio/load";
+import { issueGroups, createStage, resetStage, validate, type StagedFile } from "../lib/studio/load";
 import { schemaSql, tablesFor, SCHEMA_VERSION } from "../lib/vault/schema";
 import type { Engine } from "../lib/vault/engine";
 import { msg, plainText } from "../lib/i18n/core";
@@ -59,8 +59,11 @@ test("N8: valid sales rows dated far back or far ahead, or with an amount of 100
     assert.equal(ROLE_FIELDS.sales_history.length, 12);
     const file: StagedFile = { ord: 0, role: "sales_history", name: "s.csv", bytes: 1, fingerprint: "", alignment: [], settings: { sheet: null, headerRow: 0, headerDepth: 1, delimiter: ",", encoding: "utf-8", decimal: "dot", dateFormat: "YYYY-MM-DD" }, keyed: false, headers: [], colOffset: 0 };
     await validate(engine, "sales_history", [file], null);
+    const groups = await issueGroups(engine,file);
+    assert.equal(groups.reduce((n,g)=>n+g.count,0),2);
+    await engine.conn.query("UPDATE ty_sales_history SET cost_cents=NULL WHERE src_row=2");
     const [r] = await unlikelyValues(engine, "2026-12-16");
-    assert.deepEqual(r, { ord: 0, dates: 3, amounts: 2, from: "2006-01-01", to: "2027-12-17" },
+    assert.deepEqual(r, { ord: 0, dates: 3, amounts: 2, missingCost: 1, from: "2006-01-01", to: "2027-12-17" },
       "1900, 2099 and 2005-12-31 are out of range, 2006-01-01 is not; $1 trillion and a cost of exactly 100 million count, 99,999,999.99 does not; invalid rows (an unreadable date, a negative cost) count nothing");
     const warning = plainText(msg("import.datesOutOfRange", { name: "s.csv", count: 3, from: r.from, to: r.to }));
     assert.match(warning, /^s\.csv: 3 rows are dated before 2006-01-01 or after 2027-12-17\. They are not refused/);
