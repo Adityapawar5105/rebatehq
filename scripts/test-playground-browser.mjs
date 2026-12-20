@@ -648,6 +648,14 @@ try {
     results.checks.leakLinesShown = { leakLines: lines, belowFloorOrContract: exceptions };
   }
 
+  // A one-click check downloads the newly computed month and retains its link.
+  await tid("cadence-month").fill("2026-11");
+  const [review] = await Promise.all([page.waitForEvent("download",{timeout:60000}),tid("cadence-quick").click()]);
+  assert.match(review.suggestedFilename(),/monthly-2026-11-01\.pdf$/);
+  assert.equal(readFileSync(await review.path()).subarray(0,4).toString(),"%PDF");
+  await tid("cadence-download").waitFor();
+  results.checks.reviewShortcut = true;
+
   // ---- Network and cookies: nothing but this origin, no cookie.
   const foreign = requests.filter(u => !own(u));
   assert.deepEqual(foreign, [], "requests left the Playground's origin");

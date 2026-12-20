@@ -23,15 +23,38 @@ function PackView({client,tier,busy,version,operation,refresh}:Props){
  const [state,setState]=useState<Results['reportState']>(),[kind,setKind]=useState<PackKind>('monthly'),[month,setMonth]=useState(''),[failed,setFailed]=useState(false),[file,setFile]=useState<{id:string;url:string;name:string;done?:boolean}>();
  // Revoke on a new URL only: marking the file downloaded replaces the object, and revoking then cancels the download.
  const fileUrl=file?.url;useEffect(()=>()=>{if(fileUrl)URL.revokeObjectURL(fileUrl);},[fileUrl]);
- useEffect(()=>{let active=true;if(tier==='starter')return;void client.call('reportState',{}).then(v=>{if(active){setState(v);setMonth(m=>m||v.months[0]||new Date().toISOString().slice(0,7));setFailed(false);}}).catch(()=>{if(active)setFailed(true);});return()=>{active=false;};},[client,tier,version]);
+ useEffect(()=>{let active=true;if(tier==='starter')return;void client.call('reportState',{}).then(v=>{if(active){setState(v);setMonth(m=>m||v.months[0]||businessToday().slice(0,7));setFailed(false);}}).catch(()=>{if(active)setFailed(true);});return()=>{active=false;};},[client,tier,version]);
  if(tier==='starter')return <Card title={t('cadence.reviewTab')}><Notice>{t('cadence.reviewNeedsPro')}</Notice></Card>;
- const ready=state?.ready?.kind===kind&&(kind==='weekly'||state.ready.window.month===month)?state.ready:null,stamp=state?.checks.find(c=>c.kind===kind);
+ const ready=state?.ready?.kind===kind&&(kind==='weekly'||state.ready.window.month===month)?state.ready:null,stamp=state?.checks.find(c=>c.kind===kind && (kind==='weekly' || String(c.period_start).slice(0,7)===month));
+ const disabled=busy||!state||(kind==='monthly'&&!month);
+ const prepare=async(id:string,save:boolean)=>{
+   const f=await client.call('reportExport',{id,locale:getLocale()});
+   const url=URL.createObjectURL(f.blob);
+   setFile({id,url,name:f.name,done:save});
+   if(save){
+     const link=document.createElement('a');
+     link.download=f.name;
+     link.href=url;
+     document.body.append(link);
+     try { link.click(); } finally { link.remove(); }
+   }
+ };
+ const check=(save:boolean)=>void operation(async()=>{
+   setFile(undefined);
+   setState(s=>s?{...s,ready:null}:s);
+   const data=await client.call('reportCheck',{kind,month:kind==='monthly'?month:undefined});
+   setState(s=>s?{...s,ready:data}:s);
+   // reportExport checks this exact pack ID and refuses it if inputs have changed.
+   try { if(save && data.lines!=='0') await prepare(data.id,true); }
+   finally { await refresh(); }
+ });
  return <Card title={t('cadence.reviewTab')} data-testid="cadence-pack"><Notice>{t('cadence.openOnly')}</Notice>{failed&&<Notice tone="warn" role="alert">{t('cadence.loadFailed')}</Notice>}{!state&&!failed?<Skeleton/>:<>
- <Grid><Field label={t('cadence.kind')}><select data-testid="cadence-kind" value={kind} onChange={e=>{setKind(e.target.value as PackKind);setFile(undefined);}}><option value="monthly">{t('cadence.monthly')}</option><option value="weekly">{t('cadence.weekly')}</option></select></Field>{kind==='monthly'&&<Field label={t('cadence.month')}><input data-testid="cadence-month" type="month" value={month} onChange={e=>{setMonth(e.target.value);setFile(undefined);}}/></Field>}</Grid>
+ <Grid><Field label={t('cadence.kind')}><select data-testid="cadence-kind" disabled={busy} value={kind} onChange={e=>{setKind(e.target.value as PackKind);setFile(undefined);}}><option value="monthly">{t('cadence.monthly')}</option><option value="weekly">{t('cadence.weekly')}</option></select></Field>{kind==='monthly'&&<Field label={t('cadence.month')}><input data-testid="cadence-month" disabled={busy} type="month" value={month} onChange={e=>{setMonth(e.target.value);setFile(undefined);}}/></Field>}</Grid>
  {(stamp||!ready)&&<p data-testid="cadence-last-checked">{stamp?t('cadence.checked',{at:fmt.dateTime(String(stamp.checked_at))}):t('cadence.never')}</p>}
- <Button data-testid="cadence-check" variant={ready?'secondary':'primary'} disabled={busy||!state||(kind==='monthly'&&!month)} onClick={()=>void operation(async()=>{setFile(undefined);setState(s=>s?{...s,ready:null}:s);const data=await client.call('reportCheck',{kind,month:kind==='monthly'?month:undefined});setState(s=>s?{...s,ready:data}:s);await refresh();})}>{t('cadence.check')}</Button>
+ <Button data-testid="cadence-check" variant={ready?'secondary':'primary'} disabled={disabled} onClick={()=>check(false)}>{t('cadence.check')}</Button>
+ <Button data-testid="cadence-quick" icon="download" disabled={disabled} onClick={()=>check(true)}>{t('cadence.quick')}</Button>
  {ready?<>{ready.lines==='0'&&<Notice tone="warn">{t('cadence.noInvoices')}</Notice>}<p>{t('cadence.scope',{from:fmt.date(ready.window.from),to:fmt.date(new Date(Date.parse(ready.window.to)-86400000).toISOString().slice(0,10)),lines:fmt.int(ready.lines)})}</p><Grid min={180}><StatTile label={t('cadence.leakValue')} value={fmt.currency(ready.leaks.dedupedCents)}/>{ready.leaks.affectedLines!==undefined&&<StatTile label={t('cadence.leakLines')} value={fmt.int(ready.leaks.affectedLines)} valueProps={{'data-testid':'cadence-leak-lines'}}/>}{ready.bridge&&<StatTile label={t('cadence.marginChange')} value={fmt.currency(ready.bridge.delta)}/>}<StatTile label={t('cadence.exceptionCount')} value={fmt.int(ready.exceptions.count)} valueProps={{'data-testid':'cadence-exception-lines'}}/><StatTile label={t('cadence.recovered')} value={fmt.currency(ready.roi.recoveredCents)}/>{ready.health&&<StatTile label={t('cadence.healthCount')} value={fmt.int(ready.health.count)}/>}</Grid><p data-testid="cadence-leak-note">{t('cadence.leakVsExceptions')}</p><p>{t('cadence.currentAt',{at:fmt.date(ready.asOf)})}</p>{!ready.rebates.valid&&<Notice tone="warn">{t('cadence.notReconciled')}</Notice>}
- <Button data-testid="cadence-prepare" variant={file?.id===ready.id?'secondary':'primary'} disabled={busy} onClick={()=>void operation(async()=>{setFile(undefined);const f=await client.call('reportExport',{id:ready.id,locale:getLocale()});setFile({id:ready.id,url:URL.createObjectURL(f.blob),name:f.name});await refresh();})}>{t('cadence.prepare')}</Button>{file?.id===ready.id&&<><span role="status" data-testid="cadence-file-state">{t(file.done?'common.fileDownloaded':'common.fileReady',{name:file.name})}</span><ButtonLink data-testid="cadence-download" variant="primary" href={file.url} download={file.name} onClick={()=>setFile(f=>f&&{...f,done:true})}>{t('cadence.download')}</ButtonLink></>}</>:stamp&&<Notice tone="warn" role="status">{t('cadence.stale')}</Notice>}
+ <Button data-testid="cadence-prepare" variant={file?.id===ready.id?'secondary':'primary'} disabled={busy} onClick={()=>void operation(async()=>{setFile(undefined);await prepare(ready.id,false);await refresh();})}>{t('cadence.prepare')}</Button>{file?.id===ready.id&&<><span role="status" data-testid="cadence-file-state">{t(file.done?'common.fileDownloaded':'common.fileReady',{name:file.name})}</span><ButtonLink data-testid="cadence-download" variant="primary" href={file.url} download={file.name} onClick={()=>setFile(f=>f&&{...f,done:true})}>{t('cadence.download')}</ButtonLink></>}</>:stamp&&<Notice tone="warn" role="status">{t('cadence.stale')}</Notice>}
  </>}</Card>;
 }
 const freshRecovery=():RecoveryInput=>({ledger:'',run:'',amount:'',reference:'',from:yearStart(),to:businessToday(),confirmed:false});

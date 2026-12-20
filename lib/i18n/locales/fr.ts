@@ -694,6 +694,7 @@ export const fr: Catalog = {
   "cadence.reviewNeedsPro": "Les revues mensuelles nécessitent Professional ou Scale.",
   "cadence.scoreNeedsPro": "La conformité de l’équipe nécessite Professional ou Scale.",
   "cadence.openOnly":"Les contrôles se font uniquement lorsque l’application est ouverte. Utilisez Vérifier maintenant ; aucun service en arrière-plan ni envoi par courriel.",
+  "cadence.quick":"Vérifier et télécharger le PDF",
   "cadence.checked":"Dernière vérification : {at}",
   "cadence.never":"Aucun dossier préparé. Appuyez sur Vérifier maintenant pour le préparer à partir de vos ventes importées.",
   "cadence.stale":"Les données ont changé ou le coffre a été rouvert. Relancez les contrôles avant de préparer le PDF.",

@@ -3753,6 +3753,7 @@ export const en = {
   "cadence.reviewNeedsPro":"Review packs require Professional or Scale.",
   "cadence.scoreNeedsPro":"Team compliance requires Professional or Scale.",
   "cadence.openOnly":"Checks run only while this app is open. Use Check now to refresh; no background service or email delivery.",
+  "cadence.quick":"Check and download PDF",
   "cadence.checked":"Last checked: {at}",
   "cadence.never":"No pack built yet. Press Check now to build this period's pack from your imported sales.",
   "cadence.stale":"Inputs changed or the vault was reopened. Check again before preparing the PDF.",
