@@ -24,7 +24,7 @@ Supported browsers: Chrome and Edge, and Firefox. Safari is not claimed.
 |---|---|
 | `app/` | Pages and route handlers. `/home` is the app; `/api/*` is the control plane |
 | `components/local/` | The vault app's screens; `components/ui/` holds shared building blocks |
-| `lib/vault/` | The worker: vault service, command dispatch, schema (v25, 69 tables), storage and encryption |
+| `lib/vault/` | The worker: vault service, command dispatch, schema (v26), storage and encryption |
 | `lib/margin`, `lib/pricing`, `lib/quotes`, `lib/rebate`, `lib/studio`, `lib/reports` | Business logic that runs in the worker |
 | `lib/relay`, `lib/sharing` | Encrypted relay, team sharing packs, threads |
 | `lib/roles/access.ts` | Every worker command with the capability it needs (cost hiding is enforced here) |

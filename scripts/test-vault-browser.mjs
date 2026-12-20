@@ -20,6 +20,8 @@ const markers = [marker, numericMarker, "9876543", "98,765.43", secret];
 const fixturePair=generateKeyPairSync('ed25519');
 const fixturePublic=fixturePair.publicKey.export({format:'der',type:'spki'}).toString('base64');
 const fixturePrivate=fixturePair.privateKey.export({format:'der',type:'pkcs8'}).toString('base64');
+let testingIntegrity = false;
+const policyEvents = { deliberateWindow:0, normalWindow:0 };
 const failures = [], requests = [], headerChecks = [], pageErrors=[],consoleErrors=[];
 let dataPlaneActive = false;
 // The offline check's TCP relay origin and the benchmark click window; declared here because the request handler reads them.
@@ -98,6 +100,9 @@ context.on("request", r => {
   requests.push(new URL(r.url()).pathname);
 });
 context.on("console", m => {
+  if (/content.security.policy|\bCSP\b|integrity (?:mismatch|check|verification)|integrity.*failed/i.test(m.text())) {
+    policyEvents[testingIntegrity ? "deliberateWindow" : "normalWindow"]++;
+  }
   if(m.type()==="error")consoleErrors.push(m.text());
   if (markers.some(value => m.text().includes(value))) failures.push("Private fixture value appeared in console output");
   headerChecks.push(Promise.all(m.args().map(arg => arg.jsonValue())).then(values => {
@@ -1055,7 +1060,9 @@ try {
    await Promise.all(headerChecks);
    assert.deepEqual(failures, []);
    assert.ok(results.checks.recoveryCode);
-   results.status = "passed";
+   results.measurements.policyEvents = policyEvents;
+  if (policyEvents.normalWindow) console.warn("::warning::Review browser policy events outside tamper tests ("+channel+", count "+policyEvents.normalWindow+")");
+  results.status = "passed";
    console.log("Recovery gate passed", channel);
  } else if(process.argv.includes('--relay-off-only')){assert.notEqual(process.env.RELAY_ENABLED,'true','The relay-off pass needs RELAY_ENABLED off');await relayOffUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);assert.ok(results.checks.relayOffUi,'The relay-off pass ran no checks');results.status='passed';console.log('Relay-off focused gate passed ('+channel+'): '+JSON.stringify(results.checks.relayOffUi));}else if(process.argv.includes('--share-ui-only')){await shareUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Share UI focused gate passed ('+channel+').');}else if(process.argv.includes('--bench-ui-only')){await benchUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Benchmarks UI focused gate passed ('+channel+').');}else if(process.argv.includes('--offline-ui-only')){await offlineUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Offline UI focused gate passed ('+channel+').');}else if(process.argv.includes('--winloss-ui-only')){await winLossUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Win/loss UI focused gate passed ('+channel+').');}else if(process.argv.includes('--dead-ui-only')){await deadStockUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Dead-stock UI focused gate passed ('+channel+').');}else if(process.argv.includes('--agents-ui-only')){await agentsUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Agents UI focused gate passed ('+channel+').');}else if(process.argv.includes('--guidance-ui-only')){await guidanceUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Guidance UI focused gate passed ('+channel+').');}else if(process.argv.includes('--converters-ui-only')){await convertersUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Converters UI focused gate passed ('+channel+').');}else if(process.argv.includes('--reports-ui-only')){await reportsUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Reports UI focused gate passed ('+channel+').');}else if(process.argv.includes('--sim-ui-only')){await simUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Simulator UI focused gate passed ('+channel+').');}else if(process.argv.includes('--vendors-ui-only')){await vendorsUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Vendor UI focused gate passed ('+channel+').');}else if(process.argv.includes('--monitor-ui-only')){await monitorUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);assert.ok(results.checks.monitorUi,'The monitor pass ran no checks');results.status='passed';console.log('Monitor UI focused gate passed ('+channel+').');}else if(process.argv.includes('--suppliers-ui-only')){await suppliersUi();await Promise.all(headerChecks);assert.deepEqual(failures,[]);results.status='passed';console.log('Supplier UI focused gate passed ('+channel+').');}else{
   if (auth) {
@@ -1084,8 +1091,9 @@ try {
       else new Script(changed.toString('utf8'));
       await r.fulfill({status:200,contentType:wasm?'application/wasm':'text/javascript',body:changed});
     });
+    testingIntegrity = true;
     try { results.checks['rejectTampered-'+name]=await worker('assetRejection'); }
-    finally { await context.unroute(pattern); }
+    finally { testingIntegrity = false; await context.unroute(pattern); }
   }
   if (makeFixture) {
     const raw = await worker("fixture");
@@ -1319,6 +1327,26 @@ try {
   for (const action of ["New pricing rule", "Import a file"]) assert.equal(await page.locator("[data-testid=home-create] a", { hasText: action }).count(), 0, `The Sales Rep preview offers ${action}`); // counts hidden menu links too
   await page.getByRole("button", { name: "Return to my own view" }).click(); await page.getByTestId("preview-banner").waitFor({ state: "detached" });
   await page.getByRole("link", { name: "Margin", exact: true }).waitFor(); await page.getByTestId("roi-total").waitFor();
+  if (!auth && process.argv.includes("--role-evidence")) {
+    // Local synthetic lab only. Never capture the authenticated suite.
+    assert.equal(new URL(base).hostname,"127.0.0.1");
+    for (const role of ["owner","pricing_owner","pricing_manager","sales_manager","sales_rep","accountant","admin"]) {
+      if (role !== "owner") {
+        await openSub("settings-team");
+        await page.getByLabel("Preview as").selectOption(role);
+        await page.getByTestId("preview-banner").waitFor();
+        await page.locator('nav a[href="#home"]').click();
+      }
+      await page.locator("#local-content").waitFor();
+      await page.getByTestId("role-view").waitFor();
+      await page.screenshot({path:"test-results/role-"+role+".png",animations:"disabled"});
+      if (role !== "owner") {
+        await page.getByTestId("preview-banner").getByRole("button").click();
+        await page.getByTestId("preview-banner").waitFor({state:"detached"});
+      }
+    }
+    await page.getByTestId("roi-total").waitFor();
+  }
   results.checks.roleViewsUi = { banner: true, checklistRemoved: true, cleanupPanel: true, costBasisPanel: true, repPreviewHidesCost: true };
 
   // 4E: UI flow stays under the same marker sensors, including --auth in CI.
