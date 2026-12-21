@@ -4,7 +4,8 @@ import { csvSafeCell } from "../csv";
 import { msg } from "../i18n/core";
 
 // Only schema-declared measures are numbers. Identifiers such as "0009" stay text.
-const moneyColumns = new Set(["accrued", "booked", "adjustment", "liability", "claimed", "paid",
+import { RECEIPT_FIELDS } from "./settlement";
+const moneyColumns = new Set([...RECEIPT_FIELDS,"accrued", "booked", "adjustment", "liability", "claimed", "paid",
   "written_off", "outstanding", "qualifying_purchase_total", "amount_claimed", "tier_from",
   "tier_to_exclusive", "purchase_amount_abs", "signed_purchase_amount", "unit_price"]);
 const days = new Set(["due_date", "period_start", "period_end", "receipt_date", "effective_date"]);

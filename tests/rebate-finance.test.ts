@@ -122,11 +122,14 @@ test("pre-pilot audit B2: no Mark paid; a short payment closes only by an explic
     assert.deepEqual([b.paid, b.adjusted, b.outstanding, rows(c, "SELECT status FROM supplier_claims WHERE id='s'")[0].status], ["530", "530", "0", "paid"]);
     assert.deepEqual([b.payments[1].kind, b.payments[1].reason, b.payments[1].note], ["adjustment", "short_payment_accepted", "Agreed with the supplier rep"]);
     const data = await finance.financeRows(e, TODAY, "t");
-    assert.deepEqual(csvTotals(data), [["REF-s", "paid", "10.60", "5.30", "5.30", "0.00"]]);
+    assert.deepEqual(csvTotals(data), [["REF-s", "settled_with_write_off", "10.60", "5.30", "5.30", "0.00"]]);
+    assert.deepEqual([data[0].received_transfer,data[0].received_credit_memo,data[0].writeoff_reasons],["5.30","0.00","short_payment_accepted"]);
     // The write-off does not count as a payment: the same reference text cannot be confused with a remittance.
     assert.equal((await finance.paymentCheck(e, { claim: "s", reference: "short_payment_accepted" }, TODAY)).duplicate, null);
     // Voiding the write-off reopens the claim.
     c.query((await finance.voidSql(e, b.payments[1].id, { reason: "other", note: "Supplier will pay after all" }, "acct", "t3", TODAY)).sql);
+    const [reopened]=await finance.financeRows(e,TODAY,"t");
+    assert.deepEqual([reopened.claim_status,reopened.written_off,reopened.writeoff_reasons],["approved","0.00",""]);
     assert.deepEqual([(await finance.balance(e, "s", TODAY)).outstanding, rows(c, "SELECT status FROM supplier_claims WHERE id='s'")[0].status], ["530", "approved"]);
   } finally { c.close(); }
 });
@@ -142,7 +145,7 @@ test("pre-pilot audit: claims already closed are listed, never rewritten, and ca
     const x = await finance.exceptions(e);
     assert.deepEqual(x.map(r => [r.kind, r.claim, r.open, r.remittance, r.entries, r.amount]), [["unsupported_paid", "REF-l", "1060", null, 0, "1060"], ["duplicate_payment", "REF-d", "0", "REM-1048", 2, "1060"]]);
     const data = await finance.financeRows(e, TODAY, "t");
-    assert.deepEqual(csvTotals(data), [["REF-d", "paid", "10.60", "10.60", "0.00", "0.00"], ["REF-l", "paid", "10.60", "0.00", "0.00", "10.60"]], "a paid claim with nothing received still shows 10.60 owed");
+    assert.deepEqual(csvTotals(data), [["REF-d", "paid", "10.60", "10.60", "0.00", "0.00"], ["REF-l", "balance_review_required", "10.60", "0.00", "0.00", "10.60"]], "a paid claim with nothing received still shows 10.60 owed");
     for (const r of csvTotals(data)) assert.ok(adds(r), "claimed = paid + written off + outstanding: " + r.join(","));
     const xlsx = XLSX.read(new Uint8Array(await finance.financeFile(data, "xlsx", TODAY).blob.arrayBuffer()));
     assert.equal(xlsx.Sheets["Control totals"].E2.t, "n");
@@ -235,4 +238,10 @@ test("Pilot tiers use inclusive lower boundaries and round once per period", asy
     assert.equal(accrueCents(BigInt(spend),"incremental",bands).earned,"1400000");
   }
   assert.equal(accrueCents(BigInt(1675*3),"retroactive",[{from:"0",to:null,rate:"3"}]).earned,"151");
+});
+
+test("a full write-off and an open partial write-off are never labelled paid",async()=>{
+ const {settlementLabel}=await import("../lib/rebate/settlement");
+ assert.equal(settlementLabel("paid",BigInt(0),BigInt(200),BigInt(0)),"written_off");
+ assert.equal(settlementLabel("approved",BigInt(50),BigInt(200),BigInt(0)),"partial_write_off");
 });

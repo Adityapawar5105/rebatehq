@@ -15,7 +15,7 @@ import { VaultError } from "../vault/protocol";
 import { msg } from "../i18n/core";
 import { hasRebates } from "./input";
 import { get, type ClaimStatus } from "./supplier";
-import { ADJUST_REASONS, OPEN_SQL, REOPEN_REASONS, SETTLED_SQL, VOID_REASONS, normRef, type AdjustReason, type ReopenReason, type VoidReason } from "./settlement";
+import { EXPORT_SETTLED_SQL, RECEIPT_FIELDS, settlementLabel, ADJUST_REASONS, OPEN_SQL, REOPEN_REASONS, SETTLED_SQL, VOID_REASONS, normRef, type AdjustReason, type ReopenReason, type VoidReason } from "./settlement";
 
 export const PAYMENT_METHODS = ["transfer", "cheque", "credit_memo", "deduction", "other"] as const;
 export type PaymentMethod = typeof PAYMENT_METHODS[number];
@@ -149,7 +149,7 @@ export async function exceptions(e: Engine): Promise<SettlementException[]> {
   ];
 }
 
-export const FINANCE_HEADERS = ["record_type", "period", "reference", "counterparty", "currency", "booking_mode", "accrued", "booked", "adjustment", "liability", "claim_status", "due_date", "claimed", "paid", "written_off", "outstanding", "days_past_due", "exported_at"];
+export const FINANCE_HEADERS = ["record_type", "period", "reference", "counterparty", "currency", "booking_mode", "accrued", "booked", "adjustment", "liability", "claim_status", "due_date", "claimed", "paid", "written_off", "outstanding", "days_past_due", "exported_at", ...RECEIPT_FIELDS, "writeoff_reasons"];
 /** Customer rebate accruals by programme and sale month (the adjustment and liability finance books), then supplier
  * claims sent to suppliers with what was paid, what was written off by an explicit adjustment and what is still owed
  * (claimed = paid + written_off + outstanding on every row). Exact decimal text; no note or free text but references
@@ -162,10 +162,13 @@ export async function financeRows(e: Engine, today: string, at: string) {
     const booked = BigInt(String(r.booked)), adjustment = BigInt(String(r.adjustment));
     out.push({ record_type: "customer_accrual", period: String(r.period), reference: String(r.reference), counterparty: String(r.customer_id), currency, booking_mode: String(r.booking_mode), accrued: centsText(BigInt(String(r.accrued))), booked: centsText(booked), adjustment: centsText(adjustment), liability: centsText(booked + adjustment), exported_at: at });
   }
-  for (const c of await rows(e, `SELECT c.reference,c.supplier,c.status,c.due_date::VARCHAR due,strftime(c.period_end,'%Y-%m') period,coalesce(c.amount_claimed,0)::VARCHAR claimed,coalesce(s.received,0)::VARCHAR paid,coalesce(s.adjusted,0)::VARCHAR adjusted,${OPEN_SQL}::VARCHAR open
- FROM supplier_claims c LEFT JOIN (${SETTLED_SQL}) s ON s.claim_id=c.id WHERE c.status IN ('submitted','approved','paid') ORDER BY c.due_date,c.reference`)) {
+  for (const c of await rows(e, `SELECT c.reference,c.supplier,c.status,c.due_date::VARCHAR due,
+ ${RECEIPT_FIELDS.map(field=>"coalesce(s."+field+",0)::VARCHAR AS "+field).join(",")},s.writeoff_reasons,strftime(c.period_end,'%Y-%m') period,coalesce(c.amount_claimed,0)::VARCHAR claimed,coalesce(s.received,0)::VARCHAR paid,coalesce(s.adjusted,0)::VARCHAR adjusted,${OPEN_SQL}::VARCHAR open
+ FROM supplier_claims c LEFT JOIN (${EXPORT_SETTLED_SQL}) s ON s.claim_id=c.id WHERE c.status IN ('submitted','approved','paid') ORDER BY c.due_date,c.reference`)) {
     const open = BigInt(String(c.open));
-    out.push({ record_type: "supplier_claim", period: String(c.period), reference: String(c.reference), counterparty: String(c.supplier), currency, claim_status: String(c.status), due_date: String(c.due), claimed: centsText(BigInt(String(c.claimed))), paid: centsText(BigInt(String(c.paid))), written_off: centsText(BigInt(String(c.adjusted))), outstanding: centsText(open), days_past_due: open > BigInt(0) && today > String(c.due) ? String(days(String(c.due), today)) : "", exported_at: at });
+    out.push({ record_type: "supplier_claim", period: String(c.period), reference: String(c.reference), counterparty: String(c.supplier), currency, claim_status: settlementLabel(String(c.status),open,BigInt(String(c.adjusted)),BigInt(String(c.paid))),
+      ...Object.fromEntries(RECEIPT_FIELDS.map(field=>[field,centsText(BigInt(String(c[field])))])),
+      writeoff_reasons:String(c.writeoff_reasons??""), due_date: String(c.due), claimed: centsText(BigInt(String(c.claimed))), paid: centsText(BigInt(String(c.paid))), written_off: centsText(BigInt(String(c.adjusted))), outstanding: centsText(open), days_past_due: open > BigInt(0) && today > String(c.due) ? String(days(String(c.due), today)) : "", exported_at: at });
   }
   return out;
 }
@@ -177,7 +180,7 @@ export function financeFile(data: Record<string, string>[], format: "csv" | "xls
     XLSX.utils.book_append_sheet(wb, reportSheet(table), "Rebates");
     const controls = [["record_type", "measure", "rows", "currency", "total"]];
     for (const [kind, keys] of [["customer_accrual", ["accrued","booked","adjustment","liability"]],
-      ["supplier_claim", ["claimed","paid","written_off","outstanding"]]] as const) {
+      ["supplier_claim", ["claimed","paid","written_off","outstanding",...RECEIPT_FIELDS]]] as const) {
       const records = data.filter(r => r.record_type === kind);
       if (!records.length) continue;
       for (const k of keys) {

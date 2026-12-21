@@ -592,7 +592,7 @@ export const es: Catalog = {
   "exceptions.issue": "Problema",
   "exceptions.review": "Revisar",
   "finance.heading": "Exportar para finanzas",
-  "finance.help": "Devengos de reembolsos de clientes por programa y mes (devengado, registrado, ajuste y pasivo), y reclamos a proveedores con lo pagado y lo pendiente. Importes exactos para los asientos de cierre de mes; no se contabiliza nada en ningún sistema.",
+  "finance.help": "Revise los devengos mensuales y saldos de proveedores. El importe pagado incluye créditos y deducciones. Consulte el desglose para identificar transferencias y cheques. Las bajas se muestran aparte. No se contabilizan asientos.",
   "finance.csv": "Exportar CSV",
   "finance.xlsx": "Exportar Excel",
   "finance.ready": {"one":"{count} fila lista.","other":"{count} filas listas."},

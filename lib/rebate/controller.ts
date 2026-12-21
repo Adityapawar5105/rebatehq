@@ -14,7 +14,7 @@ import { translate, type Locale, type MessageKey, type Params } from "../i18n/co
 import { decimalCell, reportCell } from "./workbook";
 import { centsText } from "../margin/decimal";
 import { eligibleWhere, get, MAX_CLAIM_EXPORT_ROWS, type ClaimSnapshot } from "./supplier";
-import { OPEN_SQL, SETTLED_SQL } from "./settlement";
+import { OPEN_SQL, SETTLED_SQL, settlementLabel } from "./settlement";
 
 export type ControllerClaim = {
   id: string; basis: string; tiers: string; reference: string; supplier: string; program: string; periodStart: string; periodEnd: string; status: string; due: string;
@@ -55,7 +55,7 @@ export async function controllerRows(e: Engine, today: string, at: string): Prom
     claims.push({
       id: s(r.id), basis: claim.type === "rebate" ? claim.mode : "manual_authorized",
       tiers: claim.tiers.map(t => `[${centsText(BigInt(t.from))},${t.to === null ? "..." : centsText(BigInt(t.to))}) ${t.rate}%`).join(" | "),
-      reference, supplier: s(r.supplier), program: s(r.program), periodStart: s(r.lo), periodEnd: s(r.hi), status: s(r.status), due: s(r.due),
+      reference, supplier: s(r.supplier), program: s(r.program), periodStart: s(r.lo), periodEnd: s(r.hi), status: settlementLabel(s(r.status),open,BigInt(s(r.adjusted)),BigInt(s(r.received))), due: s(r.due),
       expected: s(r.claimed), received: s(r.received), writtenOff: s(r.adjusted), owed: String(open), daysPastDue: open > BigInt(0) && today > s(r.due) ? days(s(r.due), today) : null,
       evidenceLines: snap?.count ?? "", evidenceSpend: snap?.spend ?? "", evidenceHash: snap?.evidenceHash ?? "", evidenceMatches: matches,
     });

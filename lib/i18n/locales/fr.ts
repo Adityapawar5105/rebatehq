@@ -592,7 +592,7 @@ export const fr: Catalog = {
   "exceptions.issue": "Anomalie",
   "exceptions.review": "Examiner",
   "finance.heading": "Export pour la comptabilité",
-  "finance.help": "Remises clients courues par programme et par mois (couru, comptabilisé, ajustement et passif), et réclamations fournisseurs avec ce qui a été payé et ce qui reste dû. Montants exacts pour les écritures de fin de mois ; rien n'est comptabilisé nulle part.",
+  "finance.help": "Vérifiez les remises mensuelles et les soldes fournisseurs. Le montant payé inclut les avoirs et les déductions. Le détail distingue virements et chèques. Les radiations sont séparées. Aucune écriture n’est passée.",
   "finance.csv": "Exporter en CSV",
   "finance.xlsx": "Exporter en Excel",
   "finance.ready": {"one":"{count} ligne prête.","other":"{count} lignes prêtes."},

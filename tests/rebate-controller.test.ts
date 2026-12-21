@@ -58,6 +58,9 @@ test("controller workbook: $100 expected, $60 received, $40 written off, $0 owed
       assert.deepEqual(controllerTotals(data), { expected: "10000", received: "6000", writtenOff: "4000", owed: "0" });
       assert.equal(data.claims.length, 1);
       const [claim] = data.claims;
+      assert.equal(claim.status,"settled_with_write_off");
+      const [exported]=await finance.financeRows(e,TODAY,"t");
+      assert.deepEqual([exported.claim_status,exported.received_credit_memo,exported.received_transfer,exported.writeoff_reasons],[claim.status,"60.00","0.00","short_payment_accepted"]);
       assert.deepEqual([claim.reference, claim.expected, claim.received, claim.writtenOff, claim.owed, claim.evidenceLines, claim.evidenceSpend, claim.evidenceMatches],
         ["NORTH-Q3", "10000", "6000", "4000", "0", "2", "500000", true]);
       // Every difference carries its source: the credit memo number and the write-off reason. Nothing is still owed.
