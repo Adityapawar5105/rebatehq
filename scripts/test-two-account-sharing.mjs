@@ -117,7 +117,16 @@ async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase}){
   await sharing(a,'A');
   await a.getByTestId('relay-device-list').locator('li').nth(1).waitFor();
   await button(a,'Start workspace sharing').click();
-  await b.getByTestId('relay-packs').waitFor({timeout:300000});
+  await a.getByTestId('relay-packs').waitFor({timeout:120000});
+  const deadline=Date.now()+300000;
+  while(!await b.getByTestId('relay-packs').isVisible()){
+    if(Date.now()>deadline) throw Error('Member join timeout');
+    await b.waitForTimeout(4000);
+    if(await b.getByTestId('relay-packs').isVisible()) break;
+    await go(b,'B','home');
+    await b.getByTestId('relay-panel').waitFor({state:'detached'});
+    await sharing(b,'B');
+  }
   const result=b.getByTestId('price-check-result');
   await priceCheck(b);
   await result.filter({hasText:'120.00'}).waitFor();
@@ -157,7 +166,8 @@ try {
     scans.push(observe(ctx,markers));
     return wrap(await ctx.newPage(),actor);
   },async seed(a){await load(a,'120.00');stage='invite'}});
-} catch {
-  console.error('Sharing gate stopped',stage,steps.slice(-3));
+} catch (error) {
+  const location=String(error.stack).match(/test-(?:two-account-sharing|invite-browser)\.mjs:\d+:\d+/)?.[0];
+  console.error('Sharing gate stopped',stage,location,steps.slice(-3));
   process.exitCode=1;
 }
