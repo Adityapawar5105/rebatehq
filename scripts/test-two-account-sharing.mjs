@@ -133,7 +133,9 @@ async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase}){
   await result.filter({hasText:'120.00'}).waitFor();
   mark('t_b_first_pack');
   assert.equal((await db.query("SELECT 1 FROM public.relay_pack_wrap WHERE recipient_device=$1 AND pack IN ('cost','cost_floors')",[device.id])).rowCount,0);
+  const head=async()=>Number((await db.query("SELECT max(version) AS v FROM public.relay_pack_version WHERE tenant_id=$1 AND pack='book'",[owner.tenantId])).rows[0].v);
   for(let i=1;i<=10;i++){
+    const before=await head();
     stage=i<=5?'auto':'manual';
     const price=(120+i)+'.00';
     console.log('Trial',i);
@@ -145,9 +147,14 @@ async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase}){
     }
     const visible=result.filter({hasText:price});
     let refreshed=false;
-    try{await visible.waitFor({timeout:stage==='auto'?310000:60000})}
+    while(await head()<=before){
+      if(Date.now()-saved>330000) throw Error('Book publication timeout');
+      await b.waitForTimeout(1000);
+    }
+    const published=Date.now();
+    try{await visible.waitFor({timeout:30000})}
     catch{refreshed=true;await button(b,'Check price').click();await visible.waitFor()}
-    measurements.push({mode:stage,t_edit_saved:saved,t_b_screen_shows:Date.now(),refreshed});
+    measurements.push({mode:stage,t_published_observed:published,t_edit_saved:saved,t_b_screen_shows:Date.now(),refreshed});
     await go(a,'A','home');
     await a.getByTestId('after-import').waitFor({state:'detached'});
   }
