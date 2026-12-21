@@ -1,0 +1,182 @@
+// Local authenticated browser measurement. Only static labels, counts and timestamps leave the runner.
+import { inviteGate } from './test-invite-browser.mjs';
+import { observe } from './sharing-privacy.mjs';
+import { readFile, writeFile } from 'node:fs/promises';
+import assert from 'node:assert/strict';
+
+const root = 'tests/fixtures/sharing-sample/';
+const raw = await readFile(root+'price-book.csv','utf8');
+const markers = [raw, ...await Promise.all(['item-master','customer-list','vendor-cost'].map(n=>readFile(root+n+'.csv','utf8')))]
+  .join(' ').match(/SHAREMARK-[A-Z0-9-]+/g);
+assert.ok(markers.length >= 3);
+const steps=[], times={}, measurements=[], matrix=[], scans=[];
+const mark = key => times[key]=Date.now();
+let stage='setup', last;
+const record=(actor,action,label)=>{
+  if(last && actor!==last) steps.push({actor,action:'switch device',label:actor,t:Date.now(),stage});
+  steps.push({actor,action,label,t:Date.now(),stage});
+  last=actor;
+};
+// Keep Playwright arguments (including both inbox URLs and all form values) out of evidence.
+function wrap(target, actor, label='page') {
+  return new Proxy(target,{get(obj,k) {
+    const fn=obj[k];
+    if(typeof fn!=='function') return fn;
+    return (...args)=>{
+      if(['click','press','fill','selectOption','setInputFiles','reload','goto'].includes(k)){
+        const email=k==='goto' && actor==='B';
+        record(actor,email?'open email':k,email?(times.t_b_signed_in?'app':'inbox'):label);
+      }
+      const result=fn.apply(obj,args);
+      if(['locator','getByLabel','getByTestId','getByRole','getByText','filter','first'].includes(k)){
+        const name=args[1]?.name??args[0];
+        return wrap(result,actor,typeof name==='string'?name:label);
+      }
+      return result;
+    };
+  }});
+}
+const button=(p,name)=>p.getByRole('button',{name,exact:true});
+async function go(p,actor,section) {
+  record(actor,'navigate',section);
+  await p.evaluate(hash=>{location.hash=hash},section);
+}
+async function load(p,price) {
+  await go(p,'A','data-hub-import');
+  const files=[{name:'price-book.csv',mimeType:'text/csv',buffer:Buffer.from(raw.replace('111.11',price))}];
+  if(price==='120.00') files.push(root+'item-master.csv',root+'customer-list.csv',root+'vendor-cost.csv');
+  // Playwright requires an all-buffer payload.
+  for(let i=1;i<files.length;i++) files[i]={name:files[i].split('/').pop(),mimeType:'text/csv',buffer:await readFile(files[i])};
+  const input=price==='120.00'?p.getByTestId('studio-files'):p.getByLabel('Replace price-book.csv',{exact:true});
+  await input.setInputFiles(files);
+  await button(p,'Review import').click();
+  await button(p,'Confirm and import locally').click();
+  await p.getByTestId('after-import').waitFor();
+}
+async function sharing(p,actor) {
+  await go(p,actor,'settings-sharing');
+  await p.locator('[data-testid="relay-panel"][aria-busy="false"]').waitFor({state:'attached'});
+}
+async function priceCheck(b){
+  await go(b,'B','quotes-check');
+  await b.getByTestId('check-sku').fill('SHR-ITEM-001');
+  await button(b,'Check price').click();
+}
+const names=['Items (no cost)','Customers and tiers','Book prices','Customer contract prices','Guardrails','Item cost and cost basis','Floors based on cost'];
+const defaults={sales_rep:'1111100',sales_manager:'1111111',accountant:'1111010',pricing_manager:'1111111',pricing_owner:'1111111',admin:'1010000'};
+async function roles(a,b) {
+  // Record what actually arrives before any manual key publication.
+  for(const [role,bits] of Object.entries(defaults)){
+    stage=role;
+    await go(a,'A','settings-team');
+    await a.getByTestId('people-edit').click();
+    await a.getByTestId('people-dialog-role').selectOption(role);
+    if(await a.getByTestId('people-conflict').isVisible()){
+      matrix.push({role,blocked:'Workspace manager required'});
+      await button(a,'Cancel').click();
+
+      continue;
+    }
+    await a.getByTestId('people-dialog-save').click();
+    await a.getByTestId('people-toast').waitFor();
+    const saved=Date.now();
+    await sharing(b,'B');
+    await b.waitForTimeout(10000);
+    const held=await b.getByTestId('relay-packs').innerText();
+    const cells={role,saved,observed:Date.now()};
+    for(const [i,n] of names.entries()){
+      const actual=held.includes(n);
+      cells[n]=actual===(bits[i]==='1')?'pass':actual?'unexpected':'missing';
+      if(i>=5 && actual && bits[i]==='0') throw Error('Restricted pack');
+    }
+    for(const n of ['Margin','Data Hub','Vendors']) cells[n]=await b.getByRole('link',{name:n,exact:true}).first().isVisible();
+    for(const section of ['quotes-check','quotes-new','margin','rebates']){
+      await go(b,'B',section);
+      if(section==='quotes-check' && await b.getByTestId('check-sku').isVisible()) await priceCheck(b);
+      if(section==='quotes-new' && await b.getByTestId('quote-customer').isVisible()){
+        await b.getByTestId('quote-customer').fill('SHR-CUST-001');
+        await b.getByTestId('quote-customer').press('Enter');
+        await b.getByTestId('add-sku').fill('SHR-ITEM-001');
+        await b.getByTestId('add-sku').press('Enter');
+        await b.getByTestId('price-1').waitFor();
+      }
+      await b.waitForTimeout(800);
+      const body=await b.locator('main').first().innerText();
+      cells[section]=/\b(?:cost|margin)\b[^\n]{0,30}(?:\$\s*\d|\d[\d.]*%)/i.test(body);
+      if(cells[section] && bits[5]==='0') throw Error('Restricted value');
+    }
+    matrix.push(cells);
+  }
+}
+async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase}){
+  stage='join';
+  await a.goto(new URL('/home',a.url()).href);
+  await a.getByLabel('Vault passphrase').fill(passphrase);
+  await button(a,'Unlock vault').click();
+  await button(a,'Lock vault').waitFor();
+  await sharing(b,'B');
+  await sharing(a,'A');
+  await a.getByTestId('relay-device-list').locator('li').nth(1).waitFor();
+  await button(a,'Start workspace sharing').click();
+  await a.getByTestId('relay-packs').waitFor({timeout:120000});
+  const deadline=Date.now()+300000;
+  while(!await b.getByTestId('relay-packs').isVisible()){
+    if(Date.now()>deadline) throw Error('Member join timeout');
+    await b.waitForTimeout(4000);
+    if(await b.getByTestId('relay-packs').isVisible()) break;
+    await go(b,'B','home');
+    await b.getByTestId('relay-panel').waitFor({state:'detached'});
+    await sharing(b,'B');
+  }
+  const result=b.getByTestId('price-check-result');
+  await priceCheck(b);
+  await result.filter({hasText:'120.00'}).waitFor();
+  mark('t_b_first_pack');
+  assert.equal((await db.query("SELECT 1 FROM public.relay_pack_wrap WHERE recipient_device=$1 AND pack IN ('cost','cost_floors')",[device.id])).rowCount,0);
+  const head=async()=>Number((await db.query("SELECT max(version) AS v FROM public.relay_pack_version WHERE tenant_id=$1 AND pack='book'",[owner.tenantId])).rows[0].v);
+  for(let i=1;i<=10;i++){
+    const before=await head();
+    stage=i<=5?'auto':'manual';
+    const price=(120+i)+'.00';
+    console.log('Trial',i);
+    await load(a,price);
+    const saved=Date.now();
+    if(stage==='manual'){
+      await go(a,'A','settings-grid');
+      await a.getByTestId('share-publish').click();
+    }
+    const visible=result.filter({hasText:price});
+    let refreshed=false;
+    while(await head()<=before){
+      if(Date.now()-saved>330000) throw Error('Book publication timeout');
+      await b.waitForTimeout(1000);
+    }
+    const published=Date.now();
+    try{await visible.waitFor({timeout:30000})}
+    catch{refreshed=true;await button(b,'Check price').click();await visible.waitFor()}
+    measurements.push({mode:stage,t_published_observed:published,t_edit_saved:saved,t_b_screen_shows:Date.now(),refreshed});
+    await go(a,'A','home');
+    await a.getByTestId('after-import').waitFor({state:'detached'});
+  }
+  await roles(a,b);
+  for(const verify of scans) await verify(db,owner.tenantId);
+  const summary={};
+  for(const mode of ['auto','manual']){
+    const ms=measurements.filter(x=>x.mode===mode).map(x=>x.t_b_screen_shows-x.t_edit_saved).sort((a,b)=>a-b);
+    summary[mode]={medianMs:ms[2],maxMs:ms[4]};
+  }
+  const evidence={steps,times,measurements,summary,matrix};
+  console.table(steps);console.table(times);console.table(summary);console.table(matrix);
+  await writeFile('test-results/sharing-steps-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(evidence,null,2));
+  console.log('sharing-evidence '+JSON.stringify(evidence));
+}
+try {
+  await inviteGate({mark,run,async page(ctx,actor){
+    scans.push(observe(ctx,markers));
+    return wrap(await ctx.newPage(),actor);
+  },async seed(a){await load(a,'120.00');stage='invite'}});
+} catch (error) {
+  const location=String(error.stack).match(/test-(?:two-account-sharing|invite-browser)\.mjs:\d+:\d+/)?.[0];
+  console.error('Sharing gate stopped',stage,location,steps.slice(-3));
+  process.exitCode=1;
+}

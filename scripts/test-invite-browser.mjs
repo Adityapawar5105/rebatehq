@@ -12,6 +12,10 @@ import { chromium } from '@playwright/test';
 import pg from 'pg';
 import { signInLocal, localUrl, localDatabaseUrl, emailLink } from './vault-test-auth.mjs';
 
+import { pathToFileURL } from 'node:url';
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await inviteGate();
+
+export async function inviteGate(probe) {
 const channel = process.argv.find(v => v.startsWith('--browser='))?.split('=')[1] ?? 'chromium';
 const base = process.env.VAULT_TEST_URL ?? 'http://localhost:3000';
 localUrl(base, 'Invite gate app');
@@ -52,10 +56,11 @@ try {
   const options = { viewport: { width: 1365, height: 900 }, serviceWorkers: 'block' };
 
   // 1. The Owner: a workspace with a Scale licence and their own (first, so auto-approved) device and vault.
-  const ownerContext = await browser.newContext(options), ownerPage = await ownerContext.newPage(); ownerPage.setDefaultTimeout(45000);
+  const ownerContext = await browser.newContext(options), ownerPage = probe ? await probe.page(ownerContext, "A") : await ownerContext.newPage(); ownerPage.setDefaultTimeout(45000);
   const owner = await signInLocal(ownerContext, ownerPage, base);
   await createVault(ownerPage, 'Invite gate owner');
   await until(async () => (await tone(ownerPage)) === 'ok', 'The Owner\'s licence did not turn active');
+  if (probe) await probe.seed(ownerPage);
   checks.ownerReady = { tenant: true, deviceActive: true };
 
   // 2. The invitation, through the app's own form and its normal Resend call.
@@ -67,7 +72,9 @@ try {
     ownerPage.getByRole('button', { name: 'Invite user', exact: true }).click(),
   ]);
   if (!answer.ok()) { const body = await answer.json().catch(() => ({})); throw new Error(`The invite request answered ${answer.status()}: ${body.error ?? '(no message)'}; receiver saw ${JSON.stringify(hits)}`); }
+  probe?.mark("t_invite_sent");
   const mail = await until(() => outbox.find(m => m.to.includes(invitee)), 'The app sent no invitation email; receiver saw ' + JSON.stringify(hits), 20000);
+  probe?.mark("t_link_received");
   assert.equal(mail.from, process.env.EMAIL_FROM);
   const inviteUrl = (mail.text.match(/https?:\/\/\S+\/invite\/[A-Za-z0-9_-]{43}/) || [])[0];
   assert.ok(inviteUrl && new URL(inviteUrl).origin === new URL(base).origin, 'The invitation has no link to this app');
@@ -77,13 +84,14 @@ try {
   checks.invitationSent = { viaResendCall: true, linkToApp: true, rowRole: 'rep' };
 
   // 3. The colleague opens the link, asks for a sign-in link on the invitation page, and follows the real magic link.
-  const inviteeContext = await browser.newContext(options), inviteePage = await inviteeContext.newPage(); inviteePage.setDefaultTimeout(45000);
+  const inviteeContext = await browser.newContext(options), inviteePage = probe ? await probe.page(inviteeContext, "B") : await inviteeContext.newPage(); inviteePage.setDefaultTimeout(45000);
   await inviteePage.goto(inviteUrl);
   await inviteePage.getByLabel('Work email').fill(invitee);
   await inviteePage.getByRole('button', { name: 'Email me a sign-in link', exact: true }).click();
   await inviteePage.getByRole('heading', { name: 'Check your inbox', exact: true }).waitFor(); // UI audit I04: the sent state
   const link = await emailLink(new URL(process.env.VAULT_MAIL_URL), invitee, new URL(process.env.NEXT_PUBLIC_SUPABASE_URL));
   await inviteePage.goto(link); await inviteePage.waitForURL(u => u.pathname === '/home', { timeout: 60000 });
+  probe?.mark("t_b_signed_in");
   const joined = await db.query("SELECT m.role,m.status,(SELECT count(*)::int FROM public.licence_seat s WHERE s.tenant_id=m.tenant_id AND s.user_id=m.user_id) AS seats,(SELECT accepted_at IS NOT NULL FROM public.invite i WHERE i.tenant_id=m.tenant_id AND i.email=m.email) AS accepted FROM public.membership m WHERE m.tenant_id=$1::uuid AND m.email=$2", [owner.tenantId, invitee]);
   assert.deepEqual(joined.rows[0], { role: 'rep', status: 'active', seats: 1, accepted: true }, 'Accepting did not make an active Sales Rep with a seat');
   checks.invitationAccepted = { realMagicLink: true, role: 'rep', seat: true };
@@ -98,6 +106,7 @@ try {
   await ownerPage.goto(new URL('/account/licence', base).href);
   await ownerPage.locator('button:not([disabled])', { hasText: 'Approve device' }).first().click();
   await until(async () => (await db.query('SELECT status FROM public.licence_device WHERE id=$1::uuid', [device.id])).rows[0]?.status === 'active', 'Approving did not activate the device');
+  probe?.mark("t_device_approved");
   checks.deviceApproved = { byOwner: true };
   // Pre-pilot audit (5 Dec 2026): the seat picker lists members by email with their role and seat state, not a user ID.
   const seatOption = ownerPage.getByTestId('seat-member').locator('option', { hasText: invitee });
@@ -113,7 +122,10 @@ try {
   // 6. The colleague's vault now opens with an active licence.
   await inviteePage.reload(); await createVault(inviteePage, 'Invite gate colleague');
   await until(async () => (await tone(inviteePage)) === 'ok', 'The colleague\'s licence did not turn active after approval');
+  probe?.mark("t_b_vault_ready");
   checks.inviteeLicensed = { tone: 'ok' };
+
+  if (probe) return await probe.run({ ownerPage, inviteePage, db, owner, device, passphrase });
 
   // 7. Stress test plan F2 (15 Dec 2026): the Owner removes the colleague in Account › Users and invitations, after a
   //    confirm step. Their membership is suspended, no device of theirs stays active, and their own session can no longer
@@ -183,4 +195,5 @@ try {
   console.log(`Invite gate: ${count} checks passed (${channel}, real authenticated local Supabase).`);
 } finally {
   await browser.close().catch(() => {}); await db.end().catch(() => {}); server.close();
+}
 }

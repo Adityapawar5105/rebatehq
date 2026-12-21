@@ -1,0 +1,159 @@
+name: Sharing baseline
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '25 2 * * *'
+  pull_request:
+    paths: ['scripts/*sharing*.mjs', 'scripts/test-invite-browser.mjs', '.github/workflows/sharing.yml', 'tests/fixtures/sharing-sample/**']
+  push:
+    branches: [main]
+    paths: ['scripts/*sharing*.mjs', 'scripts/test-invite-browser.mjs', '.github/workflows/sharing.yml', 'tests/fixtures/sharing-sample/**']
+permissions:
+  contents: read
+jobs:
+  sharing:
+    name: Two local accounts
+    runs-on: ubuntu-24.04
+    # CI #87 ran for six hours when the apt mirror stalled inside playwright install: every job has a limit.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+        with:
+          version: 10
+      - uses: actions/setup-node@v5
+        with:
+          # Pinned (21 Nov 2026): CI #194 on Node 24.22.3 crashed in V8 ("jit_page allocations" check) while a passing
+          # WebAssembly test file exited. 24.22.1 is the version every local run uses. Raise it deliberately, not implicitly.
+          node-version: 24.22.1
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Generate disposable signing keys (masked)
+        run: node scripts/control-plane-keys.mjs --ci-env
+      - name: Start local Supabase services
+        # CI #196 and PR #21's first run (21-22 Nov 2026): the runner's Docker failed to set up container networking
+        # ("driver failed programming external connectivity"), and a plain retry hit the same broken daemon. Each
+        # retry now stops cleanly, prunes leftover networks and restarts Docker before starting again (two retries).
+        # CI #334 (1 Dec 2026): another process on the runner held the database port 54322 ("address already in use"),
+        # which no Docker restart frees. Before each attempt a taken local Supabase port is reported and freed.
+        shell: bash
+        run: |
+          start() { pnpm exec supabase start -x studio,edge-runtime,imgproxy,logflare,vector; }
+          free_ports() {
+            for port in 54320 54321 54322 54323 54324 54327; do
+              held=$(sudo ss -Hltnp "sport = :$port" || true)
+              [ -z "$held" ] && continue
+              echo "::warning::Port $port is already in use on this runner; freeing it: $held"
+              docker ps -q --filter "publish=$port" | xargs -r docker rm -f || true
+              pids=$(sudo ss -Hltnp "sport = :$port" | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u || true)
+              [ -n "$pids" ] && sudo kill $pids || true
+              sleep 1
+            done
+          }
+          for attempt in 1 2 3; do
+            free_ports
+            if start; then exit 0; fi
+            [ "$attempt" = 3 ] && break
+            echo "::warning::Supabase did not start (attempt $attempt); restarting Docker and retrying."
+            pnpm exec supabase stop --no-backup || true
+            docker network prune -f || true
+            sudo systemctl restart docker
+            for i in $(seq 1 30); do docker info >/dev/null 2>&1 && break; sleep 2; done
+            sleep 5
+          done
+          exit 1
+      - name: Apply every migration to the clean local database
+        env:
+          PGOPTIONS: -c client_min_messages=warning
+        run: |
+          set -o pipefail
+          migration_log="$RUNNER_TEMP/migration-reset.log"
+          pnpm exec supabase db reset 2>&1 | tee "$migration_log"
+          if grep -Eiq 'no privileges (were granted|could be revoked|were revoked)' "$migration_log"; then
+            echo "::error::Migration emitted a warning for an ineffective GRANT or REVOKE."
+            exit 1
+          fi
+      - name: Export local database URLs for this job
+        shell: bash
+        run: |
+          pnpm exec supabase status --output env > "$RUNNER_TEMP/supabase-status.env"
+          db_url="$(sed -n 's/^DB_URL=//p' "$RUNNER_TEMP/supabase-status.env" | head -n 1 | sed 's/^"//; s/"$//')"
+          if [[ -z "$db_url" ]]; then
+            echo "Supabase CLI status did not return DB_URL." >&2
+            exit 1
+          fi
+          {
+            printf 'SEED_DATABASE_URL=%s\n' "$db_url"
+            printf 'TEST_DATABASE_URL=%s\n' "$db_url"
+          } >> "$GITHUB_ENV"
+      - name: Install private audit signer key
+        run: node scripts/control-plane-keys.mjs --install
+      - name: Create restricted app login (pgTAP creates disposable test users)
+        run: pnpm setup:test-db-role
+      - name: Verify runtime pool role and missing-auth isolation
+        run: pnpm check:db-role
+      - name: Export real local Auth configuration for the required privacy gate
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const text=fs.readFileSync(process.env.RUNNER_TEMP+'/supabase-status.env','utf8');
+          const entries=Object.fromEntries(text.split('\n').filter(l=>l.includes('=')).map(l=>{const i=l.indexOf('=');return [l.slice(0,i),l.slice(i+1).replace(/^"|"$/g,'')]}));
+          const values={NEXT_PUBLIC_SUPABASE_URL:entries.API_URL,NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:entries.PUBLISHABLE_KEY||entries.ANON_KEY,VAULT_MAIL_URL:entries.MAILPIT_URL||entries.INBUCKET_URL,VAULT_TEST_URL:'http://localhost:3000',APP_BASE_URL:'http://localhost:3000'};
+          for(const [key,value] of Object.entries(values)){if(!value)throw Error('Missing local-stack setting '+key);if(key.includes('KEY'))console.log('::add-mask::'+value);fs.appendFileSync(process.env.GITHUB_ENV,key+'='+value+'\n');}
+          JS
+      - name: Install Playwright Chromium and its system packages (bounded, retried)
+        timeout-minutes: 25
+        shell: bash
+        run: bash scripts/ci-install-browser.sh chromium
+      - name: Measure sharing
+        timeout-minutes: 50
+        env:
+          RELAY_ENABLED: "true"
+          BENCHMARKS_ENABLED: "true"
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm build
+          start_app() {
+            local log="$1"; shift
+            env "$@" pnpm start --hostname 0.0.0.0 --port 3000 > "$RUNNER_TEMP/$log" 2>&1 &
+            app_pid=$!
+            node --input-type=module <<'JS'
+          let ready=false;for(let i=0;i<60;i++){try{if((await fetch('http://localhost:3000/login')).ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,1000))}if(!ready)throw Error('App did not restart');
+          JS
+          }
+          # Review R3 (review blocker B4): invite → accept → device approval, with production's fail-closed rate limiter
+          # (a real Redis behind an Upstash-compatible REST endpoint) and the invitation email caught by the gate's
+          # Resend stand-in on this machine.
+          docker network create invite-gate >/dev/null 2>&1 || :
+          # No --rm: if a container exits, its log is still there to read below.
+          docker run -d --name invite-redis --network invite-gate redis:7-alpine >/dev/null
+          docker run -d --name invite-srh --network invite-gate -p 8079:80 -e SRH_MODE=env -e SRH_TOKEN=ci-srh-token -e SRH_CONNECTION_STRING=redis://invite-redis:6379 hiett/serverless-redis-http:latest >/dev/null
+          # CI #299: ask on 127.0.0.1 (localhost may resolve to ::1) with the JSON body an Upstash client sends, and show
+          # the containers and their logs if the limiter never answers.
+          srh_ping() { curl -s --max-time 3 -X POST -H "Authorization: Bearer ci-srh-token" -H "Content-Type: application/json" -d '["PING"]' http://127.0.0.1:8079 2>/dev/null | grep -q PONG; }
+          for i in $(seq 1 90); do srh_ping && break; sleep 1; done
+          if ! srh_ping; then
+            echo "::error::The Upstash-compatible limiter did not start."
+            docker ps -a --filter name=invite- --format "{{.Names}} {{.Status}} {{.Ports}}" || :
+            docker logs invite-srh 2>&1 | tail -n 40 || :
+            docker logs invite-redis 2>&1 | tail -n 10 || :
+            curl -s -i --max-time 3 -X POST -H "Authorization: Bearer ci-srh-token" -H "Content-Type: application/json" -d '["PING"]' http://127.0.0.1:8079 || :
+            exit 1
+          fi
+          # CI #301: open-source Redis refuses the limiter's Upstash-only `#!lua flags=allow-key-locking` script line;
+          # scripts/ci-upstash-shim.mjs removes that line and forwards everything else to the endpoint above.
+          node scripts/ci-upstash-shim.mjs > "$RUNNER_TEMP/upstash-shim.log" 2>&1 &
+          for i in $(seq 1 30); do curl -s --max-time 3 -X POST -H "Authorization: Bearer ci-srh-token" -H "Content-Type: application/json" -d '["PING"]' http://127.0.0.1:8078 2>/dev/null | grep -q PONG && break; sleep 1; done
+          curl -s --max-time 3 -X POST -H "Authorization: Bearer ci-srh-token" -H "Content-Type: application/json" -d '["PING"]' http://127.0.0.1:8078 | grep -q PONG || { echo "::error::The limiter shim did not start."; cat "$RUNNER_TEMP/upstash-shim.log"; exit 1; }
+          export UPSTASH_REDIS_REST_URL=http://127.0.0.1:8078 UPSTASH_REDIS_REST_TOKEN=ci-srh-token
+          export RESEND_API_KEY=ci-resend-key RESEND_API_URL=http://127.0.0.1:3099 EMAIL_FROM="RebateHQ CI <ci@example.test>"
+          start_app vault-app-invite.log RELAY_ENABLED=true
+          trap 'kill "$app_pid" 2>/dev/null || :' EXIT
+          pnpm test:sharing:two
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sharing-baseline
+          path: test-results/sharing-steps-*.json
+          if-no-files-found: error
