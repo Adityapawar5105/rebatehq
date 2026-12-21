@@ -43,11 +43,12 @@ async function go(p,actor,section) {
 }
 async function load(p,price) {
   await go(p,'A','data-hub-import');
-  const files=[{name:'item-master-'+price+'.csv',mimeType:'text/csv',buffer:Buffer.from(raw.replace('120.00',price))}];
+  const files=[{name:'item-master.csv',mimeType:'text/csv',buffer:Buffer.from(raw.replace('120.00',price))}];
   if(price==='120.00') files.push(root+'customer-list.csv',root+'vendor-cost.csv');
   // Playwright requires an all-buffer payload.
   for(let i=1;i<files.length;i++) files[i]={name:files[i].split('/').pop(),mimeType:'text/csv',buffer:await readFile(files[i])};
-  await p.getByTestId('studio-files').setInputFiles(files);
+  const input=price==='120.00'?p.getByTestId('studio-files'):p.getByLabel('Replace item-master.csv',{exact:true});
+  await input.setInputFiles(files);
   await button(p,'Review import').click();
   await button(p,'Confirm and import locally').click();
   await p.getByTestId('after-import').waitFor();
@@ -135,6 +136,7 @@ async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase}){
   for(let i=1;i<=10;i++){
     stage=i<=5?'auto':'manual';
     const price=(120+i)+'.00';
+    console.log('Trial',i);
     await load(a,price);
     const saved=Date.now();
     if(stage==='manual'){
