@@ -11,7 +11,9 @@ run('node_modules/next/dist/bin/next','build')
 const server=spawn(process.execPath,['node_modules/next/dist/bin/next','start','-H','127.0.0.1','-p','3152'],{env,stdio:'inherit'})
 try{
 for(let i=0;i<50;i++){try{if((await fetch(base+'/lab/vault')).ok)break}catch{}await new Promise(r=>setTimeout(r,1000))}
-if (process.argv.includes("--restore-sizes")) {
+if (process.argv.includes("--erp-shapes")) {
+  for(const shape of ["headers","rejects","wide"])run("scripts/test-vault-browser.mjs","--pilot-shape="+shape);
+} else if (process.argv.includes("--restore-sizes")) {
   for(const lines of [100000,500000,1000000]){
     run("scripts/test-vault-browser.mjs","--scale-lifecycle","--restore-lines="+lines);
     const {lifecycle:r}=JSON.parse(readFileSync("test-results/restore-"+lines+".json","utf8"));

@@ -252,14 +252,21 @@ export async function spreadFreight(engine: Engine, files: StagedFile[]) {
   if (!ords.length) return { spread: 0, unspread: 0 };
   const scope = `file_ord IN (${ords.join(",")})`;
   await engine.conn.query(`UPDATE ${TY_SALES} SET freight_cents=0 WHERE ${scope} AND err IS NULL`);
-  await engine.conn.query(`UPDATE ${TY_SALES} SET freight_cents=a.cents FROM (
-WITH l AS (SELECT t.file_ord, t.src_row, t.invoice_id, t.list_cents::HUGEINT AS list, h.freight_cents::HUGEINT AS f FROM ${TY_SALES} t JOIN studio_headers h ON h.invoice_id=t.invoice_id WHERE t.err IS NULL AND t.${scope} AND h.freight_cents>0),
+  // Keep every invoice together, including lines from different files. The two
+  // allocation windows otherwise materialize the whole import at once.
+  const lineCount=Number((await engine.conn.query(`SELECT count(*) AS n FROM ${TY_SALES} WHERE ${scope} AND err IS NULL`)).toArray()[0].n);
+  const partitions=Math.max(1,Math.ceil(lineCount/50000));
+  for(let part=0;part<partitions;part++){
+    const bucket=partitions===1?"":`AND hash(t.invoice_id)%${partitions}=${part}`;
+    await engine.conn.query(`UPDATE ${TY_SALES} SET freight_cents=a.cents FROM (
+WITH l AS (SELECT t.file_ord, t.src_row, t.invoice_id, t.list_cents::HUGEINT AS list, h.freight_cents::HUGEINT AS f FROM ${TY_SALES} t JOIN studio_headers h ON h.invoice_id=t.invoice_id WHERE t.err IS NULL AND t.${scope} AND h.freight_cents>0 ${bucket}),
 w AS (SELECT *, sum(list) OVER (PARTITION BY invoice_id) AS tot, count(*) OVER (PARTITION BY invoice_id) AS n FROM l),
 b AS (SELECT *, CASE WHEN tot>0 THEN list ELSE 1 END AS wt, CASE WHEN tot>0 THEN tot ELSE n END AS den FROM w),
 c AS (SELECT *, (f*wt)//den AS base, (f*wt)%den AS rem FROM b),
 d AS (SELECT *, f-sum(base) OVER (PARTITION BY invoice_id) AS leftover, row_number() OVER (PARTITION BY invoice_id ORDER BY rem DESC, file_ord, src_row) AS rk FROM c)
 SELECT file_ord, src_row, (base+CASE WHEN rk<=leftover THEN 1 ELSE 0 END)::BIGINT AS cents FROM d) a
 WHERE ${TY_SALES}.file_ord=a.file_ord AND ${TY_SALES}.src_row=a.src_row`);
+  }
   const r = (await engine.conn.query(`SELECT count(DISTINCT h.invoice_id) FILTER (WHERE v.invoice_id IS NOT NULL)::VARCHAR AS spread, count(DISTINCT h.invoice_id) FILTER (WHERE v.invoice_id IS NULL)::VARCHAR AS unspread
 FROM studio_headers h JOIN (SELECT DISTINCT invoice_id FROM ${SALES} WHERE ${scope}) s ON s.invoice_id=h.invoice_id
 LEFT JOIN (SELECT DISTINCT invoice_id FROM ${TY_SALES} WHERE ${scope} AND err IS NULL) v ON v.invoice_id=h.invoice_id WHERE h.freight_cents>0`)).toArray()[0];

@@ -187,7 +187,56 @@ async function warmup() {
   return { importDuringWarmupWaits: true, warmupFailureFallsBack: true };
 }
 /** Measurement: 1M-line CSV through the full studio path (convert, stage, validate, commit, encrypted save). */
-/** Opt-in Scale lifecycle. The fixture has no relationship to a user's workspace. */
+// Separate lab runs so each input shape starts with an empty vault.
+async function pilotShape(shape:string) {
+  assert(["wide","headers","rejects"].includes(shape),"unknown pilot shape");
+  const scope={userId:crypto.randomUUID(),tenantId:crypto.randomUUID()};
+  const s=new VaultService(()=>undefined);
+  const joined=shape==="headers",wide=shape==="wide",rejects=shape==="rejects";
+  const extra=Array.from({length:24},(_,i)=>"detail_"+i);
+  const lines=[(joined?"line_id,orderID,product_id,quantity,list_amount,discount_amount,rebate_amount,cost_amount":fx.SALES_HEADER.join(","))+(wide?","+extra.join(","):"")+"\n"];
+  const heads=["orderID,customerID,orderDate,freight\n"];
+  const suffix=wide?",A12".repeat(extra.length):"";
+  for(let i=0;i<1000000;i+=10000){
+    let chunk="",orders="";
+    for(let j=i;j<i+10000;j++){
+      const invoice=Math.floor(j/5)+1;
+      if(joined){
+        if(j%5===0) orders+=invoice+",C"+invoice%500+",2025-01-01,10\n";
+        chunk+=(j+1)+","+invoice+",P"+j%10000+",1,100,10,3,60\n";
+      }else{
+        chunk+=(j+1)+",P"+j%10000+",C"+invoice%500+",2025-01-01,1,100,10,2,3,"+(rejects&&j%10===9?"INVALID":"60")+suffix+"\n";
+      }
+    }
+    lines.push(chunk);if(joined)heads.push(orders);
+  }
+  try{
+    await s.init(scope);await s.create(secret,"scale","Synthetic operator");
+    const files=[new File(lines,"order_details.csv")];
+    if(joined)files.push(new File(heads,"orders.csv"));
+    lines.length=0;heads.length=0;
+    const state=await s.studioAdd(files);
+    for(const f of state.files)if(f.needsConfirmation)await s.studioUpdate(f.id,{},undefined,{confirmed:true});
+    const report=(await s.studioPlan(signal(),noop)).report!;
+    const expected=rejects?900000:1000000;
+    assert(report.capOk&&report.usage?.input===1000000&&+report.rejected===1000000-expected,
+      "incorrect preflight "+JSON.stringify([report.usage,report.loaded,report.rejected,report.files.map(f=>f.role)]));
+    if(rejects){
+      let blocked=false;
+      try{await s.studioCommit(false,noop);}catch{blocked=true;}
+      assert(blocked&&(await s.status()).lines==="0","unacknowledged rejects committed");
+    }
+    await s.studioCommit(rejects,noop);
+    await s.lock();await s.unlock(secret);
+    const w=await s.marginWaterfall();
+    assert(w.lines===String(expected)&&w.netPocket===String(expected*8500)&&w.margin===String(expected*2500),
+      "wrong reopened totals "+JSON.stringify([w.lines,w.netPocket,w.margin]));
+    assert((await s.verify()).valid,"invalid audit chain");
+    return {shape,bytes:files.reduce((sum,f)=>sum+f.size,0),lines:w.lines,margin:w.margin,rejected:report.rejected};
+  }finally{await s.lock().catch(()=>undefined);await reset(scope);}
+}
+
+/** Opt-in Scale lifecycle with synthetic data. */
 async function scaleLifecycle(mixed = false, single?: number) {
   if (single !== undefined && (mixed || ![100000,500000,1000000].includes(single))) throw Error("Unsupported restore size");
   const batchSize=single??1000000;
@@ -1363,7 +1412,7 @@ self.onmessage = async event => {
       assert(!opened, "Tampered engine asset was executed");
       self.postMessage({ result: { tamperedAssetRejected: true } }); return;
     }
-    const result = action === "scaleLifecycle" ? await scaleLifecycle(!!event.data.mixed,event.data.single) : action === "backupSource" ? await backupSource() : action === "backupRestoreFresh" ? await backupRestoreFresh(event.data.backup) : action === "converters" ? await convertersFlow() : action === "reports" ? await reportsFlow() : action === "suppliers" ? await suppliersFlow() : action === "rebates" ? await rebatesFlow() : action === "monitor" ? await monitorFlow() : action === "currency" ? await currencyFlow() : action === "pricingTools" ? await pricingToolsFlow() : action === "pricingOps" ? await pricingOpsFlow() : action === "phase5aBenchmark" ? await phase5aBenchmark() : action === "phase5a" ? await phase5a() : action === "pricing" ? await pricingFlow() : action === "legacyStorage" ? await legacyStorage() : action === "pricingBenchmark" ? await pricingBenchmark() : action === "fixture" ? await fixture() : action === "v1" ? await testFixture(event.data.bytes) : action === "seed" ? await seed(event.data.rows) : action === "firstChange" ? await firstChange(event.data.rows) : action === "integrity" ? await integrity() : action === "studio" ? await studio() : action === "mapper" ? await mapper() : action === "playground" ? await playground() : action === "margin" ? await margin() : action === "marginBenchmark" ? await marginBenchmark(event.data.rows) : action === "phase14Benchmark" ? await phase14Benchmark(event.data.rows) : action === "studioBenchmark" ? await studioBenchmark(event.data.rows) : action === "warmup" ? await warmup() : action === "cipherOnly" ? await cipherOnly() : await storageStatus();
+    const result = action === "pilotShape" ? await pilotShape(event.data.shape) : action === "scaleLifecycle" ? await scaleLifecycle(!!event.data.mixed,event.data.single) : action === "backupSource" ? await backupSource() : action === "backupRestoreFresh" ? await backupRestoreFresh(event.data.backup) : action === "converters" ? await convertersFlow() : action === "reports" ? await reportsFlow() : action === "suppliers" ? await suppliersFlow() : action === "rebates" ? await rebatesFlow() : action === "monitor" ? await monitorFlow() : action === "currency" ? await currencyFlow() : action === "pricingTools" ? await pricingToolsFlow() : action === "pricingOps" ? await pricingOpsFlow() : action === "phase5aBenchmark" ? await phase5aBenchmark() : action === "phase5a" ? await phase5a() : action === "pricing" ? await pricingFlow() : action === "legacyStorage" ? await legacyStorage() : action === "pricingBenchmark" ? await pricingBenchmark() : action === "fixture" ? await fixture() : action === "v1" ? await testFixture(event.data.bytes) : action === "seed" ? await seed(event.data.rows) : action === "firstChange" ? await firstChange(event.data.rows) : action === "integrity" ? await integrity() : action === "studio" ? await studio() : action === "mapper" ? await mapper() : action === "playground" ? await playground() : action === "margin" ? await margin() : action === "marginBenchmark" ? await marginBenchmark(event.data.rows) : action === "phase14Benchmark" ? await phase14Benchmark(event.data.rows) : action === "studioBenchmark" ? await studioBenchmark(event.data.rows) : action === "warmup" ? await warmup() : action === "cipherOnly" ? await cipherOnly() : await storageStatus();
     self.postMessage({ result });
   } catch (e) { self.postMessage({ error: e instanceof Error ? e.message : "test worker failed" }); }
 };
