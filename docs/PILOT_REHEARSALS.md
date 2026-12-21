@@ -56,3 +56,32 @@ Proves: the accessibility work in PR 117 (Margin controls and the tour) and the 
 Run `node scripts/pilot-lab.mjs --erp-shapes` in the local test checkout. Three separate Scale vaults exercise one million input lines with 200,000 separate order headers, 100,000 invalid costs, or 24 additional columns. The tests reopen each vault and check totals and audit history. An invoice stays in a single freight allocation group. Highly concentrated inputs such as one invoice with hundreds of thousands of lines may need more memory.
 
 For the two-person rehearsal, verify an approved device can receive a new update, remove the member and check the removed device cannot receive a subsequent update. Already downloaded copies remain with the recipient. Check whether the seat was released or retained due to a registered sharing key. Record the outcome without copying identifiers or access credentials into this document.
+
+## Sharing baseline · 2026-12-21 UTC
+
+[Raw evidence](evidence/sharing-baseline-2026-12-21.json) from [main 12dbf9b, run 50916017318](https://github.com/Adityapawar5105/rebatehq/actions/runs/50916017318). Chromium, isolated synthetic Owner and member, local Supabase, Redis and test mail. This is a measurement run. The customer journey still fails.
+
+### First shared price
+
+Invite response to first displayed price took 66.424 seconds (1.11 minutes), including 64.037 seconds after device approval. The local invitation was already in the receiver when checked. These numbers exclude real inbox delivery. The Owner had to unlock again and start sharing.
+
+Of 249 logged operations across setup, join, trials and role checks, 55 occurred during invite and join. Excluding 26 automated Home/Sharing polling navigations leaves 29 operations including device switches, email opens, field selections and checking the first price. This is a script count, not a human usability estimate.
+
+### Price changes
+
+Five replacements of the same price book per mode. The harness sampled the relay version about once per second. After observing publication it waited up to 30 seconds for the open result to change, then ran Check price again. All ten needed that extra action. Screen times include the imposed wait and are upper bounds on when a fresh query could return the value.
+
+| Mode | Median publication | Max publication | Median confirmed on screen | Max confirmed on screen |
+| --- | ---: | ---: | ---: | ---: |
+| Automatic | 328.753 s | 328.763 s | 358.809 s | 358.822 s |
+| Publish now | 1.072 s | 1.087 s | 31.120 s | 31.136 s |
+
+### Role changes before publishing new keys
+
+The initial Sales Rep held the expected five packs. Ten seconds after each saved change, the receiving device still showed the original keys. Sales Manager and Pricing Manager lacked cost and cost floors. Accountant lacked cost and retained guardrails. Admin/IT retained customers, contracts and guardrails. Neither restricted role showed cost keys. Pricing Owner assignment was blocked because the invited workspace member needs manager access. Screen observations describe the unchanged receiving seat, so they cannot certify the intended roles. The privacy scan passed within its fixture coverage.
+
+### Measurement history
+
+| Revision | Evidence | Next acceptance check |
+| --- | --- | --- |
+| 12dbf9b | [Phase 0](evidence/sharing-baseline-2026-12-21.json) | Repeat after automatic joining, role propagation and live price refresh. Verify Pricing Owner with manager membership. |

@@ -1,0 +1,1938 @@
+{
+  "steps": [
+    {
+      "actor": "A",
+      "action": "goto",
+      "label": "page",
+      "t": 1797892746471,
+      "stage": "setup"
+    },
+    {
+      "actor": "A",
+      "action": "goto",
+      "label": "page",
+      "t": 1797892746916,
+      "stage": "setup"
+    },
+    {
+      "actor": "A",
+      "action": "fill",
+      "label": "Vault passphrase",
+      "t": 1797892747912,
+      "stage": "setup"
+    },
+    {
+      "actor": "A",
+      "action": "fill",
+      "label": "Type the passphrase again",
+      "t": 1797892747924,
+      "stage": "setup"
+    },
+    {
+      "actor": "A",
+      "action": "fill",
+      "label": "Pricing Owner (name)",
+      "t": 1797892747932,
+      "stage": "setup"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "Create encrypted vault",
+      "t": 1797892747940,
+      "stage": "setup"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "data-hub-import",
+      "t": 1797892750792,
+      "stage": "setup"
+    },
+    {
+      "actor": "A",
+      "action": "setInputFiles",
+      "label": "studio-files",
+      "t": 1797892750802,
+      "stage": "setup"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "Review import",
+      "t": 1797892750867,
+      "stage": "setup"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "Confirm and import locally",
+      "t": 1797892751749,
+      "stage": "setup"
+    },
+    {
+      "actor": "A",
+      "action": "goto",
+      "label": "page",
+      "t": 1797892752930,
+      "stage": "invite"
+    },
+    {
+      "actor": "A",
+      "action": "fill",
+      "label": "#invite-email",
+      "t": 1797892753093,
+      "stage": "invite"
+    },
+    {
+      "actor": "A",
+      "action": "selectOption",
+      "label": "#invite-role",
+      "t": 1797892753134,
+      "stage": "invite"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "Invite user",
+      "t": 1797892753148,
+      "stage": "invite"
+    },
+    {
+      "actor": "B",
+      "action": "switch device",
+      "label": "B",
+      "t": 1797892753299,
+      "stage": "invite"
+    },
+    {
+      "actor": "B",
+      "action": "open email",
+      "label": "inbox",
+      "t": 1797892753299,
+      "stage": "invite"
+    },
+    {
+      "actor": "B",
+      "action": "fill",
+      "label": "Work email",
+      "t": 1797892753521,
+      "stage": "invite"
+    },
+    {
+      "actor": "B",
+      "action": "click",
+      "label": "Email me a sign-in link",
+      "t": 1797892753564,
+      "stage": "invite"
+    },
+    {
+      "actor": "B",
+      "action": "open email",
+      "label": "inbox",
+      "t": 1797892753794,
+      "stage": "invite"
+    },
+    {
+      "actor": "A",
+      "action": "switch device",
+      "label": "A",
+      "t": 1797892754870,
+      "stage": "invite"
+    },
+    {
+      "actor": "A",
+      "action": "goto",
+      "label": "page",
+      "t": 1797892754870,
+      "stage": "invite"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "button:not([disabled])",
+      "t": 1797892754967,
+      "stage": "invite"
+    },
+    {
+      "actor": "B",
+      "action": "switch device",
+      "label": "B",
+      "t": 1797892755672,
+      "stage": "invite"
+    },
+    {
+      "actor": "B",
+      "action": "reload",
+      "label": "page",
+      "t": 1797892755672,
+      "stage": "invite"
+    },
+    {
+      "actor": "B",
+      "action": "fill",
+      "label": "Vault passphrase",
+      "t": 1797892755774,
+      "stage": "invite"
+    },
+    {
+      "actor": "B",
+      "action": "fill",
+      "label": "Type the passphrase again",
+      "t": 1797892756108,
+      "stage": "invite"
+    },
+    {
+      "actor": "B",
+      "action": "fill",
+      "label": "Pricing Owner (name)",
+      "t": 1797892756117,
+      "stage": "invite"
+    },
+    {
+      "actor": "B",
+      "action": "click",
+      "label": "Create encrypted vault",
+      "t": 1797892756129,
+      "stage": "invite"
+    },
+    {
+      "actor": "A",
+      "action": "switch device",
+      "label": "A",
+      "t": 1797892758988,
+      "stage": "join"
+    },
+    {
+      "actor": "A",
+      "action": "goto",
+      "label": "page",
+      "t": 1797892758988,
+      "stage": "join"
+    },
+    {
+      "actor": "A",
+      "action": "fill",
+      "label": "Vault passphrase",
+      "t": 1797892759148,
+      "stage": "join"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "Unlock vault",
+      "t": 1797892759987,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "switch device",
+      "label": "B",
+      "t": 1797892761841,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "settings-sharing",
+      "t": 1797892761841,
+      "stage": "join"
+    },
+    {
+      "actor": "A",
+      "action": "switch device",
+      "label": "A",
+      "t": 1797892761978,
+      "stage": "join"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "settings-sharing",
+      "t": 1797892761978,
+      "stage": "join"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "Start workspace sharing",
+      "t": 1797892762190,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "switch device",
+      "label": "B",
+      "t": 1797892771052,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "home",
+      "t": 1797892771052,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "settings-sharing",
+      "t": 1797892771058,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "home",
+      "t": 1797892775249,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "settings-sharing",
+      "t": 1797892775256,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "home",
+      "t": 1797892779451,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "settings-sharing",
+      "t": 1797892779456,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "home",
+      "t": 1797892783647,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "settings-sharing",
+      "t": 1797892783656,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "home",
+      "t": 1797892787850,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "settings-sharing",
+      "t": 1797892787857,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "home",
+      "t": 1797892792051,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "settings-sharing",
+      "t": 1797892792061,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "home",
+      "t": 1797892796260,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "settings-sharing",
+      "t": 1797892796265,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "home",
+      "t": 1797892800458,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "settings-sharing",
+      "t": 1797892800469,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "home",
+      "t": 1797892804659,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "settings-sharing",
+      "t": 1797892804664,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "home",
+      "t": 1797892808863,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "settings-sharing",
+      "t": 1797892808873,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "home",
+      "t": 1797892813064,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "settings-sharing",
+      "t": 1797892813074,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "home",
+      "t": 1797892817263,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "settings-sharing",
+      "t": 1797892817274,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "quotes-check",
+      "t": 1797892819581,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "fill",
+      "label": "check-sku",
+      "t": 1797892819583,
+      "stage": "join"
+    },
+    {
+      "actor": "B",
+      "action": "click",
+      "label": "Check price",
+      "t": 1797892819600,
+      "stage": "join"
+    },
+    {
+      "actor": "A",
+      "action": "switch device",
+      "label": "A",
+      "t": 1797892819680,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "data-hub-import",
+      "t": 1797892819680,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "setInputFiles",
+      "label": "Replace price-book.csv",
+      "t": 1797892819683,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "Review import",
+      "t": 1797892819804,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "Confirm and import locally",
+      "t": 1797892819911,
+      "stage": "auto"
+    },
+    {
+      "actor": "B",
+      "action": "switch device",
+      "label": "B",
+      "t": 1797892970236,
+      "stage": "auto"
+    },
+    {
+      "actor": "B",
+      "action": "click",
+      "label": "Check price",
+      "t": 1797892970236,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "switch device",
+      "label": "A",
+      "t": 1797892970278,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "home",
+      "t": 1797892970278,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "data-hub-import",
+      "t": 1797892970287,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "setInputFiles",
+      "label": "Replace price-book.csv",
+      "t": 1797892970291,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "Review import",
+      "t": 1797892971085,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "Confirm and import locally",
+      "t": 1797892971178,
+      "stage": "auto"
+    },
+    {
+      "actor": "B",
+      "action": "switch device",
+      "label": "B",
+      "t": 1797893330913,
+      "stage": "auto"
+    },
+    {
+      "actor": "B",
+      "action": "click",
+      "label": "Check price",
+      "t": 1797893330913,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "switch device",
+      "label": "A",
+      "t": 1797893330970,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "home",
+      "t": 1797893330970,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "data-hub-import",
+      "t": 1797893330985,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "setInputFiles",
+      "label": "Replace price-book.csv",
+      "t": 1797893330991,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "Review import",
+      "t": 1797893331177,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "Confirm and import locally",
+      "t": 1797893331261,
+      "stage": "auto"
+    },
+    {
+      "actor": "B",
+      "action": "switch device",
+      "label": "B",
+      "t": 1797893690934,
+      "stage": "auto"
+    },
+    {
+      "actor": "B",
+      "action": "click",
+      "label": "Check price",
+      "t": 1797893690934,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "switch device",
+      "label": "A",
+      "t": 1797893690990,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "home",
+      "t": 1797893690990,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "data-hub-import",
+      "t": 1797893691000,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "setInputFiles",
+      "label": "Replace price-book.csv",
+      "t": 1797893691011,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "Review import",
+      "t": 1797893691199,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "Confirm and import locally",
+      "t": 1797893691281,
+      "stage": "auto"
+    },
+    {
+      "actor": "B",
+      "action": "switch device",
+      "label": "B",
+      "t": 1797894050964,
+      "stage": "auto"
+    },
+    {
+      "actor": "B",
+      "action": "click",
+      "label": "Check price",
+      "t": 1797894050964,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "switch device",
+      "label": "A",
+      "t": 1797894051023,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "home",
+      "t": 1797894051023,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "data-hub-import",
+      "t": 1797894051038,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "setInputFiles",
+      "label": "Replace price-book.csv",
+      "t": 1797894051043,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "Review import",
+      "t": 1797894051239,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "Confirm and import locally",
+      "t": 1797894051335,
+      "stage": "auto"
+    },
+    {
+      "actor": "B",
+      "action": "switch device",
+      "label": "B",
+      "t": 1797894410047,
+      "stage": "auto"
+    },
+    {
+      "actor": "B",
+      "action": "click",
+      "label": "Check price",
+      "t": 1797894410047,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "switch device",
+      "label": "A",
+      "t": 1797894410090,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "home",
+      "t": 1797894410090,
+      "stage": "auto"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "data-hub-import",
+      "t": 1797894410105,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "setInputFiles",
+      "label": "Replace price-book.csv",
+      "t": 1797894410110,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "Review import",
+      "t": 1797894410300,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "Confirm and import locally",
+      "t": 1797894410371,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "settings-grid",
+      "t": 1797894411300,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "share-publish",
+      "t": 1797894411302,
+      "stage": "manual"
+    },
+    {
+      "actor": "B",
+      "action": "switch device",
+      "label": "B",
+      "t": 1797894442387,
+      "stage": "manual"
+    },
+    {
+      "actor": "B",
+      "action": "click",
+      "label": "Check price",
+      "t": 1797894442387,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "switch device",
+      "label": "A",
+      "t": 1797894442436,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "home",
+      "t": 1797894442436,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "data-hub-import",
+      "t": 1797894442450,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "setInputFiles",
+      "label": "Replace price-book.csv",
+      "t": 1797894442457,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "Review import",
+      "t": 1797894442645,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "Confirm and import locally",
+      "t": 1797894442736,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "settings-grid",
+      "t": 1797894443671,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "share-publish",
+      "t": 1797894443673,
+      "stage": "manual"
+    },
+    {
+      "actor": "B",
+      "action": "switch device",
+      "label": "B",
+      "t": 1797894474750,
+      "stage": "manual"
+    },
+    {
+      "actor": "B",
+      "action": "click",
+      "label": "Check price",
+      "t": 1797894474750,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "switch device",
+      "label": "A",
+      "t": 1797894474802,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "home",
+      "t": 1797894474802,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "data-hub-import",
+      "t": 1797894474815,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "setInputFiles",
+      "label": "Replace price-book.csv",
+      "t": 1797894474822,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "Review import",
+      "t": 1797894475015,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "Confirm and import locally",
+      "t": 1797894475083,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "settings-grid",
+      "t": 1797894476003,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "share-publish",
+      "t": 1797894476005,
+      "stage": "manual"
+    },
+    {
+      "actor": "B",
+      "action": "switch device",
+      "label": "B",
+      "t": 1797894507066,
+      "stage": "manual"
+    },
+    {
+      "actor": "B",
+      "action": "click",
+      "label": "Check price",
+      "t": 1797894507066,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "switch device",
+      "label": "A",
+      "t": 1797894507119,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "home",
+      "t": 1797894507119,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "data-hub-import",
+      "t": 1797894507128,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "setInputFiles",
+      "label": "Replace price-book.csv",
+      "t": 1797894507130,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "Review import",
+      "t": 1797894507318,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "Confirm and import locally",
+      "t": 1797894507398,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "settings-grid",
+      "t": 1797894508319,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "share-publish",
+      "t": 1797894508322,
+      "stage": "manual"
+    },
+    {
+      "actor": "B",
+      "action": "switch device",
+      "label": "B",
+      "t": 1797894539382,
+      "stage": "manual"
+    },
+    {
+      "actor": "B",
+      "action": "click",
+      "label": "Check price",
+      "t": 1797894539382,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "switch device",
+      "label": "A",
+      "t": 1797894539432,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "home",
+      "t": 1797894539432,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "data-hub-import",
+      "t": 1797894539445,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "setInputFiles",
+      "label": "Replace price-book.csv",
+      "t": 1797894539449,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "Review import",
+      "t": 1797894539640,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "Confirm and import locally",
+      "t": 1797894539716,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "settings-grid",
+      "t": 1797894540643,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "share-publish",
+      "t": 1797894540647,
+      "stage": "manual"
+    },
+    {
+      "actor": "B",
+      "action": "switch device",
+      "label": "B",
+      "t": 1797894571716,
+      "stage": "manual"
+    },
+    {
+      "actor": "B",
+      "action": "click",
+      "label": "Check price",
+      "t": 1797894571716,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "switch device",
+      "label": "A",
+      "t": 1797894571763,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "home",
+      "t": 1797894571763,
+      "stage": "manual"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "settings-team",
+      "t": 1797894571777,
+      "stage": "sales_rep"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "people-edit",
+      "t": 1797894571780,
+      "stage": "sales_rep"
+    },
+    {
+      "actor": "A",
+      "action": "selectOption",
+      "label": "people-dialog-role",
+      "t": 1797894571995,
+      "stage": "sales_rep"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "people-dialog-save",
+      "t": 1797894572008,
+      "stage": "sales_rep"
+    },
+    {
+      "actor": "B",
+      "action": "switch device",
+      "label": "B",
+      "t": 1797894572836,
+      "stage": "sales_rep"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "settings-sharing",
+      "t": 1797894572836,
+      "stage": "sales_rep"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "quotes-check",
+      "t": 1797894582939,
+      "stage": "sales_rep"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "quotes-check",
+      "t": 1797894582949,
+      "stage": "sales_rep"
+    },
+    {
+      "actor": "B",
+      "action": "fill",
+      "label": "check-sku",
+      "t": 1797894582951,
+      "stage": "sales_rep"
+    },
+    {
+      "actor": "B",
+      "action": "click",
+      "label": "Check price",
+      "t": 1797894582957,
+      "stage": "sales_rep"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "quotes-new",
+      "t": 1797894583797,
+      "stage": "sales_rep"
+    },
+    {
+      "actor": "B",
+      "action": "fill",
+      "label": "quote-customer",
+      "t": 1797894583804,
+      "stage": "sales_rep"
+    },
+    {
+      "actor": "B",
+      "action": "press",
+      "label": "quote-customer",
+      "t": 1797894583825,
+      "stage": "sales_rep"
+    },
+    {
+      "actor": "B",
+      "action": "fill",
+      "label": "add-sku",
+      "t": 1797894583836,
+      "stage": "sales_rep"
+    },
+    {
+      "actor": "B",
+      "action": "press",
+      "label": "add-sku",
+      "t": 1797894584123,
+      "stage": "sales_rep"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "margin",
+      "t": 1797894585224,
+      "stage": "sales_rep"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "rebates",
+      "t": 1797894586029,
+      "stage": "sales_rep"
+    },
+    {
+      "actor": "A",
+      "action": "switch device",
+      "label": "A",
+      "t": 1797894586836,
+      "stage": "sales_manager"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "settings-team",
+      "t": 1797894586836,
+      "stage": "sales_manager"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "people-edit",
+      "t": 1797894586837,
+      "stage": "sales_manager"
+    },
+    {
+      "actor": "A",
+      "action": "selectOption",
+      "label": "people-dialog-role",
+      "t": 1797894586858,
+      "stage": "sales_manager"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "people-dialog-save",
+      "t": 1797894586864,
+      "stage": "sales_manager"
+    },
+    {
+      "actor": "B",
+      "action": "switch device",
+      "label": "B",
+      "t": 1797894587693,
+      "stage": "sales_manager"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "settings-sharing",
+      "t": 1797894587693,
+      "stage": "sales_manager"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "quotes-check",
+      "t": 1797894597787,
+      "stage": "sales_manager"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "quotes-check",
+      "t": 1797894597795,
+      "stage": "sales_manager"
+    },
+    {
+      "actor": "B",
+      "action": "fill",
+      "label": "check-sku",
+      "t": 1797894597798,
+      "stage": "sales_manager"
+    },
+    {
+      "actor": "B",
+      "action": "click",
+      "label": "Check price",
+      "t": 1797894597804,
+      "stage": "sales_manager"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "quotes-new",
+      "t": 1797894598644,
+      "stage": "sales_manager"
+    },
+    {
+      "actor": "B",
+      "action": "fill",
+      "label": "quote-customer",
+      "t": 1797894598651,
+      "stage": "sales_manager"
+    },
+    {
+      "actor": "B",
+      "action": "press",
+      "label": "quote-customer",
+      "t": 1797894598659,
+      "stage": "sales_manager"
+    },
+    {
+      "actor": "B",
+      "action": "fill",
+      "label": "add-sku",
+      "t": 1797894598670,
+      "stage": "sales_manager"
+    },
+    {
+      "actor": "B",
+      "action": "press",
+      "label": "add-sku",
+      "t": 1797894598953,
+      "stage": "sales_manager"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "margin",
+      "t": 1797894600045,
+      "stage": "sales_manager"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "rebates",
+      "t": 1797894600851,
+      "stage": "sales_manager"
+    },
+    {
+      "actor": "A",
+      "action": "switch device",
+      "label": "A",
+      "t": 1797894601657,
+      "stage": "accountant"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "settings-team",
+      "t": 1797894601657,
+      "stage": "accountant"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "people-edit",
+      "t": 1797894601658,
+      "stage": "accountant"
+    },
+    {
+      "actor": "A",
+      "action": "selectOption",
+      "label": "people-dialog-role",
+      "t": 1797894601676,
+      "stage": "accountant"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "people-dialog-save",
+      "t": 1797894601690,
+      "stage": "accountant"
+    },
+    {
+      "actor": "B",
+      "action": "switch device",
+      "label": "B",
+      "t": 1797894602526,
+      "stage": "accountant"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "settings-sharing",
+      "t": 1797894602526,
+      "stage": "accountant"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "quotes-check",
+      "t": 1797894612725,
+      "stage": "accountant"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "quotes-check",
+      "t": 1797894612733,
+      "stage": "accountant"
+    },
+    {
+      "actor": "B",
+      "action": "fill",
+      "label": "check-sku",
+      "t": 1797894612735,
+      "stage": "accountant"
+    },
+    {
+      "actor": "B",
+      "action": "click",
+      "label": "Check price",
+      "t": 1797894612741,
+      "stage": "accountant"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "quotes-new",
+      "t": 1797894613577,
+      "stage": "accountant"
+    },
+    {
+      "actor": "B",
+      "action": "fill",
+      "label": "quote-customer",
+      "t": 1797894613586,
+      "stage": "accountant"
+    },
+    {
+      "actor": "B",
+      "action": "press",
+      "label": "quote-customer",
+      "t": 1797894613607,
+      "stage": "accountant"
+    },
+    {
+      "actor": "B",
+      "action": "fill",
+      "label": "add-sku",
+      "t": 1797894613618,
+      "stage": "accountant"
+    },
+    {
+      "actor": "B",
+      "action": "press",
+      "label": "add-sku",
+      "t": 1797894613905,
+      "stage": "accountant"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "margin",
+      "t": 1797894614997,
+      "stage": "accountant"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "rebates",
+      "t": 1797894615803,
+      "stage": "accountant"
+    },
+    {
+      "actor": "A",
+      "action": "switch device",
+      "label": "A",
+      "t": 1797894616610,
+      "stage": "pricing_manager"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "settings-team",
+      "t": 1797894616610,
+      "stage": "pricing_manager"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "people-edit",
+      "t": 1797894616611,
+      "stage": "pricing_manager"
+    },
+    {
+      "actor": "A",
+      "action": "selectOption",
+      "label": "people-dialog-role",
+      "t": 1797894616641,
+      "stage": "pricing_manager"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "people-dialog-save",
+      "t": 1797894616650,
+      "stage": "pricing_manager"
+    },
+    {
+      "actor": "B",
+      "action": "switch device",
+      "label": "B",
+      "t": 1797894617481,
+      "stage": "pricing_manager"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "settings-sharing",
+      "t": 1797894617481,
+      "stage": "pricing_manager"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "quotes-check",
+      "t": 1797894627584,
+      "stage": "pricing_manager"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "quotes-check",
+      "t": 1797894627589,
+      "stage": "pricing_manager"
+    },
+    {
+      "actor": "B",
+      "action": "fill",
+      "label": "check-sku",
+      "t": 1797894627590,
+      "stage": "pricing_manager"
+    },
+    {
+      "actor": "B",
+      "action": "click",
+      "label": "Check price",
+      "t": 1797894627596,
+      "stage": "pricing_manager"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "quotes-new",
+      "t": 1797894628444,
+      "stage": "pricing_manager"
+    },
+    {
+      "actor": "B",
+      "action": "fill",
+      "label": "quote-customer",
+      "t": 1797894628454,
+      "stage": "pricing_manager"
+    },
+    {
+      "actor": "B",
+      "action": "press",
+      "label": "quote-customer",
+      "t": 1797894628462,
+      "stage": "pricing_manager"
+    },
+    {
+      "actor": "B",
+      "action": "fill",
+      "label": "add-sku",
+      "t": 1797894628470,
+      "stage": "pricing_manager"
+    },
+    {
+      "actor": "B",
+      "action": "press",
+      "label": "add-sku",
+      "t": 1797894628755,
+      "stage": "pricing_manager"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "margin",
+      "t": 1797894629848,
+      "stage": "pricing_manager"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "rebates",
+      "t": 1797894630654,
+      "stage": "pricing_manager"
+    },
+    {
+      "actor": "A",
+      "action": "switch device",
+      "label": "A",
+      "t": 1797894631459,
+      "stage": "pricing_owner"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "settings-team",
+      "t": 1797894631459,
+      "stage": "pricing_owner"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "people-edit",
+      "t": 1797894631461,
+      "stage": "pricing_owner"
+    },
+    {
+      "actor": "A",
+      "action": "selectOption",
+      "label": "people-dialog-role",
+      "t": 1797894631492,
+      "stage": "pricing_owner"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "Cancel",
+      "t": 1797894631505,
+      "stage": "pricing_owner"
+    },
+    {
+      "actor": "A",
+      "action": "navigate",
+      "label": "settings-team",
+      "t": 1797894631539,
+      "stage": "admin"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "people-edit",
+      "t": 1797894631540,
+      "stage": "admin"
+    },
+    {
+      "actor": "A",
+      "action": "selectOption",
+      "label": "people-dialog-role",
+      "t": 1797894631573,
+      "stage": "admin"
+    },
+    {
+      "actor": "A",
+      "action": "click",
+      "label": "people-dialog-save",
+      "t": 1797894631582,
+      "stage": "admin"
+    },
+    {
+      "actor": "B",
+      "action": "switch device",
+      "label": "B",
+      "t": 1797894632408,
+      "stage": "admin"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "settings-sharing",
+      "t": 1797894632408,
+      "stage": "admin"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "quotes-check",
+      "t": 1797894642606,
+      "stage": "admin"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "quotes-check",
+      "t": 1797894642612,
+      "stage": "admin"
+    },
+    {
+      "actor": "B",
+      "action": "fill",
+      "label": "check-sku",
+      "t": 1797894642615,
+      "stage": "admin"
+    },
+    {
+      "actor": "B",
+      "action": "click",
+      "label": "Check price",
+      "t": 1797894642622,
+      "stage": "admin"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "quotes-new",
+      "t": 1797894643459,
+      "stage": "admin"
+    },
+    {
+      "actor": "B",
+      "action": "fill",
+      "label": "quote-customer",
+      "t": 1797894643466,
+      "stage": "admin"
+    },
+    {
+      "actor": "B",
+      "action": "press",
+      "label": "quote-customer",
+      "t": 1797894643473,
+      "stage": "admin"
+    },
+    {
+      "actor": "B",
+      "action": "fill",
+      "label": "add-sku",
+      "t": 1797894643487,
+      "stage": "admin"
+    },
+    {
+      "actor": "B",
+      "action": "press",
+      "label": "add-sku",
+      "t": 1797894643774,
+      "stage": "admin"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "margin",
+      "t": 1797894644873,
+      "stage": "admin"
+    },
+    {
+      "actor": "B",
+      "action": "navigate",
+      "label": "rebates",
+      "t": 1797894645679,
+      "stage": "admin"
+    }
+  ],
+  "times": {
+    "t_invite_sent": 1797892753252,
+    "t_link_received": 1797892753252,
+    "t_b_signed_in": 1797892754021,
+    "t_device_approved": 1797892755639,
+    "t_b_vault_ready": 1797892758987,
+    "t_b_first_pack": 1797892819676
+  },
+  "measurements": [
+    {
+      "mode": "auto",
+      "t_published_observed": 1797892940235,
+      "t_edit_saved": 1797892820961,
+      "t_b_screen_shows": 1797892970278,
+      "refreshed": true
+    },
+    {
+      "mode": "auto",
+      "t_published_observed": 1797893300912,
+      "t_edit_saved": 1797892972149,
+      "t_b_screen_shows": 1797893330970,
+      "refreshed": true
+    },
+    {
+      "mode": "auto",
+      "t_published_observed": 1797893660934,
+      "t_edit_saved": 1797893332181,
+      "t_b_screen_shows": 1797893690990,
+      "refreshed": true
+    },
+    {
+      "mode": "auto",
+      "t_published_observed": 1797894020964,
+      "t_edit_saved": 1797893692201,
+      "t_b_screen_shows": 1797894051023,
+      "refreshed": true
+    },
+    {
+      "mode": "auto",
+      "t_published_observed": 1797894380046,
+      "t_edit_saved": 1797894052276,
+      "t_b_screen_shows": 1797894410090,
+      "refreshed": true
+    },
+    {
+      "mode": "manual",
+      "t_published_observed": 1797894412387,
+      "t_edit_saved": 1797894411300,
+      "t_b_screen_shows": 1797894442436,
+      "refreshed": true
+    },
+    {
+      "mode": "manual",
+      "t_published_observed": 1797894444750,
+      "t_edit_saved": 1797894443671,
+      "t_b_screen_shows": 1797894474802,
+      "refreshed": true
+    },
+    {
+      "mode": "manual",
+      "t_published_observed": 1797894477066,
+      "t_edit_saved": 1797894476003,
+      "t_b_screen_shows": 1797894507119,
+      "refreshed": true
+    },
+    {
+      "mode": "manual",
+      "t_published_observed": 1797894509381,
+      "t_edit_saved": 1797894508319,
+      "t_b_screen_shows": 1797894539432,
+      "refreshed": true
+    },
+    {
+      "mode": "manual",
+      "t_published_observed": 1797894541715,
+      "t_edit_saved": 1797894540643,
+      "t_b_screen_shows": 1797894571763,
+      "refreshed": true
+    }
+  ],
+  "summary": {
+    "auto": {
+      "medianMs": 358809,
+      "maxMs": 358822
+    },
+    "manual": {
+      "medianMs": 31120,
+      "maxMs": 31136
+    }
+  },
+  "matrix": [
+    {
+      "role": "sales_rep",
+      "saved": 1797894572836,
+      "observed": 1797894582932,
+      "Items (no cost)": "pass",
+      "Customers and tiers": "pass",
+      "Book prices": "pass",
+      "Customer contract prices": "pass",
+      "Guardrails": "pass",
+      "Item cost and cost basis": "pass",
+      "Floors based on cost": "pass",
+      "Margin": false,
+      "Data Hub": false,
+      "Vendors": false,
+      "quotes-check": false,
+      "quotes-new": false,
+      "margin": false,
+      "rebates": false
+    },
+    {
+      "role": "sales_manager",
+      "saved": 1797894587693,
+      "observed": 1797894597781,
+      "Items (no cost)": "pass",
+      "Customers and tiers": "pass",
+      "Book prices": "pass",
+      "Customer contract prices": "pass",
+      "Guardrails": "pass",
+      "Item cost and cost basis": "missing",
+      "Floors based on cost": "missing",
+      "Margin": false,
+      "Data Hub": false,
+      "Vendors": false,
+      "quotes-check": false,
+      "quotes-new": false,
+      "margin": false,
+      "rebates": false
+    },
+    {
+      "role": "accountant",
+      "saved": 1797894602526,
+      "observed": 1797894612718,
+      "Items (no cost)": "pass",
+      "Customers and tiers": "pass",
+      "Book prices": "pass",
+      "Customer contract prices": "pass",
+      "Guardrails": "unexpected",
+      "Item cost and cost basis": "missing",
+      "Floors based on cost": "pass",
+      "Margin": false,
+      "Data Hub": false,
+      "Vendors": false,
+      "quotes-check": false,
+      "quotes-new": false,
+      "margin": false,
+      "rebates": false
+    },
+    {
+      "role": "pricing_manager",
+      "saved": 1797894617481,
+      "observed": 1797894627577,
+      "Items (no cost)": "pass",
+      "Customers and tiers": "pass",
+      "Book prices": "pass",
+      "Customer contract prices": "pass",
+      "Guardrails": "pass",
+      "Item cost and cost basis": "missing",
+      "Floors based on cost": "missing",
+      "Margin": false,
+      "Data Hub": false,
+      "Vendors": false,
+      "quotes-check": false,
+      "quotes-new": false,
+      "margin": false,
+      "rebates": false
+    },
+    {
+      "role": "pricing_owner",
+      "blocked": "Workspace manager required"
+    },
+    {
+      "role": "admin",
+      "saved": 1797894632408,
+      "observed": 1797894642600,
+      "Items (no cost)": "pass",
+      "Customers and tiers": "unexpected",
+      "Book prices": "pass",
+      "Customer contract prices": "unexpected",
+      "Guardrails": "unexpected",
+      "Item cost and cost basis": "pass",
+      "Floors based on cost": "pass",
+      "Margin": false,
+      "Data Hub": false,
+      "Vendors": false,
+      "quotes-check": false,
+      "quotes-new": false,
+      "margin": false,
+      "rebates": false
+    }
+  ]
+}
