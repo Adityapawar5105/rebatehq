@@ -618,6 +618,12 @@ async function passphraseUi(){
    await signInLocal(context,page,base,{verifyExisting:true});
  }
  await page.goto(base+route);await ready();
+ await page.evaluate(()=>localStorage.setItem('rebatehq.recoveryIntentUntil',String(Date.now()+600000)));
+ await page.reload();
+ await page.getByTestId('empty-recovery').waitFor();
+ assert.equal(await page.getByRole('button',{name:'Create encrypted vault'}).count(),0);
+ await page.getByTestId('recover-code').waitFor();
+ await page.getByTestId('exit-recovery').click();await ready();
  // UI audit I06 and I07 (30 Nov 2026): the passphrase field's name is its label alone (the hint is a description), and Show passphrase reveals it without moving focus.
  assert.equal(await page.getByLabel('Vault passphrase',{exact:true}).count(),1,'The vault passphrase field name includes its hint');
  assert.equal(await page.getByLabel('Vault passphrase',{exact:true}).getAttribute('aria-describedby').then(v=>(v||'').split(' ').filter(Boolean).length),1,'The passphrase hint is not described once');
@@ -652,7 +658,10 @@ async function passphraseUi(){
  await page.getByTestId("recovery-enable").click();
  await page.getByTestId("recovery-enroll").getByText(/Recovery is active/).waitFor({timeout:90000});
  await page.getByRole('button',{name:'Lock vault',exact:true}).first().click();await ready();
- await help.locator("summary").click();
+ await page.evaluate(()=>localStorage.setItem('rebatehq.recoveryIntentUntil',String(Date.now()+600000)));
+ await page.reload();
+ await help.getByTestId('recover-code').waitFor();
+ assert.equal(await page.getByTestId('start-again-open').count(),0);
  const recoveredSecret = next + "-recovered";
  await help.getByTestId("recover-code").fill(recoveryCode);
  await help.getByTestId("recover-next").fill(recoveredSecret);

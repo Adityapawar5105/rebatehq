@@ -10,6 +10,7 @@
 import { useEffect, useRef, useState } from "react";
 import { t, msg, useLocale, say } from "@/lib/i18n";
 import { Tabs, tabPanelProps } from "@/components/ui/ui";
+import { recoveryIntent } from "@/lib/recovery-intent";
 import { maskEmail } from "@/lib/mask-email";
 
 const SUPPORT = "support@rebatehq.app", RESEND_WAIT = 30;
@@ -35,6 +36,7 @@ export function LoginForm({ recovery, inviteToken, modes, initialMode = "signin"
       const result = await response.json().catch(() => ({})) as { error?: string };
       if (response.status === 400) { setFieldError(result.error || msg("api.login.enterAValidEmail")); if (!again) input.current?.focus(); return; }
       if (!response.ok) throw new Error(result.error || msg("login.weCouldNotSend"));
+      if (recovery) recoveryIntent("begin");
       setSent(value); setResent(again); setWait(RESEND_WAIT);
     } catch (e) { setError(e instanceof Error && e.message ? e.message : msg("login.weCouldNotSend")); }
     finally { setBusy(false); }

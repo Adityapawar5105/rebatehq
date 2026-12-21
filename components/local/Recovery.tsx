@@ -11,14 +11,14 @@ import styles from "./vault.module.css";
 type Op = (work: () => Promise<void>) => Promise<void>;
 
 /** Shown on the unlock card only. Deletes this device's copy of the vault after the workspace name is typed. */
-export function StartAgain({ verifiedUntil, client, workspace, busy, operation, onStatus, setMessage }: { client: VaultClient; verifiedUntil: number; workspace: string; busy: boolean; operation: Op; onStatus: (s: VaultStatus) => void; setMessage: (m: string) => void }) {
+export function StartAgain({ guided, verifiedUntil, client, workspace, busy, operation, onStatus, setMessage }: { guided?: boolean; client: VaultClient; verifiedUntil: number; workspace: string; busy: boolean; operation: Op; onStatus: (s: VaultStatus) => void; setMessage: (m: string) => void }) {
   const [open, setOpen] = useState(false), [typed, setTyped] = useState("");
   if (!open) return <>
-    <Recover {...{verifiedUntil, client, busy, operation, onStatus, setMessage}}/>
-    <details>
+    <Recover guided={guided} {...{verifiedUntil, client, busy, operation, onStatus, setMessage}}/>
+    {!guided && <details>
       <summary>{t("shell.reset.title")}</summary>
       <Button variant="danger" data-testid="start-again-open" onClick={() => setOpen(true)}>{t("shell.reset.button")}</Button>
-    </details>
+    </details>}
   </>;
   return <Notice tone="warn" title={t("shell.reset.title")} data-testid="start-again">
     <p>{t("shell.reset.body")}</p>
@@ -93,11 +93,11 @@ function Enroll({ enabled, client, busy, operation, onStatus, setMessage }: Prop
   </section>;
 }
 
-type RecoveryProps = Props & {verifiedUntil:number; backup?:boolean};
+type RecoveryProps = Props & {verifiedUntil:number; guided?:boolean; backup?:boolean};
 
 export function Recover(props: RecoveryProps) {
-  const [expanded, setExpanded] = useState(false);
-  return <details data-testid="recovery-help" onToggle={e => setExpanded(e.currentTarget.open)}>
+  const [expanded, setExpanded] = useState(!!props.guided);
+  return <details open={expanded} data-testid="recovery-help" onToggle={e => setExpanded(e.currentTarget.open)}>
     <summary>{t("shell.reset.link")}</summary>
     {expanded && <RecoveryForm {...props}/>}
   </details>;
@@ -109,7 +109,7 @@ function RecoveryForm({ verifiedUntil, backup, client, busy, operation, onStatus
   useEffect(() => {
     const remaining = verifiedUntil - Date.now();
     setVerified(remaining > 0);
-    if (remaining <= 0 || remaining > 600_000) return;
+    if (remaining <= 0 || verifiedUntil === Number.MAX_SAFE_INTEGER) return;
     const timer = setTimeout(() => { setVerified(false); setCode(""); setNext(""); setAgain(""); setFile(undefined); }, remaining);
     return () => clearTimeout(timer);
   }, [verifiedUntil]);

@@ -54,6 +54,7 @@ import { forgetInviteRoles } from '@/lib/invite-roles';
 import { BenchmarksView } from './BenchmarksView';
 import { CommandPalette, OPEN_PALETTE_EVENT } from "./CommandPalette";
 import { GlossaryCard } from "./Glossary";
+import { recoveryIntent } from "@/lib/recovery-intent";
 import { PassphraseCard, StartAgain, Recover } from "./Recovery";
 import { waitingDevices } from "@/lib/licence-devices";
 import { openAtTop, scrollToHeading } from "./scroll";
@@ -85,6 +86,9 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
   const client = useRef<VaultClient | null>(null);
   // Every grid totals its selected rows through the worker (DuckDB), never in the page.
   const gridTotals = useCallback((types: GridType[], values: (string | null)[][]) => { if (!client.current) return Promise.reject(new Error("locked")); return client.current.call("gridTotals", { types, values }); }, []);
+  const [guided,setGuided] = useState(false);
+  useEffect(() => { if (!demo) setGuided(recoveryIntent("read")); }, [demo]);
+  const endRecovery = useCallback(() => { recoveryIntent("end"); setGuided(false); }, []);
   const [status, setStatus] = useState<VaultStatus | null>(null), [section, setSection] = useState<Section>("Home");
   // The address bar's hash picks the sub-page shown under a section (23 Nov 2026); views read the same hash.
   const [hash, setHash] = useState("");
@@ -162,6 +166,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
   // Settings › Sharing (this device's set-up, status and keys) is there when sharing is on (or the lab), for the collaborate
   // capability, on Professional or Scale. Simple sharing (15 Dec 2026) removed the Inbox section: approvals are in Quotes ›
   // Approval inbox. Someone who opens Settings only for Sharing (a Sales Rep) does not see Settings while sharing is off.
+  useEffect(() => { if (guided && status?.state === "unlocked") endRecovery(); }, [guided,status?.state,endRecovery]);
   const sharing = (relayEnabled || lab) && caps.includes("collaborate") && status?.licence?.tier !== "starter" && !!status?.licence?.tier && !demo;
   const settingsAdmin = caps.includes("roles") || caps.includes("backup") || caps.includes("audit");
   // Simple sharing, part 2b (15 Dec 2026): with sharing on, the worker sets up this device's key, joins and, on an Owner's
@@ -303,24 +308,30 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
           <section className={`${ui.card} ${sh.authCard}`} aria-labelledby="auth-heading">
             <p className={sh.authBrand}><span className={sh.mark} aria-hidden="true">{t("shell.brandMark")}</span><span>{t("app.name")}</span></p>
             <span className={sh.authIcon}><Icon name="lock" size={24}/></span>
+            {guided && !status.exists ? <>
+              <h2 id="auth-heading">{t("shell.reset.link")}</h2>
+              <Notice tone="warn" data-testid="empty-recovery">{t("recover.emptyProfile")}</Notice>
+              <Button disabled={busy} variant="ghost" data-testid="exit-recovery" onClick={endRecovery}>{t("recover.exitRecovery")}</Button>
+            </> : <>
             <h2 id="auth-heading">{t(status.exists ? "shell.unlockHeading" : "shell.createHeading")}</h2>
-            {status.exists ? <p className={sh.authNote}>{t("shell.passphraseNote")}</p> : <OnboardingSteps/>}
+            {status.exists ? <p className={sh.authNote}>{t("shell.passphraseNote")}</p> : <><OnboardingSteps/><p>{t("recover.emptyProfile")}</p></>}
             <form onSubmit={event => { event.preventDefault(); if (!status.exists && repeat !== passphrase) return; const secret = passphrase; setPassphrase(""); setRepeat(""); void operation(async () => { const result = status.exists ? await client.current!.call("unlock", { passphrase: secret }) : await client.current!.call("create", { passphrase: secret, tier, ownerName }); setStatus(result); setMessage(msg("shell.vaultReady")); window.dispatchEvent(new CustomEvent("vault-ready")); }); }}>
               <Field label={t("shell.passphrase")} hint={status.exists ? undefined : t("shell.passphraseHint")}><PassphraseInput showLabel={t("common.showPassphrase")} minLength={12} maxLength={256} required autoComplete={status.exists ? "current-password" : "new-password"} value={passphrase} onChange={event => setPassphrase(event.target.value)} disabled={busy}/></Field>
-              {/* Review R1: no passphrase recovery exists, so a typo at creation would lock the owner out; ask for it twice. */}
+              {/* Recovery requires prior enrollment. Confirm the initial passphrase twice. */}
               {!status.exists && <Field label={t("shell.passphraseRepeat")} hint={repeat && repeat !== passphrase ? <span role="alert">{t("shell.passphraseMismatch")}</span> : undefined}><PassphraseInput showLabel={t("common.showPassphrase")} minLength={12} maxLength={256} required autoComplete="new-password" value={repeat} onChange={event => setRepeat(event.target.value)} disabled={busy}/></Field>}
               {!status.exists && invited && <Notice data-testid="invited-note">{t("shell.invitedNote")}</Notice>}
               {!status.exists && <Field label={t("shell.ownerName")} hint={t(invited ? "shell.ownerHelpInvited" : "shell.ownerHelp")}><input required maxLength={160} value={ownerName} onChange={event => setOwnerName(event.target.value)} disabled={busy}/></Field>}
               {!status.exists && <Field label={t("shell.capacity")} hint={t("shell.capacityHint")}><select value={tier} onChange={event => setTier(event.target.value as Tier)} disabled={busy}><option value="starter">{t("shell.tier.starter")}</option><option value="professional" disabled={status.licence?.tier==='starter'}>{t("shell.tier.professional")}</option><option value="scale" disabled={status.licence?.tier!=='scale'}>{t("shell.tier.scale")}</option></select></Field>}
               <Button type="submit" variant="primary" size="lg" block icon={status.exists ? "key" : "shield"} disabled={busy || (!status.exists && (!ownerName.trim() || repeat !== passphrase))}>{busy ? t("shell.openingButton") : t(status.exists ? "shell.unlockButton" : "shell.createButton")}</Button>
             </form>
+            </>}
             {licenceLine}
-            {status.exists && client.current && <StartAgain verifiedUntil={lab ? Number.MAX_SAFE_INTEGER : verifiedUntil} client={client.current} workspace={workspace} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}
+            {status.exists && client.current && <StartAgain guided={guided} verifiedUntil={lab ? Number.MAX_SAFE_INTEGER : verifiedUntil} client={client.current} workspace={workspace} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}
             <p className={sh.authFoot}>{t("shell.autoLockNote")}</p>
           </section>
           <div className={sh.authAccount}><span translate="no">{email}</span>{signOut}</div>
           {/* Restoring only works into an empty vault, so the restore card is offered only before a vault exists. */}
-          {client.current && !status.exists && <div className={sh.authSide}><BackupView client={client.current} busy={busy} operation={operation} unlocked={false} onStatus={setStatus}/><Recover backup verifiedUntil={lab ? Number.MAX_SAFE_INTEGER : verifiedUntil} client={client.current} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/></div>}
+          {client.current && !status.exists && <div className={sh.authSide}><BackupView client={client.current} busy={busy} operation={operation} unlocked={false} onStatus={setStatus}/><Recover backup guided={guided} verifiedUntil={lab ? Number.MAX_SAFE_INTEGER : verifiedUntil} client={client.current} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/></div>}
         </div> : <>
           <div className={sh.notices}>
             {autoSharing && syncWarning && <Notice tone="warn" role="status" actions={<Button size="sm" disabled={busy} onClick={() => void operation(async () => {
@@ -335,6 +346,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
               {status.sample === "only" && visible.includes("Data Hub") && <ButtonLink size="sm" variant="primary" icon="upload" href="#data-hub">{t("shell.sample.import")}</ButtonLink>}
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => void operation(async () => { const out = await client.current!.call("playgroundRemove", {}); setStatus(out.status); setMessage(msg("studio.removedPlaygroundFilesAnd", { count: Number(out.removed) })); })}>{t("shell.sample.remove")}</Button>
             </> : undefined}>{t(status.sample === "only" ? "shell.sample.only" : "shell.sample.mixed")}</Notice>}
+            {shown === "Home" && !demo && settingsAdmin && !status.recoveryEnabled && <Notice tone="warn" data-testid="setup-recovery" actions={<ButtonLink href="#settings-passphrase">{t("recover.setupLink")}</ButtonLink>}>{t("recover.setupReminder")}</Notice>}
             {shown === "Home" && client.current && caps.includes("backup") && status.ownData && <RecoveryCheck client={client.current} version={status.generation}/>}
           </div>
           {/* 11 Dec 2026 QA: the tour panel stays on every page, so Next can lead from page to page. */}
