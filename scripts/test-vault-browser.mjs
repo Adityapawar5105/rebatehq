@@ -1112,9 +1112,10 @@ try {
   }
   if (process.argv.includes("--margin-bench")) { const m = await worker("marginBenchmark", { rows: Number(process.env.MARGIN_BENCH_ROWS || 2000000) }, 900000); console.log(JSON.stringify(m, null, 2)); await writeFile(`test-results/vault-margin-bench-${channel}.json`, JSON.stringify({ date: new Date().toISOString(), browser: results.browser, machine: results.machine, margin2M: m }, null, 2)); process.exit(0); }
   if (process.argv.includes("--scale-lifecycle")) {
-    const lifecycle=await worker("scaleLifecycle", {mixed:process.argv.includes("--mixed")}, 1200000);
+    const single=process.argv.find(a=>a.startsWith("--restore-lines="))?.split("=")[1];
+    const lifecycle=await worker("scaleLifecycle", {single:single===undefined?undefined:Number(single),mixed:process.argv.includes("--mixed")}, 1200000);
     const record={date:new Date().toISOString(),browser:results.browser,machine:results.machine,lifecycle};
-    await writeFile(process.argv.includes("--mixed")?"test-results/scale-mixed.json":"test-results/scale-lifecycle.json",JSON.stringify(record,null,2));
+    await writeFile(single?"test-results/restore-"+Number(single)+".json":process.argv.includes("--mixed")?"test-results/scale-mixed.json":"test-results/scale-lifecycle.json",JSON.stringify(record,null,2));
     console.log(JSON.stringify(record));process.exit(0);
   }
   if (process.argv.includes("--studio-bench")) { const m = await worker("studioBenchmark", { rows: 1000000 }, 900000); console.log(JSON.stringify(m, null, 2)); await writeFile(`test-results/vault-studio-bench-${channel}.json`, JSON.stringify({ date: new Date().toISOString(), browser: results.browser, machine: results.machine, studio1M: m }, null, 2)); process.exit(0); }
@@ -1403,9 +1404,17 @@ try {
     const safety=page.waitForEvent('download');await replace.getByTestId('backup-replace-safety').click();assert.ok((await readFile(await(await safety).path())).subarray(0,8).toString()==='MDVAULT1','The safety copy is not an encrypted backup');
     assert.ok(await replace.getByTestId('backup-replace-go').isDisabled(),'Restore is offered before the word is typed');
     await replace.getByTestId('backup-replace-word').fill('REPLACE');
+    assert.ok(await replace.getByTestId('backup-replace-go').isDisabled(),'Unconfirmed safety copy allowed replacement');
+    await replace.getByTestId('backup-safety-confirm').check();
+    await page.evaluate(()=>{
+      window.restoreEvents=[];
+      window.addEventListener("vault-progress",e=>window.restoreEvents.push(e.detail.stage));
+    });
     const restoreStarted = performance.now();
     await replace.getByTestId('backup-replace-go').click();
     await replace.getByTestId('backup-replace-note').filter({hasText:'Backup restored'}).waitFor({timeout:120000});
+    assert.ok(new Set(await page.evaluate(()=>window.restoreEvents)).size>=4,'Restore stages were missing');
+    await page.getByTestId('restore-progress').waitFor({state:'detached'});
     assert.equal(await page.locator('#app-sidebar').count(),1,'The restore locked the vault');
     assert.equal(await page.getByTestId('line-count').getAttribute('data-value'),linesBefore,'The restored vault differs from the backup it came from');
     results.measurements.restoreToVerifiedRowCountMs = Math.round(performance.now() - restoreStarted);

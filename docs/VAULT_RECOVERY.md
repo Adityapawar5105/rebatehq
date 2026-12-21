@@ -27,3 +27,11 @@ The unmodified legacy envelope uses a passphrase-derived AES key. Enrollment cre
 The worker authenticates the current snapshot before enrollment. A credential change writes a new snapshot and verifies the entire encrypted file before publishing its head. A verified rotation does not offer the previous credential as a fallback. Recovery creates a new passphrase-derived key, removes local predecessors and requires re-enrollment. The application records the local change in its audit chain. Existing exports and copies on other devices retain their original credentials. A valid older backup can be restored deliberately. There is no independent server record of the latest local generation.
 
 The app cannot protect against a compromised endpoint, browser extension, malicious delivered code or someone who already has decrypted records. Verify on a second physical device and obtain independent security review before relying on recovery for customer balances.
+
+## Replacing a vault
+
+Save the safety copy and check that the encrypted file is present before confirming. A later vault change invalidates the copy for replacement. Download again if prompted. Use the selected backup’s passphrase. Leave the tab open while RebateHQ checks the file, verifies the workspace and audit history, restores records and saves the vault. Compare the final sales, item and customer counts against your source.
+
+## Reproducing pilot timings
+
+Run `node scripts/pilot-lab.mjs --restore-sizes` from the configured test checkout. Each synthetic size has three timed restores from the same encrypted backup, with a fresh service and cleared test scope each time. Measurements include initialization, restoration, totals and audit verification. They exclude file selection, generating the file and resetting the test scope. See `test-results/restore-*.json`. The separate `--scale` check still tests two million stored rows and credits.

@@ -354,7 +354,7 @@ export class VaultService {
     },signal);
     return session;
   }
-  /** S4b: the rows this vault last published or applied for a pack, key → row per part (see schema V25_SQL). */
+  /** S4b: the rows this vault last published or applied for a pack, key Ã¢â€ â€™ row per part (see schema V25_SQL). */
   private async packRows(e:Engine,p:sharing.PackId):Promise<delta.PackRows>{
     const rows=sharing.PACKS[p].parts.map(()=>new Map<string,string>());
     for(const r of (await e.conn.query(`SELECT part,row_key,row_json FROM shared_pack_rows WHERE pack=${sqlText(p)}`)).toArray())rows[Number(r.part)]?.set(String(r.row_key),String(r.row_json));
@@ -482,7 +482,7 @@ export class VaultService {
     if(overCapacity&&!quiet)throw new VaultError('LICENCE',msg('share.overCapacity',{tier:msg(`tier.${this.tier}` as import("../i18n/core").MessageKey)}));
     if(failed&&!quiet)throw new VaultError('SHARE',msg('share.receiveFailed',{count:failed}));
   }
-  /** Settings › Who receives what › Publish now: send every pack this publisher's device holds to the team. */
+  /** Settings Ã¢â‚¬Âº Who receives what Ã¢â‚¬Âº Publish now: send every pack this publisher's device holds to the team. */
   async sharePublish(signal:AbortSignal){
     const session=await this.relaySession(signal);await session.sync();
     if(!session.isPublisher())throw new VaultError('FORBIDDEN',msg('share.grid.ownerOnly'));
@@ -490,7 +490,7 @@ export class VaultService {
   }
   /** Team sharing S2b: the grid an Owner or Pricing Owner signs, built from this vault's Team and roles. Anyone without a
    *  role here is a Sales Rep (least privilege, as in accessFor); the ticks are the "Recommended" preset until the
-   *  Settings › Sharing grid (S3). Only an Owner changes the grid, so anyone else rotates with the previous grid unchanged. */
+   *  Settings Ã¢â‚¬Âº Sharing grid (S3). Only an Owner changes the grid, so anyone else rotates with the previous grid unchanged. */
   private async gridBuilder(requireCode=false){
     const e=this.requireEngine(),me=this.identity.userId,state=await this.relayStateRead(),draft=state.gridDraft??null,draftBase=state.gridDraftBase??null;
     const roles=new Map((await e.conn.query('SELECT user_id,role FROM role_assignments')).toArray().map(r=>[String(r.user_id),String(r.role)]));
@@ -550,7 +550,7 @@ export class VaultService {
     });
     this.accessCache=null;
   }
-  // ---- Team sharing S3a: the signed grid, the Owner's draft, and the Settings › Sharing grid ----
+  // ---- Team sharing S3a: the signed grid, the Owner's draft, and the Settings Ã¢â‚¬Âº Sharing grid ----
   private async relayStateRead():Promise<RelayState>{const rows=(await this.requireEngine().conn.query('SELECT payload FROM relay_state WHERE id=1')).toArray();return rows.length?JSON.parse(String(rows[0].payload)):emptyRelay();}
   private signedGrid(state:RelayState):Grid|null{const e=state.epochs.at(-1)?.epoch;return e?.v==='2'?e.grid:null;}
   /** A stable fingerprint of a signed grid, to tie a draft to the grid it was edited from. */
@@ -841,11 +841,11 @@ export class VaultService {
    * under a key from the new one, and every older snapshot on this device is removed, so the old passphrase opens nothing
    * here. Backups already downloaded keep the passphrase they were made with.
    */
-  async recoverVault(code: string, next: string, file?: Blob) {
+  async recoverVault(code: string, next: string, file?: Blob, progress?: Progress) {
     if (this.engine || this.demo || !/^[0-9A-F]{40}$/.test(code) || code === next)
       throw new VaultError("PASSPHRASE", msg("recovery.invalid"));
     const fresh = await deriveKey(next);
-    if (file) return this.backupRestore(file, code, { fresh, next });
+    if (file) return this.backupRestore(file, code, { fresh, next }, progress);
     await this.unlock(code, undefined, true);
     try {
       this.key = fresh;
@@ -1539,7 +1539,7 @@ export class VaultService {
     return this.quoteView(id);
   }
   /**
-   * Quotes › Approval inbox for shared quotes: the people this rep can send a quote to (Owners and managers in the
+   * Quotes Ã¢â‚¬Âº Approval inbox for shared quotes: the people this rep can send a quote to (Owners and managers in the
    * sharing roster, not this person) and the quotes other members sent to this person, where this person is the next
    * approver. A shared quote carries only its number and price total, as its author chose to share it.
    */
@@ -1625,7 +1625,7 @@ export class VaultService {
       s.sourceCurrency === s.workspaceCurrency ? s.name :
         s.name + " (" + translate(isLocale(locale) ? locale : "en", "own.rateReceipt", {
           source: s.sourceCurrency, rate: s.fxRate, target: s.workspaceCurrency, date: s.importedAt.slice(0, 10)
-        }) + " · " + (this.demo && this.demoRateEvidence
+        }) + " Ã‚Â· " + (this.demo && this.demoRateEvidence
           ? translate(isLocale(locale) ? locale : "en", "own.evidence", { ...this.demoRateEvidence })
           : translate(isLocale(locale) ? locale : "en", "own.unverified")) + ")");
     const generatedAt = new Date().toISOString();
@@ -1928,13 +1928,14 @@ export class VaultService {
     const h=await this.storage.readHead();const blob=await this.storage.file(h!.current);
     // UI audit L03 (4 Dec 2026) counted a downloaded backup for the reminder the moment it was prepared, before anything was
     // saved. Pilot plan item 1 (12 Dec 2026): it counts once the person confirms the file is saved (backupSaved).
-    this.preparedBackup=new Date().toISOString();return {name:'rebatehq-vault.enc',blob};}
+    this.preparedBackup=new Date().toISOString();return {name:'rebatehq-vault.enc',blob,generation:this.generation};}
   /** The person confirms the prepared download is saved: the backup date becomes the time that file was made. */
   async backupSaved(){const at=this.preparedBackup;if(!at)throw new VaultError('BACKUP',msg('vault.backup.nothingPrepared'));this.preparedBackup=null;
     const c=await backupConfig(this.storage.scope);await storeBackupConfig(this.storage.scope,{...c,last:at});return this.backupStatus();}
-  async backupRestore(file:Blob,passphrase:string,recovery?: { fresh: Key; next: string }){
+  async backupRestore(file:Blob,passphrase:string,recovery?: { fresh: Key; next: string },progress?:Progress){
     if(this.engine||await this.storage.exists())throw new VaultError('BACKUP',msg("vault.restoreIntoAnEmpty"));
     if(file.size>600*1024*1024)throw new VaultError('BACKUP',msg("vault.thisBackupExceedsThe"));
+    progress?.(msg("drill.verify"),"0","4","restore");
     await this.lease();let bytes:Uint8Array|undefined;
     // As on unlock, boot an empty engine while authenticating the backup. Never attach unauthenticated bytes.
     const booting = (this.preparedEngine ?? bootMemory()).then(engine => engine, () => null);
@@ -1949,12 +1950,17 @@ export class VaultService {
       if (!engine) throw new VaultError("ENGINE",msg("vault.engineFailed"));
       this.engine = engine;
       attached = true; // dispose now owns the engine even if attachment fails.
+      progress?.(msg("drill.audit"),"1","4","restore");
       await attachSnapshot(engine,bytes);
       this.key = recovery?.fresh ?? value.key;
       if (recovery) this.verifyRotation = { passphrase: recovery.next };
       const meta=(await this.engine.conn.query('SELECT scope,tier FROM vault_meta WHERE id=1')).toArray()[0];if(meta.scope!==this.storage.scope||!['starter','professional','scale'].includes(meta.tier))throw new Error('metadata');
-      if(!(await verifyAudit(this.engine)).valid)throw new Error('audit');this.vaultTier=meta.tier as Tier;this.tier=this.licence.effective(this.vaultTier);await this.migrate();await makeWritable(this.engine);
-      await this.engine.conn.query('BEGIN');await appendAudit(this.engine,'backup.restored',{});await this.engine.conn.query('COMMIT');this.dirty=true;this.generation=value.sequence;await this.save();this.touch();return this.status();
+      if(!(await verifyAudit(this.engine)).valid)throw new Error('audit');this.vaultTier=meta.tier as Tier;this.tier=this.licence.effective(this.vaultTier);
+      progress?.(msg("drill.build"),"2","4","restore");
+      await this.migrate();await makeWritable(this.engine);
+      await this.engine.conn.query('BEGIN');await appendAudit(this.engine,'backup.restored',{});await this.engine.conn.query('COMMIT');this.dirty=true;this.generation=value.sequence;
+      progress?.(msg("drill.save"),"3","4","restore");
+      await this.save();this.touch();return this.status();
     }catch(error){
       if (!attached) {
         bytes?.fill(0);
@@ -1974,9 +1980,11 @@ export class VaultService {
    * passphrase change. A backup that cannot be used leaves the vault locked and unchanged. Returns the counts before and
    * after so the page can show what changed.
    */
-  async backupReplace(file: Blob, passphrase: string) {
+  async backupReplace(file: Blob, passphrase: string, generation:string, progress?: Progress) {
     this.requireEngine();
+    if (this.dirty || generation !== this.generation) throw new VaultError("BACKUP", msg("drill.stale"));
     if (file.size > 600 * 1024 * 1024) throw new VaultError("BACKUP", msg("vault.thisBackupExceedsThe"));
+    progress?.(msg("drill.verify"),"0","4","restore");
     let value: Awaited<ReturnType<typeof decrypt>>;
     try { value = await decrypt(file, passphrase, this.storage.scope); }
     catch { throw new VaultError("BACKUP", msg("vault.wrongPassphraseWorkspaceOr")); }
@@ -1988,16 +1996,20 @@ export class VaultService {
     await this.dispose();
     await this.lease();
     try {
+      progress?.(msg("drill.audit"),"1","4","restore");
       this.snapshotSize = value.bytes.byteLength; this.engine = await openMemory(value.bytes); this.key = value.key;
       const meta = (await this.engine.conn.query("SELECT scope,tier FROM vault_meta WHERE id=1")).toArray()[0];
       if (meta.scope !== this.storage.scope || !["starter", "professional", "scale"].includes(meta.tier)) throw new Error("metadata");
       if (!(await verifyAudit(this.engine)).valid) throw new Error("audit");
-      this.vaultTier = meta.tier as Tier; this.tier = this.licence.effective(this.vaultTier); await this.migrate(); await makeWritable(this.engine);
+      this.vaultTier = meta.tier as Tier; this.tier = this.licence.effective(this.vaultTier);
+      progress?.(msg("drill.build"),"2","4","restore");
+      await this.migrate(); await makeWritable(this.engine);
       await this.engine.conn.query("BEGIN"); await appendAudit(this.engine, "backup.replaced", {}); await this.engine.conn.query("COMMIT");
     } catch { await this.dispose(); throw new VaultError("BACKUP", msg("vault.backup.replaceKeptCurrent")); }
     try {
       // The new snapshot must sort after this device's own, so the pointer moves forward.
       const restored = BigInt(value.sequence); this.generation = (restored > previous ? restored : previous).toString();
+      progress?.(msg("drill.save"),"3","4","restore");
       this.dirty = true; await this.save();
     } catch (error) { await this.dispose(); throw error instanceof VaultError ? error : new VaultError("SAVE", msg("vault.backup.replaceKeptCurrent")); }
     try { await this.storage.dropOlder(); } catch { throw new VaultError("SAVE", msg("vault.backup.cleanupFailed")); }

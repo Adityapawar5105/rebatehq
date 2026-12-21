@@ -106,7 +106,7 @@ export type StudioState = { capacity?: { remaining: number; limit: number; batch
 export type SourceView = { id: string; name: string; role: string; importedAt: string; rowsLoaded: string; rowsRejected: string; rowsSkipped: string; issues: string; sourceCurrency: string; workspaceCurrency: string; fxRate: string; headerFx: string };
 /** What a progress step is (audit B-12): "save" writes the encrypted snapshot and offers no Cancel; "sim" and "check"
  * name their own Cancel button (a simulation or a report check). Anything else is an import or a long job. */
-export type ProgressKind = "save" | "sim" | "check";
+export type ProgressKind = "restore" | "save" | "sim" | "check";
 export type Progress = (stage: string, done: string, total: string, kind?: ProgressKind) => void;
 type Entry = {
   id: string; file: File; kind: Kind; settings: Settings; role: Role | null; roleManual: boolean; sheets: string[]; hiddenSheets: string[]; zipNotices: string[];

@@ -11,7 +11,13 @@ run('node_modules/next/dist/bin/next','build')
 const server=spawn(process.execPath,['node_modules/next/dist/bin/next','start','-H','127.0.0.1','-p','3152'],{env,stdio:'inherit'})
 try{
 for(let i=0;i<50;i++){try{if((await fetch(base+'/lab/vault')).ok)break}catch{}await new Promise(r=>setTimeout(r,1000))}
-if (scale) {
+if (process.argv.includes("--restore-sizes")) {
+  for(const lines of [100000,500000,1000000]){
+    run("scripts/test-vault-browser.mjs","--scale-lifecycle","--restore-lines="+lines);
+    const {lifecycle:r}=JSON.parse(readFileSync("test-results/restore-"+lines+".json","utf8"));
+    if(r.stored!==lines||r.samples?.length!==3||!r.samples.every(ms=>Number.isFinite(ms)&&ms>0))throw Error("Invalid restore benchmark");
+  }
+} else if (scale) {
   const summary = ["## Scale recovery", "", "Synthetic restore through verified totals. File selection is excluded.",
     "", "| Case | Backup bytes | Restore ms | 10 s target |","|---|---:|---:|---|"];
   for (const fixture of ["lifecycle","mixed"]) {

@@ -163,7 +163,7 @@ export type Commands = {
   backupExport: Record<string, never>;
   backupSaved: Record<string, never>;
   backupRestore: { file:Blob; passphrase:string };
-  backupReplace: { file:Blob; passphrase:string };
+  backupReplace: { file:Blob; passphrase:string; generation:string };
   init: { scope: Scope };
   /** Open Playground: start the in-memory demo vault with the sample data (allow-listed origins only). */
   demoStart: Record<string, never>;
