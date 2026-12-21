@@ -131,7 +131,10 @@ try {
   };
   for(const mode of ['directory','sync']) assert.equal(await sharingStatus(mode),200,'Active colleague cannot read '+mode);
   const startRemoval=memberRow.getByTestId('users-remove');
-  await startRemoval.press('Enter');
+  await until(()=>startRemoval.isEnabled(),'Removal did not become interactive');
+  await startRemoval.focus();
+  assert.ok(await startRemoval.evaluate(el=>el===document.activeElement),'Could not focus removal');
+  await ownerPage.keyboard.press('Enter');
   const keep=memberRow.getByTestId('users-keep');
   await until(()=>keep.evaluate(el=>el===document.activeElement),'Confirmation did not focus the safe action');
   assert.match(await keep.getAttribute('aria-describedby'),/^removal-note-/);
