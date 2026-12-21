@@ -112,6 +112,7 @@ test("role changes follow the rules: no self-edits, last Owner and named Pricing
     await assert.rejects(setSql(e, owner, { userId: "rep", name: "Rae", role: "wizard" as RoleId }, "t"), /seven roles/);
     await assert.rejects(setSql(e, owner, { userId: "bad id!", name: "Rae", role: "sales_rep" }, "t"), /sign-in ID/);
     await assert.rejects(setSql(e, owner, { userId: "po", name: "Pat", role: "sales_rep" }, "t"), /named Pricing Owner/);
+    await assert.rejects(setSql(e, owner, { userId: "po", name: "Pat", role: "admin" }, "t"), /named Pricing Owner/);
     await assert.rejects(setSql(e, po, { userId: "owner1", name: "Olga", role: "sales_manager" }, "t"), /at least one Owner/); // the last Owner
     c.query((await setSql(e, owner, { userId: "newbie", name: "Nia", role: "sales_manager" }, "2025-02-01")).sql);
     assert.deepEqual(q(c, "SELECT role, display_name FROM role_assignments WHERE user_id='newbie'")[0], { role: "sales_manager", display_name: "Nia" });

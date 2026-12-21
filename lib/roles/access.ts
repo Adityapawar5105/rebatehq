@@ -1,3 +1,4 @@
+import { costRole } from "../sharing/catalog";
 // Local roles and what each may do. The worker (lib/vault/service.ts) checks these
 // before it runs a query, so a role that may not see cost never receives a cost value;
 // the UI only mirrors the result. Money here is never computed; this module is policy.
@@ -51,7 +52,7 @@ export function capsFor(role: RoleId, namedOwner: boolean): Cap[] {
   const set = new Set<Cap>(BY_ROLE[role]);
   // Stress test S9 (17 Dec 2026): a Sales Rep named Pricing Owner (in a vault from before the check, or through a
   // mirrored role table) gains nothing: decision 16 holds whatever the pricing settings say.
-  if (namedOwner && role !== "sales_rep") for (const c of PRICING_OWNER) set.add(c);
+  if (namedOwner && costRole(role)) for (const c of PRICING_OWNER) set.add(c);
   return CAPS_ALL.filter(c => set.has(c));
 }
 /** The owner previews another role without elevating: only capabilities both hold remain. */

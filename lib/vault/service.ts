@@ -97,7 +97,7 @@ import * as delta from "../sharing/delta";
 import { newCode, openHandoff, packHash, sealHandoff, type Payload } from "../sharing/handoff";
 import { ROLE_IDS } from "./schema";
 import { capsFor } from "../roles/access";
-import { RECOMMENDED, packsFor, type AnyPack } from "../sharing/catalog";
+import { RECOMMENDED, packsFor, costRole, type AnyPack } from "../sharing/catalog";
 import { GOVERNED, lockedPacks } from "../sharing/governed";
 import { GridSchema, autoJoinOn, codeCheckField, type Grid } from "../relay/protocol";
 import { checkGrid, gridBody, gridPublisher } from "../relay/crypto";
@@ -1741,7 +1741,7 @@ export class VaultService {
     await this.write("setup.marked", { step }, async w => { await w.conn.query(setup.saveSql([step], "manual", new Date().toISOString())); });
     return this.checklist();
   }
-  private async actor() { const a = await roles.accessFor(this.requireEngine(), this.identity.userId, null); const owner = (await pricing.pricingState(this.requireEngine())).owner; return { userId: this.identity.userId, role: a.role, namedOwner: owner?.id === this.identity.userId }; }
+  private async actor() { const a = await roles.accessFor(this.requireEngine(), this.identity.userId, null); const owner = (await pricing.pricingState(this.requireEngine())).owner; return { userId: this.identity.userId, role: a.role, namedOwner: costRole(a.role) && owner?.id === this.identity.userId }; }
   async roleList(): Promise<RoleList> {
     await this.seedRoles();
     const e = this.requireEngine(), you = await this.access(), canManage = you.caps.includes("roles"), all = await roles.people(e, this.identity.userId);
@@ -1858,18 +1858,18 @@ export class VaultService {
     const guards=caps.includes('cost')?state.guards:state.guards.map(g=>({tier:g.tier,category:g.category,start:g.start,target:g.target,floor:g.protectedFloor?g.target:g.floor,protectedFloor:false}));
     if(caps.includes('pricing'))return {...state,guards};return {...state,guards,rules:[],runs:[]};}
   /** Pricing changes need a named Pricing Owner (required at setup). */
-  private async requireOwnerNamed(){if(!(await pricing.pricingState(this.requireEngine())).owner)throw new VaultError('OWNER',msg("vault.nameAPricingOwner"));}
+  private async requireOwnerNamed(){if(!(await this.access()).ownerNamed)throw new VaultError('OWNER',msg("vault.nameAPricingOwner"));}
   async pricingOwner(name:string, userId:string, backupDays=7){
     name=pricing.label(name);userId=pricing.label(userId);
     if(!Number.isInteger(backupDays)||backupDays<1||backupDays>90)throw new VaultError('PRICING',msg("vault.chooseABackupReminder"));
     await this.seedRoles();
     await this.pricingWrite('pricing.owner_set',async e=>{
-      // Stress test S9: a Sales Rep (or someone with no role, who counts as one) is never named Pricing Owner.
-      if(await roles.roleOf(e,userId)==='sales_rep')throw new VaultError('ROLES',msg("vault.pricingOwnerIsRep",{name}));
+      // Stress test S9: a role without cost access is never named Pricing Owner.
+      if(!costRole(await roles.roleOf(e,userId)))throw new VaultError('ROLES',msg("vault.pricingOwnerIsRep",{name}));
       const current=(await pricing.pricingState(e)).owner;
-      // Only the named Pricing Owner hands the role on; a vault Owner may too when the one named is a Sales Rep, who has no rights to do it.
+      // Only the named Pricing Owner hands the role on; a vault Owner may too when the one named lacks cost access, who has no rights to do it.
       if(current){const named=(await e.conn.query("SELECT owner_id FROM pricing_settings WHERE id=1")).toArray()[0]?.owner_id;
-        const repair=(await this.access()).role==='owner'&&typeof named==='string'&&await roles.roleOf(e,named)==='sales_rep';
+        const repair=(await this.access()).role==='owner'&&typeof named==='string'&&!costRole(await roles.roleOf(e,named));
         if(!repair)await pricing.owner(e,this.identity.userId);}
       else if(userId!==this.identity.userId)throw new VaultError('PRICING',msg("vault.firstNameYourselfAs"));await e.conn.query(`DELETE FROM pricing_settings WHERE id=1;INSERT INTO pricing_settings VALUES(1,${sqlText(userId)},${sqlText(name)},${backupDays});UPDATE vault_meta SET pricing_revision=pricing_revision+1 WHERE id=1`);});
     this.accessCache=null;
