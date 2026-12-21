@@ -5,8 +5,8 @@ import { readFile, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 
 const root = 'tests/fixtures/sharing-sample/';
-const raw = await readFile(root+'item-master.csv','utf8');
-const markers = [raw, ...await Promise.all(['customer-list','vendor-cost'].map(n=>readFile(root+n+'.csv','utf8')))]
+const raw = await readFile(root+'price-book.csv','utf8');
+const markers = [raw, ...await Promise.all(['item-master','customer-list','vendor-cost'].map(n=>readFile(root+n+'.csv','utf8')))]
   .join(' ').match(/SHAREMARK-[A-Z0-9-]+/g);
 assert.ok(markers.length >= 3);
 const steps=[], times={}, measurements=[], matrix=[], scans=[];
@@ -43,11 +43,11 @@ async function go(p,actor,section) {
 }
 async function load(p,price) {
   await go(p,'A','data-hub-import');
-  const files=[{name:'item-master.csv',mimeType:'text/csv',buffer:Buffer.from(raw.replace('120.00',price))}];
-  if(price==='120.00') files.push(root+'customer-list.csv',root+'vendor-cost.csv');
+  const files=[{name:'price-book.csv',mimeType:'text/csv',buffer:Buffer.from(raw.replace('111.11',price))}];
+  if(price==='120.00') files.push(root+'item-master.csv',root+'customer-list.csv',root+'vendor-cost.csv');
   // Playwright requires an all-buffer payload.
   for(let i=1;i<files.length;i++) files[i]={name:files[i].split('/').pop(),mimeType:'text/csv',buffer:await readFile(files[i])};
-  const input=price==='120.00'?p.getByTestId('studio-files'):p.getByLabel('Replace item-master.csv',{exact:true});
+  const input=price==='120.00'?p.getByTestId('studio-files'):p.getByLabel('Replace price-book.csv',{exact:true});
   await input.setInputFiles(files);
   await button(p,'Review import').click();
   await button(p,'Confirm and import locally').click();
