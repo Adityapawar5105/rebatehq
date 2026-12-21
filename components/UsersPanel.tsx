@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { t, msg, useLocale, say, fmt } from "@/lib/i18n";
 import type { MessageKey } from "@/lib/i18n";
 import p from "./local/people.module.css";
@@ -16,6 +16,9 @@ async function send(url:string,init:RequestInit,fallback:MessageKey){const respo
  *  25 Nov 2026). The select's value is the role itself, so it always shows the member's current access.
  *  Stress test plan F2 (15 Dec 2026): an Owner removes a member, after a confirm step, or restores a removed one. */
 export function UsersPanel({members,self="",canManage=false}:{members:Member[];self?:string;canManage?:boolean}) {useLocale();
+  // The server-rendered button cannot handle keyboard input until hydration.
+  const [interactive,setInteractive]=useState(false);
+  useEffect(()=>setInteractive(true),[]);
   const [choices,setChoices]=useState<Record<string,string>>({});
   const [rows,setRows]=useState(members); const [message,setMessage]=useState(""); const [busy,setBusy]=useState(""); const [confirming,setConfirming]=useState("");
   async function update(userId:string,role:Member["role"]){setBusy(userId);setMessage("");try{const response=await fetch(`/api/users/${userId}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({role})});const result=await response.json();if(!response.ok)throw new Error(result.error||msg("users.roleCouldNotBe2"));setRows(current=>current.map(member=>member.user_id===userId?{...member,role}:member));setMessage(msg("users.roleUpdatedFor", { email: result.data.email }))}catch(error){setMessage(error instanceof Error?error.message:t("users.roleCouldNotBe"))}finally{setBusy("")}}
@@ -37,5 +40,5 @@ export function UsersPanel({members,self="",canManage=false}:{members:Member[];s
       :confirming===member.user_id?<div className="stack" role="group" onKeyDown={e=>{if(e.key==="Escape"&&!busy){e.preventDefault();cancelRemoval(member.user_id);}}} aria-label={t("users.removeFor",{email:member.email})}>
         <span className="small" id={"removal-note-"+member.user_id}>{t("users.removeConfirm",{email:member.email})}</span>
         <span className="row-actions"><button type="button" className="danger" data-testid="users-remove-confirm" aria-describedby={"removal-note-"+member.user_id} disabled={Boolean(busy)} onClick={()=>void remove(member.user_id)}>{t("users.removeYes")}</button><button type="button" autoFocus data-testid="users-keep" aria-describedby={"removal-note-"+member.user_id} disabled={Boolean(busy)} onClick={()=>cancelRemoval(member.user_id)}>{t("users.keep")}</button></span></div>
-      :<button type="button" className="danger" data-testid="users-remove" id={"remove-"+member.user_id} aria-label={t("users.removeFor",{email:member.email})} disabled={Boolean(busy)} onClick={()=>setConfirming(member.user_id)}>{t("users.remove")}</button>}</td>}</tr>;})}</tbody></table></div></>;
+      :<button type="button" className="danger" data-testid="users-remove" id={"remove-"+member.user_id} aria-label={t("users.removeFor",{email:member.email})} disabled={!interactive || Boolean(busy)} onClick={()=>setConfirming(member.user_id)}>{t("users.remove")}</button>}</td>}</tr>;})}</tbody></table></div></>;
 }
