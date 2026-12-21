@@ -4101,7 +4101,7 @@ export const en = {
   "users.you": "You",
   "users.remove": "Remove",
   "users.removeFor": "Remove {email}",
-  "users.removeConfirm": "Remove {email}? They lose access now and their devices are revoked. Sharing keys are renewed without them the next time an Owner's RebateHQ is open.",
+  "users.removeConfirm": "Remove {email}? They lose access now and their devices are revoked. Sharing keys are renewed without them the next time an Owner's RebateHQ is open. Copies they already downloaded remain on their devices.",
   "users.removeYes": "Remove access",
   "users.keep": "Keep",
   "users.restore": "Restore access",

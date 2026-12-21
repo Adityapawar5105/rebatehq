@@ -4024,7 +4024,7 @@ export const es: Catalog = {
   "users.you": "Usted",
   "users.remove": "Quitar",
   "users.removeFor": "Quitar a {email}",
-  "users.removeConfirm": "¿Quitar a {email}? Pierde el acceso ahora y sus dispositivos se revocan. Las claves de uso compartido se renuevan sin esa persona la próxima vez que RebateHQ de un propietario esté abierto.",
+  "users.removeConfirm": "¿Quitar a {email}? Pierde el acceso ahora y sus dispositivos se revocan. Las claves de uso compartido se renuevan sin esa persona la próxima vez que RebateHQ de un propietario esté abierto. Las copias ya descargadas permanecen en sus dispositivos.",
   "users.removeYes": "Quitar acceso",
   "users.keep": "Conservar",
   "users.restore": "Restablecer acceso",
