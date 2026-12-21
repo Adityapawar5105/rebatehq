@@ -1,0 +1,3 @@
+customer_id,name,tier,branch,region,payment_terms
+SHR-CUST-001,Northwind Test Supply SHAREMARK-CUST-5T1R,Gold,BR-01,East,Net 30
+SHR-CUST-002,Lakeside Test Builders SHAREMARK-CUST-8Z6V,Silver,BR-02,West,Net 45
