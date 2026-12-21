@@ -104,9 +104,15 @@ test('unseen differences block bulk acceptance and unattended PDF export',async(
  }finally{c.close();}
 });
 test('finance bundle balances must agree to the cent and retain repeated references',()=>{
- const row={record_type:'supplier_claim',currency:'USD',reference:'R',counterparty:'S',claimed:'10.00',paid:'7.00',written_off:'1.00',outstanding:'2.00'};
- const data={currency:'USD',claims:[{reference:'R',supplier:'S',expected:'1000',received:'700',writtenOff:'100',owed:'200'}]} as any;
+ const row={record_type:'supplier_claim',claim_status:'partial_write_off',received_transfer:'2.00',received_cheque:'0.00',received_credit_memo:'5.00',received_deduction:'0.00',received_other:'0.00',currency:'USD',reference:'R',counterparty:'S',claimed:'10.00',paid:'7.00',written_off:'1.00',outstanding:'2.00'};
+ const data={currency:'USD',entries:[
+  {claimId:'a',kind:'received',amount:'200',method:'transfer'},
+  {claimId:'a',kind:'received',amount:'500',method:'credit_memo'},
+  {claimId:'a',kind:'received',amount:'100',method:'transfer',voided:true}
+ ],claims:[{id:'a',status:row.claim_status,reference:'R',supplier:'S',expected:'1000',received:'700',writtenOff:'100',owed:'200'}]} as any;
  assert.ok(claimsAgree([row],data));
+ assert.ok(!claimsAgree([{...row,received_transfer:'7.00',received_credit_memo:'0.00'}],data));
+ assert.ok(!claimsAgree([{...row,claim_status:'paid'}],data));
  assert.ok(!claimsAgree([row,row],data));
  assert.ok(!claimsAgree([{...row,paid:'7.01'}],data));
  data.claims[0].owed='201';

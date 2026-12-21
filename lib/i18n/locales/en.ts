@@ -2015,7 +2015,7 @@ const patches = {
   "exceptions.issue": "Issue",
   "exceptions.review": "Review",
   "finance.heading": "Export for finance",
-  "finance.help": "Customer rebate accruals by program and month (accrued, booked, adjustment and liability), and supplier claims with what was paid and what is still owed. Exact amounts for month-end entries; nothing is posted anywhere.",
+  "finance.help": "Review monthly rebate accruals and supplier balances. Paid includes credits and deductions. Use the receipt breakdown to identify transfers and cheques. Write-offs are separate. No entries are posted.",
   "finance.csv": "Export CSV",
   "finance.xlsx": "Export Excel",
   "finance.ready": {"one":"{count} row ready.","other":"{count} rows ready."},

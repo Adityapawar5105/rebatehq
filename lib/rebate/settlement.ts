@@ -8,10 +8,25 @@
 export const OWED_STATUSES = ["submitted", "approved", "paid"] as const;
 
 /** Per claim: received and adjusted, non-voided rows only. Join it on claim_id. */
-export const SETTLED_SQL = `SELECT claim_id,
+const settlementSql = (extra:string) => `SELECT claim_id,
  coalesce(sum(CASE WHEN kind='payment' THEN amount_cents END),0) AS received,
- coalesce(sum(CASE WHEN kind='adjustment' THEN amount_cents END),0) AS adjusted
+ coalesce(sum(CASE WHEN kind='adjustment' THEN amount_cents END),0) AS adjusted${extra}
  FROM claim_payments WHERE voided_at IS NULL GROUP BY claim_id`;
+
+export const SETTLED_SQL = settlementSql("");
+export const RECEIPT_FIELDS = ["received_transfer","received_cheque","received_credit_memo","received_deduction","received_other"] as const;
+export const EXPORT_SETTLED_SQL = settlementSql(
+  RECEIPT_FIELDS.map(field => ", coalesce(sum(amount_cents) FILTER (WHERE kind='payment' AND method='"+field.slice(9)+"'),0) AS "+field).join("") +
+  ", string_agg(DISTINCT reason, '|' ORDER BY reason) FILTER (WHERE kind='adjustment') AS writeoff_reasons"
+);
+
+// The stored state 'paid' is also used when the supplier short-pays.
+export function settlementLabel(status:string,open:bigint,adjusted:bigint,received:bigint) {
+  if(open>BigInt(0) && status==="paid") return "balance_review_required";
+  if(adjusted===BigInt(0)) return status;
+  if(open>BigInt(0)) return "partial_write_off";
+  return received>BigInt(0) ? "settled_with_write_off" : "written_off";
+}
 
 /** The open balance of claim alias `c` joined to SETTLED_SQL as alias `s` (either side may be missing). */
 export const OPEN_SQL = `(CASE WHEN c.status IN ('submitted','approved','paid') AND c.amount_claimed IS NOT NULL

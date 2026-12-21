@@ -2,7 +2,8 @@ import Papa from "papaparse";
 
 // Only compare against an export generated in this session. Keep supplier names,
 // identifiers and period strings exact, including leading zeroes and whitespace.
-const money = new Set(["accrued","booked","adjustment","liability","claimed","paid","written_off","outstanding"]);
+import { RECEIPT_FIELDS } from "./settlement";
+const money = new Set([...RECEIPT_FIELDS,"accrued","booked","adjustment","liability","claimed","paid","written_off","outstanding"]);
 export const MAX_COMPARE_BYTES = 5 * 1024 * 1024;
 
 function table(csv: string) {
