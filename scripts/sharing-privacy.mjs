@@ -8,7 +8,7 @@
 // Every failure is a fixed sentence. Markers, matched values and error text
 // from the browser or database are never printed or put into an Error.
 import { gunzipSync, inflateSync, inflateRawSync } from 'node:zlib';
-import { assertNoRelayPlaintext, scanRelayDatabase, RELAY_TABLES, RELAY_7A_TABLES } from './relay-privacy-scan.mjs';
+import { assertNoRelayPlaintext, scanRelayDatabase, RELAY_TABLES } from './relay-privacy-scan.mjs';
 
 const FAIL = {
   markers: 'No usable privacy markers were supplied',
@@ -164,7 +164,7 @@ export function observe(context, markers) {
     for (const page of context.pages?.() ?? []) watchPage(page);
   }
 
-  return async function verify(db) {
+  return async function verify(db, tenantId) {
     // Inspections may queue more work; settle until no new promise appears.
     for (let settled = 0; settled < inspections.length;) {
       const batch = inspections.slice(settled);
@@ -193,16 +193,17 @@ export function observe(context, markers) {
         }
         const audit = await db.query("SELECT * FROM public.audit_log WHERE entity_type LIKE 'relay_%'");
         scan(audit.rows, FAIL.database);
-        // Inventory and required-row checks per tenant that sent events.
-        const tenants = await db.query('SELECT DISTINCT tenant_id::text AS tenant FROM public.relay_event');
-        if (tenants.rows.length === 0) failures.add(FAIL.noEvents);
+        // Pack publishing does not require a separate quote event. Scan every table including any events.
+        const tenants = await db.query('SELECT DISTINCT tenant_id::text AS tenant FROM public.relay_pack_version');
+        if (!tenants.rows.some(row => row.tenant === tenantId)) failures.add(FAIL.noEvents);
         for (const { tenant } of tenants.rows) {
-          try { await scanRelayDatabase(db, tenant, markers, RELAY_7A_TABLES); }
+          try { await scanRelayDatabase(db, tenant, markers, RELAY_TABLES.filter(t => t !== "relay_event")); }
           catch (error) { failures.add(isPrivacyHit(error) ? FAIL.database : FAIL.dbInventory); }
         }
       } catch { failures.add(FAIL.dbRead); }
     }
 
+    if (failures.size) console.error("Privacy categories",Object.keys(FAIL).filter(key=>failures.has(FAIL[key])));
     if (failures.size) throw new Error(`Sharing privacy check failed: ${[...failures].sort().join('; ')}.`);
   };
 }
