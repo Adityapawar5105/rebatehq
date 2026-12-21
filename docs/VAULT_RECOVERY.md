@@ -10,6 +10,7 @@
 ## When the passphrase is lost
 
 - Keep any unlocked device open. Preserve the original browser profile. Avoid clearing site data or erasing the vault.
+- If the recovery screen reports no local vault, check your account, workspace and original browser profile. Leave recovery to create an empty vault only if you intend to start over.
 - In the original browser, select **Forgot your passphrase?** and **Verify by email**. Enter your account email. Open the sign-in link in this browser, return to the same workspace and select **Forgot your passphrase?** again. A recent email sign-in lets you skip the extra email.
 - Within ten minutes of email verification, enter the saved code and a new passphrase of at least 12 characters twice. Select **Reset and open vault**. Use a fresh, unique phrase.
 - On a replacement computer, use the recovery option beside backup restore in an empty profile. Select an encrypted backup made while the matching code was active. You can only recover through the time of that backup. The code does not fetch files.
