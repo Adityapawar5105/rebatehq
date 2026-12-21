@@ -1111,6 +1111,12 @@ try {
     console.log("Created committed synthetic encrypted v1 fixture.");
   }
   if (process.argv.includes("--margin-bench")) { const m = await worker("marginBenchmark", { rows: Number(process.env.MARGIN_BENCH_ROWS || 2000000) }, 900000); console.log(JSON.stringify(m, null, 2)); await writeFile(`test-results/vault-margin-bench-${channel}.json`, JSON.stringify({ date: new Date().toISOString(), browser: results.browser, machine: results.machine, margin2M: m }, null, 2)); process.exit(0); }
+  const pilotShape=process.argv.find(a=>a.startsWith("--pilot-shape="));
+  if(pilotShape){
+    const shape=pilotShape.split("=")[1];
+    const result=await worker("pilotShape",{shape},1200000);
+    console.log(JSON.stringify(result));process.exit(0);
+  }
   if (process.argv.includes("--scale-lifecycle")) {
     const single=process.argv.find(a=>a.startsWith("--restore-lines="))?.split("=")[1];
     const lifecycle=await worker("scaleLifecycle", {single:single===undefined?undefined:Number(single),mixed:process.argv.includes("--mixed")}, 1200000);

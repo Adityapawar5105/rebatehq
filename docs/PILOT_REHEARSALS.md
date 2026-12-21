@@ -50,3 +50,9 @@ Proves: the accessibility work in PR 117 (Margin controls and the tour) and the 
 | 2. Restore on a second laptop | | | | Not run | |
 | 3. Two million lines, 16 GB laptop | | | | Not run | |
 | 4. Screen reader pass | | | | Not run | |
+
+## Automated supplemental checks
+
+Run `node scripts/pilot-lab.mjs --erp-shapes` in the local test checkout. Three separate Scale vaults exercise one million input lines with 200,000 separate order headers, 100,000 invalid costs, or 24 additional columns. The tests reopen each vault and check totals and audit history. An invoice stays in a single freight allocation group. Highly concentrated inputs such as one invoice with hundreds of thousands of lines may need more memory.
+
+For the two-person rehearsal, verify an approved device can receive a new update, remove the member and check the removed device cannot receive a subsequent update. Already downloaded copies remain with the recipient. Check whether the seat was released or retained due to a registered sharing key. Record the outcome without copying identifiers or access credentials into this document.

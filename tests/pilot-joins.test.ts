@@ -201,3 +201,23 @@ test("6A: a sheet over 300,000 rows is previewed from its first rows and streame
   const dl = await studio.download(view.id, new AbortController().signal);
   assert.equal(dl.rows, String(MAX_SHEET_ROWS + 100), "every row is converted");
 });
+
+test("partitioned freight preserves cross-file cents, zero weights and rejected invoices",async()=>{
+  const c=await duckdbConnection();
+  try {
+    const engine={conn:c} as unknown as Engine;
+    c.query(`CREATE TEMP TABLE studio_headers AS SELECT 'I'||i AS invoice_id,101 AS freight_cents FROM range(25002) t(i);
+      CREATE TEMP TABLE ty_sales_history AS
+      SELECT f AS file_ord,i+2 AS src_row,'I'||i AS invoice_id,
+      CASE WHEN i=0 THEN 0 ELSE f END AS list_cents,0 AS freight_cents,
+      CASE WHEN i=25001 THEN 'invalid' ELSE NULL END AS err
+      FROM range(25002) t(i) CROSS JOIN range(1,3) files(f);
+      CREATE TEMP TABLE st_sales_history AS SELECT invoice_id,file_ord FROM ty_sales_history`);
+    const files=[1,2].map(ord=>staged(ord,"sales_history",{fromHeader:["freight_amount"]}));
+    assert.deepEqual(await spreadFreight(engine,files),{spread:25001,unspread:1});
+    assert.equal(q(c,`SELECT count(*) n FROM (
+      SELECT invoice_id FROM ty_sales_history WHERE err IS NULL GROUP BY invoice_id HAVING sum(freight_cents)<>101
+    )`)[0].n,"0");
+    assert.deepEqual(q(c,"SELECT freight_cents f FROM ty_sales_history WHERE invoice_id IN ('I0','I1','I25001') ORDER BY src_row,file_ord").map(x=>x.f),["51","50","34","67","0","0"]);
+  }finally{c.close();}
+});
