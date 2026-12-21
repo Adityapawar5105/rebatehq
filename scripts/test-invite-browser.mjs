@@ -121,7 +121,23 @@ try {
   assert.equal((await inviteePage.request.get(new URL('/api/licence/devices', base).href)).status(), 200, 'The colleague could not reach the workspace before removal');
   await ownerPage.goto(new URL('/account/users', base).href);
   const memberRow = ownerPage.locator(`[data-testid="users-row"][data-email="${invitee}"]`);
-  await memberRow.getByTestId('users-remove').click();
+  // Use the same approved device and authenticated browser before and after removal.
+  const sharingStatus = async mode => {
+    const url = new URL('/api/relay',base);
+    url.searchParams.set('mode',mode);
+    url.searchParams.set('device',device.id);
+    const response=await inviteePage.request.get(url.href);
+    try { return response.status(); } finally { await response.dispose(); }
+  };
+  for(const mode of ['directory','sync']) assert.equal(await sharingStatus(mode),200,'Active colleague cannot read '+mode);
+  const startRemoval=memberRow.getByTestId('users-remove');
+  await startRemoval.press('Enter');
+  const keep=memberRow.getByTestId('users-keep');
+  await until(()=>keep.evaluate(el=>el===document.activeElement),'Confirmation did not focus the safe action');
+  assert.match(await keep.getAttribute('aria-describedby'),/^removal-note-/);
+  await keep.press('Escape');
+  await until(()=>startRemoval.evaluate(el=>el===document.activeElement),'Cancelled removal lost keyboard focus');
+  await startRemoval.click();
   const [removal] = await Promise.all([
     ownerPage.waitForResponse(r => new URL(r.url()).pathname.startsWith('/api/users/') && r.request().method() === 'DELETE'),
     memberRow.getByTestId('users-remove-confirm').click(),
@@ -134,6 +150,8 @@ try {
   assert.equal((await inviteePage.request.get(new URL('/api/licence/devices', base).href)).status(), 401, 'A removed member still reaches the workspace');
   const audited = await db.query("SELECT count(*)::int AS n FROM public.audit_log WHERE tenant_id=$1::uuid AND action='membership.removed'", [owner.tenantId]);
   assert.equal(audited.rows[0].n, 1, 'The removal was not audited');
+  for(const mode of ['directory','sync']) assert.equal(await sharingStatus(mode),401,'Removed colleague retained '+mode+' access');
+  checks.sharingRevocation = { directoryDenied:true,syncDenied:true,keyboardCancel:true };
   checks.memberRemoved = { suspended: true, activeDevices: 0, seatReleased: removed.rows[0].seats === 0, apiAfter: 401, audited: true };
 
   // 8. Stress test plan F2: the Owner cancels a pending invitation; its row goes and the invitation is revoked.
@@ -157,7 +175,7 @@ try {
   checks.invitationCancelled = { rowGone: true, revoked: true };
 
   const count = Object.keys(checks).length;
-  assert.equal(count, 9, 'The invite gate ran fewer checks than planned');
+  assert.equal(count, 10, 'The invite gate ran fewer checks than planned');
   await writeFile(`test-results/invite-gate-${channel}.json`, JSON.stringify({ date: new Date().toISOString(), browser: browser.version(), checks }, null, 2));
   console.log(`Invite gate: ${count} checks passed (${channel}, real authenticated local Supabase).`);
 } finally {
