@@ -1,3 +1,4 @@
+import { costRole } from "../sharing/catalog";
 // Role assignments inside the vault. Rules enforced here (and tested in tests/roles.test.ts):
 // a role is never self-assigned or self-removed, the last Owner and the named Pricing Owner
 // cannot be demoted or removed, and only an Owner (or the named Pricing Owner) grants Owner or
@@ -19,11 +20,12 @@ export async function accessFor(e: Engine, userId: string, viewAs: RoleId | null
   const owner = (await rows(e, "SELECT owner_id FROM pricing_settings WHERE id=1"))[0]?.owner_id ?? null;
   // A vault that has no roles yet (created before roles existed) belongs to whoever unlocks it: they are its Owner.
   const role: RoleId = mine && isRole(mine.role) ? mine.role : empty ? "owner" : "sales_rep", assigned = !!mine || empty;
-  const named = owner !== null && owner === userId;
+  const ownerNamed = typeof owner === "string" && costRole(await roleOf(e, owner));
+  const named = ownerNamed && owner === userId;
   let caps = capsFor(role, named);
   if (viewAs && viewAs !== role) caps = intersect(caps, capsFor(viewAs, false));
   const shown = viewAs ?? role;
-  return { role: shown, roleLabel: named && !viewAs && role !== "pricing_owner" ? msg("role.withNamedOwner", { role: ROLE_LABEL[shown] }) : ROLE_LABEL[shown], assigned, viewAs, caps, sections: sectionsFor(caps), ownerNamed: owner !== null };
+  return { role: shown, roleLabel: named && !viewAs && role !== "pricing_owner" ? msg("role.withNamedOwner", { role: ROLE_LABEL[shown] }) : ROLE_LABEL[shown], assigned, viewAs, caps, sections: sectionsFor(caps), ownerNamed };
 }
 /**
  * Capabilities of someone else named in a signed relay decision (7B). Unlike accessFor, this never falls back:
@@ -34,7 +36,8 @@ export async function assignedCaps(e: Engine, userId: string): Promise<Cap[]> {
   const mine = (await rows(e, `SELECT role FROM role_assignments WHERE user_id=${Q(userId)}`))[0];
   const named = (await rows(e, "SELECT owner_id FROM pricing_settings WHERE id=1"))[0]?.owner_id === userId;
   if (mine && isRole(mine.role)) return capsFor(mine.role, named);
-  return named ? capsFor("pricing_owner", true) : [];
+  // Only a legacy vault with no role table entries relies on the nomination alone.
+  return named && !mine && costRole(await roleOf(e, userId)) ? ["quoteApprove"] : [];
 }
 /** The role a person holds in this vault: their row, or Sales Rep without one (Owner only in a vault with no roles yet). */
 export async function roleOf(e: Engine, userId: string): Promise<RoleId> {
@@ -60,7 +63,7 @@ export async function setSql(e: Engine, actor: { userId: string; role: RoleId; n
   if (current && (current.role === "owner" || current.role === "pricing_owner") && actor.role !== "owner" && !actor.namedOwner) bad(msg("err.roles.onlyAnOwnerCan"));
   if (current?.role === "owner" && target.role !== "owner" && Number((await rows(e, "SELECT count(*) AS n FROM role_assignments WHERE role='owner'"))[0].n) <= 1) bad(msg("err.roles.aVaultNeedsAt2"));
   const named = (await rows(e, "SELECT owner_id FROM pricing_settings WHERE id=1"))[0]?.owner_id;
-  if (named === userId && target.role === "sales_rep") bad(msg("err.roles.theNamedPricingOwner2"));
+  if (named === userId && !costRole(target.role)) bad(msg("err.roles.theNamedPricingOwner2"));
   return { userId, sql: `DELETE FROM role_assignments WHERE user_id=${Q(userId)}; INSERT INTO role_assignments VALUES(${Q(userId)},${Q(name)},${Q(target.role)},${Q(actor.userId)},${Q(at)});` };
 }
 /** Removing a person follows the same rule as editing (review flaw 14): only an Owner or the named Pricing Owner may remove an Owner or a Pricing Owner. */

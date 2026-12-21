@@ -474,6 +474,8 @@ test("7B relay approvers need an explicit role: an empty roles table or an unkno
   try {
     assert.ok((await assignedCaps(e, "sm")).includes("quoteApprove")); assert.ok(!(await assignedCaps(e, "rep")).includes("quoteApprove"));
     assert.deepEqual(await assignedCaps(e, "stranger"), []);
+    c.query("DELETE FROM role_assignments WHERE user_id='po'");
+    assert.deepEqual(await assignedCaps(e, "po"), [], "a stale nomination cannot grant approval");
     c.query("DELETE FROM role_assignments"); // a vault from before roles existed: accessFor treats the opener as Owner, this must not
     assert.deepEqual(await assignedCaps(e, "stranger"), []); assert.deepEqual(await assignedCaps(e, "sm"), []);
     assert.ok((await assignedCaps(e, "po")).includes("quoteApprove"), "the named Pricing Owner still counts");

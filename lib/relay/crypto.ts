@@ -48,9 +48,7 @@ export const gridPublisher=(g:Grid,userId:string)=>{const p=gridPerson(g,userId)
 export function checkGrid(g:Grid,members:{userId:string}[]){
  for(const [role,packs] of g.ticks)if(!costRole(role)&&packs.some(p=>COST_PACKS.includes(p)))fail();
  for(const p of g.people)if(!costRole(p.role)&&!publisherRole(p.role,g.namedOwner===p.userId)&&p.extras.some(x=>COST_PACKS.includes(x)))fail();
- if(g.namedOwner!==null&&!gridPerson(g,g.namedOwner))fail();
- // Stress test S9 (17 Dec 2026): a Sales Rep is never the named Pricing Owner (decision 16).
- if(g.namedOwner!==null&&gridPerson(g,g.namedOwner)?.role==='sales_rep')fail();
+ if(g.namedOwner!==null){const nominee=gridPerson(g,g.namedOwner);if(!nominee||!costRole(nominee.role))fail();}
  if(!g.people.some(p=>p.role==='owner'))fail();
  for(const m of members)if(!gridPerson(g,m.userId))fail();
 }

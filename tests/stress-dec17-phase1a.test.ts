@@ -127,20 +127,24 @@ function service(c: Awaited<ReturnType<typeof duckdbConnection>>, userId: string
 }
 
 test('S9: a Sales Rep cannot be named Pricing Owner, and one already named never receives cost', async () => {
-  for (const r of ROLES) if (r.id !== 'sales_rep') assert.ok(capsFor(r.id, true).includes('cost'), `${r.id} named owner keeps the Pricing Owner rights`);
+  for (const r of ROLES) if (r.id !== 'sales_rep' && r.id !== 'admin') assert.ok(capsFor(r.id, true).includes('cost'), `${r.id} named owner keeps the Pricing Owner rights`);
   assert.deepEqual(capsFor('sales_rep', true), capsFor('sales_rep', false), 'a named Sales Rep gains nothing');
   assert.ok(!capsFor('sales_rep', true).includes('cost'));
   const c = await vault();
   try {
     const at = '2026-12-17T00:00:00Z';
-    c.query(`INSERT INTO role_assignments VALUES('owner-1','Olivia','owner','owner-1','${at}'),('rep-1','Ravi','sales_rep','owner-1','${at}'),('pm-1','Priya','pricing_manager','owner-1','${at}')`);
+    c.query(`INSERT INTO role_assignments VALUES('owner-1','Olivia','owner','owner-1','${at}'),('rep-1','Ravi','sales_rep','owner-1','${at}'),('it-1','IT','admin','owner-1','${at}'),('pm-1','Priya','pricing_manager','owner-1','${at}')`);
     const owner = service(c, 'owner-1');
     await owner.pricingOwner('Olivia', 'owner-1', 7);
     // The named Pricing Owner (here the Owner) cannot hand the role to a Sales Rep, nor to someone with no role.
-    for (const [name, id] of [['Ravi', 'rep-1'], ['Nobody', 'nobody-1']]) {
+    for (const [name, id] of [['IT','it-1'], ['Ravi', 'rep-1'], ['Nobody', 'nobody-1']]) {
       await assert.rejects(owner.pricingOwner(name, id, 7), (e: Error) => e.message === msg('vault.pricingOwnerIsRep', { name }));
     }
     assert.equal(c.query('SELECT owner_id FROM pricing_settings WHERE id=1').toArray()[0].owner_id, 'owner-1');
+    c.query(`UPDATE pricing_settings SET owner_id='it-1', owner_name='IT' WHERE id=1`);
+    assert.deepEqual(capsFor('admin',true),capsFor('admin',false));
+    assert.ok(!(await service(c,'it-1').access()).caps.includes('cost'));
+    await owner.pricingOwner('Olivia','owner-1',7);
     // A vault from before the check, where a Sales Rep is named: the rep has no cost, and the Owner can name someone else.
     c.query(`UPDATE pricing_settings SET owner_id='rep-1', owner_name='Ravi' WHERE id=1`);
     const rep = service(c, 'rep-1');

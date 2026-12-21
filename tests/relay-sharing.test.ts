@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { testDatabase } from "./helpers/database";
 import { relayFixture, asRelay } from "./helpers/relay-fixtures";
 import { relayPost, relayDirectory, relayPage, relayPackPage } from "../lib/relay/store";
-import { newEpoch, verifyEpoch, unwrapPacks, epochBody, signValue, sha, fingerprint, expectedPackWraps, encryptPackVersion, verifyPackVersion, decryptPackVersion, generateIdentity, type Identity } from "../lib/relay/crypto";
+import { checkGrid, gridPublisher, newEpoch, verifyEpoch, unwrapPacks, epochBody, signValue, sha, fingerprint, expectedPackWraps, encryptPackVersion, verifyPackVersion, decryptPackVersion, generateIdentity, type Identity } from "../lib/relay/crypto";
 import { ZERO_HASH, EpochSchema, type Epoch, type EpochV2, type Grid, type DirectoryDevice, type Manifest } from "../lib/relay/protocol";
 import { ALL_PACKS, COST_PACKS, COST_ROLES, RECOMMENDED, VAULT_ROLES, packsFor } from "../lib/sharing/catalog";
 import { ROLE_IDS } from "../lib/vault/schema";
@@ -13,6 +13,22 @@ import { capsFor, ROLES, type RoleId } from "../lib/roles/access";
 
 const MARK = "PACK-PRIVATE-MARKER";
 const manifest: Manifest = { kind: "manifest", rows: "3", contentHash: "a".repeat(64), chunks: [{ n: "0", bytes: "100", sha256: "b".repeat(64) }] };
+test("restricted nominees cannot acquire publisher rights or cost keys", () => {
+  const members = [{ userId: "a", deviceId: "1" }, { userId: "b", deviceId: "2" }];
+  for (const role of ["admin", "sales_rep", "pricing_manager"] as const) {
+    const grid = gridFor([{ userId: "a", role: "owner" }, { userId: "b", role }], "b");
+    const eligible = role === "pricing_manager";
+    if (eligible) checkGrid(grid, members);
+    else assert.throws(() => checkGrid(grid, members));
+    assert.equal(gridPublisher(grid, "b"), eligible);
+    const wraps = expectedPackWraps(grid, members).filter(w => w.deviceId === "2");
+    assert.deepEqual(wraps.filter(w => COST_PACKS.includes(w.pack)).map(w => w.pack),
+      eligible ? ALL_PACKS.filter(p => COST_PACKS.includes(p)) : []);
+    grid.namedOwner = null;
+    checkGrid(grid, members);
+  }
+});
+
 function gridFor(people: { userId: string; role: RoleId; extras?: string[] }[], named: string | null = null, ticks = RECOMMENDED): Grid {
   return { v: "1", namedOwner: named, people: [...people].sort((a, b) => a.userId < b.userId ? -1 : 1).map(p => ({ userId: p.userId, role: p.role, extras: (p.extras ?? []) as Grid["people"][number]["extras"] })),
     ticks: ROLES.map(r => [r.id, [...ticks[r.id]]]) as Grid["ticks"] };
