@@ -159,8 +159,8 @@ async function run(service: VaultService, request: Request, hooks: Hooks): Promi
     case "backupNow": return service.backupNow();
     case "backupExport": return service.backupExport();
     case "backupSaved": return service.backupSaved();
-    case "backupRestore": return service.backupRestore(request.data.file, request.data.passphrase);
-    case "backupReplace": return service.backupReplace(request.data.file, request.data.passphrase);
+    case "backupRestore": return service.backupRestore(request.data.file, request.data.passphrase, undefined, progress);
+    case "backupReplace": return service.backupReplace(request.data.file, request.data.passphrase, request.data.generation, progress);
     case "capacityUpgrade": return service.capacityUpgrade();
     case "licenceSet": return service.licenceSet(request.data.envelope,request.data.device,request.data.offline,request.data.problem??"",request.data.serverTime);
     case "init": return service.init(request.data.scope);
@@ -229,7 +229,7 @@ async function run(service: VaultService, request: Request, hooks: Hooks): Promi
     case "passphraseChange": {
       const d = request.data;
       if ("recover" in d) {
-        const result = await service.recoverVault(d.code, d.next, d.file);
+        const result = await service.recoverVault(d.code, d.next, d.file, progress);
         hooks.unlocked?.();
         return result;
       }

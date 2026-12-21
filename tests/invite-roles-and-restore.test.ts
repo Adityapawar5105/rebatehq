@@ -56,9 +56,17 @@ test("restore from Settings: Owner/Admin only, a write, refused on a receiving s
 
 test("the Settings restore needs a safety copy, a file, the backup passphrase and the typed word, in en, es and fr", () => {
   const ui = readFileSync("components/local/BackupReplace.tsx", "utf8");
-  assert.match(ui, /const ready = copied && !!file && secret\.length > 0 && typed\.trim\(\)\.toLocaleUpperCase\(\) === word\.toLocaleUpperCase\(\)/);
+  assert.match(ui, /const ready = !!generation && copied && !!file && secret\.length > 0 && typed\.trim\(\)\.toLocaleUpperCase\(\) === word\.toLocaleUpperCase\(\)/);
   assert.match(readFileSync("components/local/BackupView.tsx", "utf8"), /<BackupReplace client=\{client\}/);
   for (const [loc, word] of [["en", "REPLACE"], ["es", "REEMPLAZAR"], ["fr", "REMPLACER"]]) {
     assert.match(readFileSync(`lib/i18n/locales/${loc}.ts`, "utf8"), new RegExp(`"backup\\.replace\\.word": "${word}"`), loc);
+  }
+});
+
+test("a stale safety copy cannot start a vault replacement",async()=>{
+  const {VaultService}=await import("../lib/vault/service");
+  for(const state of [{generation:"2",dirty:false},{generation:"1",dirty:true}]){
+    const service=Object.assign(new VaultService(()=>undefined),state,{requireEngine:()=>({})});
+    await assert.rejects(VaultService.prototype.backupReplace.call(service,new Blob(),"unused","1"),/vault changed/i);
   }
 });

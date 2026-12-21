@@ -102,7 +102,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
   useEffect(() => { if (status && !status.exists && licensedTier) setTier(licensedTier); }, [status?.exists, licensedTier]);
   const [error, setError] = useState(""), [message, setMessage] = useState(msg("shell.opening")), [busy, setBusy] = useState(false);
   const [passphrase, setPassphrase] = useState(""), [repeat, setRepeat] = useState(""), [tier, setTier] = useState<Tier>("starter"), [ownerName, setOwnerName] = useState("");
-  const [storage, setStorage] = useState<StorageStatus | null>(null), [progress, setProgress] = useState<{ stage: string; done: string; total: string; kind?: "save" | "sim" | "check" } | null>(null);
+  const [storage, setStorage] = useState<StorageStatus | null>(null), [progress, setProgress] = useState<{ stage: string; done: string; total: string; kind?: import("@/lib/studio/studio").ProgressKind } | null>(null);
   const [supported, setSupported] = useState(true);
   // Home header: the caller's own name, role label and Pricing Owner, from the role-checked `home` read.
   const [homeInfo, setHomeInfo] = useState<{ name: string | null; role: string; owner: string | null } | null>(null);
@@ -160,6 +160,13 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
     finally { setBusy(false); setProgress(null); keepFocus(before, 60, turn); }
   }
   // 9.2: the page reads the worker's one phase value instead of combining flags.
+  const restoring = progress?.kind === "restore";
+  useEffect(() => {
+    if (!restoring) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [restoring]);
   const unlocked = !!status && status.phase !== "none" && status.phase !== "locked", access = status?.access, caps = access?.caps ?? [];
   // Playground Phase 2: the owner checked their own file in this tab, so the sample's tour and examples no longer apply.
   const ownFile = demo && status?.sample === "none";
@@ -302,7 +309,11 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
           {unlocked && status?.size?.near && <Notice tone="warn" data-testid="vault-size-near">{t("shell.sizeNear", { used: String(Math.ceil(Number(status.size.bytes) / 1048576)), limit: String(Math.ceil(Number(status.size.limit) / 1048576)) })}</Notice>}
         </div>
         {/* 11 Dec 2026 QA: while the Playground builds its sample, the bar names no CSV file and offers no Cancel import. */}
-        {progress && !(demo && !status) && <div className={sh.progress}><label htmlFor="vault-progress">{demo && !unlocked ? t("demo.building") : say(progress.stage)}</label><progress id="vault-progress" value={Number(progress.done)} max={Math.max(1, Number(progress.total))}/>{!(demo && !unlocked) && progress.kind !== "save" && <Button size="sm" onClick={() => void client.current!.call("cancel", {})}>{t(progress.kind === "sim" ? "sim.cancel" : progress.kind === "check" ? "cadence.cancel" : "shell.cancelImport")}</Button>}</div>}
+        {restoring && <Notice className={sh.progress} tone="warn" role="status" data-testid="restore-progress">
+          {say(progress.stage)}. {t("drill.stay")}
+          <progress aria-label={say(progress.stage)} value={Number(progress.done)} max={Number(progress.total)}/>
+        </Notice>}
+        {progress && !restoring && !(demo && !status) && <div className={sh.progress}><label htmlFor="vault-progress">{demo && !unlocked ? t("demo.building") : say(progress.stage)}</label><progress id="vault-progress" value={Number(progress.done)} max={Math.max(1, Number(progress.total))}/>{!(demo && !unlocked) && progress.kind !== "save" && <Button size="sm" onClick={() => void client.current!.call("cancel", {})}>{t(progress.kind === "sim" ? "sim.cancel" : progress.kind === "check" ? "cadence.cancel" : "shell.cancelImport")}</Button>}</div>}
         {dead ? <section className={ui.card} role="alert" data-testid="worker-failed"><h2>{t("shell.workerFailed.title")}</h2><p>{t("shell.workerFailed.body")}</p><Button variant="primary" onClick={() => location.reload()}>{t("shell.workerFailed.reload")}</Button></section>
           : !status ? demo ? <DemoLoading progress={progress}/> : <section className={ui.card} aria-busy="true">{t("shell.startingWorker")}</section> : !unlocked ? <div className={sh.auth}>
           <section className={`${ui.card} ${sh.authCard}`} aria-labelledby="auth-heading">
@@ -331,7 +342,10 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
           </section>
           <div className={sh.authAccount}><span translate="no">{email}</span>{signOut}</div>
           {/* Restoring only works into an empty vault, so the restore card is offered only before a vault exists. */}
-          {client.current && !status.exists && <div className={sh.authSide}><BackupView client={client.current} busy={busy} operation={operation} unlocked={false} onStatus={setStatus}/><Recover backup guided={guided} verifiedUntil={lab ? Number.MAX_SAFE_INTEGER : verifiedUntil} client={client.current} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/></div>}
+          {client.current && !status.exists && <div className={sh.authSide}><BackupView client={client.current} busy={busy} operation={operation} unlocked={false} onStatus={restored=>{
+            setStatus(restored);
+            setMessage(msg("drill.done",{lines:fmt.int(restored.lines),products:fmt.int(restored.products),customers:fmt.int(restored.customers)}));
+          }}/><Recover backup guided={guided} verifiedUntil={lab ? Number.MAX_SAFE_INTEGER : verifiedUntil} client={client.current} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/></div>}
         </div> : <>
           <div className={sh.notices}>
             {autoSharing && syncWarning && <Notice tone="warn" role="status" actions={<Button size="sm" disabled={busy} onClick={() => void operation(async () => {

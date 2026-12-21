@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import type { VaultClient } from "@/lib/vault/client";
 import type { VaultStatus } from "@/lib/vault/protocol";
-import { msg, t } from "@/lib/i18n";
+import { fmt, msg, t } from "@/lib/i18n";
 import { Button, Card, Field, PassphraseInput, Notice } from "@/components/ui/ui";
 import styles from "./vault.module.css";
 
@@ -123,8 +123,9 @@ function RecoveryForm({ verifiedUntil, backup, client, busy, operation, onStatus
       const request = {recover:true as const, code:normalize(code), next, file};
       setCode(""); setNext(""); setAgain(""); setFile(undefined);
       void operation(async () => {
-        onStatus(await client.call("passphraseChange", request));
-        setMessage(msg("recovery.done"));
+        const restored = await client.call("passphraseChange", request);
+        onStatus(restored);
+        setMessage(msg("drill.recovered",{lines:fmt.int(restored.lines),products:fmt.int(restored.products),customers:fmt.int(restored.customers)}));
       });
     }}>
       <p>{t("recovery.rotate")}</p>
