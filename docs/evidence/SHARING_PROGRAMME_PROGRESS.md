@@ -19,8 +19,9 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 2.3 Recovery code at vault set-up; forgotten passphrase | [PR #191](https://github.com/Adityapawar5105/rebatehq/pull/191) | `b4f863f` | CI, two-account test, both Vercel: passed | `7eb6c00` (squash) | CI, two-account test, smoke, both Vercel, production health: passed | Verified |
 | 2.4 Workspace recovery and passkey unlock (optional) | | | | | | Deferred: needs owner decisions D1 and D4 (defaults: off) |
 | 3.1 Open screens update in place | [PR #192](https://github.com/Adityapawar5105/rebatehq/pull/192) | `4a1e0fe` | CI, two-account test, both Vercel: passed | `5f682cf` (squash) | CI, two-account test, smoke, both Vercel, production health: passed | Verified |
-| 3.2 Open quote safety when prices change | [PR #193](https://github.com/Adityapawar5105/rebatehq/pull/193) | `c454269` | CI, two-account test, both Vercel: passed | `2bf16bc` (squash) | Running | Merged |
-| 3.2b A rep's good price needs no approval (owner's decision, 22 Dec 2026) | `claude/3-2b-rep-approval` | | | | | In progress |
+| 3.2 Open quote safety when prices change | [PR #193](https://github.com/Adityapawar5105/rebatehq/pull/193) | `c454269` | CI, two-account test, both Vercel: passed | `2bf16bc` (squash) | CI, smoke, both Vercel, production health: passed | Verified |
+| 3.2b A rep's good price needs no approval (owner's decision, 22 Dec 2026) | [PR #194](https://github.com/Adityapawar5105/rebatehq/pull/194) | `a084186` | CI, two-account test, both Vercel: passed | `933d2cb` (squash) | Running | Merged |
+| 3.3 Sharing status and update times | `claude/3-3-sync-health` | | | | | In progress |
 | 4.1 to 4.9 Whole-vault sync to a person's own devices | | | | | | |
 | 5.1 to 5.4 Team and sharing page; who sees what | | | | | | |
 | 6.1 to 6.4 Results, supplier terms, documents, Close month | | | | | | |

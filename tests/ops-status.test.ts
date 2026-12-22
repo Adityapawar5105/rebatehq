@@ -5,8 +5,8 @@ import { supportStatus, supportFile } from "../lib/ops-status";
 test("Support download keeps only status codes, revision and timing, even offline", async () => {
   const raw = {build:"example@example.test", backup:{error:"sensitive detail", reminder:true, rows:[123]},online:false,
     syncWarning:true,sharing:true,writable:false,elapsed:2.7,session:"private"};
-  assert.deepEqual(JSON.parse(await supportFile(raw).text()),{schema:1,build:"unknown",backup:"failed",network:"offline",
-    sync:"review",licence:"read_only",probeMs:3});
+  assert.deepEqual(JSON.parse(await supportFile(raw).text()),{schema:2,build:"unknown",backup:"failed",network:"offline",
+    sync:"review",licence:"read_only",updates:{mode:"unknown",editToSent:{count:0,medianMs:null,p95Ms:null},sentToApplied:{count:0,medianMs:null,p95Ms:null}},probeMs:3});
   assert.equal(supportStatus({...raw,backup:null}).backup,"unknown");
   assert.equal(supportStatus({...raw,backup:{reminder:true}}).backup,"due");
   assert.equal(supportStatus({...raw,sharing:false}).sync,"inactive");

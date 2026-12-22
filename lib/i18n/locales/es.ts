@@ -3892,6 +3892,8 @@ export const es: Catalog = {
   "share.readOnlyHint": "{name} comparte estos datos, así que son de solo lectura en este dispositivo.",
   "relay.live": "En vivo",
   "relay.liveHint": "Los datos compartidos nuevos llegan en segundos. Sin conexión en vivo, llegan igualmente en menos de un minuto.",
+  "relay.checking": "Se comprueba cada minuto",
+  "relay.lastUpdate": "Última actualización recibida: {packs}, {date}, de",
   "nav.settings.sharing": "Uso compartido",
   "pagedesc.settingsSharing": "Configure este dispositivo para el uso compartido y vea su estado. Las aprobaciones están en Cotizaciones › Aprobaciones.",
   "prefs.accent": "Color de acento",

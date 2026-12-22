@@ -5,7 +5,7 @@
 // hash sit in a collapsed "Technical details". 8.5: the set-up card is its own component, placed under the Home work tabs.
 import {useCallback,useEffect,useState} from 'react';
 import type {VaultClient} from '@/lib/vault/client';
-import type {Action,Commands} from '@/lib/vault/protocol';
+import type {Action,Commands,Results} from '@/lib/vault/protocol';
 import type {RelayView} from '@/lib/relay/session';
 import { fmt, msg, say, t, type MessageKey } from "@/lib/i18n";
 import styles from './vault.module.css';
@@ -20,6 +20,8 @@ const PACK_NAME: Record<string, MessageKey> = { items: "share.pack.items", custo
 type Sync=RelayView['sync'];
 const SYNC_TONE:Record<Sync['status'],Tone>={synced:'ok',pending:'warn',conflict:'bad'};
 const SYNC_TEXT:Record<Sync['status'],MessageKey>={synced:'monitor.synced',pending:'monitor.pending',conflict:'monitor.conflict'};
+/** How often the page asks the worker for the state it shows. */
+const HEALTH_MS=5_000;
 type RelayAction=Extract<Action,`relay${string}`>;
 /** v2.6 gap 2: this browser remembers that the user dismissed the sharing set-up card (a preference, never business data). */
 const onboardKey=(tenant:string,user:string)=>`rebatehq.relayOnboarding.dismissed:${tenant}:${user}`;
@@ -73,12 +75,15 @@ export function RelayPanel({client,onChange}:{client:VaultClient;userId:string;t
  const auto=!!view&&(view.joined?!view.requireCode:!startCode);
  const confirmed=view?view.devices.filter(d=>auto||d.known||(d.deviceId===view.deviceId&&d.fingerprint===view.fingerprint)||normal(codes[d.deviceId]??'')===d.fingerprint).map(d=>d.deviceId):[];
  const [local,setLocal]=useState<Local|null>(null);
+ const [health,setHealth]=useState<Results['shareHealth']|null>(null);
  const readLocal=useCallback(async()=>{try{setLocal(await client.call("relayLocal",{}));}catch{setLocal(null);}},[client]);
  // The page shows this panel only while sharing is on (or in the lab), so it loads at once.
  useEffect(()=>{let active=true;setBusy(true);setError('');
   void readLocal();void client.call('relayView',{}).then(v=>{if(active)setView(v);}).catch(e=>{if(active)setError(e instanceof Error&&e.message?e.message:msg("relay.sharingCouldNotFinish"));}).finally(()=>{if(active)setBusy(false);});
   return()=>{active=false;};
  },[client,readLocal]);
+ // PR 3.3: the state on the screen is the state now. A local read, which does not count as the person being there (the idle lock).
+ useEffect(()=>{let active=true;const read=()=>void client.call('shareHealth',{}).then(h=>{if(active)setHealth(h);}).catch(()=>undefined);read();const timer=setInterval(()=>{if(!document.hidden)read();},HEALTH_MS);return()=>{active=false;clearInterval(timer);};},[client]);
  async function run<K extends RelayAction>(action:K,data:Commands[K],message:string){
   setBusy(true);setError('');setNotice('');
   try{const value=await client.call(action,data) as RelayView;setView(value);setNotice(message);await onChange();return true;}
@@ -94,9 +99,11 @@ export function RelayPanel({client,onChange}:{client:VaultClient;userId:string;t
   <section className={styles.relayPanel} data-testid="relay-panel" aria-labelledby="relay-title" aria-busy={busy||(!view&&!error)}>
    <div className={styles.row}>
     {view&&<span data-testid="relay-sync-status"><Badge tone={SYNC_TONE[view.sync.status]}>{t(SYNC_TEXT[view.sync.status])}</Badge> {view.sync.lastSyncedAt?t('monitor.lastSynced',{date:fmt.dateTime(view.sync.lastSyncedAt)}):t('monitor.neverSynced')}</span>}
-    {local?.live&&<span data-testid="relay-live" data-joined={local.live.joined.join(',')} data-rings={String(local.live.rings)} data-statuses={JSON.stringify(local.live.statuses??{})} title={t('relay.liveHint')}>{local.live.joined.length>0&&<Badge tone="ok" icon="checkCircle">{t('relay.live')}</Badge>}</span>}
+    {local?.live&&<span data-testid="relay-live" data-joined={local.live.joined.join(',')} data-rings={String(local.live.rings)} data-statuses={JSON.stringify(local.live.statuses??{})} />}
+    {health&&health.mode!=='off'&&<span data-testid="share-health" data-mode={health.mode} title={t('relay.liveHint')}><Badge tone={health.mode==='live'?'ok':'info'} icon={health.mode==='live'?'checkCircle':undefined}>{t(health.mode==='live'?'relay.live':'relay.checking')}</Badge></span>}
     {view?.joined&&<Button disabled={busy} onClick={()=>void run('relaySync',{},msg("relay.note6"))}>{t("relay.syncInbox")}</Button>}
    </div>
+   {health?.last&&<p className={styles.muted} data-testid="share-health-last">{t('relay.lastUpdate',{packs:health.last.packs.map(p=>t(`share.pack.${p}` as MessageKey)).join(', '),date:fmt.dateTime(health.last.at)})}{' '}<span translate="no">{health.last.name}</span></p>}
    {error&&<Notice tone="bad" role="alert">{say(error)}</Notice>}
    <p role="status" aria-live="polite">{busy?t("relay.workingInTheEncrypted"):say(notice)}</p>
    {!view&&!busy&&<Button onClick={()=>void run('relayView',{},msg("relay.note1"))}>{t("relay.retrySharingStatus")}</Button>}

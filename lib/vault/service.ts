@@ -95,6 +95,7 @@ import { msg } from "../i18n/core";
 import { businessToday } from "./today";
 import * as sharing from "../sharing/packs";
 import * as delta from "../sharing/delta";
+import { Timings } from "../sharing/timing";
 import { newCode, openHandoff, packHash, sealHandoff, type Payload } from "../sharing/handoff";
 import { ROLE_IDS } from "./schema";
 import { capsFor } from "../roles/access";
@@ -246,6 +247,12 @@ export class VaultService {
   /** When the first edit that has not been sent was made, and how long the last send took. */
   private unsentSince = 0;
   private publishTook = 0;
+  /** PR 3.3: how long changes take, as numbers only (lib/sharing/timing.ts): from an edit here until it is sent, and from the server receiving a change until it is in this vault. */
+  private sentTimes = new Timings();
+  private appliedTimes = new Timings();
+  private editedAt = 0;
+  /** When this vault, once open, first looked for changes: one that was already waiting then says nothing about speed. */
+  private followingSince = 0;
   private publishHook: ((at: number) => void) | null = null;
   /** The worker passes how to run a send at a given time. */
   onPublishDue(hook: (at: number) => void) { this.publishHook = hook; }
@@ -254,7 +261,7 @@ export class VaultService {
     if (!this.engine || this.demo) return;
     const state = await this.relayStateRead(), signed = this.signedGrid(state);
     if (!state.epochs.length || !signed || !gridPublisher(signed, this.identity.userId)) return;
-    const now = Date.now(); this.unsentSince ||= now;
+    const now = Date.now(); this.unsentSince ||= now; this.editedAt ||= now;
     // On a very large vault a send takes seconds, and the vault does nothing else meanwhile: it may use a quarter of the time.
     const gap = Math.max(VaultService.AUTO_PUBLISH_GAP_MS, this.publishTook * 4);
     this.publishDueAt = Math.max(Math.min(now + VaultService.AUTO_PUBLISH_QUIET_MS, this.unsentSince + gap), this.lastAutoPublish + gap);
@@ -420,6 +427,16 @@ export class VaultService {
     // S4: the doorbell's state (joined channels, rings), for the sync status and for diagnosing a socket that never joins.
     return {identity,pending,lastSyncedAt,live:this.bell?.door.state()??null};
   }
+  /** PR 3.3: how sharing is doing on this device: live or checking every minute, the last change received and from whom, and how long changes take. Local reads only. */
+  async shareHealth(){
+    const state=await this.relayStateRead(),cost=(await this.access()).caps.includes('cost');
+    const books=(await this.requireEngine().conn.query("SELECT pack,publisher_name,received_at FROM shared_books WHERE via='relay' ORDER BY received_at DESC,pack")).toArray()
+      .map(r=>({pack:String(r.pack) as sharing.PackId,name:String(r.publisher_name),at:String(r.received_at)})).filter(b=>sharing.PACK_IDS.includes(b.pack)&&(cost||!sharing.PACKS[b.pack].cost));
+    // Packs of one change arrive a moment apart.
+    const newest=books[0],last=newest?{name:newest.name,at:newest.at,packs:books.filter(b=>b.name===newest.name&&Date.parse(newest.at)-Date.parse(b.at)<60_000).map(b=>b.pack)}:null;
+    const mode:'off'|'live'|'checking'=!state.identity||!state.epochs.length?'off':this.bell?.door.state().joined.length?'live':'checking';
+    return {mode,last,sent:this.sentTimes.summary(),applied:this.appliedTimes.summary()};
+  }
   async relay(request:Extract<import('./protocol').Request,{action:`relay${string}`}>,signal:AbortSignal){
     // Set before anything can fail: one failed set-up call (a network blip, a 429) must not turn automation off until reload.
     if(request.action==='relayAuto')this.relayOn=true;
@@ -485,7 +502,11 @@ export class VaultService {
    */
   /** `auto` (simple sharing, part 2a): send nothing when nothing changed, instead of Publish now's fresh full copy. */
   private async publishAll(session:RelaySession,rotated:boolean,auto=false,only?:sharing.PackId){
-    try { const r = await this.withOneSave(() => this.publishAllOnce(session, rotated, auto, only)); this.republishAt = 0; this.republishWait = 60_000; return r; }
+    try {
+      const r = await this.withOneSave(() => this.publishAllOnce(session, rotated, auto, only));
+      if (!only) { if (this.editedAt && r.published.length) this.sentTimes.add(Date.now() - this.editedAt); this.editedAt = 0; }
+      this.republishAt = 0; this.republishWait = 60_000; return r;
+    }
     catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) { this.republishAt = Date.now() + this.republishWait; this.republishWait = Math.min(this.republishWait * 2, 3_600_000); }
       throw error;
@@ -600,6 +621,7 @@ export class VaultService {
     // skipped without touching the vault; the others still apply, and the person is told to ask for a fresh publish.
     // PR 1.4: the device then asks for a fresh copy by itself. Only a copy that arrived and is unusable counts as failed, not a
     // network problem or a limit, which the next sync settles.
+    this.followingSince||=Date.now();
     const failed:sharing.PackId[]=[];let unreachable:unknown=null,overCapacity=false;const cost=(await this.access()).caps.includes('cost');
     for(const p of sharing.PACK_IDS){
       if(sharing.PACKS[p].cost&&(!cost||!session.heldPacks().includes(p))){
@@ -620,6 +642,7 @@ export class VaultService {
       try{await this.applyShared('share.received',{actor:this.identity.userId,pack:p,version:g.version,from:g.sender},[{pack:p,data:full,version:g.version,publisherId:g.sender,publisherName:labels.get(g.sender)??g.sender,publishedAt:g.createdAt,hash:await packHash(full),rows:got.rows}],'relay',null);}
       catch(error){if(error instanceof VaultError&&error.code==='LICENCE'){this.capacityRefused.set(p,Date.now());overCapacity=true;continue;}throw error;} // over capacity: the other packs still apply
       this.capacityRefused.delete(p);
+      if(g.waitingSince!==null&&g.waitingSince>=this.followingSince)this.appliedTimes.add(Date.now()-g.waitingSince);
       await session.packMarkApplied(p,g.version,g.head);
     }
     this.accessCache=null;
@@ -2350,7 +2373,7 @@ export class VaultService {
   }
   private async dispose() {
     if (this.timer) clearTimeout(this.timer); this.timer = null; this.stopBell(); this.lastBackground = 0;
-    this.publishDueAt = 0; this.unsentSince = 0; this.republishAt = 0; this.oneSave = false; this.resendDone.clear();
+    this.publishDueAt = 0; this.unsentSince = 0; this.editedAt = 0; this.followingSince = 0; this.republishAt = 0; this.oneSave = false; this.resendDone.clear();
     if (this.warmTimer) clearTimeout(this.warmTimer); this.warmTimer = null; this.warmDone?.resolve(false); this.warmDone = null;
     const engine = this.engine; this.engine = null; this.key = null; this.packLast=null; this.agentsOpened = false; this.studio.clear(); this.leakCache = null; this.accessCache = null; this.viewAs = null;
     if (engine) await closeMemory(engine).catch(() => undefined);

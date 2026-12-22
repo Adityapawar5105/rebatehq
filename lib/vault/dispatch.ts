@@ -39,6 +39,7 @@ async function run(service: VaultService, request: Request, hooks: Hooks): Promi
     case "vendorPpvLines":return service.vendorPpvLines(request.data.product,{from:request.data.from,to:request.data.to},request.data.offset,request.data.grid);
     case "simOptions":return service.simOptions();
     case "relayLocal":return service.relayLocal();
+    case "shareHealth":return service.shareHealth();
     case "shareState":return service.shareState();
     case "shareCounts":return service.shareCounts();
     case "shareExport":return service.shareExport(request.data.packs,request.data.role,request.data.name);

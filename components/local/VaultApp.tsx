@@ -423,7 +423,8 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
               {!demo && settingsAdmin && <Button data-testid="support-status" disabled={busy} onClick={() => void operation(async () => {
                 const start = performance.now();
                 const backup = caps.includes("backup") ? await client.current!.call("backupStatus", {}).catch(() => null) : null;
-                const record = supportFile({build:process.env.NEXT_PUBLIC_BUILD_REVISION, backup, online:navigator.onLine,
+                const health = autoSharing && caps.includes("collaborate") ? await client.current!.call("shareHealth", {}).catch(() => null) : null;
+                const record = supportFile({health, build:process.env.NEXT_PUBLIC_BUILD_REVISION, backup, online:navigator.onLine,
                   syncWarning, sharing:autoSharing, writable:!!status.licence?.writable, elapsed:performance.now()-start});
                 downloadSupport("rebatehq-diagnostics.json",record);
               })}>{t("ops.diagnostics")}</Button>}<p>{t("fx.moneyNote", {code:status.currency})}</p></Card>}
