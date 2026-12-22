@@ -246,7 +246,10 @@ test("S4b: the stored pack rows are a delta base only; no read command, screen o
   assert.equal(reads.length, 2, "one read in packRows, one count before clearing a seat that lost cost");
   assert.ok(reads.some(l => l.includes("SELECT part,row_key,row_json")) && reads.some(l => l.includes("SELECT count(*)")));
   const calls = [...src.matchAll(/this\.packRows\(/g)].length;
-  assert.equal(calls, 2, "packRows is called only by publishAll and receivePack");
+  assert.equal(calls, 3, "packRows is called only by publishAll, receivePack and clearReceivedCost");
+  // PR 1.2: removing received cost from a seat that lost it reads which items the team had sent, never a value.
+  const clear = src.slice(src.indexOf("private async clearReceivedCost("), src.indexOf("/** On a receiving seat, bring each pack"));
+  assert.match(clear, /products=kept\.some\(m=>m\.size\)\?\[\.\.\.kept\[0\]\.keys\(\)\]/, "only the keys of the item part"); assert.doesNotMatch(clear, /\.values\(\)|\.entries\(\)|\.get\(/);
 });
 
 test("S4b repeated keys: rows that share a pack key keep separate identities, so none is lost and a change to one is exact", async () => {

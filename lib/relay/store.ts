@@ -5,6 +5,7 @@ import { PostSchema,RelayError,RELAY_LIMITS,ZERO_HASH,type Device,type Directory
 import { base64,unbase64,verifyDevice,verifyEpoch,verifyEvent,verifyPackVersion,fingerprint,epochBody,deviceBody } from './crypto';
 import { ALL_PACKS } from '../sharing/catalog';
 import { msg } from "../i18n/core";
+import { roleHints } from '../member-labels';
 export type RelayDb=Pick<PoolClient,'query'>;
 export type RelayActor={tenantId:string;userId:string;deviceId:string};
 const blob=(s:string)=>unbase64(s);
@@ -48,7 +49,10 @@ export async function relayEpochs(db:RelayDb,tenant:string,query:{latest?:boolea
  });
 }
 function eventFrom(r:Row):RelayEvent{return {v:'1',id:r.id,tenantId:r.tenant_id,epochId:r.epoch_id,sequence:String(r.sequence),previousHash:hex(r.previous_hash),senderUser:r.sender_user,senderDevice:r.sender_device,objectId:r.object_id,objectKind:r.object_kind,recipients:r.recipient_ids,mentions:r.mention_ids,createdAt:iso(r.signed_at),iv:encoded(r.iv),ciphertext:encoded(r.ciphertext),signature:encoded(r.signature),hash:hex(r.content_hash)};}
-export async function relayDirectory(db:RelayDb,actor:RelayActor):Promise<Directory>{await authorizeRelay(db,actor);await lockRelay(db,actor.tenantId);const [devices,epochs,head]=await Promise.all([relayDevices(db,actor.tenantId),relayEpochs(db,actor.tenantId,{latest:true}),relayHead(db,actor.tenantId)]);return {devices,latest:epochs[0]??null,head};}
+/** `hints` (PR 1.2) adds the role labels, for an Owner's device only: anyone else gets the same answer as without it. */
+export async function relayDirectory(db:RelayDb,actor:RelayActor,hints=false):Promise<Directory>{await authorizeRelay(db,actor);await lockRelay(db,actor.tenantId);const [devices,epochs,head]=await Promise.all([relayDevices(db,actor.tenantId),relayEpochs(db,actor.tenantId,{latest:true}),relayHead(db,actor.tenantId)]);
+ const labels=hints&&devices.some(d=>d.userId===actor.userId&&d.role==='owner')?await roleHints(db,actor.tenantId):{};
+ return {devices:devices.map(d=>labels[d.userId]?{...d,hint:labels[d.userId]}:d),latest:epochs[0]??null,head};}
 export async function relayPage(db:RelayDb,actor:RelayActor,after:string,epochAfter:string):Promise<Page>{
  await authorizeRelay(db,actor);await lockRelay(db,actor.tenantId);
  const epochs=await relayEpochs(db,actor.tenantId,{after:epochAfter}),head=await relayHead(db,actor.tenantId);

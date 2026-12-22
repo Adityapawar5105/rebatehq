@@ -58,5 +58,9 @@ const pickupDue = () => { queue = queue.then(() => jobs.background(() => service
 const relayDue = (ring = false) => { queue = queue.then(() => jobs.background(() => service.relayBackground(ring))).then(changed => { if (changed) post({ event: "relay" }); }).catch(() => undefined); };
 let ringTimer: ReturnType<typeof setTimeout> | null = null;
 service.onRelayRing(() => { if (ringTimer) return; ringTimer = setTimeout(() => { ringTimer = null; relayDue(true); }, 1500); });
+// PR 1.2: a confirmed role change or sharing choice goes out two seconds after the last one, and within five of the first.
+let changeTimer: ReturnType<typeof setTimeout> | null = null, changeBy = 0;
+service.onGridChange(() => { const now = Date.now(); if (changeTimer) clearTimeout(changeTimer); else changeBy = now + 5000;
+  changeTimer = setTimeout(() => { changeTimer = null; relayDue(true); }, Math.max(0, Math.min(2000, changeBy - now))); });
 setInterval(()=>{queue=queue.then(()=>jobs.background(()=>service.backupDue())).catch(()=>undefined);agentsDue();pickupDue();relayDue();},60_000);
 

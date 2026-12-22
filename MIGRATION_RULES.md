@@ -164,3 +164,10 @@ Two checks were rewritten for tables that remain:
 - **Storage:** the chunks of removed versions stay in `relay-packs`, unreadable because the read rule needs the version row. `scripts/purge-compacted-pack-chunks.ts` (operator, dry run by default, `CONFIRM_CHUNK_PURGE=YES` with `--apply`) deletes them through the Storage API.
 - **Before the migration is applied** (on a database that does not have it, such as a fresh local stack before `supabase db reset`), the relay answers a compaction with "nothing removed" and the app keeps working as before.
 
+## Sharing programme PR 1.2 member labels (pending)
+
+`20261222120000_member_labels.sql` is **pending**: 21 applied, 1 pending. It locks after CI passes on it and a user-run Restore Drill.
+- **What it adds:** `invite.rebatehq_role` and `membership.rebatehq_role_hint` (a role name, six values, never Owner) and `membership.display_name` (trimmed, 1 to 120 characters, for PR 1.5, in the same migration so one Restore Drill covers both). `accept_tenant_invite` is replaced with the 5B body plus the label. New `public.set_own_display_name(uuid, text)`: SECURITY DEFINER with `search_path = public, pg_temp`, EXECUTE for `rebatehq_app` only, writes the caller's own active row.
+- **No table or policy changes.** A member reads only their own membership row, an Owner reads the workspace's, and only an Owner updates one, so a label is readable and changeable by the same people as the workspace access beside it.
+- **pgTAP:** five checks in `supabase/tests/member_labels.sql` (pinned definers and closed ACL; refused values; a member's own row and name only; the Owner's reads and changes, own workspace only; the label copied on acceptance, new and existing row). Plans: **172** fresh, **175** restore.
+- **Before it is applied** the app works without the columns (`lib/member-labels.ts` asks first): invitations store no role, the inviting browser remembers it as before, and people join as Sales Reps. Once it is applied everywhere, the browser memory in `lib/invite-roles.ts` can be removed.

@@ -28,6 +28,7 @@ export async function putChunk(store:ChunkStore,path:string,body:Uint8Array,sign
  *  last-synced time stays roughly current without a write every minute. */
 export const QUIET_SAVE_MS = 15 * 60_000;
 import {syncStatus} from './sync-status';
+import type {GridChange,Roster} from './grid-changes';
 /** Review R2 (B3): the relay log no longer grows without end. Once more than `max` verified entries are kept, all but the
  *  newest `keep` are folded into a local checkpoint (shared objects, rejections) and dropped. Key epochs are all kept: a
  *  pack version may be signed under an old epoch. Only an administrator can rotate, so epochs grow slowly; the 7A bound of
@@ -52,14 +53,21 @@ export type RelayState={version:'1';lastSyncedAt?:string;identity:Identity|null;
  inboxSeen?:string;
  /** Team sharing S3a: grid edits an Owner made on this device, signed at the next rotation (never sent before). */
  gridDraft?:Grid;
- /** The hash of the signed epoch the draft was edited from; a draft from an older grid is never signed (security review). */
+ /** The hash of the signed epoch the draft was edited from. PR 1.2: this version writes neither field; a draft an earlier
+  *  version left was never confirmed as final, so it is only offered for review (Who receives what) and never signed as it is. */
  gridDraftBase?:string;
+ /** PR 1.2: confirmed role changes and sharing choices not in a signed grid yet (lib/relay/grid-changes.ts). */
+ gridChanges?:GridChange[];
+ /** PR 1.2: people this device added as Sales Reps because no role was chosen for them, until an Owner picks one. */
+ gridDefaulted?:string[];
  /** Team sharing S3: the last verified version of each pack's chain, and the version this vault last applied. */
  packHeads?:Record<string,{version:string;hash:string}>;packApplied?:Record<string,string>;
  /** Review R2: the checkpoint the entries before `entries[0]` were folded into (see RELAY_TAIL). */
  base?:FoldBase};
 export type RelayView={sync:{status:'synced'|'pending'|'conflict';lastSyncedAt:string|null};registered:boolean;joined:boolean;deviceId:string;fingerprint:string;role:string;devices:{deviceId:string;userId:string;label:string;role:string;fingerprint:string;known:boolean}[];head:{sequence:string;hash:string;epoch:string};administratorFingerprint:string;canStart:boolean;rotationRequired:boolean;pending:boolean;objects:Shared[];rejected:string[];requireCode:boolean;included:boolean;packs:string[];grid:{namedOwner:string|null;people:{userId:string;role:string}[]}|null;ownerDevices:number};
 export function emptyRelay():RelayState{return {version:'1',identity:null,retired:[],epochs:[],start:{sequence:'0',hash:ZERO_HASH},head:{sequence:'0',hash:ZERO_HASH},entries:[],pending:null,pendingEpoch:null};}
+/** Builds the grid a key publication signs, from the people on the roster, the last signed grid and what the server lists for them. */
+export type GridFor=(userIds:string[],previous:Grid|null,roster:Roster)=>Grid;
 export class RelaySession{
  private directory:Directory|null=null;
  constructor(private scope:{tenantId:string;userId:string;deviceId:string},private state:RelayState,private transport:RelayTransport,private save:(state:RelayState,stage:string)=>Promise<void>,private signal:AbortSignal){
@@ -69,9 +77,10 @@ export class RelaySession{
  private currentIdentity(){const i=this.state.identity;if(!i||i.device.deviceId!==this.scope.deviceId)throw new RelayError('DEVICE',msg("relay.err.setUpSharingOn"));return i;}
  private last(){return this.state.epochs.at(-1)??null;}
  private async persist(stage:string){this.signal.throwIfAborted();await this.save(this.state,stage);}
- private async loadDirectory(){
-  this.signal.throwIfAborted();const d=DirectorySchema.parse(await this.transport.directory());
-  for(const peer of d.devices){const {role:_role,label:_label,...device}=peer;await verifyDevice(device);if(device.tenantId!==this.scope.tenantId)fail();}
+ /** `hints` (PR 1.2) asks for the role labels too; only a key renewal needs them. */
+ private async loadDirectory(hints=false){
+  this.signal.throwIfAborted();const d=DirectorySchema.parse(await this.transport.directory(hints));
+  for(const peer of d.devices){const {role:_role,label:_label,hint:_hint,...device}=peer;await verifyDevice(device);if(device.tenantId!==this.scope.tenantId)fail();}
   if(d.devices.some((v,i)=>i>0&&d.devices[i-1].deviceId>=v.deviceId))fail();
   const last=this.last();if(last&&(!d.latest||BigInt(d.latest.number)<BigInt(last.epoch.number)))fail(msg("relay.err.theRelayReturnedAn"));
   if(last&&d.latest?.number===last.epoch.number&&d.latest.hash!==last.epoch.hash)fail();
@@ -143,27 +152,31 @@ export class RelaySession{
   * every listed device already holds keys; a new device then waits for its code. A key publication of this device's own
   * that never reached the server is dropped first, so it cannot block the screen. Returns true when new keys went out.
   */
- async autoRotate(gridFor:(userIds:string[],previous:Grid|null)=>Grid):Promise<boolean>{
-  if(!this.last())return false;await this.sync();
+ async autoRotate(gridFor:GridFor,changed=false):Promise<boolean>{
+  this.waiting=null;if(!this.last())return false;await this.sync();
   if(this.state.pendingEpoch){this.state.pendingEpoch=null;await this.persist('stale_key_publication_dropped');}
   const d=this.directory!,last=this.last()!.epoch,you=d.devices.find(p=>p.deviceId===this.scope.deviceId);
-  if(this.state.pending||this.rosterMatches(d)||!you||!admin(you.role)||last.v!=='2'||gridPerson(last.grid,this.scope.userId)?.role!=='owner')return false;
-  if(!autoJoinOn(last.grid)&&!d.devices.every(v=>last.members.some(m=>m.deviceId===v.deviceId&&m.userId===v.userId&&m.ecdh===v.ecdh&&m.signing===v.signing)))return false;
+  if(this.state.pending&&(changed||!this.rosterMatches(d)))this.waiting='sending';
+  if(this.state.pending||(this.rosterMatches(d)&&!changed)||!you||!admin(you.role)||last.v!=='2'||gridPerson(last.grid,this.scope.userId)?.role!=='owner')return false;
+  if(!autoJoinOn(last.grid)&&!d.devices.every(v=>last.members.some(m=>m.deviceId===v.deviceId&&m.userId===v.userId&&m.ecdh===v.ecdh&&m.signing===v.signing))){this.waiting='device';return false;}
   await this.rotate(await Promise.all(d.devices.map(async v=>({deviceId:v.deviceId,fingerprint:await fingerprint(v)}))),gridFor);return true;
  }
+ /** PR 1.2: why the last autoRotate sent nothing although something was waiting: a new device whose code the Owner has not
+  *  typed yet (the server takes keys only for every listed device at once), or an approval of this device still being sent. */
+ waiting:'device'|'sending'|null=null;
  /** Team sharing S2: this device's pack keys from a format 2 epoch (none from format 1). */
  private async packsFor(epoch:Epoch):Promise<Record<string,string>>{return epoch.v==='2'?await unwrapPacks(this.currentIdentity(),epoch) as Record<string,string>:{};}
  /** The signed grid of the latest epoch, if the workspace has one. */
  grid():Grid|null{const e=this.last()?.epoch;return e?.v==='2'?e.grid:null;}
  /** gridFor (team sharing S2) builds the grid for the people on the roster; without it the epoch stays format 1. */
- async rotate(confirmations:{deviceId:string;fingerprint:string}[],gridFor?:(userIds:string[],previous:Grid|null)=>Grid){
-  this.currentIdentity();if(this.last())await this.sync();const d=await this.loadDirectory(),you=d.devices.find(p=>p.deviceId===this.scope.deviceId);
+ async rotate(confirmations:{deviceId:string;fingerprint:string}[],gridFor?:GridFor){
+  this.currentIdentity();if(this.last())await this.sync();const d=await this.loadDirectory(!!gridFor),you=d.devices.find(p=>p.deviceId===this.scope.deviceId);
   if(this.state.pending||this.state.pendingEpoch)throw new RelayError('NETWORK',msg("relay.err.syncOrExplicitlyDiscard"));
   if(!you||!admin(you.role)||(!this.last()&&d.latest))throw new RelayError('ACCESS',msg("relay.err.joinFirstOnlyAn"));
   if(confirmations.length!==d.devices.length||new Set(confirmations.map(v=>v.deviceId)).size!==confirmations.length)throw new RelayError('VERIFY',msg("relay.err.verifyEveryDeviceFingerprint"));
   for(const p of d.devices)if(confirmations.find(c=>c.deviceId===p.deviceId)?.fingerprint!==await fingerprint(p))throw new RelayError('VERIFY',msg("relay.err.theDeviceListChanged"));
   const users=[...new Set(d.devices.map(v=>v.userId))].sort(),previousGrid=d.latest?.v==='2'?d.latest.grid:null;
-  const next=await newEpoch(this.currentIdentity(),d.devices,d.latest,d.head,gridFor?gridFor(users,previousGrid):undefined);this.state.pendingEpoch=next;await this.persist('key_publication_pending');await this.transport.post({action:'epoch',epoch:next.epoch});return this.sync();
+  const next=await newEpoch(this.currentIdentity(),d.devices,d.latest,d.head,gridFor?gridFor(users,previousGrid,new Map(d.devices.map(v=>[v.userId,{access:v.role,hint:v.hint??null}]))):undefined);this.state.pendingEpoch=next;await this.persist('key_publication_pending');await this.transport.post({action:'epoch',epoch:next.epoch});return this.sync();
  }
  /** What a sync can change: if this is the same afterwards, the sync applied nothing new. */
  private syncKey(){const s=this.state;return JSON.stringify([s.head,s.epochs.length,s.pending?.id??null,s.pendingEpoch?.epoch.id??null,s.base?.sequence??null,s.entries.length,s.entries.filter(e=>!e.content).length]);}
@@ -343,6 +356,8 @@ export class RelaySession{
  }
  /** Forget where this pack's walk stopped, so the next receive starts again from its newest snapshot (S4b recovery). */
  packReset(pack:string){if(this.state.packHeads)delete this.state.packHeads[pack];if(this.state.packApplied)delete this.state.packApplied[pack];}
+ /** Save after packReset, when nothing else is saved in the same step (PR 1.2). */
+ async packForget(){await this.persist('pack_checked');}
  /** Record that this vault applied a pack version (after the vault's own audited write succeeded). */
  async packMarkApplied(pack:string,version:string,head?:{version:string;hash:string}){(this.state.packApplied??={})[pack]=version;if(head)(this.state.packHeads??={})[pack]=head;await this.persist('pack_applied');}
  /** The packs this device holds keys for in the latest epoch. */

@@ -6,6 +6,7 @@ import { testDatabase } from "./helpers/database";
 import { relayFixture, asRelay } from "./helpers/relay-fixtures";
 import { relayPost, relayPage, relayDirectory } from "../lib/relay/store";
 import { RelaySession, emptyRelay, type RelayState, type RelayView } from "../lib/relay/session";
+import type { GridChange, Roster } from "../lib/relay/grid-changes";
 import type { Grid, Post } from "../lib/relay/protocol";
 import { ALL_PACKS, COST_PACKS, RECOMMENDED } from "../lib/sharing/catalog";
 import { duckdbConnection, rows as q } from "./helpers/duckdb-node";
@@ -66,8 +67,11 @@ function service(c: Awaited<ReturnType<typeof duckdbConnection>>, userId: string
   s.engine = { conn: { query: async (sql: string) => c.query(sql) } }; s.identity = { userId, tenantId: "t" };
   s.licence = { tier: "professional", assert() {}, guard() {}, view: () => null, claims: { tier: "professional" }, writable: true };
   s.writable = async () => s.engine; s.save = async () => undefined; s.touch = () => undefined;
-  return s as unknown as Pick<VaultService, "access" | "pricingState"> & { mirrorGrid(session: { grid(): Grid | null }, view: Partial<RelayView>): Promise<void>; gridBuilder(): Promise<(u: string[], p: Grid | null) => Grid> };
+  return s as unknown as Pick<VaultService, "access" | "pricingState"> & { mirrorGrid(session: { grid(): Grid | null }, view: Partial<RelayView>): Promise<void>; gridBuilder(): Promise<{ build: (u: string[], p: Grid | null, r: Roster) => Grid; done(): { changes: GridChange[]; defaulted: string[] } }> };
 }
+/** What the server lists: an Owner for each grid Owner, Manager access for everyone else unless said otherwise. */
+const listed = (g: Grid | string[], access: Record<string, "owner" | "manager" | "analyst" | "rep"> = {}): Roster => new Map((Array.isArray(g) ? g : g.people.map(p => p.userId)).map(u => [u, { access: access[u] ?? (Array.isArray(g) ? "rep" : g.people.find(p => p.userId === u)!.role === "owner" ? "owner" : "manager"), hint: null }]));
+
 
 test("S2b role mirror: a rep's own vault takes its role from the signed grid and loses cost; an Owner's vault follows it too when no draft is pending", async () => {
   const c = await vault();
@@ -94,7 +98,7 @@ test("S2b role mirror: a rep's own vault takes its role from the signed grid and
   try {
     d.query("INSERT INTO role_assignments VALUES('boss','Boss','owner','boss','2025-01-01'),('sam','Sam','sales_manager','boss','2025-01-01');INSERT INTO pricing_settings VALUES(1,'boss','Boss',7)");
     const boss = service(d, "boss");
-    const build = await boss.gridBuilder(), g = build(["boss", "new", "sam"], null);
+    const { build } = await boss.gridBuilder(), g = build(["boss", "new", "sam"], null, listed(["boss", "new", "sam"], { boss: "owner", sam: "manager" }));
     assert.deepEqual(g.people.map(p => [p.userId, p.role]), [["boss", "owner"], ["new", "sales_rep"], ["sam", "sales_manager"]], "anyone without a role here is a Sales Rep");
     assert.equal(g.namedOwner, "boss");
     await boss.mirrorGrid({ grid: () => ({ ...g, people: g.people.map(p => ({ ...p, role: p.userId === "sam" ? "sales_rep" : p.role })) }) }, { devices: [] });
@@ -102,11 +106,11 @@ test("S2b role mirror: a rep's own vault takes its role from the signed grid and
     assert.deepEqual(q(d, "SELECT user_id,role FROM role_assignments ORDER BY user_id"), [{ user_id: "boss", role: "owner" }, { user_id: "new", role: "sales_rep" }, { user_id: "sam", role: "sales_rep" }]);
     // A Pricing Owner rotating keeps the previous grid: only an Owner changes it.
     const po = service(d, "sam"), prev: Grid = { ...g, people: g.people.map(p => p.userId === "sam" ? { ...p, role: "pricing_owner" } : p) };
-    assert.equal((await po.gridBuilder())(["boss", "new", "sam"], prev), prev);
+    assert.equal((await po.gridBuilder()).build(["boss", "new", "sam"], prev, listed(prev)), prev);
   } finally { d.close(); }
 });
 
-test("S3a grid source: a second Owner device signs the last signed grid (not its own empty roles); Owner edits become a draft; the grid screen enforces the locks", async () => {
+test("S3a grid source: a second Owner device signs the last signed grid (not its own empty roles); Owner edits wait to be signed; the grid screen enforces the locks", async () => {
   const { generateIdentity, newEpoch } = await import("../lib/relay/crypto");
   const { ZERO_HASH } = await import("../lib/relay/protocol");
   const [boss, sam, raj] = await Promise.all(["boss", "sam", "raj"].map(() => generateIdentity("00000000-0000-4000-8000-00000000000a", crypto.randomUUID(), crypto.randomUUID())));
@@ -119,40 +123,36 @@ test("S3a grid source: a second Owner device signs the last signed grid (not its
     c.query(`INSERT INTO role_assignments VALUES('${boss.device.userId}','Boss','owner','x','2025-01-01')`);
     c.query(`INSERT INTO relay_state VALUES(1,'${JSON.stringify({ ...emptyRelay(), epochs: [{ epoch, key }] }).replace(/'/g, "''")}')`);
     const second = service(c, boss.device.userId), users = signed.people.map(p => p.userId);
-    const built = (await second.gridBuilder())(users, signed);
+    const built = (await second.gridBuilder()).build(users, signed, listed(signed));
     assert.deepEqual(built.people, signed.people, "the second device keeps every signed role and extra");
     assert.equal(built.namedOwner, signed.namedOwner);
     // A new person on the roster joins as a Sales Rep; a person who left drops out.
-    const newcomer = crypto.randomUUID(), b2 = (await second.gridBuilder())([...users.filter(u => u !== raj.device.userId), newcomer].sort(), signed);
+    const newcomer = crypto.randomUUID(), with2 = [...users.filter(u => u !== raj.device.userId), newcomer].sort(), b2 = (await second.gridBuilder()).build(with2, signed, listed(with2, { [boss.device.userId]: "owner", [sam.device.userId]: "manager" }));
     assert.equal(b2.people.find(p => p.userId === newcomer)?.role, "sales_rep"); assert.ok(!b2.people.some(p => p.userId === raj.device.userId));
-    // An Owner's Team and roles edit becomes a draft that the builder signs; the mirror waits while it is pending.
+    // PR 1.2: an Owner's Team and roles edit is a confirmed change the builder signs; the mirror keeps it while it waits.
     await (second as unknown as { roleSet(u: string, n: string, r: RoleId): Promise<unknown> }).roleSet(raj.device.userId, "Raj", "sales_manager");
-    const state = await (second as unknown as { shareGrid(): Promise<{ draft: Grid | null; canSign: boolean }> }).shareGrid();
-    assert.equal(state.canSign, true); assert.equal(state.draft?.people.find(p => p.userId === raj.device.userId)?.role, "sales_manager");
-    assert.equal((await second.gridBuilder())(users, signed).people.find(p => p.userId === raj.device.userId)?.role, "sales_manager");
-    const before = q(c, "SELECT count(*)::VARCHAR n FROM role_assignments")[0].n;
+    const state = await (second as unknown as { shareGrid(): Promise<{ grid: Grid | null; canSign: boolean }> }).shareGrid();
+    assert.equal(state.canSign, true); assert.equal(state.grid?.people.find(p => p.userId === raj.device.userId)?.role, "sales_manager");
+    assert.equal((await second.gridBuilder()).build(users, signed, listed(signed)).people.find(p => p.userId === raj.device.userId)?.role, "sales_manager");
     await second.mirrorGrid({ grid: () => signed }, { devices: [] });
-    assert.equal(q(c, "SELECT count(*)::VARCHAR n FROM role_assignments")[0].n, before, "no mirror over a pending draft");
+    assert.equal(q(c, `SELECT role FROM role_assignments WHERE user_id='${raj.device.userId}'`)[0].role, "sales_manager", "the older signed grid does not undo a change that waits");
     // The grid screen refuses a cost tick for Sales Reps, and a changed team.
     const save = (g: Grid) => (second as unknown as { shareGridSave(g: unknown): Promise<unknown> }).shareGridSave(g);
     await assert.rejects(save({ ...signed, ticks: signed.ticks.map(([r, p]) => [r, r === "sales_rep" ? [...p, "cost"] : p]) as Grid["ticks"] }), /cannot be saved/);
     await assert.rejects(save({ ...signed, people: signed.people.slice(1) }), /cannot be saved/);
-    await save({ ...signed, ticks: signed.ticks.map(([r, p]) => [r, r === "sales_rep" ? p.filter(x => x !== "contracts") : p]) as Grid["ticks"] });
-    // Security review: another Owner signs a newer grid; this draft (edited from the older one) is stale and never signed.
-    const newer: Grid = { ...signed, people: signed.people.map(p => p.userId === raj.device.userId ? { ...p, extras: [] } : p) };
+    // The screen saves what it shows: the signed grid with the waiting change in it.
+    await save({ ...state.grid!, ticks: signed.ticks.map(([r, p]) => [r, r === "sales_rep" ? p.filter(x => x !== "contracts") : p]) as Grid["ticks"] });
+    // Another Owner signs a newer grid while these changes wait: they apply to it, and nothing of the other Owner's is undone.
+    const newer: Grid = { ...signed, people: signed.people.map(p => p.userId === raj.device.userId ? { ...p, extras: [] } : p.userId === sam.device.userId ? { ...p, role: "accountant" as const } : p) };
     const next = await newEpoch(boss, roster, epoch, { sequence: "0", hash: ZERO_HASH }, newer);
     const stored = JSON.parse(q(c, "SELECT payload FROM relay_state")[0].payload!);
     stored.epochs = [{ epoch, key }, { epoch: next.epoch, key: next.key }];
     c.query(`UPDATE relay_state SET payload='${JSON.stringify(stored).replace(/'/g, "''")}'`);
-    assert.equal((await (second as unknown as { shareGrid(): Promise<{ stale: boolean }> }).shareGrid()).stale, true);
-    await assert.rejects((async () => (await second.gridBuilder())(users, newer))(), /newer grid/, "a stale draft is refused at rotation");
+    const both = (await second.gridBuilder()).build(users, newer, listed(newer)), of = (u: string) => both.people.find(p => p.userId === u)?.role;
+    assert.deepEqual([of(raj.device.userId), of(sam.device.userId)], ["sales_manager", "accountant"]);
+    assert.ok(!both.ticks.find(([r]) => r === "sales_rep")![1].includes("contracts"), "the saved sharing choice as well");
     await second.mirrorGrid({ grid: () => newer }, { devices: [] });
-    assert.equal(q(c, "SELECT count(*)::VARCHAR n FROM role_assignments")[0].n, "3", "the signed grid is mirrored despite a stale draft");
-    await (second as unknown as { shareGridDiscard(): Promise<unknown> }).shareGridDiscard();
-    assert.equal((await (second as unknown as { shareGrid(): Promise<{ draft: Grid | null }> }).shareGrid()).draft, null);
-    // Without a draft, the Owner's vault mirrors the signed grid too.
-    await second.mirrorGrid({ grid: () => signed }, { devices: [] });
-    assert.equal(q(c, "SELECT count(*)::VARCHAR n FROM role_assignments")[0].n, "3");
+    assert.deepEqual(q(c, "SELECT role FROM role_assignments ORDER BY role").map(r => r.role), ["accountant", "owner", "sales_manager"]);
   } finally { c.close(); }
   // Someone who is not an Owner under the grid cannot change it.
   const d = await vault();

@@ -86,7 +86,7 @@ import type { Access, CleanupApplied, CleanupMergedAll, CleanupUndone, HomeData,
 import { isLocale, plainText, translate } from "../i18n/core";
 import * as quotes from "../quotes/quotes";
 import * as documents from "../quotes/documents";
-import {RelaySession,emptyRelay,type RelayState,type RelayView} from '../relay/session';
+import {RelaySession,emptyRelay,type GridFor,type RelayState,type RelayView} from '../relay/session';
 import { doorbell, type Doorbell, type DoorbellToken } from '../relay/doorbell';
 import {relayHttp} from '../relay/http';
 import {RelayError,levelsFor} from '../relay/protocol';
@@ -100,8 +100,9 @@ import { ROLE_IDS } from "./schema";
 import { capsFor } from "../roles/access";
 import { RECOMMENDED, packsFor, costRole, type AnyPack } from "../sharing/catalog";
 import { GOVERNED, lockedPacks } from "../sharing/governed";
-import { GridSchema, autoJoinOn, codeCheckField, type Grid } from "../relay/protocol";
+import { GridSchema, codeCheckField, type Grid, type RelayRole } from "../relay/protocol";
 import { checkGrid, gridBody, gridPublisher } from "../relay/crypto";
+import { addChanges, applyChanges, diffGrid, earlierRole, nextGrid, readyChanges, type GridChange, type Roster } from "../relay/grid-changes";
 import { DEMO_BLOCKED, DEMO_SCOPE, demoClaims, demoOriginAllowed, demoStorage, splitAudit, type DemoAudit } from "./demo";
 import { setPdfWatermark } from "../margin/pdf";
 /** Stress test S14 (17 Dec 2026): a command's `input` must be an object; anything else is refused in plain words.
@@ -260,7 +261,8 @@ export class VaultService {
     }
     if (!state.epochs.length || !state.identity) { this.stopBell(); return false; }
     // A grid Owner's device looks for new or removed devices every minute, even with the doorbell open: no ring announces them.
-    const owner = this.relayOn && this.signedGrid(state)?.people.some(p => p.userId === this.identity.userId && p.role === "owner");
+    // A change an Owner confirmed goes out from any joined device of theirs, whether or not the page turned automatic joining on.
+    const owner = (this.relayOn || !!state.gridChanges?.length) && !!this.signedGrid(state)?.people.some(p => p.userId === this.identity.userId && p.role === "owner");
     // With the doorbell joined, a slow safety poll is enough; without it, every minute.
     // An automatic publish that is due runs on this tick, whatever the poll interval.
     const publishDue = this.publishDueAt > 0 && Date.now() >= this.publishDueAt;
@@ -279,25 +281,46 @@ export class VaultService {
         published = await this.publishAll(session, false, true).then(r => r.published.length > 0, () => false);
       }
       else if (this.republishAt && Date.now() >= this.republishAt) await this.publishAll(session, false).catch(() => undefined);
-      if (owner && session.isPublisher() && Date.now() >= this.autoRotateAt) {
-        try {
-          const before = await this.relayStateRead(), draftFresh = !!before.gridDraft && !this.draftStale(before);
-          if (await session.autoRotate(this.autoGridFor())) {
-            this.autoRotateAt = Date.now() + 300_000; this.autoRotateWait = 300_000;
-            // The draft first: until it is moved onto the new grid it counts as stale, and mirrorGrid would then overwrite
-            // the Owner's Team and roles, losing a pending role edit.
-            if (draftFresh) await this.rebaseDraft();
-            await this.mirrorGrid(session, await session.view());
-            await this.publishAll(session, true).catch(() => undefined);
-            published = true;
-          }
-        } catch { this.autoRotateAt = Date.now() + this.autoRotateWait; this.autoRotateWait = Math.min(this.autoRotateWait * 2, 3_600_000); }
-      }
+      if (owner && session.isPublisher() && await this.renewKeys(session, view)) published = true;
       this.relayListen(session);
       return published || before !== await seen() || ((await this.relayStateRead()).head?.sequence ?? "0") !== head;
-    } catch { return false; }
+    } catch { if (owner && state.gridChanges?.length) this.changesWait = "offline"; return false; }
     finally { this.quiet = false; }
   }
+  /**
+   * A grid Owner's device publishes new keys by itself: at once for confirmed role changes and sharing choices (PR 1.2), and
+   * for a changed roster at most every five minutes, with back-off (part 2b). A change that cannot go out yet stays in the
+   * list, with the reason Team and roles shows, and is tried again on every tick: until the new grid is on the server, a
+   * person whose role was lowered can still open what they could before, and the Owner must be able to see that.
+   */
+  private async renewKeys(session: RelaySession, view: RelayView): Promise<boolean> {
+    const signed = session.grid(); if (!signed) return false;
+    const state = await this.relayStateRead(), list = state.gridChanges ?? [], sorted = readyChanges(list, new Map(view.devices.map(d => [d.userId, { access: d.role as RelayRole }])));
+    const same = this.signedHash(applyChanges(signed, sorted.ready)) === this.signedHash(applyChanges(signed, []));
+    // Already so in the newest signed grid (another Owner made the same change, or it was undone): nothing to send.
+    if (same && sorted.ready.length) await this.gridChangesDone(sorted.ready);
+    this.changesWait = sorted.access.length ? "access" : null;
+    if (same && Date.now() < this.autoRotateAt) return false;
+    let defaulted: string[] = [];
+    const build: GridFor = (users, previous, roster) => { const next = this.ownerGrid(users, previous, roster, same ? [] : sorted.ready, earlierRole(state.epochs)); defaulted = next.defaulted; return next.grid; };
+    try {
+      if (!await session.autoRotate(build, !same)) { if (!same) this.changesWait = session.waiting ?? "sending"; return false; }
+      this.autoRotateAt = Date.now() + 300_000; this.autoRotateWait = 300_000;
+      await this.gridChangesDone(same ? [] : sorted.ready, defaulted);
+      await this.mirrorGrid(session, await session.view());
+      await this.publishAll(session, true).catch(() => undefined);
+      return true;
+    } catch {
+      if (!same) this.changesWait = "offline";
+      else { this.autoRotateAt = Date.now() + this.autoRotateWait; this.autoRotateWait = Math.min(this.autoRotateWait * 2, 3_600_000); }
+      return false;
+    }
+  }
+  /** PR 1.2: why confirmed changes have not gone out yet. Kept in memory; every try works it out again. */
+  private changesWait: "sending" | "device" | "access" | "offline" | null = null;
+  private changesHook: (() => void) | null = null;
+  /** The worker passes how to queue a sync soon after a confirmed change, so several quick ones go out as one signed grid. */
+  onGridChange(hook: () => void) { this.changesHook = hook; }
   /** Join the channels of the packs this device holds; a new epoch rejoins, because the server checks the key at join. */
   private watchBell(session: RelaySession, epoch: string) {
     if (this.bell && this.bell.epoch !== epoch) this.stopBell();
@@ -350,10 +373,17 @@ export class VaultService {
     if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(deviceId))throw new VaultError('LICENCE',msg("vault.reconnectToVerifyThis"));
     const rows=(await this.requireEngine().conn.query('SELECT payload FROM relay_state WHERE id=1')).toArray();
     const state:RelayState=rows.length?JSON.parse(String(rows[0].payload)):emptyRelay();
-    const session=new RelaySession({...this.identity,deviceId},state,relayHttp(deviceId,signal),async(value,stage)=>{
+    return new RelaySession({...this.identity,deviceId},state,relayHttp(deviceId,signal),this.relaySaver(),signal);
+  }
+  /** How a sharing session is saved into this vault. */
+  private relaySaver(){
+    return async(session:RelayState,stage:string)=>{
+      // PR 1.2: the waiting changes belong to the vault, not to the session, which works on the copy it was opened with. Before,
+      // a session that went on saving after a key publication (publishing the packs) put the draft just signed back in place.
+      const own=await this.relayStateRead(),value:RelayState={...session};
+      for(const field of ['gridDraft','gridDraftBase','gridChanges','gridDefaulted'] as const){delete value[field];if(own[field]!==undefined)Object.assign(value,{[field]:own[field]});}
       await this.write('relay.'+stage,{actor:this.identity.userId},async e=>{await e.conn.query(`INSERT INTO relay_state VALUES(1,${sqlText(JSON.stringify(value))}) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload`);});
-    },signal);
-    return session;
+    };
   }
   /** S4b: the rows this vault last published or applied for a pack, key Ã¢â€ â€™ row per part (see schema V25_SQL). */
   private async packRows(e:Engine,p:sharing.PackId):Promise<delta.PackRows>{
@@ -452,6 +482,22 @@ export class VaultService {
       }
     }
   }
+  /** PR 1.2: removes a cost pack received from the team. True when there was a received copy. A publisher's own cost has no
+   *  received copy and is never touched: it may be the only one, and a role without cost is not shown it anyway. */
+  private async clearReceivedCost(p:sharing.PackId):Promise<boolean>{
+    const e=this.requireEngine(),count=async(sql:string)=>Number((await e.conn.query(sql)).toArray()[0].n);
+    const received=await count(`SELECT count(*) AS n FROM shared_books WHERE pack=${sqlText(p)} AND via='relay'`)>0;
+    if(!received&&!await count(`SELECT count(*) AS n FROM shared_pack_rows WHERE pack=${sqlText(p)}`))return false;
+    if(!received){await this.write('share.base_cleared',{actor:this.identity.userId,pack:p},async w=>{await w.conn.query(`DELETE FROM shared_pack_rows WHERE pack=${sqlText(p)}`);});return false;}
+    const kept=await this.packRows(e,p),products=kept.some(m=>m.size)?[...kept[0].keys()].map(k=>String((JSON.parse(k) as unknown[])[0])):null;
+    await this.write('share.cost_removed',{actor:this.identity.userId,pack:p},async w=>{
+      await sharing.removeCostPack(w,p,products);
+      await w.conn.query(`DELETE FROM shared_pack_rows WHERE pack=${sqlText(p)};DELETE FROM shared_books WHERE pack=${sqlText(p)};DELETE FROM shared_changes WHERE pack=${sqlText(p)}`);
+      // Margins and totals were worked out with the removed cost: build them again, which also drops saved leak results.
+      await this.financialBody(w);
+    });
+    return true;
+  }
   /** On a receiving seat, bring each pack this device holds up to its newest version, verified end to end. */
   private async receiveAll(session:RelaySession,view:RelayView|undefined,quiet=false){
     const labels=new Map((view?.devices??[]).map((d:{userId:string;label:string})=>[d.userId,d.label]));
@@ -459,11 +505,11 @@ export class VaultService {
     // skipped without touching the vault; the others still apply, and the person is told to ask for a fresh publish.
     let failed=0,overCapacity=false;const cost=(await this.access()).caps.includes('cost');
     for(const p of sharing.PACK_IDS){
-      if(sharing.PACKS[p].cost&&!cost){
-        // S4b: a seat that lost cost (the signed grid changed its role, so it no longer holds the key either) keeps no
-        // cost rows as a delta base.
-        if(Number((await this.requireEngine().conn.query(`SELECT count(*) AS n FROM shared_pack_rows WHERE pack=${sqlText(p)}`)).toArray()[0].n))
-          await this.write('share.base_cleared',{actor:this.identity.userId,pack:p},async w=>{await w.conn.query(`DELETE FROM shared_pack_rows WHERE pack=${sqlText(p)}`);});
+      if(sharing.PACKS[p].cost&&(!cost||!session.heldPacks().includes(p))){
+        // PR 1.2: a seat that no longer receives a cost pack (its role was lowered, or the Owner stopped sending it) deletes
+        // what that pack put in its vault, not only the delta base (S4b). The walk is reset with it, so a later role with
+        // cost starts from a full copy.
+        if(await this.clearReceivedCost(p)){session.packReset(p);await session.packForget();}
         continue;
       }
       if(!session.heldPacks().includes(p))continue;
@@ -489,46 +535,30 @@ export class VaultService {
     if(!session.isPublisher())throw new VaultError('FORBIDDEN',msg('share.grid.ownerOnly'));
     return await this.publishAll(session,false);
   }
-  /** Team sharing S2b: the grid an Owner or Pricing Owner signs, built from this vault's Team and roles. Anyone without a
-   *  role here is a Sales Rep (least privilege, as in accessFor); the ticks are the "Recommended" preset until the
-   *  Settings Ã¢â‚¬Âº Sharing grid (S3). Only an Owner changes the grid, so anyone else rotates with the previous grid unchanged. */
-  private async gridBuilder(requireCode=false){
-    const e=this.requireEngine(),me=this.identity.userId,state=await this.relayStateRead(),draft=state.gridDraft??null,draftBase=state.gridDraftBase??null;
+  /** Team sharing S2b: the grid an Owner or Pricing Owner signs when it starts sharing or publishes keys by hand. The very first
+   *  grid comes from this vault's Team and roles; someone without a role there gets the role chosen on their invitation if it has no cost
+   *  (PR 1.2), or else is a Sales Rep (least privilege, as in accessFor), and the ticks are the "Recommended" preset. After that the
+   *  last signed grid is the base (ownerGrid). Only an Owner changes a grid, so anyone else signs the previous one unchanged. */
+  private async gridBuilder(requireCode=false):Promise<{build:GridFor;done:()=>{changes:GridChange[];defaulted:string[]}}>{
+    const e=this.requireEngine(),me=this.identity.userId,state=await this.relayStateRead(),list=state.gridChanges??[];
     const roles=new Map((await e.conn.query('SELECT user_id,role FROM role_assignments')).toArray().map(r=>[String(r.user_id),String(r.role)]));
     const named=(await e.conn.query('SELECT owner_id FROM pricing_settings WHERE id=1')).toArray()[0]?.owner_id,idle=await this.loadIdle();
-    return (users:string[],previous:Grid|null):Grid=>{
+    let changes:GridChange[]=[],defaulted:string[]=[];
+    const build:GridFor=(users,previous,roster)=>{
       if(previous&&previous.people.find(p=>p.userId===me)?.role!=='owner')return previous;
-      // S3a (advisor review of S2b): once a grid is signed, it is the base. An Owner on a second device, or a second Owner,
-      // signs the same grid plus this device's draft edits; people new to the roster are Sales Reps until an Owner says
-      // otherwise; people who left the roster drop out. Local Team and roles only seed the very first grid.
-      // A draft edited from an older signed grid could undo another Owner's newer change: refuse it until reviewed again.
-      if(draft&&previous&&draftBase!==this.signedHash(previous))throw new VaultError('SHARE',msg('share.grid.stale'));
-      const base=draft??previous;
-      if(base)return {v:'1',namedOwner:base.namedOwner&&users.includes(base.namedOwner)?base.namedOwner:null,
-        people:users.map(u=>base.people.find(p=>p.userId===u)??{userId:u,role:'sales_rep' as const,extras:[]}),ticks:base.ticks,...codeCheckField(!autoJoinOn(base)),...idleField(readIdle(base.idleMinutes))};
-      const role=(u:string)=>{const r=roles.get(u)??(roles.size===0&&u===me?'owner':'sales_rep');return isRole(r)?r:'sales_rep';};
-      return {v:'1',namedOwner:typeof named==='string'&&users.includes(named)?named:null,people:users.map(u=>({userId:u,role:role(u),extras:[]})),ticks:ROLE_IDS.map(r=>[r,[...RECOMMENDED[r]]]) as Grid['ticks'],...codeCheckField(requireCode),...idleField(idle)};
+      if(previous){changes=readyChanges(list,roster).ready;const next=this.ownerGrid(users,previous,roster,changes,earlierRole(state.epochs));defaulted=next.defaulted;return next.grid;}
+      const first:Grid={v:'1',namedOwner:typeof named==='string'?named:null,people:users.flatMap(u=>{const r=roles.get(u)??(roles.size===0&&u===me?'owner':undefined);return isRole(r)?[{userId:u,role:r,extras:[]}]:[];}),
+        ticks:ROLE_IDS.map(r=>[r,[...RECOMMENDED[r]]]) as Grid['ticks'],...codeCheckField(requireCode),...idleField(idle)};
+      const next=nextGrid(first,users,roster,[],()=>null);defaulted=next.defaulted;return next.grid;
     };
+    return {build,done:()=>({changes,defaulted})};
   }
-  /**
-   * Simple sharing, part 2b: the grid an automatic key renewal signs. It is the last signed grid with people new to the
-   * roster as Sales Reps and people who left dropped (stress test plan F3: a grid with no explicit choice is signed with
-   * the code check, the reading it already had); the Owner's pending draft is neither signed nor cleared (rebaseDraft
-   * moves it onto the new grid afterwards), so a half-finished edit never goes out on its own.
-   */
-  private autoGridFor(){
+  /** The next grid from a grid Owner's device (lib/relay/grid-changes.ts); refused on anyone else's, or once this person's own
+   *  workspace access is no longer Owner, because every device would refuse what it signs. */
+  private ownerGrid(users:string[],previous:Grid|null,roster:Roster,changes:readonly GridChange[],earlier:(userId:string)=>RoleId|null){
     const me=this.identity.userId;
-    return (users:string[],previous:Grid|null):Grid=>{
-      if(!previous||previous.people.find(p=>p.userId===me)?.role!=='owner')throw new VaultError('SHARE',msg('share.grid.ownerOnly'));
-      return {v:'1',namedOwner:previous.namedOwner&&users.includes(previous.namedOwner)?previous.namedOwner:null,
-        people:users.map(u=>previous.people.find(p=>p.userId===u)??{userId:u,role:'sales_rep' as const,extras:[]}),ticks:previous.ticks,...codeCheckField(!autoJoinOn(previous)),...idleField(readIdle(previous.idleMinutes))};
-    };
-  }
-  /** After an automatic key renewal, the Owner's draft follows the new roster: new people as signed, people who left dropped. */
-  private async rebaseDraft(){
-    const state=await this.relayStateRead(),signed=this.signedGrid(state),draft=state.gridDraft;if(!signed||!draft)return;
-    const people=signed.people.map(p=>draft.people.find(x=>x.userId===p.userId)??p);
-    await this.gridDraftSet({...draft,people,namedOwner:draft.namedOwner&&people.some(p=>p.userId===draft.namedOwner)?draft.namedOwner:null},'sharing.grid_rebased');
+    if(!previous||previous.people.find(p=>p.userId===me)?.role!=='owner'||roster.get(me)?.access!=='owner')throw new VaultError('SHARE',msg('share.grid.ownerOnly'));
+    return nextGrid(previous,users,roster,changes,earlier);
   }
   /**
    * Team sharing S2b: on a device whose person is not a grid Owner, the signed role table becomes this vault's Team and
@@ -536,8 +566,10 @@ export class VaultService {
    * Owner once they join, and loses cost (decision 16). An Owner's vault is the grid's source and is never overwritten.
    */
   private async mirrorGrid(session:RelaySession,view:RelayView|undefined){
-    const grid=session.grid();if(!grid||!view)return;
-    const pending=await this.relayStateRead(),me=grid.people.find(p=>p.userId===this.identity.userId);if(!me||(pending.gridDraft&&!this.draftStale(pending)))return;
+    const signed=session.grid();if(!signed||!view)return;
+    const pending=await this.relayStateRead(),me=signed.people.find(p=>p.userId===this.identity.userId);if(!me)return;
+    // PR 1.2: this Owner's own confirmed changes count here before they are signed, so Team and roles never flips back.
+    const grid=me.role==='owner'?applyChanges(signed,pending.gridChanges??[]):signed;
     // PR 1.1: everyone follows the Owner's idle lock time; a grid without it means the default.
     if(readIdle(grid.idleMinutes)!==await this.loadIdle())await this.idleSave(readIdle(grid.idleMinutes),'workspace.idle_lock_received');
     const e=this.requireEngine(),labels=new Map<string,string>((view.devices??[]).map((d:{userId:string;label:string})=>[d.userId,d.label]));
@@ -558,43 +590,67 @@ export class VaultService {
   private signedGrid(state:RelayState):Grid|null{const e=state.epochs.at(-1)?.epoch;return e?.v==='2'?e.grid:null;}
   /** A stable fingerprint of a signed grid, to tie a draft to the grid it was edited from. */
   private signedHash(grid:Grid){return JSON.stringify(gridBody(grid));}
-  private draftStale(state:RelayState){const signed=this.signedGrid(state);return !!state.gridDraft&&!!signed&&state.gridDraftBase!==this.signedHash(signed);}
-  private async gridDraftSet(draft:Grid|null,action:string){
-    const state=await this.relayStateRead();if(!draft&&!state.gridDraft)return;
-    if(draft){const signed=this.signedGrid(state);state.gridDraft=draft;if(signed)state.gridDraftBase=this.signedHash(signed);}
-    else{delete state.gridDraft;delete state.gridDraftBase;}
+  /** Stores the vault's own part of the sharing state: the confirmed changes that have not gone out yet. */
+  private async gridStateWrite(action:string,change:(state:RelayState)=>void){
+    const state=await this.relayStateRead();change(state);
     await this.write(action,{actor:this.identity.userId},async w=>{await w.conn.query(`INSERT INTO relay_state VALUES(1,${sqlText(JSON.stringify(state))}) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload`);});
   }
-  /** A Team and roles change on a vault that has a signed grid becomes part of the draft signed at the next rotation. */
-  private async gridDraftPerson(userId:string,role:RoleId){
-    const state=await this.relayStateRead(),signed=this.signedGrid(state),base=(this.draftStale(state)?null:state.gridDraft)??signed;
-    // Only a grid Owner drafts: anyone else's local edit is overwritten by the next signed grid they receive.
-    if(!base||!signed?.people.some(p=>p.userId===this.identity.userId&&p.role==="owner"))return;
-    const people=[...base.people.filter(p=>p.userId!==userId),{userId,role,extras:base.people.find(p=>p.userId===userId)?.extras??[]}].sort((a,b)=>a.userId<b.userId?-1:a.userId>b.userId?1:0);
-    await this.gridDraftSet({...base,people},'sharing.grid_drafted');
+  /** PR 1.2: an Owner's confirmed change to who has which role or who receives what. It is kept in the vault first, so it is not
+   *  lost if the app closes, and goes out with the next signed grid, seconds later. On anyone else's device, or before
+   *  sharing starts, there is nothing to send: the next signed grid replaces a local edit. */
+  private async gridChange(edits:Parameters<typeof addChanges>[1]){
+    const signed=this.signedGrid(await this.relayStateRead());
+    if(!edits.length||!signed?.people.some(p=>p.userId===this.identity.userId&&p.role==='owner'))return;
+    await this.gridStateWrite('sharing.change_confirmed',state=>{
+      state.gridChanges=addChanges(state.gridChanges??[],edits);
+      const chosen=new Set(edits.flatMap(c=>c.kind==='role'?[c.userId]:[]));
+      if(state.gridDefaulted)state.gridDefaulted=state.gridDefaulted.filter(u=>!chosen.has(u));
+    });
+    this.changesHook?.();
   }
+  private async gridChangesDone(sent:readonly GridChange[],defaulted:readonly string[]=[]){
+    if(!sent.length&&!defaulted.length)return;const ids=new Set(sent.map(c=>c.id));
+    await this.gridStateWrite('sharing.change_signed',state=>{
+      const left=(state.gridChanges??[]).filter(c=>!ids.has(c.id));if(left.length)state.gridChanges=left;else delete state.gridChanges;
+      if(defaulted.length)state.gridDefaulted=[...new Set([...(state.gridDefaulted??[]),...defaulted])];
+    });
+  }
+  /** What this workspace is set to once the confirmed changes are in: the signed grid with them applied. */
+  private effectiveGrid(state:RelayState){const signed=this.signedGrid(state);return signed&&applyChanges(signed,state.gridChanges??[]);}
+  /** The confirmed changes still to be sent, and why; edits about people who have no device in the team are not counted. */
+  private waitingChanges(state:RelayState,grid:Grid|null){
+    const list=(state.gridChanges??[]).filter(c=>!('userId' in c)||grid?.people.some(p=>p.userId===c.userId));
+    return list.length?{count:list.length,people:[...new Set(list.flatMap(c=>'userId' in c?[c.userId]:[]))],reason:this.changesWait??'sending' as const}:null;
+  }
+  /** A draft an earlier version left behind (never confirmed as final): offered for review while its base is still the newest grid. */
+  private oldDraft(state:RelayState,signed:Grid|null){const d=state.gridDraft;return d&&signed&&state.gridDraftBase===this.signedHash(signed)?d:null;}
   async shareGrid(){
-    const state=await this.relayStateRead(),signed=this.signedGrid(state),draft=state.gridDraft??null,e=this.requireEngine();
+    const state=await this.relayStateRead(),signed=this.signedGrid(state),e=this.requireEngine();
     const names=new Map((await e.conn.query('SELECT user_id,display_name FROM role_assignments')).toArray().map(r=>[String(r.user_id),String(r.display_name)]));
-    const grid=draft??signed;
-    return {signed,draft,stale:this.draftStale(state),joined:state.epochs.length>0,canSign:!!signed&&signed.people.some(p=>p.userId===this.identity.userId&&p.role==='owner'),
+    const grid=this.effectiveGrid(state);
+    return {signed,grid,oldDraft:this.oldDraft(state,signed),waiting:this.waitingChanges(state,grid),joined:state.epochs.length>0,canSign:!!signed&&signed.people.some(p=>p.userId===this.identity.userId&&p.role==='owner'),
       canPublish:!!signed&&gridPublisher(signed,this.identity.userId),
       people:(grid?.people??[]).map(p=>({userId:p.userId,name:names.get(p.userId)??p.userId,you:p.userId===this.identity.userId}))};
   }
   async shareGridSave(grid:unknown){
-    const state=await this.relayStateRead(),signed=this.signedGrid(state);
-    if(!signed)throw new VaultError('SHARE',msg('share.grid.notStarted'));
+    const state=await this.relayStateRead(),signed=this.signedGrid(state),now=this.effectiveGrid(state);
+    if(!signed||!now)throw new VaultError('SHARE',msg('share.grid.notStarted'));
     if(!signed.people.some(p=>p.userId===this.identity.userId&&p.role==='owner'))throw new VaultError('FORBIDDEN',msg('share.grid.ownerOnly'));
     const parsed=GridSchema.safeParse(grid);if(!parsed.success)throw new VaultError('SHARE',msg('share.grid.invalid'));
     try{checkGrid(parsed.data,[]);}catch{throw new VaultError('SHARE',msg('share.grid.invalid'));}
     if(JSON.stringify(parsed.data.people.map(p=>p.userId))!==JSON.stringify(signed.people.map(p=>p.userId)))throw new VaultError('SHARE',msg('share.grid.invalid'));
-    await this.gridDraftSet(parsed.data,'sharing.grid_drafted');return this.shareGrid();
+    const edits=diffGrid(now,parsed.data);
+    // Your own role is never changed here, as in Team and roles: it could leave the workspace with nobody to sign for it.
+    if(edits.some(c=>c.kind==='role'&&c.userId===this.identity.userId))throw new VaultError('SHARE',msg('share.grid.invalid'));
+    if(state.gridDraft)await this.gridStateWrite('sharing.old_draft_closed',s=>{delete s.gridDraft;delete s.gridDraftBase;});
+    await this.gridChange(edits);return this.shareGrid();
   }
-  async shareGridDiscard(){await this.gridDraftSet(null,'sharing.grid_discarded');return this.shareGrid();}
+  /** Sets aside a draft an earlier version left. Confirmed changes are not drafts and are not undone here. */
+  async shareGridDiscard(){if((await this.relayStateRead()).gridDraft)await this.gridStateWrite('sharing.old_draft_closed',s=>{delete s.gridDraft;delete s.gridDraftBase;});return this.shareGrid();}
   private async relayAction(session:RelaySession,request:Extract<import('./protocol').Request,{action:`relay${string}`}>){
     switch(request.action){
       case 'relayView':return session.view();case 'relayRegister':return session.register();case 'relayJoin':return session.join(request.data.fingerprint);
-      case 'relayRotate':{const view=await session.rotate(request.data.confirmations,await this.gridBuilder(request.data.requireCode===true));await this.gridDraftSet(null,'sharing.grid_signed');return view;}case 'relaySync':return session.sync();
+      case 'relayRotate':{const grid=await this.gridBuilder(request.data.requireCode===true),view=await session.rotate(request.data.confirmations,grid.build),{changes,defaulted}=grid.done();await this.gridChangesDone(changes,defaulted);return view;}case 'relaySync':return session.sync();
       case 'relayShare':{const {amount,...input}=request.data.input;const currency=await workspaceCurrency(this.requireEngine());if(input.currency!==currency)throw new VaultError('CURRENCY',msg('fx.current',{code:currency}));let amountMinor:string;try{amountMinor=minorUnits(amount).toString();}catch{throw new RelayError('CONTENT',msg("vault.enterANonNegative"));}return session.share({...input,amountMinor});}
       case 'relayRequest':return session.request(request.data.id,request.data.approvers);case 'relayDecide':return session.decide(request.data.id,request.data.decision);
       case 'relayRetry':return session.retry();case 'relayDiscard':return session.discard();
@@ -754,8 +810,7 @@ export class VaultService {
     const state = await this.relayStateRead(), signed = this.signedGrid(state);
     if (signed) {
       if (!signed.people.some(p => p.userId === this.identity.userId && p.role === "owner")) throw new VaultError("FORBIDDEN", msg("idle.ownerOnly"));
-      const { idleMinutes: _before, ...base } = (this.draftStale(state) ? null : state.gridDraft) ?? signed; void _before;
-      await this.gridDraftSet({ ...base, ...idleField(minutes) }, "sharing.grid_drafted");
+      await this.gridChange([{ kind: "idle", minutes }]);
     }
     await this.idleSave(minutes, "workspace.idle_lock_set");
     return this.status();
@@ -1786,22 +1841,23 @@ export class VaultService {
   }
   /** What Team and roles shows about sharing: the draft or signed grid decides who receives which built packs. */
   private async roleSharing(canManage: boolean): Promise<import("./protocol").RoleSharing> {
-    const state = await this.relayStateRead(), signed = this.signedGrid(state), draft = this.draftStale(state) ? null : state.gridDraft ?? null, grid = draft ?? signed;
+    const state = await this.relayStateRead(), signed = this.signedGrid(state), grid = this.effectiveGrid(state);
     const canSign = !!signed && signed.people.some(p => p.userId === this.identity.userId && p.role === "owner"), built = new Set<string>(sharing.PACK_IDS);
     const receives = grid && canManage ? Object.fromEntries(grid.people.map(p => [p.userId,
       packsFor(p.role, grid.namedOwner === p.userId, Object.fromEntries(grid.ticks) as Partial<Record<typeof p.role, readonly AnyPack[]>>, p.extras).filter(x => built.has(x))])) : null;
-    return { joined: state.epochs.length > 0, canSign, draft: !!draft, receives };
+    return { joined: state.epochs.length > 0, canSign, receives, waiting: canSign ? this.waitingChanges(state, grid) : null, oldDraft: canSign && !!this.oldDraft(state, signed),
+      defaulted: canSign ? (state.gridDefaulted ?? []).filter(u => grid?.people.some(p => p.userId === u && p.role === "sales_rep")) : [] };
   }
   async roleSet(userId: string, name: string, role: RoleId) {
     await this.seedRoles();
     const e = this.requireEngine(), plan = await roles.setSql(e, await this.actor(), { userId, name, role }, new Date().toISOString());
     await this.write("roles.assigned", { actor: this.identity.userId, user: plan.userId, role }, async w => { await w.conn.query(plan.sql); });
-    this.accessCache = null; await this.gridDraftPerson(plan.userId, role); return this.roleList();
+    this.accessCache = null; await this.gridChange([{ kind: "role", userId: plan.userId, role }]); return this.roleList();
   }
   async roleRemove(userId: string) {
     const sql = await roles.removeSql(this.requireEngine(), await this.actor(), userId);
     await this.write("roles.removed", { actor: this.identity.userId, user: userId }, async w => { await w.conn.query(sql); });
-    this.accessCache = null; await this.gridDraftPerson(userId, "sales_rep"); return this.roleList();
+    this.accessCache = null; await this.gridChange([{ kind: "role", userId, role: "sales_rep" }]); return this.roleList();
   }
   /** Preview another role's view. It only ever removes capabilities from your own, and resets on lock. */
   async rolePreview(role: RoleId | null) {
@@ -1909,6 +1965,8 @@ export class VaultService {
         const repair=(await this.access()).role==='owner'&&typeof named==='string'&&!costRole(await roles.roleOf(e,named));
         if(!repair)await pricing.owner(e,this.identity.userId);}
       else if(userId!==this.identity.userId)throw new VaultError('PRICING',msg("vault.firstNameYourselfAs"));await e.conn.query(`DELETE FROM pricing_settings WHERE id=1;INSERT INTO pricing_settings VALUES(1,${sqlText(userId)},${sqlText(name)},${backupDays});UPDATE vault_meta SET pricing_revision=pricing_revision+1 WHERE id=1`);});
+    // PR 1.2: with sharing on, the signed grid names the Pricing Owner; without this the next sync put the earlier one back.
+    await this.gridChange([{kind:'named',userId}]);
     this.accessCache=null;
     return this.pricingState();
   }

@@ -13,9 +13,7 @@ import { RECOMMENDED } from "../lib/sharing/catalog";
 import { ROLE_IDS } from "../lib/vault/schema";
 import type { RoleId } from "../lib/roles/access";
 import { VaultService } from "../lib/vault/service";
-import { readFileSync } from "node:fs";
-import { schemaSql, SCHEMA_VERSION } from "../lib/vault/schema";
-import { duckdbConnection, rows as q } from "./helpers/duckdb-node";
+import type { Roster } from "../lib/relay/grid-changes";
 
 const ticks = () => ROLE_IDS.map(r => [r, [...RECOMMENDED[r]]]) as Grid["ticks"];
 /** The first grid from a role table; later ones keep the previous grid and add people new to the roster as Sales Reps. */
@@ -160,22 +158,16 @@ test("simple sharing 2b: an automatic renewal drops this device's own key public
   } finally { await db.close(); }
 });
 
-test("simple sharing 2b: the automatic grid keeps the signed grid, adds new people as Sales Reps and leaves the Owner's draft alone", () => {
-  const s = new VaultService(() => undefined) as unknown as { identity: { userId: string }; autoGridFor(): (users: string[], previous: Grid | null) => Grid };
-  const owner = crypto.randomUUID(), pricing = crypto.randomUUID(), newcomer = crypto.randomUUID(), gone = crypto.randomUUID();
-  s.identity = { userId: owner };
-  const previous: Grid = { v: "1", namedOwner: gone, people: [{ userId: owner, role: "owner", extras: [] }, { userId: pricing, role: "pricing_owner", extras: [] }, { userId: gone, role: "sales_rep", extras: [] }], ticks: ticks(), requireCode: true };
-  const next = s.autoGridFor()([owner, pricing, newcomer], previous);
-  assert.deepEqual(next.people.map(p => [p.userId, p.role]), [[owner, "owner"], [pricing, "pricing_owner"], [newcomer, "sales_rep"]]);
-  assert.equal(next.namedOwner, null, "a named Pricing Owner who left is dropped");
-  assert.equal(next.requireCode, true, "the Owner's code check carries forward");
-  // Stress test plan F3: a grid with no explicit choice is renewed with the code check written out; automatic joining carries
-  // forward only when an Owner chose it.
-  const { requireCode: _r, ...legacy } = previous; void _r;
-  assert.deepEqual([s.autoGridFor()([owner, pricing], legacy).requireCode, s.autoGridFor()([owner, pricing], legacy).autoJoin], [true, undefined]);
-  assert.deepEqual([s.autoGridFor()([owner, pricing], { ...legacy, autoJoin: true }).autoJoin, s.autoGridFor()([owner, pricing], { ...legacy, autoJoin: true }).requireCode], [true, undefined]);
-  s.identity = { userId: pricing };
-  assert.throws(() => s.autoGridFor()([owner, pricing], previous), "only a grid Owner builds the automatic grid");
+// The grid an automatic renewal signs, and what happens to an Owner's own changes meanwhile: tests/grid-changes.test.ts and
+// tests/role-changes.test.ts (PR 1.2; before, a pending draft was moved onto the new grid and never signed by itself).
+test("only a grid Owner with Owner access builds the automatic grid", () => {
+  const s = new VaultService(() => undefined) as unknown as { identity: { userId: string }; ownerGrid(users: string[], previous: Grid | null, roster: Roster, changes: never[], earlier: () => null): { grid: Grid } };
+  const owner = crypto.randomUUID(), pricing = crypto.randomUUID();
+  const previous: Grid = { v: "1", namedOwner: null, people: [{ userId: owner, role: "owner", extras: [] }, { userId: pricing, role: "pricing_owner", extras: [] }], ticks: ticks(), requireCode: true };
+  const roster = (access: "owner" | "manager"): Roster => new Map([[owner, { access, hint: null }], [pricing, { access: "manager", hint: null }]]), build = (r: Roster) => s.ownerGrid([owner, pricing], previous, r, [], () => null).grid;
+  s.identity = { userId: owner }; assert.deepEqual(gridBody(build(roster("owner"))), gridBody(previous));
+  assert.throws(() => build(roster("manager")), "no longer an Owner on the server: every device would refuse what it signs");
+  s.identity = { userId: pricing }; assert.throws(() => build(roster("owner")));
 });
 
 test("simple sharing 2b: a failed set-up call keeps automation on, so the tick retries and an Owner's device still renews keys", async () => {
@@ -183,34 +175,4 @@ test("simple sharing 2b: a failed set-up call keeps automation on, so the tick r
   s.relaySession = async () => { throw new Error("network down"); };
   await assert.rejects(s.relay({ id: "auto", action: "relayAuto", data: {} }, new AbortController().signal));
   assert.equal(s.relayOn, true);
-});
-
-test("simple sharing 2b: after an automatic renewal the Owner's pending role edit survives, in Team and roles and in the draft", async () => {
-  const tag = Date.now().toString(36), c = await duckdbConnection();
-  c.query(`ATTACH ':memory:' AS rebase_${tag}; USE rebase_${tag};`); c.query(schemaSql(SCHEMA_VERSION));
-  c.query(`INSERT INTO vault_meta(id,schema_version,tier,scope,audit_tip,audit_count,pricing_revision) VALUES(1,${SCHEMA_VERSION},'professional','unit','tip',0,0)`);
-  try {
-    const owner = crypto.randomUUID(), rep = crypto.randomUUID(), newcomer = crypto.randomUUID();
-    const g0: Grid = { v: "1", namedOwner: null, people: [{ userId: owner, role: "owner", extras: [] }, { userId: rep, role: "sales_rep", extras: [] }], ticks: ticks() };
-    const g1: Grid = { ...g0, people: [...g0.people, { userId: newcomer, role: "sales_rep" as const, extras: [] }].sort((a, b) => a.userId < b.userId ? -1 : 1) };
-    const draft: Grid = { ...g0, people: g0.people.map(p => p.userId === rep ? { ...p, role: "sales_manager" as const } : p) };
-    // The vault after the renewal: the new grid is signed, the draft was edited from the old one, and Team and roles holds the edit.
-    const state = { ...emptyRelay(), epochs: [{ epoch: { v: "2", grid: g1 }, key: "k", packs: {} }], identity: {}, gridDraft: draft, gridDraftBase: JSON.stringify(gridBody(g0)) };
-    c.query(`INSERT INTO relay_state VALUES(1,'${JSON.stringify(state).replace(/'/g, "''")}')`);
-    c.query(`INSERT INTO role_assignments VALUES('${owner}','Olive','owner','${owner}','2025-01-01'),('${rep}','Raj','sales_manager','${owner}','2025-01-01')`);
-    const s = new VaultService(() => undefined) as unknown as Record<string, unknown> & { rebaseDraft(): Promise<void>; mirrorGrid(session: unknown, view: unknown): Promise<void> };
-    s.engine = { conn: { query: async (sql: string) => c.query(sql) } }; s.identity = { userId: owner, tenantId: "t" };
-    s.licence = { tier: "professional", assert() {}, guard() {}, view: () => null, claims: { tier: "professional" }, writable: true };
-    s.writable = async () => s.engine; s.save = async () => undefined; s.touch = () => undefined;
-    await s.rebaseDraft();
-    await s.mirrorGrid({ grid: () => g1 }, { devices: [] });
-    assert.equal(q(c, `SELECT role FROM role_assignments WHERE user_id='${rep}'`)[0].role, "sales_manager", "Team and roles keeps the pending edit");
-    const after = JSON.parse(String(q(c, "SELECT payload FROM relay_state")[0].payload)) as { gridDraft: Grid; gridDraftBase: string };
-    assert.equal(after.gridDraft.people.find(p => p.userId === rep)!.role, "sales_manager", "the draft keeps the edit");
-    assert.ok(after.gridDraft.people.some(p => p.userId === newcomer), "and gains the newcomer");
-    assert.equal(after.gridDraftBase, JSON.stringify(gridBody(g1)), "and is now based on the new grid");
-    // The background tick moves the draft before it mirrors the grid.
-    const src = readFileSync("lib/vault/service.ts", "utf8");
-    assert.ok(src.indexOf("if (draftFresh) await this.rebaseDraft();") < src.indexOf("await this.mirrorGrid(session, await session.view());"));
-  } finally { c.close(); }
 });

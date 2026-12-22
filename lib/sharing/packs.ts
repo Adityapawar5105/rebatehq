@@ -124,6 +124,20 @@ const CHANGED: Partial<Record<PackId, { value: string; label: (r: Record<string,
 export const CHANGE_LIMIT = 2000;
 
 /**
+ * PR 1.2: deletes what a cost pack put in a receiving vault, inside the caller's transaction, when the seat no longer receives
+ * it. `products` are the items whose cost the pack carried; null when that is no longer known (a seat whose role was lowered
+ * before this existed kept no list), and then every item's cost goes, because the team's cannot be told from the vault's own.
+ * A floor based on cost becomes the target, as the guardrails pack without cost has it (fail closed), never the real floor.
+ */
+export async function removeCostPack(e: Engine, pack: PackId, products: string[] | null) {
+  if (pack === "cost") {
+    await e.conn.query("DELETE FROM vendor_costs WHERE source_id='shared:cost'; DELETE FROM cost_basis_settings");
+    if (products === null) await e.conn.query("UPDATE products SET current_cost=NULL WHERE current_cost IS NOT NULL");
+    else for (let i = 0; i < products.length; i += 500) await e.conn.query(`UPDATE products SET current_cost=NULL WHERE product_id IN (${products.slice(i, i + 500).map(Q).join(",")})`);
+  } else if (pack === "cost_floors") await e.conn.query("UPDATE price_guardrails SET floor=target,floor_from_cost=false WHERE tier IS NOT NULL AND coalesce(floor_from_cost,false)");
+}
+
+/**
  * SQL-backed apply of one pack inside the caller's transaction. A received row replaces the device's own row with the
  * same key; rows from an earlier copy of the same pack that the new copy no longer has are removed (prices, guardrails
  * and vendor costs). Items and customers are never deleted, because sales lines may still point at them.

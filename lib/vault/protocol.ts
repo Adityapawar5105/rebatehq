@@ -64,7 +64,10 @@ export type VaultStatus = {
 export type Person = { userId: string; name: string; role: RoleId; roleLabel: string; assignedAt: string; you: boolean };
 /** Team sharing on this vault, for Team and roles: whether this device joined, whether role edits are an unsigned Owner
  *  draft (signed at the next key rotation), and the packs each person receives under that grid (null with no grid). */
-export type RoleSharing = { joined: boolean; canSign: boolean; draft: boolean; receives: Record<string, string[]> | null };
+/** PR 1.2: `waiting` is what an Owner confirmed that is not in a signed grid yet, and why; `defaulted` the people who joined as
+ *  Sales Reps because no role was chosen for them; `oldDraft` a draft an earlier version left, never sent. */
+export type SharingWait = { count: number; people: string[]; reason: "sending" | "device" | "access" | "offline" };
+export type RoleSharing = { joined: boolean; canSign: boolean; receives: Record<string, string[]> | null; waiting: SharingWait | null; oldDraft: boolean; defaulted: string[] };
 export type RoleList = { people: Person[]; you: Access; pricingOwner: string | null; canManage: boolean; sharing: RoleSharing };
 export type HomeData = {
   access: Access; checklist: Checklist; pricingOwner: string | null; guardrails: string;

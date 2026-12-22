@@ -7,8 +7,8 @@ import { ACCESS_FOR, INVITE_ROLES, isInviteRole, rememberInviteRole, type Invite
 
 const ACCESS_LABEL: Record<string, MessageKey> = { manager: "users.manager", analyst: "users.analyst", rep: "users.rep" };
 
-/** Invite a person with a RebateHQ role (10 Dec 2026). The server stores the workspace access that role needs; the role itself
- *  is remembered in this browser and suggested in Settings › Team and roles once the person joins (lib/invite-roles.ts). */
+/** Invite a person with a RebateHQ role (10 Dec 2026). The server stores the workspace access that role needs and the role
+ *  as a label (PR 1.2), which the Owner's device gives the person when their computer joins (lib/invite-roles.ts). */
 export function InviteForm({ tenantId }: { tenantId: string }) {
   useLocale();
   const [email, setEmail] = useState(""), [role, setRole] = useState<InviteRole>("sales_rep"), [message, setMessage] = useState("");
@@ -16,10 +16,10 @@ export function InviteForm({ tenantId }: { tenantId: string }) {
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setMessage(""); setInviteUrl(""); setError(false);
     try {
-      const r = await fetch("/api/invites", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, role: ACCESS_FOR[role] }) });
+      const r = await fetch("/api/invites", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, role: ACCESS_FOR[role], rebatehqRole: role }) });
       const x = await r.json();
       if (!r.ok) throw new Error(x.error || msg("invite.invitationCouldNotBe2"));
-      rememberInviteRole(window.localStorage, tenantId, email, role);
+      if (!x.roleStored) rememberInviteRole(window.localStorage, tenantId, email, role);
       setInviteUrl(x.inviteUrl || ""); setMessage(x.developmentOnly ? t("invite.invitationCreatedCopyThis") : t("invite.invitationSentToIt", { email })); setEmail("");
     } catch (e) { setError(true); setMessage(e instanceof Error ? e.message : t("invite.invitationCouldNotBe")); }
     finally { setBusy(false); }
