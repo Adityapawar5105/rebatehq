@@ -69,7 +69,8 @@ test("S1 allow-list: every column of every shared table is carried by a pack or 
     }
     const COST_COLUMNS = ["products.current_cost", "vendor_costs.cost", "vendor_costs.vendor", "cost_basis_settings.basis"];
     for (const p of PACK_IDS.filter(p => !PACKS[p].cost))
-      for (const part of PACKS[p].parts) for (const k of part.columns) assert.ok(!COST_COLUMNS.includes(`${part.table}.${k.name}`) && !/cost|margin/i.test(k.name), `${p} carries ${part.table}.${k.name}`);
+      // PR 3.2b: one column may name cost, because it can hold only yes or no (its values are checked in tests/rep-approval.test.ts).
+      for (const part of PACKS[p].parts) for (const k of part.columns) if (!(p === "items" && k.name === "cost_on_file" && k.type === "flag" && k.read === "current_cost IS NOT NULL")) assert.ok(!COST_COLUMNS.includes(`${part.table}.${k.name}`) && !/cost|margin/i.test(k.name), `${p} carries ${part.table}.${k.name}`);
     assert.deepEqual(PACK_IDS.filter(p => PACKS[p].cost), ["cost", "cost_floors"]);
     // The guards pack never reads a floor flagged as based on cost.
     assert.match(PACKS.guards.parts[0].columns.find(k => k.name === "floor")!.read!, /floor_from_cost THEN target/);

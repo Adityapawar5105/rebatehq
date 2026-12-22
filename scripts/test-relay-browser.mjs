@@ -174,7 +174,9 @@ try{
   // the kept price is checked against the new floor.
   await rep.evaluate(()=>{location.hash='quotes-new';});await rep.getByTestId('quote-customer').fill('C-0001');await rep.getByTestId('quote-customer').press('Enter');
   await rep.getByRole('textbox',{name:'Quantity',exact:true}).fill('3');await rep.getByTestId('add-sku').fill('P-00001');await rep.getByTestId('add-sku').press('Enter');await rep.getByTestId('price-1').waitFor();
-  assert.equal(await rep.getByTestId('quote-changes').count(),0,'A new quote already says that prices changed');await rep.getByTestId('price-1').fill('95.00');await rep.getByTestId('quote-unsaved').waitFor();
+  assert.equal(await rep.getByTestId('quote-changes').count(),0,'A new quote already says that prices changed');
+  // PR 3.2b: the item has a cost on the Owner's side, so the book price needs no approval, though the rep's computer holds no cost.
+  await rep.locator('[data-testid="quote"] tr[data-zone="green"]').waitFor();await rep.getByTestId('price-1').fill('95.00');await rep.getByTestId('quote-unsaved').waitFor();
   await guard('97.00','T08');await rep.getByTestId('quote-changes').waitFor({timeout:180000});
   const said=await rep.getByTestId('quote-changes').innerText();assert.match(said,/P-00001: The target or floor price changed\./);assert.ok(!/cost/i.test(said),'The notice names cost to a rep');
   assert.equal(await rep.getByTestId('price-1').inputValue(),'95.00','The typed price was replaced');assert.ok(await rep.getByTestId('quote-submit').isDisabled(),'The quote can be sent before the rep has answered');

@@ -19,7 +19,7 @@ async function vault(tier: "starter" | "professional") {
   s.writable = async () => e; s.save = async () => undefined; s.touch = () => undefined;
   return { c, apply: (s.applyShared as Apply).bind(s) };
 }
-const items = (n: number, prefix: string): PackData => [{ part: 0, columns: PACKS.items.parts[0].columns.map(k => k.name), rows: Array.from({ length: n }, (_, i) => [`${prefix}${i}`, "Item", "Cat", "EA", "100", null]) }];
+const items = (n: number, prefix: string): PackData => [{ part: 0, columns: PACKS.items.parts[0].columns.map(k => k.name), rows: Array.from({ length: n }, (_, i) => [`${prefix}${i}`, "Item", "Cat", "EA", "100", null, "true"]) }];
 const entry = (data: PackData) => ({ pack: "items", data, version: "1", publisherId: "p", publisherName: "Pat", publishedAt: "2026-11-26T00:00:00Z", hash: "h" });
 
 test("review R2: a shared items pack that would pass the vault's product cap is refused and nothing is written", async () => {

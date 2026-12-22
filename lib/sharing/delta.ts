@@ -3,7 +3,7 @@
 // applied, checks the rebuilt pack against the hash the publisher put in the delta, and applies it exactly as it would a
 // snapshot (lib/sharing/packs.ts applyPack), so a delta can never leave a vault in a state a snapshot would not.
 // Deltas save bandwidth and Storage; the local apply still processes the whole pack.
-import { PACKS, scanPack, type PackData, type PackId } from "./packs";
+import { columnsOf, PACKS, scanPack, type PackData, type PackId } from "./packs";
 import { RelayError } from "../relay/protocol";
 import { msg } from "../i18n/core";
 
@@ -40,7 +40,10 @@ export function toRows(pack: PackId, data: PackData): PackRows {
   });
 }
 export function toData(pack: PackId, rows: PackRows): PackData {
-  return PACKS[pack].parts.map((p, i) => ({ part: i, columns: p.columns.map(c => c.name), rows: [...rows[i].entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([, r]) => JSON.parse(r) as Row) }));
+  return PACKS[pack].parts.map((p, i) => {
+    const held = [...rows[i].entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([, r]) => JSON.parse(r) as Row);
+    return { part: i, columns: columnsOf(p, held[0]?.length ?? p.columns.length), rows: held };
+  });
 }
 /** The digest of a full pack, independent of row order (SQL and JavaScript sort typed keys differently). */
 export async function packDigest(pack: PackId, rows: PackRows) {

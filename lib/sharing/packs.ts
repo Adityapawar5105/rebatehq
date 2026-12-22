@@ -11,12 +11,15 @@ import type { Engine } from "../vault/engine";
 export const PACK_IDS = ["items", "customers", "book", "contracts", "guards", "cost", "cost_floors"] as const;
 export type PackId = typeof PACK_IDS[number];
 export const PACK_LABEL = { items: "share.pack.items", customers: "share.pack.customers", book: "share.pack.book", contracts: "share.pack.contracts", guards: "share.pack.guards", cost: "share.pack.cost", cost_floors: "share.pack.cost_floors" } as const satisfies Record<PackId, string>;
-export type ColType = "text" | "money" | "decimal" | "date";
+/** A "flag" is yes or no and nothing else. */
+export type ColType = "text" | "money" | "decimal" | "date" | "flag";
 type Part = {
   /** Source table and the rows of it this pack covers. */
   table: string; where: string;
   /** Carried columns: name, type, and the expression read on the publishing device (defaults to the column). */
   columns: Array<{ name: string; type: ColType; read?: string }>;
+  /** How many columns the pack had before its last one was added: a copy made by an earlier version is still taken, without that column. */
+  before?: number;
   /** Columns that identify a row on the receiving device; a received row replaces the device's own row with the same key. */
   key: string[];
 };
@@ -24,8 +27,10 @@ export type PackDef = { id: PackId; cost: boolean; needs: PackId[]; parts: Part[
 const col = (name: string, type: ColType = "text", read?: string) => ({ name, type, ...(read ? { read } : {}) });
 
 export const PACKS: Record<PackId, PackDef> = {
-  items: { id: "items", cost: false, needs: [], parts: [{ table: "products", where: "TRUE", key: ["product_id"],
-    columns: [col("product_id"), col("description"), col("category"), col("uom"), col("list_price", "money"), col("barcode")] }] },
+  // PR 3.2b: cost_on_file says only whether the team has a cost for the item, so that a quote by a person who is never sent costs needs
+  // approval for a missing cost, and not for every line. The amount travels in the cost pack alone.
+  items: { id: "items", cost: false, needs: [], parts: [{ table: "products", where: "TRUE", key: ["product_id"], before: 6,
+    columns: [col("product_id"), col("description"), col("category"), col("uom"), col("list_price", "money"), col("barcode"), col("cost_on_file", "flag", "current_cost IS NOT NULL")] }] },
   customers: { id: "customers", cost: false, needs: [], parts: [{ table: "customers", where: "TRUE", key: ["customer_id"],
     columns: [col("customer_id"), col("name"), col("tier"), col("branch"), col("region"), col("payment_terms")] }] },
   book: { id: "book", cost: false, needs: [], parts: [{ table: "price_matrix", where: "customer_id IS NULL", key: ["product_id", "category", "tier", "qty_break", "valid_from"],
@@ -85,24 +90,29 @@ export async function readPack(e: Engine, pack: PackId): Promise<PackData> {
   return out;
 }
 
+/** The columns a copy may have: all of them, or those of the version before the last one was added. */
+export function columnsOf(p: Part, width: number) { const all = p.columns.map(c => c.name); return width === p.before ? all.slice(0, width) : all; }
+
 /**
  * The decision 16 scan, run before export and again before a pack is applied: a pack's columns are exactly its
- * allow-list, a pack without cost has no column named like cost or margin, and every value has the declared type.
+ * allow-list, a pack without cost has no column named like cost or margin unless it can hold only yes or no, and every
+ * value has the declared type.
  */
 export function scanPack(pack: PackId, data: PackData) {
   const def = PACKS[pack];
   if (!Array.isArray(data) || data.length !== def.parts.length) bad(msg("share.err.damaged"));
   for (const [i, p] of def.parts.entries()) {
     const d = data[i];
-    if (!d || d.part !== i || JSON.stringify(d.columns) !== JSON.stringify(p.columns.map(c => c.name)) || !Array.isArray(d.rows)) bad(msg("share.err.damaged"));
-    if (!def.cost && d.columns.some(c => /cost|margin/i.test(c))) bad(msg("share.err.costInPack"));
+    if (!d || d.part !== i || !Array.isArray(d.columns) || JSON.stringify(d.columns) !== JSON.stringify(columnsOf(p, d.columns.length)) || !Array.isArray(d.rows)) bad(msg("share.err.damaged"));
+    if (!def.cost && d.columns.some((c, j) => /cost|margin/i.test(c) && p.columns[j].type !== "flag")) bad(msg("share.err.costInPack"));
     for (const r of d.rows) {
-      if (!Array.isArray(r) || r.length !== p.columns.length) bad(msg("share.err.damaged"));
-      p.columns.forEach((c, j) => { if (!valid(c.type, r[j])) bad(msg("share.err.damaged")); });
+      if (!Array.isArray(r) || r.length !== d.columns.length) bad(msg("share.err.damaged"));
+      r.forEach((v, j) => { if (!valid(p.columns[j].type, v)) bad(msg("share.err.damaged")); });
     }
   }
 }
 function valid(type: ColType, v: unknown) {
+  if (type === "flag") return v === "true" || v === "false";
   if (v === null) return true;
   if (typeof v !== "string" || v.length > 4000) return false;
   if (type === "money") return /^-?(0|[1-9]\d{0,17})$/.test(v);
@@ -147,11 +157,11 @@ export async function applyPack(e: Engine, pack: PackId, data: PackData): Promis
   const def = PACKS[pack], tag = Q(`shared:${pack}`);
   let changes: Change[] = [];
   for (const [i, p] of def.parts.entries()) {
-    const d = data[i], tmp = `md_share_${pack}_${i}`;
-    await e.conn.query(`DROP TABLE IF EXISTS ${tmp}; CREATE TEMP TABLE ${tmp}(${p.columns.map(c => `${c.name} ${c.type === "money" ? "BIGINT" : c.type === "decimal" ? "DECIMAL(18,4)" : c.type === "date" ? "DATE" : "VARCHAR"}`).join(",")})`);
+    const d = data[i], tmp = `md_share_${pack}_${i}`, held = p.columns.slice(0, d.columns.length);
+    await e.conn.query(`DROP TABLE IF EXISTS ${tmp}; CREATE TEMP TABLE ${tmp}(${held.map(c => `${c.name} ${c.type === "flag" ? "BOOLEAN" : c.type === "money" ? "BIGINT" : c.type === "decimal" ? "DECIMAL(18,4)" : c.type === "date" ? "DATE" : "VARCHAR"}`).join(",")})`);
     for (let at = 0; at < d.rows.length; at += 500)
       await e.conn.query(`INSERT INTO ${tmp} VALUES ${d.rows.slice(at, at + 500).map(r => `(${r.map((v, j) => literal(p.columns[j].type, v)).join(",")})`).join(",")}`);
-    const names = p.columns.map(c => c.name), cols = names.join(",");
+    const names = held.map(c => c.name), cols = names.join(",");
     const watch = i === 0 ? CHANGED[pack] : undefined;
     if (watch) await e.conn.query(`DROP TABLE IF EXISTS md_share_before; CREATE TEMP TABLE md_share_before AS SELECT ${p.key.join(",")},CAST(${watch.value} AS VARCHAR) AS v FROM ${p.table} WHERE ${p.where}`);
     if (pack === "items" || pack === "customers") {

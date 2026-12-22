@@ -18,8 +18,9 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 2.2 Sign-in code; sign out of all devices | [PR #190](https://github.com/Adityapawar5105/rebatehq/pull/190) | `775e935` | CI, two-account test, both Vercel: passed (the first head failed: no "Sign out of all devices" on the unlock screen) | `92d4cdd` (squash) | CI, two-account test, smoke, both Vercel: passed | Verified; the email template and the 6-digit length applied to staging and production first; the owner received a real production email and signed in with its code on 22 Dec 2026 |
 | 2.3 Recovery code at vault set-up; forgotten passphrase | [PR #191](https://github.com/Adityapawar5105/rebatehq/pull/191) | `b4f863f` | CI, two-account test, both Vercel: passed | `7eb6c00` (squash) | CI, two-account test, smoke, both Vercel, production health: passed | Verified |
 | 2.4 Workspace recovery and passkey unlock (optional) | | | | | | Deferred: needs owner decisions D1 and D4 (defaults: off) |
-| 3.1 Open screens update in place | [PR #192](https://github.com/Adityapawar5105/rebatehq/pull/192) | `4a1e0fe` | CI, two-account test, both Vercel: passed | `5f682cf` (squash) | Running | Merged |
-| 3.2 Open quote safety when prices change | `claude/3-2-open-quotes` | | | | | In progress |
+| 3.1 Open screens update in place | [PR #192](https://github.com/Adityapawar5105/rebatehq/pull/192) | `4a1e0fe` | CI, two-account test, both Vercel: passed | `5f682cf` (squash) | CI, two-account test, smoke, both Vercel, production health: passed | Verified |
+| 3.2 Open quote safety when prices change | [PR #193](https://github.com/Adityapawar5105/rebatehq/pull/193) | `c454269` | CI, two-account test, both Vercel: passed | `2bf16bc` (squash) | Running | Merged |
+| 3.2b A rep's good price needs no approval (owner's decision, 22 Dec 2026) | `claude/3-2b-rep-approval` | | | | | In progress |
 | 4.1 to 4.9 Whole-vault sync to a person's own devices | | | | | | |
 | 5.1 to 5.4 Team and sharing page; who sees what | | | | | | |
 | 6.1 to 6.4 Results, supplier terms, documents, Close month | | | | | | |

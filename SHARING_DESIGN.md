@@ -72,7 +72,7 @@ The **Cost** column marks a pack that contains cost or can reveal it.
 
 | Pack id | Contents (vault tables) | Cost |
 |---|---|---|
-| `items` | `products` without `current_cost`: SKU, description, category, unit, list price, barcode (row notes stay on the device that wrote them) | no |
+| `items` | `products` without `current_cost`: SKU, description, category, unit, list price, barcode, and whether the team has a cost for the item (yes or no, PR 3.2b); row notes stay on the device that wrote them | no |
 | `customers` | `customers`: ID, name, tier, branch, region, payment terms (notes stay local) | no |
 | `book` | `price_matrix` rows with no customer (book prices by product, category, tier and quantity break) | no |
 | `contracts` | `price_matrix` rows for one customer (contract prices) | no |
