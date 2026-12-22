@@ -410,7 +410,7 @@ pnpm typecheck
 pnpm build
 pnpm exec supabase start -x studio,edge-runtime,storage-api,imgproxy,logflare,vector
 pnpm exec supabase db reset
-$env:SEED_DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
+$env:SEED_DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:25322/postgres'
 pnpm setup:test-db-role
 # Copy the APP_DATABASE_URL assignment printed by setup into this PowerShell session.
 pnpm check:db-role
