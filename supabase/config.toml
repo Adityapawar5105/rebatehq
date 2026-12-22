@@ -35,7 +35,7 @@ secure_password_change_enabled = true
 otp_expiry = 3600
 
 [auth.rate_limit]
-email_sent = 8
+email_sent = 30
 
 [studio]
 port = 25323

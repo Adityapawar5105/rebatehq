@@ -88,7 +88,8 @@ export async function restoreMember(db: Db, ctx: AdminContext, userId: string, r
   // Expiry may have prevented revocation on removal. Restore only after
   // any leftover devices are revoked, never with their prior approval.
   await db.query("UPDATE licence_device SET status='revoked' WHERE tenant_id=$1 AND user_id=$2 AND status<>'revoked'", [ctx.tenantId, userId]);
-  await db.query("UPDATE membership SET status='active',role=$3 WHERE tenant_id=$1 AND user_id=$2", [ctx.tenantId, userId, role]);
+  try { await db.query("UPDATE membership SET status='active',role=$3 WHERE tenant_id=$1 AND user_id=$2", [ctx.tenantId, userId, role]); }
+  catch (e) { if (code(e) === "RB001") throw new HttpError(409, msg("api.users.inAnotherWorkspace", { email: target.email })); throw e; } // PR 2.1
   await setRoleHint(db, ctx.tenantId, userId, null);
   const hasSeat = (await db.query("SELECT 1 FROM licence_seat WHERE tenant_id=$1 AND user_id=$2", [ctx.tenantId, userId])).rows.length > 0;
   if (!hasSeat) {

@@ -5,7 +5,7 @@ import { withDatabase } from "@/lib/db";
 import { appendAudit } from "@/lib/audit";
 import { logSecurityEvent } from "@/lib/secure-logger";
 import { seeOther } from "@/lib/see-other";
-import { inviteFromNext, inviteRefused } from "@/lib/auth-forward";
+import { inAnotherWorkspace, inviteFromNext, inviteRefused } from "@/lib/auth-forward";
 import { readTextLimited } from "@/lib/request";
 export const runtime="nodejs";
 // Email link types Supabase may put in a token-hash link. Anything else is refused.
@@ -46,7 +46,7 @@ export async function POST(request:Request){
  return finish(request,typeof invite==="string"&&invite?invite:null);
 }
 async function finish(request:Request,inviteParam:string|null){
- const cookieStore=await cookies(),invite=inviteParam||cookieStore.get("md-invite")?.value||null;let inviteUnused=false;
+ const cookieStore=await cookies(),invite=inviteParam||cookieStore.get("md-invite")?.value||null;let inviteUnused=false,otherWorkspace=false;
  const supabase=await createSupabaseServerClient();
  const {data:{user}}=await supabase.auth.getUser();if(!user?.email)return fail("link");
  try{
@@ -54,7 +54,7 @@ async function finish(request:Request,inviteParam:string|null){
    // Stress test S24 (17 Dec 2026): the sign-in itself worked; an invitation that is already used, expired, cancelled or for another
    // address is refused by accept_tenant_invite (SQLSTATE 42501). The person stays signed in and is told so, instead of landing on a
    // login error: a member goes home, anyone else to /setup with a notice. Any other failure still ends on /login.
-   const tenantId=await withDatabase({userId:user.id,headers:request.headers},async db=>(await db.query<{tenant_id:string}>("SELECT public.accept_tenant_invite($1) AS tenant_id",[invite])).rows[0]?.tenant_id).catch(error=>{if(inviteRefused(error))return null;throw error;});
+   const tenantId=await withDatabase({userId:user.id,headers:request.headers},async db=>(await db.query<{tenant_id:string}>("SELECT public.accept_tenant_invite($1) AS tenant_id",[invite])).rows[0]?.tenant_id).catch(error=>{if(inviteRefused(error))return null;if(inAnotherWorkspace(error)){otherWorkspace=true;return null;}throw error;});
    if(tenantId)cookieStore.set("md-tenant",tenantId,{httpOnly:true,secure:process.env.NODE_ENV==="production",sameSite:"lax",path:"/",maxAge:60*60*24*365});
    else inviteUnused=true;
   }
@@ -63,5 +63,7 @@ async function finish(request:Request,inviteParam:string|null){
  // Delete on the path it was set on (app/api/auth/login), or the used invite survives and breaks the next sign-in (audit B-10).
  if(invite)cookieStore.delete({name:"md-invite",path:"/auth/callback"});
  const state=await withDatabase({userId:user.id,headers:request.headers},db=>db.query("SELECT 1 FROM membership WHERE user_id=$1 AND status='active' LIMIT 1",[user.id]));
+ // PR 2.1: the invitation stays open; the person reads why it could not be used and goes on to the workspace they have.
+ if(otherWorkspace)return seeOther("/invite/other-workspace");
  return seeOther(state.rowCount?"/home":inviteUnused?"/setup?invite=unused":"/setup");
 }

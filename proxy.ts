@@ -23,7 +23,7 @@ export function originVerdict(origin:string,headers:Headers,fallbackHost:string,
  return expected&&url.protocol!==expected?"cross":"same";
 }
 /** Pages that need a signed-in person (stress test S25). The account pages, /home and /setup. */
-export function signedInPage(pathname:string){return pathname==="/home"||pathname==="/setup"||pathname==="/account"||pathname.startsWith("/account/");}
+export function signedInPage(pathname:string){return pathname==="/home"||pathname==="/setup"||pathname==="/invite/other-workspace"||pathname==="/account"||pathname.startsWith("/account/");}
 export async function proxy(request:NextRequest){
  const origin=request.headers.get("origin");
  if(origin&&["POST","PUT","PATCH","DELETE"].includes(request.method)){

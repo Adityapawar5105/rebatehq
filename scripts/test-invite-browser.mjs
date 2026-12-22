@@ -200,8 +200,28 @@ try {
   assert.equal(revoked.rows[0]?.revoked, true, 'Cancelling did not revoke the invitation');
   checks.invitationCancelled = { rowGone: true, revoked: true };
 
+  // 9. PR 2.1: a person who already belongs to another workspace is invited. They type their address in capitals, as people do: it is
+  // the same account. They read why the invitation was not accepted, the invitation stays open, and they go on to their own workspace.
+  const elsewhere = `invite-gate-elsewhere-${randomUUID()}@example.test`;
+  await ownerPage.locator('#invite-email').fill(elsewhere); await ownerPage.locator('#invite-role').selectOption('sales_rep'); await ownerPage.getByRole('button', { name: 'Invite user', exact: true }).click();
+  const thirdMail = await until(() => outbox.find(m => m.to.includes(elsewhere)), 'The app sent no third invitation', 20000), thirdUrl = (thirdMail.text.match(/https?:\/\/\S+\/invite\/[A-Za-z0-9_-]{43}/) || [])[0];
+  const thirdContext = await browser.newContext(options), thirdPage = await thirdContext.newPage(); thirdPage.setDefaultTimeout(45000);
+  await thirdPage.goto(thirdUrl); await thirdPage.getByLabel('Work email').fill(elsewhere.toUpperCase()); await thirdPage.getByRole('button', { name: 'Email me a sign-in link', exact: true }).click();
+  await thirdPage.getByRole('heading', { name: 'Check your inbox', exact: true }).waitFor();
+  const thirdLink = await emailLink(new URL(process.env.VAULT_MAIL_URL), elsewhere, new URL(process.env.NEXT_PUBLIC_SUPABASE_URL));
+  const accounts = await db.query('SELECT id,email FROM auth.users WHERE lower(email)=$1', [elsewhere]); assert.deepEqual(accounts.rows.map(r => r.email), [elsewhere], 'An address in capitals did not give one lower-case account');
+  // Asked directly, without the app's own lower-casing, Supabase still knows the same account.
+  await fetch(new URL('/auth/v1/otp', process.env.NEXT_PUBLIC_SUPABASE_URL), { method: 'POST', headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, 'content-type': 'application/json' }, body: JSON.stringify({ email: elsewhere.toUpperCase(), create_user: true }) }).then(r => assert.ok(r.ok || r.status === 429, 'Supabase answered ' + r.status));
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM auth.users WHERE lower(email)=$1', [elsewhere])).rows[0].n, 1, 'Supabase made a second account for the same address');
+  const theirs = randomUUID(); await db.query("INSERT INTO public.tenant(tenant_id,name) VALUES($1::uuid,'Their own workspace')", [theirs]); await db.query("INSERT INTO public.membership(tenant_id,user_id,email,role) VALUES($1::uuid,$2::uuid,$3,'owner')", [theirs, accounts.rows[0].id, elsewhere]);
+  await thirdPage.goto(thirdLink); await thirdPage.waitForURL(u => u.pathname === '/invite/other-workspace', { timeout: 60000 });
+  const told = await thirdPage.getByTestId('invite-other-workspace').innerText(); assert.match(told, /already belongs to another RebateHQ workspace/); assert.ok(told.includes(elsewhere), 'The page does not show the exact address');
+  assert.equal((await db.query('SELECT accepted_at FROM public.invite WHERE tenant_id=$1::uuid AND email=$2', [owner.tenantId, elsewhere])).rows[0].accepted_at, null, 'The invitation was used up');
+  await thirdPage.getByRole('link', { name: 'Open my workspace', exact: true }).click(); await thirdPage.waitForURL(u => u.pathname === '/home');
+  checks.otherWorkspace = { oneAccountAnyCase: true, toldWhy: true, exactAddress: true, invitationOpen: true }; await thirdContext.close();
+
   const count = Object.keys(checks).length;
-  assert.equal(count, 11, 'The number of invite gate checks changed: a step was skipped, or one was added and this count was not updated');
+  assert.equal(count, 12, 'The number of invite gate checks changed: a step was skipped, or one was added and this count was not updated');
   await writeFile(`test-results/invite-gate-${channel}.json`, JSON.stringify({ date: new Date().toISOString(), browser: browser.version(), checks }, null, 2));
   console.log(`Invite gate: ${count} checks passed (${channel}, real authenticated local Supabase).`);
 } finally {

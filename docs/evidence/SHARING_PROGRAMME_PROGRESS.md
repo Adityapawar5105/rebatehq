@@ -14,7 +14,7 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 1.3 Preview every role; role matrix from code | [PR #185](https://github.com/Adityapawar5105/rebatehq/pull/185) | `f125c8d` | CI, Sharing baseline #12, both Vercel: passed | `e4255b9` (squash) | CI, smoke, both Vercel: passed | Verified |
 | 1.4 Edits send on their own; no Publish buttons | [PR #186](https://github.com/Adityapawar5105/rebatehq/pull/186) | `7c42a70` | CI, two-account test, both Vercel: passed | `defaa33` (squash) | CI, two-account test, smoke, both Vercel: passed | Verified |
 | 1.5 Invite, vault, Approve, data, end to end | [PR #187](https://github.com/Adityapawar5105/rebatehq/pull/187) | `9266cf3` | CI, two-account test, both Vercel: passed (two earlier heads failed on a test count and on a runner port) | `836f200` (squash) | CI, two-account test, smoke, both Vercel: passed | Verified; both migrations of Phase 1 locked after Restore Drill #32 |
-| 2.1 One account per email, one workspace per account | `claude/2-1-one-account` | | | | | In progress |
+| 2.1 One account per email, one workspace per account | `claude/2-1-one-account` | | | | | In progress; new pending migration `20261224120000` |
 | 2.2 Sign-in code; sign out of all devices | | | | | | |
 | 2.3 Recovery code at vault set-up | | | | | | |
 | 2.4 Workspace recovery and passkey unlock (optional) | | | | | | Deferred: needs owner decisions D1 and D4 (defaults: off) |
