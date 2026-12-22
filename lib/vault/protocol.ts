@@ -68,7 +68,8 @@ export type Person = { userId: string; name: string; role: RoleId; roleLabel: st
  *  Sales Reps because no role was chosen for them; `oldDraft` a draft an earlier version left, never sent. */
 export type SharingWait = { count: number; people: string[]; reason: "sending" | "device" | "access" | "offline" };
 export type RoleSharing = { joined: boolean; canSign: boolean; receives: Record<string, string[]> | null; waiting: SharingWait | null; oldDraft: boolean; defaulted: string[] };
-export type RoleList = { people: Person[]; you: Access; pricingOwner: string | null; canManage: boolean; sharing: RoleSharing };
+/** `canPreview` (PR 1.3): this person is an Owner underneath any preview, so they may look through another role. */
+export type RoleList = { canPreview: boolean; people: Person[]; you: Access; pricingOwner: string | null; canManage: boolean; sharing: RoleSharing };
 export type HomeData = {
   access: Access; checklist: Checklist; pricingOwner: string | null; guardrails: string;
   /** The caller's own display name from Team and roles (or the Pricing Owner name if that is them), for the Home greeting. */

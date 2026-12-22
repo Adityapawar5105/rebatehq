@@ -1837,7 +1837,7 @@ export class VaultService {
   async roleList(): Promise<RoleList> {
     await this.seedRoles();
     const e = this.requireEngine(), you = await this.access(), canManage = you.caps.includes("roles"), all = await roles.people(e, this.identity.userId);
-    return { people: canManage ? all : all.filter(p => p.you), you, pricingOwner: (await pricing.pricingState(e)).owner?.name ?? null, canManage, sharing: await this.roleSharing(canManage) };
+    return { canPreview: await this.ownRole() === "owner", people: canManage ? all : all.filter(p => p.you), you, pricingOwner: (await pricing.pricingState(e)).owner?.name ?? null, canManage, sharing: await this.roleSharing(canManage) };
   }
   /** What Team and roles shows about sharing: the draft or signed grid decides who receives which built packs. */
   private async roleSharing(canManage: boolean): Promise<import("./protocol").RoleSharing> {
@@ -1859,10 +1859,15 @@ export class VaultService {
     await this.write("roles.removed", { actor: this.identity.userId, user: userId }, async w => { await w.conn.query(sql); });
     this.accessCache = null; await this.gridChange([{ kind: "role", userId, role: "sales_rep" }]); return this.roleList();
   }
+  /** The person's own role, whatever they are previewing. */
+  private async ownRole() { return (await roles.accessFor(this.requireEngine(), this.identity.userId, null)).role; }
   /** Preview another role's view. It only ever removes capabilities from your own, and resets on lock. */
   async rolePreview(role: RoleId | null) {
     if (role !== null && !isRole(role)) throw new VaultError("ROLES", msg("vault.chooseOneOfThe"));
-    this.requireEngine(); this.viewAs = role; this.accessCache = null; return this.roleList();
+    this.requireEngine();
+    // PR 1.3: only an Owner looks through another role. Leaving a preview (null) is always allowed.
+    if (role !== null && await this.ownRole() !== "owner") throw new VaultError("FORBIDDEN", msg("roles.previewOwnerOnly"));
+    this.viewAs = role; this.accessCache = null; return this.roleList();
   }
   async costBasis() { return costBasis(this.requireEngine()); }
   async costBasisSet(group: string, basis: BasisId | null) {

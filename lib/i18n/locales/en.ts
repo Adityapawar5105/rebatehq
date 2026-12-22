@@ -441,8 +441,7 @@ const roles = {
   "roles.onlyAnOwnerOr": "Only an Owner or Admin can change roles.",
   "roles.seeTheAppAs": "See the app as another role would. A preview only removes what you can see. It ends when you lock the vault.",
   "roles.previewAs": "Preview as",
-  "roles.previewingThatRole": "Previewing that role.",
-  "roles.backToYourOwn": "Back to your own view.",
+  "roles.previewOwnerOnly": "Only an Owner can preview another role.",
   "roles.myOwnRole": "My own role",
 } as const;
 

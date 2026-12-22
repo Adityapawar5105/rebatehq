@@ -14,13 +14,14 @@ export function RolesView({ client, busy, operation, refresh, team = null, tenan
   const [list, setList] = useState<RoleList | null>(null), [note, setNote] = useState("");
   useEffect(() => { let on = true; void client.call("roleList", {}).then(l => { if (on) setList(l); }).catch(() => { if (on) setNote(msg("roles.couldNotLoadRoles")); }); return () => { on = false; }; }, [client]);
   if (!list) return <section className={styles.card} aria-busy="true"><h2>{t("roles.teamAndRoles2")}</h2><p role="status">{say(note) || t("roles.loadingRoles")}</p></section>;
-  const preview = (role: string) => void operation(async () => { setList(await client.call("rolePreview", { role: (role || null) as RoleId | null })); setNote(msg(role ? "roles.previewingThatRole" : "roles.backToYourOwn")); await refresh(); });
+  const preview = (role: string) => void operation(async () => { setList(await client.call("rolePreview", { role: (role || null) as RoleId | null })); await refresh(); });
   return <section className={styles.card} aria-labelledby="roles-heading" data-testid="roles">
     <h2 id="roles-heading">{t("roles.teamAndRoles")}</h2>
     <div className={p.youLine}>
       <p>{t("roles.youAre")}{" "}<strong>{say(list.you.roleLabel)}</strong>{t("roles.sentenceEnd")} {list.pricingOwner ? t("roles.pricingOwner", { pricingOwner: list.pricingOwner }) : t("roles.noPricingOwnerIs")}</p>
-      <label className={p.preview} title={t("roles.seeTheAppAs")}>{t("roles.previewAs")}
-        <select value={list.you.viewAs ?? ""} disabled={busy} onChange={e => preview(e.target.value)}><option value="">{t("roles.myOwnRole")}</option>{ROLES.map(r => <option key={r.id} value={r.id}>{say(r.label)}</option>)}</select></label>
+      {/* PR 1.3: for an Owner only. The banner at the top of the app says a preview is on; this page does not say it again. */}
+      {list.canPreview && <label className={p.preview} title={t("roles.seeTheAppAs")}>{t("roles.previewAs")}
+        <select value={list.you.viewAs ?? ""} disabled={busy} onChange={e => preview(e.target.value)}><option value="">{t("roles.myOwnRole")}</option>{ROLES.map(r => <option key={r.id} value={r.id}>{say(r.label)}</option>)}</select></label>}
     </div>
     <p className={styles.muted}>{t("roles.rolesAreStoredIn")}</p>
     <p role="status">{say(note)}</p>
