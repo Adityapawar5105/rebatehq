@@ -56,9 +56,18 @@ export function allowedNext(status: QuoteStatus, mine: boolean, canApprove: bool
   return out;
 }
 export type QuoteLineView = { lineNo: number; productId: string; description: string; quantity: string; unitCents: string; bookCents: string | null; source: PriceSource; startCents: string | null; targetCents: string | null; floorCents: string | null; guard: Guard; totalCents: string; costCents?: string | null; marginCents?: string | null; marginRate?: string | null };
+/**
+ * Sharing programme PR 3.2: what changed for a line of an open quote since its lines were last saved. A gone line's item is no longer in the
+ * items; the others have another book price or another target or floor today, or need approval now and did not before.
+ */
+export type LineChange = { lineNo: number; productId: string; gone: boolean; bookWas: string | null; bookNow: string | null; limits: boolean; approvalNow: boolean };
+/** The author's answer to it. Both check every line against today's floor; "update" also moves the lines that stood at the old book price. */
+export type PriceChoice = "update" | "keep";
 export type QuoteView = {
   id: string; number: string; customerId: string; customerName: string; tier: string; status: QuoteStatus; createdBy: string; createdAt: string; updatedAt: string;
   exceptionReason: string | null; decidedBy: string | null; decidedAt: string | null; decisionNote: string | null; relayObject: string | null;
+  /** Only for the author of a quote that can still be edited. */
+  changes: LineChange[];
   lines: QuoteLineView[]; totalCents: string; worst: Guard; credit: CreditSignal; warnings: string[];
   /** Price position: sum of quoted prices against the sum of targets, in basis points (no cost involved). */
   positionBp: string | null; needsApproval: boolean; mine: boolean;
@@ -89,7 +98,7 @@ const worstOf = (gs: Guard[]) => gs.reduce<Guard>((w, g) => RANK[g] > RANK[w] ? 
 /** Book price and guardrail for one SKU, customer, quantity and date. */
 /** costFloors (team sharing, vault v24): a floor flagged as cost plus a margin is shown only to a role that can see cost;
  *  anyone else gets the target in its place, so below target needs approval (fail closed, as in a shared sales copy). */
-export async function pricePoint(e: Engine, productId: string, customerId: string | null, quantity: string, date = today(), costFloors = false): Promise<PricePoint> {
+export async function pricePoint(e: Engine, productId: string, customerId: string | null, quantity: string, date = today(), costFloors = false, withCredit = true): Promise<PricePoint> {
   if (!ID.test(productId)) bad("quote.chooseProduct");
   if (customerId !== null && !ID.test(customerId)) bad("quote.chooseCustomer");
   if (!QTY.test(quantity) || Number(quantity) <= 0) bad("quote.quantityInvalid");
@@ -112,7 +121,7 @@ export async function pricePoint(e: Engine, productId: string, customerId: strin
     bookCents: book, source, qtyBreak: m ? String(m.qb) : null,
     startCents: str(g?.s), targetCents: str(g?.t), floorCents: str(g?.f),
     guard: g && book !== null ? guardStatus(BigInt(book), BigInt(String(g.t)), BigInt(String(g.f))) as Guard : "unset",
-    credit: customerId === null ? creditSignal(null) : await credit(e, customerId),
+    credit: customerId === null || !withCredit ? creditSignal(null) : await credit(e, customerId),
   };
 }
 
@@ -137,12 +146,21 @@ async function quoteRow(e: Engine, id: string) {
   return q;
 }
 /** Replace a draft's lines: each line is priced and checked against its guardrail now, and keeps that snapshot. */
-export async function linesSql(e: Engine, id: string, lines: LineInput[], userId: string, at: string, costFloors = false) {
+export async function linesSql(e: Engine, id: string, lines: LineInput[], userId: string, at: string, costFloors = false, choice?: PriceChoice) {
   const q = await quoteRow(e, id);
   assertMove(String(q.status), "draft", "quote.notEditable");
   if (String(q.status) === "pending") bad("quote.notEditable"); // a pending quote is withdrawn first (quoteWithdraw)
   if (String(q.created_by) !== userId) bad("quote.notYours");
-  const values = await lineValues(e, id, String(q.customer_id), lines, costFloors);
+  if (choice !== undefined && choice !== "update" && choice !== "keep") bad("vault.badInput");
+  if (!Array.isArray(lines) || lines.length > MAX_LINES) bad("quote.tooManyLines", { max: MAX_LINES });
+  let values: string[] | null = null;
+  // PR 3.2: saving lines takes a new snapshot of every line, so a price that changed meanwhile would pass unseen. The author answers first.
+  if (choice === undefined && blocking(await lineChanges(e, id, String(q.customer_id), costFloors))) {
+    values = await onlyRemoved(e, id, lines);
+    if (!values) bad("quote.pricesChanged");
+  }
+  if (choice === "update") lines = await atNewBook(e, id, String(q.customer_id), lines, costFloors);
+  values ??= await lineValues(e, id, String(q.customer_id), lines, costFloors);
   return `DELETE FROM quote_lines WHERE quote_id=${Q(id)};${values.length ? `INSERT INTO quote_lines VALUES ${values.join(",")};` : ""}
 UPDATE quotes SET status='draft', updated_at=${Q(at)}, decided_by=NULL, decided_at=NULL, decision_note=NULL, relay_object=NULL WHERE id=${Q(id)};`; // a changed quote never inherits an approval shared for its old lines
 }
@@ -161,29 +179,77 @@ export function needsApproval(guard: Guard, unit: bigint, bookCents: string | nu
   if (withCost) return unit < BigInt(costCents) ? "red" : guard;
   return guard === "unset" && (bookCents === null || unit < BigInt(bookCents)) ? "red" : guard;
 }
+/** One line today: its price point, the item's cost and the zone of `unit` (the book price when null). */
+async function checkLine(e: Engine, customerId: string, productId: string, quantity: string, unitCents: string | null, costFloors: boolean) {
+  const point = await pricePoint(e, productId, customerId, quantity, today(), costFloors, false), unit = unitCents ?? point.bookCents ?? "0";
+  if (!CENTS.test(unit)) bad("quote.priceInvalid");
+  const zone: Guard = point.targetCents !== null && point.floorCents !== null ? guardStatus(BigInt(unit), BigInt(point.targetCents), BigInt(point.floorCents)) as Guard : "unset";
+  const cost = str((await rows(e, `SELECT current_cost::VARCHAR AS c FROM products WHERE product_id=${Q(point.productId)}`))[0]?.c);
+  return { point, unit, cost, guard: needsApproval(zone, BigInt(unit), point.bookCents, cost, costFloors) };
+}
+/** PR 3.2: the lines that would be priced or checked differently today than when they were saved. The snapshot in quote_lines is what the author last saw. */
+async function lineChanges(e: Engine, id: string, customerId: string, costFloors: boolean): Promise<LineChange[]> {
+  if (!(await rows(e, `SELECT 1 FROM customers WHERE customer_id=${Q(customerId)}`)).length) return []; // nothing to compare with
+  const saved = await rows(e, `SELECT l.line_no, l.product_id, l.quantity::VARCHAR AS qty, l.unit_price_cents::VARCHAR AS unit, l.book_price_cents::VARCHAR AS book, l.target_cents::VARCHAR AS t, l.floor_cents::VARCHAR AS f, l.guard_status, p.product_id IS NULL AS gone
+FROM quote_lines l LEFT JOIN products p USING(product_id) WHERE l.quote_id=${Q(id)} ORDER BY l.line_no`);
+  const out: LineChange[] = [];
+  for (const l of saved) {
+    const line = { lineNo: Number(l.line_no), productId: String(l.product_id), bookWas: str(l.book) };
+    if (l.gone) { out.push({ ...line, gone: true, bookNow: null, limits: false, approvalNow: false }); continue; }
+    const { point, guard } = await checkLine(e, customerId, line.productId, plainQty(l.qty), String(l.unit), costFloors);
+    const limits = point.targetCents !== str(l.t) || point.floorCents !== str(l.f);
+    // A line whose check only got better (a missing cost was filled in) waits for nobody.
+    const approvalNow = guard === "red" && l.guard_status !== "red";
+    if (limits || point.bookCents !== line.bookWas || approvalNow) out.push({ ...line, gone: false, bookNow: point.bookCents, limits, approvalNow });
+  }
+  return out;
+}
+/** An item that is gone has no new price to accept: its line is removed, or sent with a reason as before. */
+const blocking = (changes: LineChange[]) => changes.some(c => !c.gone);
+/** The saved rows that stay, unchanged, when `lines` only leaves some of them out; null when anything else differs. Removing a line needs no
+ *  answer about prices, and what changed for the other lines is still there to answer. */
+async function onlyRemoved(e: Engine, id: string, lines: LineInput[]): Promise<string[] | null> {
+  const saved = await rows(e, `SELECT product_id, quantity::VARCHAR AS qty, unit_price_cents::VARCHAR AS unit, book_price_cents::VARCHAR AS book, price_source, start_cents::VARCHAR AS s, target_cents::VARCHAR AS t, floor_cents::VARCHAR AS f, guard_status, cost_cents::VARCHAR AS cost FROM quote_lines WHERE quote_id=${Q(id)} ORDER BY line_no`);
+  if (lines.length >= saved.length) return null;
+  const values: string[] = [], n = (v: unknown) => str(v) ?? "NULL";
+  let at = 0;
+  for (const r of saved) {
+    const l = lines[at];
+    if (!l || l.productId !== r.product_id || plainQty(l.quantity) !== plainQty(r.qty) || String(l.unitCents) !== r.unit) continue;
+    values.push(`(${Q(id)},${++at},${Q(String(r.product_id))},${r.qty},${r.unit},${n(r.book)},${Q(String(r.price_source))},${n(r.s)},${n(r.t)},${n(r.f)},${Q(String(r.guard_status))},${n(r.cost)})`);
+  }
+  return at === lines.length ? values : null;
+}
+/** "Update lines": a line still at its old book price takes today's. A price the author chose stays, and so does the old price where there is no book price now. */
+async function atNewBook(e: Engine, id: string, customerId: string, lines: LineInput[], costFloors: boolean): Promise<LineInput[]> {
+  const old = new Set((await rows(e, `SELECT product_id, book_price_cents::VARCHAR AS book FROM quote_lines WHERE quote_id=${Q(id)} AND book_price_cents IS NOT NULL`)).map(r => `${r.book} ${r.product_id}`));
+  const out: LineInput[] = [];
+  for (const l of lines) {
+    const follows = l?.unitCents !== undefined && l.unitCents !== null && old.has(`${l.unitCents} ${l.productId}`);
+    out.push(follows ? { ...l, unitCents: (await pricePoint(e, l.productId, customerId, String(l.quantity ?? ""), today(), costFloors, false)).bookCents ?? l.unitCents } : l);
+  }
+  return out;
+}
 /** quote_lines rows for a quote: each line priced and checked against today's guardrail, keeping that snapshot. */
 async function lineValues(e: Engine, id: string, customerId: string, lines: LineInput[], costFloors: boolean) {
   if (!Array.isArray(lines) || lines.length > MAX_LINES) bad("quote.tooManyLines", { max: MAX_LINES });
   const values: string[] = [];
   for (const [i, l] of lines.entries()) {
     const qty = String(l?.quantity ?? "");
-    const point = await pricePoint(e, String(l?.productId ?? ""), customerId, qty, today(), costFloors);
-    const unit = l?.unitCents === undefined || l.unitCents === null || l.unitCents === "" ? point.bookCents ?? "0" : String(l.unitCents);
-    if (!CENTS.test(unit)) bad("quote.priceInvalid");
+    const { point, unit, cost, guard } = await checkLine(e, customerId, String(l?.productId ?? ""), qty, l?.unitCents === undefined || l.unitCents === null || l.unitCents === "" ? null : String(l.unitCents), costFloors);
     const [whole, frac = ""] = qty.split("."), scaled = BigInt(whole) * BigInt(10000) + BigInt(frac.padEnd(4, "0"));
     if (BigInt(unit) * scaled > MAX_LINE_CENTS * BigInt(10000)) bad("quote.lineTooLarge", { line: String(i + 1) });
-    let guard: Guard = point.targetCents !== null && point.floorCents !== null ? guardStatus(BigInt(unit), BigInt(point.targetCents), BigInt(point.floorCents)) as Guard : "unset";
-    const cost = str((await rows(e, `SELECT current_cost::VARCHAR AS c FROM products WHERE product_id=${Q(point.productId)}`))[0]?.c);
-    guard = needsApproval(guard, BigInt(unit), point.bookCents, cost, costFloors);
     const n = (v: string | null) => v === null ? "NULL" : v;
     values.push(`(${Q(id)},${i + 1},${Q(point.productId)},${qty},${unit},${n(point.bookCents)},${Q(point.source)},${n(point.startCents)},${n(point.targetCents)},${n(point.floorCents)},${Q(guard)},${n(cost)})`);
   }
   return values;
 }
 /** The lines of an existing quote as input: same items, quantities and quoted prices. */
+/** A quantity as a person types it: "10.0000" is "10". */
+const plainQty = (v: unknown) => String(v).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
 async function sourceLines(e: Engine, id: string): Promise<LineInput[]> {
   return (await rows(e, `SELECT product_id, quantity::VARCHAR AS qty, unit_price_cents::VARCHAR AS unit FROM quote_lines WHERE quote_id=${Q(id)} ORDER BY line_no`))
-    .map(r => ({ productId: String(r.product_id), quantity: String(r.qty).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, ""), unitCents: String(r.unit) }));
+    .map(r => ({ productId: String(r.product_id), quantity: plainQty(r.qty), unitCents: String(r.unit) }));
 }
 /**
  * Phase 11.1: copy any quote the caller can open into a new draft of their own for the same customer. The lines keep
@@ -226,12 +292,14 @@ export async function validitySql(e: Engine, id: string, validUntil: string | nu
 
 /** Submit: a red line (below its floor, below cost, or with no guardrail below the book price; see `needsApproval`) needs
  *  an exception reason and the Pricing Owner's approval; below target is a soft warning. */
-export async function submitSql(e: Engine, id: string, reason: string | null, userId: string, at: string) {
+export async function submitSql(e: Engine, id: string, reason: string | null, userId: string, at: string, costFloors = false) {
   const q = await quoteRow(e, id);
   assertMove(String(q.status), "submitted", "quote.notEditable");
   if (String(q.created_by) !== userId) bad("quote.notYours");
   const lines = await rows(e, `SELECT l.guard_status, (l.cost_cents IS NULL OR p.current_cost IS NULL) AS missing_cost FROM quote_lines l LEFT JOIN products p USING(product_id) WHERE l.quote_id=${Q(id)}`);
   if (!lines.length) bad("quote.noLines");
+  // PR 3.2: the saved zones may be older than today's floor. Nothing goes out on them until the author has seen what changed.
+  if (blocking(await lineChanges(e, id, String(q.customer_id), costFloors))) bad("quote.pricesChanged");
   const text = (reason ?? "").trim();
   if (text.length > 500 || /[\x00-\x08\x0b-\x1f]/.test(text)) bad("quote.reasonInvalid");
   const red = lines.some(l => l.missing_cost || l.guard_status === "red");
@@ -300,12 +368,13 @@ FROM quote_lines l LEFT JOIN products p USING(product_id) WHERE l.quote_id=${Q(i
     createdBy: String(q.created_by), createdAt: String(q.created_at), updatedAt: String(q.updated_at), exceptionReason: str(q.exception_reason), decidedBy: str(q.decided_by), decidedAt: str(q.decided_at), decisionNote: str(q.decision_note), relayObject: str(q.relay_object),
     lines, totalCents: sum.toString(), worst, credit: credit_, warnings,
     positionBp: targetSum > BigInt(0) ? (targeted * BigInt(10000) / targetSum).toString() : null,
-    needsApproval: lines.some(l => l.guard === "red"), mine: String(q.created_by) === userId, outcome: await outcomeOf(e, id),
+    needsApproval: lines.some(l => l.guard === "red"), mine: String(q.created_by) === userId, changes: [], outcome: await outcomeOf(e, id),
     validUntil: q.valid_until === null || q.valid_until === undefined ? null : dateText(q.valid_until), expired: false,
     revisionOf: q.revision_of ? await revisionRef(e, String(q.revision_of)) : null,
     allowedNext: allowedNext(String(q.status) as QuoteStatus, String(q.created_by) === userId, canApprove),
   };
   out.expired = out.validUntil !== null && out.validUntil < today();
+  if (out.allowedNext.includes("edit")) out.changes = await lineChanges(e, id, out.customerId, withCost);
   if (withCost) { const m = costedPrice - cost; Object.assign(out, { costCents: uncosted === lines.length && lines.length ? null : cost.toString(), marginCents: costedPrice === BigInt(0) && uncosted ? null : m.toString(), marginRate: bp(rateBp(m, costedPrice)), uncostedLines: uncosted }); }
   return out;
 }

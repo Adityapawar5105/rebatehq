@@ -20,7 +20,7 @@ import type { FixKind, FixView, Scan } from "../cleanup/item-master";
 import type { BasisId, CostBasisView } from "../cost/basis";
 import type { RelayView } from '../relay/session';
 import type { ShareInput } from '../relay/protocol';
-import type { LineInput, PricePoint, QuoteSummary, QuoteView } from "../quotes/quotes";
+import type { LineInput, PriceChoice, PricePoint, QuoteSummary, QuoteView } from "../quotes/quotes";
 export type Tier = "starter" | "professional" | "scale";
 export type Scope = { userId: string; tenantId: string };
 /** What the signed-in person may do in this vault. Computed in the worker; the UI only mirrors it. */
@@ -225,7 +225,7 @@ export type Commands = {
   leakReport: { locale?: string; ids?: string[] };
   search: { text: string };
   priceCheck: { productId: string; customerId: string | null; quantity: string };
-  quoteCreate: { customerId: string }; quoteLines: { id: string; lines: LineInput[] }; quoteSubmit: { id: string; reason: string | null }; quoteWithdraw: { id: string }; quoteCopy: { id: string }; quoteRevise: { id: string }; quoteValidity: { id: string; validUntil: string | null }; quotePdf: { id: string; locale: import("../i18n/core").Locale }; brandingGet: Record<string, never>; brandingSet: { input: unknown }; priceList: { customerId: string; format: "csv" | "xlsx" }; priceMailing: { runId: string };
+  quoteCreate: { customerId: string }; quoteLines: { id: string; lines: LineInput[]; choice?: PriceChoice }; quoteSubmit: { id: string; reason: string | null }; quoteWithdraw: { id: string }; quoteCopy: { id: string }; quoteRevise: { id: string }; quoteValidity: { id: string; validUntil: string | null }; quotePdf: { id: string; locale: import("../i18n/core").Locale }; brandingGet: Record<string, never>; brandingSet: { input: unknown }; priceList: { customerId: string; format: "csv" | "xlsx" }; priceMailing: { runId: string };
   vaultReset: Record<string, never>; passphraseChange: { current: string; next: string; enroll?: string } |
     { recover: true; code: string; next: string; file?: Blob };
   quoteDecide: { id: string; decision: "approve" | "reject"; note: string | null }; quoteGet: { id: string }; quoteList: { pendingOnly?: boolean; latestDraft?: boolean };

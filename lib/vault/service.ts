@@ -1658,13 +1658,13 @@ export class VaultService {
     await this.write("quote.created", { quote_id: plan.id, actor: this.identity.userId }, async w => { await w.conn.query(plan.sql); });
     return this.quoteView(plan.id);
   }
-  async quoteLines(id: string, lines: quotes.LineInput[]) {
-    this.quoteTier(); const sql = await quotes.linesSql(this.requireEngine(), id, lines, this.identity.userId, new Date().toISOString(), await this.costFloors());
-    await this.write("quote.lines", { quote_id: id, lines: String(lines.length) }, async w => { await w.conn.query(sql); });
+  async quoteLines(id: string, lines: quotes.LineInput[], choice?: quotes.PriceChoice) {
+    this.quoteTier(); const sql = await quotes.linesSql(this.requireEngine(), id, lines, this.identity.userId, new Date().toISOString(), await this.costFloors(), choice);
+    await this.write("quote.lines", { quote_id: id, lines: String(lines.length), ...(choice ? { choice } : {}) }, async w => { await w.conn.query(sql); });
     return this.quoteView(id);
   }
   async quoteSubmit(id: string, reason: string | null) {
-    this.quoteTier(); const plan = await quotes.submitSql(this.requireEngine(), id, reason, this.identity.userId, new Date().toISOString());
+    this.quoteTier(); const plan = await quotes.submitSql(this.requireEngine(), id, reason, this.identity.userId, new Date().toISOString(), await this.costFloors());
     await this.write("quote.submitted", { quote_id: id, status: plan.status }, async w => { await w.conn.query(plan.sql); });
     return this.quoteView(id);
   }

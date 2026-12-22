@@ -222,7 +222,7 @@ async function run(service: VaultService, request: Request, hooks: Hooks): Promi
     case "search": return service.search(request.data.text);
     case "priceCheck": return service.priceCheck(request.data.productId, request.data.customerId, request.data.quantity);
     case "quoteCreate": return service.quoteCreate(request.data.customerId);
-    case "quoteLines": return service.quoteLines(request.data.id, request.data.lines);
+    case "quoteLines": return service.quoteLines(request.data.id, request.data.lines, request.data.choice);
     case "quoteSubmit": return service.quoteSubmit(request.data.id, request.data.reason);
     case "quoteWithdraw": return service.quoteWithdraw(request.data.id);
     case "quoteCopy": return service.quoteCopy(request.data.id);
