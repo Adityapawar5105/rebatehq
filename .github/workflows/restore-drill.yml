@@ -149,6 +149,7 @@ jobs:
         run: |
           target_dir="$RUNNER_TEMP/rebatehq-restore-target"
           mkdir -p "$target_dir/supabase"
+          cp -R supabase/templates "$target_dir/supabase/templates" # config.toml names the sign-in email template
           sed 's/^project_id = "rebatehq-local"$/project_id = "rebatehq-restore"/' supabase/config.toml > "$target_dir/supabase/config.toml"
           pnpm exec supabase start --workdir "$target_dir" -x studio,edge-runtime,imgproxy,logflare,vector
           pnpm exec supabase status --workdir "$target_dir" --output env > "$RUNNER_TEMP/target-status.env"

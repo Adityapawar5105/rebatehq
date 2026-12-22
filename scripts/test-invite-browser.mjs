@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { chromium } from '@playwright/test';
 import pg from 'pg';
-import { signInLocal, localUrl, localDatabaseUrl, emailLink } from './vault-test-auth.mjs';
+import { signInLocal, localUrl, localDatabaseUrl, emailLink, emailCode, openEmailLink } from './vault-test-auth.mjs';
 
 import { pathToFileURL } from 'node:url';
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await inviteGate();
@@ -91,7 +91,7 @@ try {
   await inviteePage.getByRole('button', { name: 'Email me a sign-in link', exact: true }).click();
   await inviteePage.getByRole('heading', { name: 'Check your inbox', exact: true }).waitFor(); // UI audit I04: the sent state
   const link = await emailLink(new URL(process.env.VAULT_MAIL_URL), invitee, new URL(process.env.NEXT_PUBLIC_SUPABASE_URL));
-  await inviteePage.goto(link); await inviteePage.waitForURL(u => u.pathname === '/home', { timeout: 60000 });
+  await openEmailLink(inviteePage, link, base); await inviteePage.waitForURL(u => u.pathname === '/home', { timeout: 60000 });
   probe?.mark("t_b_signed_in");
   const joined = await db.query("SELECT m.role,m.status,(SELECT count(*)::int FROM public.licence_seat s WHERE s.tenant_id=m.tenant_id AND s.user_id=m.user_id) AS seats,(SELECT accepted_at IS NOT NULL FROM public.invite i WHERE i.tenant_id=m.tenant_id AND i.email=m.email) AS accepted FROM public.membership m WHERE m.tenant_id=$1::uuid AND m.email=$2", [owner.tenantId, invitee]);
   assert.deepEqual(joined.rows[0], { role: 'rep', status: 'active', seats: 1, accepted: true }, 'Accepting did not make an active Sales Rep with a seat');
@@ -212,20 +212,28 @@ try {
   const thirdContext = await browser.newContext(options), thirdPage = await thirdContext.newPage(); thirdPage.setDefaultTimeout(45000);
   await thirdPage.goto(thirdUrl); await thirdPage.getByLabel('Work email').fill(elsewhere.toUpperCase()); await thirdPage.getByRole('button', { name: 'Email me a sign-in link', exact: true }).click();
   await thirdPage.getByRole('heading', { name: 'Check your inbox', exact: true }).waitFor();
-  const thirdLink = await emailLink(new URL(process.env.VAULT_MAIL_URL), elsewhere, new URL(process.env.NEXT_PUBLIC_SUPABASE_URL));
+  const thirdCode = await emailCode(new URL(process.env.VAULT_MAIL_URL), elsewhere, new URL(process.env.NEXT_PUBLIC_SUPABASE_URL));
   const accounts = await db.query('SELECT id,email FROM auth.users WHERE lower(email)=$1', [elsewhere]); assert.deepEqual(accounts.rows.map(r => r.email), [elsewhere], 'An address in capitals did not give one lower-case account');
-  // Asked directly, without the app's own lower-casing, Supabase still knows the same account.
-  await fetch(new URL('/auth/v1/otp', process.env.NEXT_PUBLIC_SUPABASE_URL), { method: 'POST', headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, 'content-type': 'application/json' }, body: JSON.stringify({ email: elsewhere.toUpperCase(), create_user: true }) }).then(r => assert.ok(r.ok || r.status === 429, 'Supabase answered ' + r.status));
-  assert.equal((await db.query('SELECT count(*)::int AS n FROM auth.users WHERE lower(email)=$1', [elsewhere])).rows[0].n, 1, 'Supabase made a second account for the same address');
   const theirs = randomUUID(); await db.query("INSERT INTO public.tenant(tenant_id,name) VALUES($1::uuid,'Their own workspace')", [theirs]); await db.query("INSERT INTO public.membership(tenant_id,user_id,email,role) VALUES($1::uuid,$2::uuid,$3,'owner')", [theirs, accounts.rows[0].id, elsewhere]);
-  await thirdPage.goto(thirdLink); await thirdPage.waitForURL(u => u.pathname === '/invite/other-workspace', { timeout: 60000 });
+  // PR 2.2: they read the email on another device and type its code here: first a wrong one, then the right one.
+  await thirdPage.getByTestId('login-enter-code').click(); const codeForm = thirdPage.getByTestId('login-code'), codeBox = thirdPage.getByLabel('6-digit code from the email');
+  await codeBox.fill(thirdCode === '000000' ? '000001' : '000000'); await codeForm.getByRole('button', { name: 'Sign in', exact: true }).click(); await codeForm.getByRole('alert').filter({ hasText: 'That code did not work' }).waitFor();
+  assert.equal((await thirdPage.request.get(new URL('/api/licence/devices', base).href)).status(), 401, 'A wrong code signed someone in');
+  await codeBox.fill(thirdCode.slice(0, 3) + ' ' + thirdCode.slice(3)); await codeForm.getByRole('button', { name: 'Sign in', exact: true }).click(); await thirdPage.waitForURL(u => u.pathname === '/invite/other-workspace', { timeout: 60000 });
   const told = await thirdPage.getByTestId('invite-other-workspace').innerText(); assert.match(told, /already belongs to another RebateHQ workspace/); assert.ok(told.includes(elsewhere), 'The page does not show the exact address');
   assert.equal((await db.query('SELECT accepted_at FROM public.invite WHERE tenant_id=$1::uuid AND email=$2', [owner.tenantId, elsewhere])).rows[0].accepted_at, null, 'The invitation was used up');
   await thirdPage.getByRole('link', { name: 'Open my workspace', exact: true }).click(); await thirdPage.waitForURL(u => u.pathname === '/home');
+  // PR 2.2: they sign out of every device; no session of theirs is left.
+  const sessions = async () => (await db.query('SELECT count(*)::int AS n FROM auth.sessions WHERE user_id=$1::uuid', [accounts.rows[0].id])).rows[0].n; assert.ok(await sessions() >= 1, 'The code made no session');
+  await thirdPage.getByTestId('account-menu').click(); await thirdPage.getByTestId('sign-out-all').click(); await thirdPage.getByTestId('sign-out-all-yes').click(); await thirdPage.waitForURL(u => u.pathname === '/login'); assert.equal(await sessions(), 0, 'Signing out of all devices left a session');
+  // Asked directly, without the app's own lower-casing, Supabase still knows the same account.
+  await fetch(new URL('/auth/v1/otp', process.env.NEXT_PUBLIC_SUPABASE_URL), { method: 'POST', headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, 'content-type': 'application/json' }, body: JSON.stringify({ email: elsewhere.toUpperCase(), create_user: true }) }).then(r => assert.ok(r.ok || r.status === 429, 'Supabase answered ' + r.status));
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM auth.users WHERE lower(email)=$1', [elsewhere])).rows[0].n, 1, 'Supabase made a second account for the same address');
+  checks.signInCode = { wrongRefused: true, rightSignsIn: true, everywhereEndsSessions: true };
   checks.otherWorkspace = { oneAccountAnyCase: true, toldWhy: true, exactAddress: true, invitationOpen: true }; await thirdContext.close();
 
   const count = Object.keys(checks).length;
-  assert.equal(count, 12, 'The number of invite gate checks changed: a step was skipped, or one was added and this count was not updated');
+  assert.equal(count, 13, 'The number of invite gate checks changed: a step was skipped, or one was added and this count was not updated');
   await writeFile(`test-results/invite-gate-${channel}.json`, JSON.stringify({ date: new Date().toISOString(), browser: browser.version(), checks }, null, 2));
   console.log(`Invite gate: ${count} checks passed (${channel}, real authenticated local Supabase).`);
 } finally {

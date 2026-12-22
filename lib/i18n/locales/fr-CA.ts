@@ -36,7 +36,7 @@ export const frCA: Partial<Catalog> = {
   // UI audit batch 4 (30 Nov 2026): status and feedback.
   "quotes.exceptionLocal": "Exception enregistrée sur cet appareil seulement. Le partage est désactivé : aucun approbateur ne l’a reçue. Retirez-la pour modifier les prix de la soumission, ou demandez au propriétaire d’activer le partage.",
   // Sign-in sent state and help (UI audit I04, 30 Nov 2026).
-  "login.resent": "Un nouveau lien est en route. Utilisez le courriel le plus récent.",
+  "login.resent": "Un nouveau courriel est en route. Utilisez le plus récent.",
   "login.noEmail": "Pas de courriel après quelques minutes? Vérifiez vos indésirables ou écrivez à",
   "login.help": "Un problème pour vous connecter? Écrivez à",
   "api.login.enterAValidEmail": "Saisissez une adresse courriel valide.",

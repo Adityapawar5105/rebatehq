@@ -10,6 +10,10 @@ import type { CookieOptions } from "@supabase/ssr";
  *   more sign-in emails, and Supabase's built-in mailer sends only a few an hour.
  */
 export const AUTH_COOKIE_MAX_AGE = 30 * 24 * 60 * 60;
+/** PR 2.2: an operator may choose another length with AUTH_SESSION_DAYS (1 to 90 whole days); anything else keeps the 30. */
+export function sessionSeconds(value = process.env.AUTH_SESSION_DAYS): number {
+  const days = /^\d{1,2}$/.test(value ?? "") ? Number(value) : 0; return days >= 1 && days <= 90 ? days * 24 * 60 * 60 : AUTH_COOKIE_MAX_AGE;
+}
 
 export function authCookieOptions(): CookieOptions {
   return { path: "/", sameSite: "lax", httpOnly: true, secure: process.env.NODE_ENV === "production" };
@@ -17,5 +21,5 @@ export function authCookieOptions(): CookieOptions {
 
 /** The options to write one auth cookie with: the library's, then ours. A removal (maxAge 0) stays a removal. */
 export function authCookie(options?: CookieOptions): CookieOptions {
-  return { ...options, ...authCookieOptions(), maxAge: options?.maxAge === 0 ? 0 : AUTH_COOKIE_MAX_AGE };
+  return { ...options, ...authCookieOptions(), maxAge: options?.maxAge === 0 ? 0 : sessionSeconds() };
 }

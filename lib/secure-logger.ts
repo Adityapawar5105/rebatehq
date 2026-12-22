@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-const EVENTS = new Set(["auth.callback_failed", "auth.callback_membership_error", "auth.login_email_limited", "auth.login_failed", "auth.magic_link_requested"]);
+export const EVENTS: ReadonlySet<string> = new Set(["auth.callback_failed", "auth.callback_membership_error", "auth.code_failed", "auth.login_email_limited", "auth.login_failed", "auth.magic_link_requested"]);
 const REASONS = new Set(["AuthApiError", "AuthUnknownError", "AuthRetryableFetchError", "AuthSessionMissingError", "Error", "unknown"]);
 export function logSecurityEvent(event:string,fields:Record<string,unknown>={}){
  // Allow fields, rather than trying to redact arbitrary nested user payloads.
