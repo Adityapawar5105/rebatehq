@@ -112,7 +112,7 @@ export function RelayPanel({client,onChange}:{client:VaultClient;userId:string;t
       <details className={styles.small}><summary>{t("relay.auto.verifyInstead")}</summary>{joinForm}</details></>:
      <><p>{t("relay.askYourAdministratorTo")}</p><Button variant="primary" disabled={busy} onClick={()=>void run('relayAuto',{},msg("relay.note5"))}>{t("relay.refreshSharingSetup")}</Button></>}
     </>:<>
-     {view.rotationRequired&&(auto?<Notice tone="info" data-testid="relay-auto-rotation">{t("relay.auto.newDevices")}</Notice>:<Notice tone="warn" role="alert">{t("relay.theMemberDeviceList")}</Notice>)}
+     {view.rotationRequired&&(auto?<Notice tone="info" data-testid="relay-auto-rotation">{t("relay.auto.newDevices")}</Notice>:<Notice tone="warn" role="alert">{t(view.devices.some(d=>!d.known&&d.deviceId!==view.deviceId)?"relay.theMemberDeviceList":"relay.auto.newDevices")}</Notice>)}
      {view.pending&&<Notice tone={view.sync.status==='conflict'?'bad':'warn'} data-testid="relay-pending" actions={<>
       <Button size="sm" disabled={busy} onClick={()=>void run('relayRetry',{},msg("relay.note7"))}>{t("relay.retryPendingSend")}</Button>
       <Button size="sm" disabled={busy} onClick={()=>void run('relayDiscard',{},msg("relay.note8"))}>{t("relay.discardPendingCopy")}</Button></>}>{t("relay.aSendIsPending")}</Notice>}
@@ -125,7 +125,9 @@ export function RelayPanel({client,onChange}:{client:VaultClient;userId:string;t
      {view.grid&&<p className={styles.small} data-testid="relay-packs">{view.packs.length?t("relay.packsHeld",{packs:view.packs.map(p=>p in PACK_NAME?t(PACK_NAME[p]):p).join(', ')}):t("relay.packsNone")}</p>}
      <section aria-labelledby="relay-keys-heading"><h3 id="relay-keys-heading">{t("relay.deviceVerification")}</h3><p>{t("relay.yourFingerprint")}{" "}<code data-testid="relay-own-fingerprint">{view.fingerprint}</code></p>
       <details className={styles.small}><summary>{t("relay.techDetails")}</summary><p>{t("relay.currentVerificationHeadEpoch", { epoch: Number(view.head.epoch), sequence: Number(view.head.sequence) })}{" "}<code>{view.head.hash}</code>{t("relay.compareThisHeadWith")}</p></details>
-      {checks}{['owner','manager'].includes(view.role)&&<Button variant="primary" disabled={busy||confirmed.length!==view.devices.length} onClick={()=>rotate("relay.note9")}>{t("relay.rotateWorkspaceKey")}</Button>}<p className={styles.muted}>{t("relay.revokeLostDevicesIn")}</p></section>
+      {checks}{/* PR 1.4: only with the device code check on is there something to do here, and only for a computer that is new: its
+       code is typed above, and this lets it in. Everything else renews by itself. */}
+      {!auto&&['owner','manager'].includes(view.role)&&view.devices.some(d=>!d.known&&d.deviceId!==view.deviceId)&&<Button variant="primary" data-testid="relay-let-in" disabled={busy||confirmed.length!==view.devices.length} onClick={()=>rotate("relay.letInDone")}>{t("relay.letIn")}</Button>}<p className={styles.muted}>{t("relay.revokeLostDevicesIn")}</p></section>
     </>}
    </>}
   </section>

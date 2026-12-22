@@ -174,6 +174,7 @@ async function run(service: VaultService, request: Request, hooks: Hooks): Promi
     case "unlock": { const result = await service.unlock(request.data.passphrase, progress); hooks.unlocked?.(); return result; }
     case "lock": return service.lock();
     case "touch": return service.touch();
+    case "shareFlush": return service.flushSoon();
     case "status": return service.status();
     case "save": return service.save();
     case "verify": return service.verify();

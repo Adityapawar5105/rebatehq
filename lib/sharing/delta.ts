@@ -83,18 +83,22 @@ export function checkDelta(pack: PackId, value: unknown): DeltaData {
 
 /** Apply a checked delta to the rows this vault holds, and refuse it unless the result is exactly what was published.
  *  The result is re-derived from its content, so its identities are exactly the publisher's. */
-export async function applyDelta(pack: PackId, rows: PackRows, delta: DeltaData): Promise<PackRows> {
+export const applyDelta = (pack: PackId, rows: PackRows, delta: DeltaData) => applyDeltas(pack, rows, [delta]);
+/** PR 1.4: several deltas in a row, for a device that was away. The digest covers the whole pack, so checking it once, after the
+ *  last delta, proves the result; the states in between are never shown or stored. */
+export async function applyDeltas(pack: PackId, rows: PackRows, deltas: readonly DeltaData[]): Promise<PackRows> {
   const next = rows.map(m => new Map(m));
-  delta.parts.forEach((p, i) => {
+  for (const delta of deltas) delta.parts.forEach((p, i) => {
     for (const k of p.removed) next[i].delete(JSON.stringify(k));
     p.rows.forEach((r, j) => next[i].set(JSON.stringify(p.keys[j]), JSON.stringify(r)));
   });
-  if (await packDigest(pack, next) !== delta.result) throw new RelayError("CONTENT", msg("share.err.damaged"));
+  if (deltas.length && await packDigest(pack, next) !== deltas[deltas.length - 1].result) throw new RelayError("CONTENT", msg("share.err.damaged"));
   return toRows(pack, toData(pack, next));
 }
 
-/** When a publisher sends a full snapshot instead of a delta (SHARING_DESIGN.md section 5). */
-export const SNAPSHOT_EVERY_MS = 7 * 86_400_000, SNAPSHOT_AFTER_DELTAS = 50, SNAPSHOT_SHARE = 0.25;
+/** When a publisher sends a full snapshot instead of a delta (SHARING_DESIGN.md section 5). PR 1.4: 500 deltas, was 50, because edits
+ *  now go out within seconds, about ten times as often. */
+export const SNAPSHOT_EVERY_MS = 7 * 86_400_000, SNAPSHOT_AFTER_DELTAS = 500, SNAPSHOT_SHARE = 0.25;
 /** The publisher's side of the decision; the relay session also falls back to a snapshot when the server's head is not
  *  exactly the version (and hash) this delta was made against, because another publisher went in between. */
 export function needsSnapshot(o: { rotated: boolean; last: { version: string; hash: string; snapshotAt: string; deltas: number } | null; size: number; total: number; now?: number }) {

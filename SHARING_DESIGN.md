@@ -202,6 +202,7 @@ The vault takes each person's role from this table instead of setting it separat
 - **No `relay_blobs` table.** The chunk list and hashes are in the signed, encrypted manifest of the pack version, and a Storage object exists only for an allowed upload.
 - **No signed download links.** Downloads go directly to the authenticated Storage endpoint.
 - **S4b (25 Nov 2026): deltas.** After the first publish only packs that changed are sent, as whole rows changed plus keys removed. Each delta carries the digest of the full pack after it, and the receiver rebuilds the pack and checks that digest before applying it exactly as a snapshot. A snapshot is sent after a rotation, with no earlier publish, after a week or 50 deltas, when more than a quarter of the pack changed, or when another publisher went in between. A Publish now with nothing changed sends a fresh full copy (recovery). A receiver whose base is missing or does not match starts again from the newest snapshot. Local vault v25 adds `shared_pack_rows` and `shared_published`; there is no migration. Deltas save bandwidth and Storage only. **Compaction is not built.** See `docs/evidence/SHARING_S4B_VERIFICATION.md`.
+- **22 Dec 2026 (PR 1.4):** edits go out within seconds, a snapshot after 500 deltas instead of 50, and there is no Publish now. A device whose copy fails its checks asks for a full copy itself.
 - **S4a (25 Nov 2026).** The Realtime signal (step 6) and the 60-second poll (step 7) are built. The trigger rings `pack:<tenant>:<pack>` with the version number only; holders join with their own token; the poll stays the path that guarantees delivery. See `docs/evidence/SHARING_S4A_VERIFICATION.md`.
 
 See `docs/evidence/SHARING_S3_VERIFICATION.md`.
@@ -233,7 +234,7 @@ The same tables serve the hand-off file (S1) and the relay (S3), so S1 carries f
 **As built in S3c (25 Nov 2026):**
 - **Read-only.** The worker refuses each classified write on a receiving seat (`lib/sharing/governed.ts`). Edit buttons stay visible, and the refusal names the publisher.
 - **Staleness.** For relay copies it is measured from the last sync.
-- **Roll back.** It is the existing audited price roll back followed by **Publish now**: re-sending old chunks would be undone by the next publish, which reads the publisher's tables.
+- **Roll back.** It is the existing audited price roll back which the publisher's device then sends by itself (before PR 1.4: followed by Publish now): re-sending old chunks would be undone by the next publish, which reads the publisher's tables.
 
 See `docs/evidence/SHARING_S3C_VERIFICATION.md`.
 

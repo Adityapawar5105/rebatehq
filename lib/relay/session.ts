@@ -1,5 +1,6 @@
 import {admin,DirectorySchema,PageSchema,RelayError,ShareInputSchema,ZERO_HASH,levelsFor,fail,type Content,type Directory,type Epoch,type Grid,type RelayEvent,type ShareInput} from './protocol';
-import {ALL_PACKS} from '../sharing/catalog';
+import {ALL_PACKS,packsFor} from '../sharing/catalog';
+import {PACK_IDS} from '../sharing/packs';
 import {generateIdentity,verifyDevice,fingerprint,newEpoch,verifyEpoch,unwrapEpoch,unwrapPacks,encryptEvent,verifyEvent,decryptEvent,encryptPackVersion,verifyPackVersion,decryptPackVersion,gridPublisher,gridPerson,base64,unbase64,type Identity} from './crypto';
 import {PackPageSchema,autoJoinOn,type PackVersion} from './protocol';
 import {sealPack,openPack,openDelta} from '../sharing/publish';
@@ -46,6 +47,12 @@ export function trimBase(base:FoldBase,budget:number):FoldBase{
 }
 /** A sanity bound on what a saved state may hold; compaction keeps real states far below it. */
 const STATE_BOUNDS = { entries: 50_000, epochs: 4096 };
+/** PR 1.4: how long a device waits before asking again for a fresh copy of the same pack. */
+export const RESEND_EVERY_MS = 3_600_000;
+export type Resend={id:string;pack:PackId;version:string;user:string;device:string;at:string};
+export function resendsOf(state:RelayState):Resend[]{
+ return state.entries.flatMap(({event:e,content:c})=>c?.kind==='resend'&&(PACK_IDS as readonly string[]).includes(c.pack)?[{id:e.id,pack:c.pack as PackId,version:c.version,user:e.senderUser,device:e.senderDevice,at:e.createdAt}]:[]);
+}
 /** The shared objects of a saved state: its checkpoint plus the entries kept after it. */
 export function relayObjects(state:RelayState){return fold(state.entries,state.epochs.map(e=>e.epoch),state.base??null);}
 export type RelayState={version:'1';lastSyncedAt?:string;identity:Identity|null;retired:Identity[];epochs:{epoch:Epoch;key:string;packs?:Record<string,string>}[];start:{sequence:string;hash:string};head:{sequence:string;hash:string};entries:Applied[];pending:RelayEvent|null;pendingEpoch:{epoch:Epoch;key:string}|null;
@@ -313,7 +320,7 @@ export class RelaySession{
   // runs on the server clock (offset from this device), not on the publisher clock in the signed version.
   const received=new Map<string,number>();let offset:number|null=null;
   for(let round=0;round<400;round++){
-   this.signal.throwIfAborted();const page=PackPageSchema.parse(await t.page(pack,after));
+   this.signal.throwIfAborted();const page=PackPageSchema.parse(await t.page(pack,after));this.packSeen[pack]=page.head.version;
    if(page.received&&page.now){offset=Date.parse(page.now)-Date.now();for(const [id,at] of Object.entries(page.received))received.set(id,Date.parse(at));}
    for(const raw of page.versions){
     const entry=this.state.epochs.find(e=>e.epoch.id===raw.epochId);
@@ -343,18 +350,58 @@ export class RelaySession{
   }
   const steps:Array<{kind:'snapshot';version:string;data:PackData}|{kind:'delta';version:string;data:DeltaData}>=[];
   const waiting=(v:PackVersion)=>{const at=received.get(v.id.toLowerCase());return at!==undefined&&offset!==null?Date.now()+offset-at:Date.now()-Date.parse(v.createdAt);};
-  for(const {v,key} of chosen){
+  const open=async({v,key}:{v:PackVersion;key:string}):Promise<typeof steps[number]>=>{
    const manifest=await decryptPackVersion(v,key),chunks=[];
    for(const c of manifest.chunks){let b:Uint8Array;
     // S4: the version row is written before its chunks, so a chunk missing within minutes of signing is still uploading.
     try{b=await t.chunks.get(this.chunkPath(pack,v.id,Number(c.n)));}catch(error){if(error instanceof RelayError&&error.code!=='LIMIT'&&waiting(v)<NOT_READY_MS)throw new RelayError('NOT_READY',msg('relay.http.sharingIsUnavailableYour'));throw error;}
     if(b.length<29)fail();chunks.push({n:Number(c.n),iv:base64(b.subarray(0,12)),ciphertext:base64(b.subarray(12))});}
-   steps.push(v.kind==='snapshot'?{kind:'snapshot',version:v.version,data:await openPack(pack,manifest,chunks,key,v.id)}:{kind:'delta',version:v.version,data:await openDelta(pack,manifest,chunks,key,v.id)});
-  }
+   return v.kind==='snapshot'?{kind:'snapshot',version:v.version,data:await openPack(pack,manifest,chunks,key,v.id)}:{kind:'delta',version:v.version,data:await openDelta(pack,manifest,chunks,key,v.id)};
+  };
+  // PR 1.4: edits go out as many small versions, so a device that was away downloads several at a time, in order.
+  for(let i=0;i<chosen.length;i+=8)steps.push(...await Promise.all(chosen.slice(i,i+8).map(open)));
   const lastStep=chosen[chosen.length-1].v;
   return {version:lastStep.version,createdAt:lastStep.createdAt,sender:lastStep.senderUser,head:{version:lastStep.version,hash:lastStep.hash},steps};
  }
  /** Forget where this pack's walk stopped, so the next receive starts again from its newest snapshot (S4b recovery). */
+ /** The newest version of each pack the server listed in this session, whether or not this device could use it (PR 1.4). */
+ readonly packSeen:Record<string,string>={};
+ /**
+  * PR 1.4: ask the publisher for a full copy of a pack whose newest version failed its checks here. The signed log is the memory: one
+  * request for each version, and at most one an hour for each pack, so a copy that fails again cannot start a loop. An item still
+  * waiting to be sent goes first, and a request that does not get through is dropped (the next failed check asks again), so
+  * it never blocks an approval or a key renewal.
+  */
+ async requestResend(pack:PackId):Promise<boolean>{
+  const version=this.packSeen[pack];if(!version||version==='0'||this.state.pending)return false;
+  const mine=this.resends().filter(r=>r.pack===pack&&r.device===this.scope.deviceId);
+  if(mine.some(r=>BigInt(r.version)>=BigInt(version)||Date.now()-Date.parse(r.at)<RESEND_EVERY_MS))return false;
+  try{await this.send(crypto.randomUUID(),'price_change',{kind:'resend',pack,version});return true;}
+  catch(error){
+   if(this.state.pending){this.state.pending=null;await this.persist('resend_dropped');}
+   if(error instanceof DOMException&&error.name==='AbortError')throw error;
+   return false;
+  }
+ }
+ /** Requests for a fresh copy in the verified log. */
+ resends():Resend[]{return resendsOf(this.state);}
+ /** Whether this device should answer a request: it signed the version that failed, and no full copy went out after it.
+  *  Read from the server's signed chain, so two open publishers do not both answer and an answered request stays answered. */
+ async mustResend(r:Resend):Promise<boolean>{
+  const grid=this.grid(),person=grid&&gridPerson(grid,r.user);
+  if(!grid||!person||!packsFor(person.role,grid.namedOwner===r.user,Object.fromEntries(grid.ticks),person.extras).includes(r.pack))return false;
+  let after=(BigInt(r.version)-BigInt(1)).toString(),mine=false,first=true;const t=this.packTransport();
+  for(let round=0;round<400;round++){
+   this.signal.throwIfAborted();const page=PackPageSchema.parse(await t.page(r.pack,after));
+   for(const v of page.versions){
+    if(first){first=false;if(v.version!==r.version)return false;mine=v.senderDevice===this.scope.deviceId;if(!mine)return false;}
+    else if(v.kind==='snapshot')return false;
+    after=v.version;
+   }
+   if(!page.versions.length||BigInt(after)>=BigInt(page.head.version))break;
+  }
+  return mine;
+ }
  packReset(pack:string){if(this.state.packHeads)delete this.state.packHeads[pack];if(this.state.packApplied)delete this.state.packApplied[pack];}
  /** Save after packReset, when nothing else is saved in the same step (PR 1.2). */
  async packForget(){await this.persist('pack_checked');}

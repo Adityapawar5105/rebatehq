@@ -42,7 +42,7 @@ try{
  for(let i=0;i<3;i++){
   // Service workers are blocked: Playwright routes (identity, licence, relay seams) do not see requests a service worker answers.
   const context=await browser.newContext({viewport:{width:1365,height:900},serviceWorkers:"block"});contexts.push(context);
-  context.on('request',r=>{inspections.push(r.allHeaders().then(headers=>{assertNoRelayPlaintext([r.url(),headers,r.postDataBuffer()??''],markers,'request');const u=new URL(r.url());const chunk=/^\/storage\/v1\/object\/(authenticated\/)?relay-packs\/[0-9a-f-]{36}\/([a-z_]+)\/[0-9a-f-]{36}\/\d{1,3}$/.exec(u.pathname);if(chunk){storageRequests.push({page:i,pack:chunk[2],read:!!chunk[1]});}if(active&&!chunk){assert.equal(u.origin,new URL(base).origin,'Unexpected external request');if(u.pathname.startsWith('/api/'))assert.ok(u.pathname==='/api/licence'&&r.method()==='GET'||u.pathname==='/api/licence/devices'&&r.method()==='GET'&&!u.search&&!r.postData()||u.pathname==='/api/relay'&&['GET','POST'].includes(r.method())||roleChange(u,r),'Unexpected API in relay flow');}}).catch(()=>failures.push('Private content or unapproved request reached the network')));});
+  context.on('request',r=>{inspections.push(r.allHeaders().then(headers=>{assertNoRelayPlaintext([r.url(),headers,r.postDataBuffer()??''],markers,'request');const u=new URL(r.url());const chunk=/^\/storage\/v1\/object\/(authenticated\/)?relay-packs\/[0-9a-f-]{36}\/([a-z_]+)\/([0-9a-f-]{36})\/\d{1,3}$/.exec(u.pathname);if(chunk){storageRequests.push({page:i,pack:chunk[2],read:!!chunk[1],id:chunk[3]});}if(active&&!chunk){assert.equal(u.origin,new URL(base).origin,'Unexpected external request');if(u.pathname.startsWith('/api/'))assert.ok(u.pathname==='/api/licence'&&r.method()==='GET'||u.pathname==='/api/licence/devices'&&r.method()==='GET'&&!u.search&&!r.postData()||u.pathname==='/api/relay'&&['GET','POST'].includes(r.method())||roleChange(u,r),'Unexpected API in relay flow');}}).catch(()=>failures.push('Private content or unapproved request reached the network')));});
   context.on('console',m=>{inspections.push(Promise.all(m.args().map(a=>a.jsonValue())).then(args=>assertNoRelayPlaintext([m.text(),args],markers,'console')).catch(()=>failures.push('Private fixture content appeared in console output')));});
   const page=await context.newPage();pages.push(page);page.setDefaultTimeout(45000);page.on('pageerror',()=>failures.push('Unhandled relay page error'));
   // Review R2: every WebSocket frame the page reports is scanned for the private markers too. Playwright may not report a
@@ -122,14 +122,14 @@ try{
   const versions=async page=>{await page.evaluate(()=>{location.hash='#home';});await page.evaluate(()=>{location.hash='#pricing';});const b=page.getByTestId('shared-banner');await b.waitFor({timeout:30000});const text=await b.innerText();return {book:Number((/Book prices, version (\d+)/.exec(text)||[])[1]||0),guards:Number((/Guardrails, version (\d+)/.exec(text)||[])[1]||0)};};
   if(auth){let joined=false;for(let i=0;i<20&&!joined;i++){await reopen(rep);const b=rep.getByTestId('relay-live');joined=!!(await b.count())&&(await b.getAttribute('data-joined')||'').split(',').includes('book');await shut(rep);if(!joined)await rep.waitForTimeout(3000);}assert.ok(joined,'The rep device never joined the book doorbell channel');}
   await shut(rep);const start=await versions(rep);assert.ok(start.book>0&&start.guards>0,'The rep has no book prices or guardrails before the live update');const before=start.guards;
-  // S4b and simple sharing, part 2a (15 Dec 2026): a real change (one guardrail) goes out by itself about a minute later,
-  // with no Publish now: only that pack is published, and the rep fetches only its chunk.
+  // S4b and simple sharing, part 2a (15 Dec 2026): a real change (one guardrail) goes out by itself, since PR 1.4 (22 Dec
+  // 2026) five seconds after the last edit and with no button anywhere: only that pack is published, and the rep fetches only its chunk.
   await shut(owner);await owner.evaluate(()=>{location.hash='#pricing';});
   for(const [label,value] of Object.entries({'Customer tier':'TS4B','Product category':'Valves','Start price':'120.00','Target price':'100.00','Floor price':'80.00'}))await owner.getByLabel(label,{exact:true}).fill(value);
   await owner.getByRole('button',{name:'Save guardrails',exact:true}).click();await owner.getByRole('status').filter({hasText:'Guardrails saved.'}).waitFor();
   const seen=storageRequests.length;
-  {const w0=Date.now();while(!storageRequests.slice(seen).some(x=>!x.read&&x.page===0)&&Date.now()-w0<240000)await owner.waitForTimeout(2000);}
-  assert.ok(storageRequests.slice(seen).some(x=>!x.read&&x.page===0),'The guardrail change was not published by itself within four minutes');
+  {const w0=Date.now();while(!storageRequests.slice(seen).some(x=>!x.read&&x.page===0)&&Date.now()-w0<60000)await owner.waitForTimeout(500);result.editSentMs=Date.now()-w0;}
+  assert.ok(storageRequests.slice(seen).some(x=>!x.read&&x.page===0),'The guardrail change was not sent by itself within a minute');
   const t0=Date.now();let after=before,now=start;while(after<=before&&Date.now()-t0<180000){await rep.waitForTimeout(3000);const text=await rep.getByTestId('shared-banner').innerText().catch(()=>'');now={book:Number((/Book prices, version (\d+)/.exec(text)||[])[1]||0),guards:Number((/Guardrails, version (\d+)/.exec(text)||[])[1]||0)};after=now.guards;}
   assert.ok(after>before,'The rep did not receive the new publish without pressing Sync');const took=Date.now()-t0;
   assert.equal(now.book,start.book,'A guardrail change published the book prices again');
@@ -146,6 +146,21 @@ try{
    assert.ok(took<45000,'The Realtime doorbell did not deliver within 45 s (took '+Math.round(took/1000)+' s)');
   }
   console.log('Live update reached the rep in '+Math.round((Date.now()-t0)/1000)+' s ('+(auth?'Realtime doorbell':'lab poll')+').');
+  // PR 1.4: an edit followed at once by Lock vault still reaches the team, while the Owner's vault stays locked.
+  const guard=async floor=>{await owner.evaluate(()=>{location.hash='#home';});await owner.evaluate(()=>{location.hash='#pricing';});for(const [label,value] of Object.entries({'Customer tier':'TS4B','Product category':'Valves','Start price':'120.00','Target price':'100.00','Floor price':floor}))await owner.getByLabel(label,{exact:true}).fill(value);
+   await owner.getByRole('button',{name:'Save guardrails',exact:true}).click();await owner.getByRole('status').filter({hasText:'Guardrails saved.'}).waitFor();};
+  const newer=async(than,ms,what)=>{const from=Date.now();for(;;){const v=(await versions(rep)).guards;if(v>than)return v;if(Date.now()-from>ms)throw Error(what);await rep.waitForTimeout(2000);}};
+  await guard('81.00');await owner.getByRole('button',{name:'Lock vault',exact:true}).click();await owner.getByRole('button',{name:'Unlock vault',exact:true}).waitFor();
+  const locked=await newer(after,180000,'An edit made just before locking did not reach the rep');assert.ok(await owner.getByRole('button',{name:'Unlock vault',exact:true}).isVisible(),'The Owner vault opened by itself');checks.lockSendsLastEdit=true;
+  await owner.getByLabel('Vault passphrase').fill(secret);await owner.getByRole('button',{name:'Unlock vault',exact:true}).click();await owner.getByRole('button',{name:'Lock vault',exact:true}).waitFor();
+  // PR 1.4: a copy that arrives damaged is not used; the rep's device asks for a fresh one and gets it, and nobody presses anything.
+  {const storageIds=new Set(storageRequests.filter(x=>x.read&&x.page===2).map(x=>x.id));let bad=null,hits=0;await contexts[2].route('**/storage/v1/object/authenticated/relay-packs/*/guards/**',async r=>{if(r.request().method()!=='GET')return r.fallback();const id=r.request().url().split('/').at(-2);
+    if(!bad&&!storageIds.has(id))bad=id;if(id!==bad)return r.fallback();hits++;const res=auth?await r.fetch():null,body=auth?await res.body():Buffer.from((await local.storage(actors[2],'GET',new URL(r.request().url()).pathname.replace(/^.*relay-packs\//,''),null)).body);const x=Buffer.from(body);x[x.length-1]^=1;
+    await r.fulfill({status:200,body:x,headers:{'access-control-allow-origin':'*','content-type':'application/octet-stream'}});});
+   await guard('82.00');const from=Date.now();let told=false,now=locked;
+   while(now<=locked){if(Date.now()-from>360000)throw Error('No fresh copy arrived after a damaged one');now=(await versions(rep)).guards;told||=await rep.getByTestId('shared-banner-awaited').count()>0;await rep.waitForTimeout(1500);}
+   assert.ok(hits>0,'No copy was damaged');assert.ok(told,'The rep was not told that a fresh copy is on its way');assert.ok(now>=locked+2,'The damaged version was used');assert.equal(await rep.getByTestId('shared-banner-awaited').count(),0);
+   result.freshCopyMs=Date.now()-from;await contexts[2].unroute('**/storage/v1/object/authenticated/relay-packs/*/guards/**');checks.freshCopyByItself=true;}
   for(const page of [owner,rep])await reopen(page);}
  checks.liveUpdate=true;
  // Team chat and record threads were retired on 14 Dec 2026: the old Inbox pages open Inbox › Sharing, the shared inbox has
@@ -198,13 +213,13 @@ try{
  {const held=async on=>{await open(rep);return (await rep.getByTestId('relay-packs').innerText()).includes('Customer contract prices')===on;};
   await until('The rep still holds the contract prices the Owner stopped sending',()=>held(false),120000);
   await owner.getByTestId('share-grid-sales_rep-contracts').check();await sentGrid(owner);await until('The rep did not get the contract prices back',()=>held(true),120000);}
- // Publish now stays: with nothing changed it sends a fresh full copy (how a seat whose copy failed recovers).
- await owner.getByTestId('share-publish').click();await owner.getByText(/^Nothing had changed, so a fresh full copy of \d+ kinds of data was sent\.$/).waitFor({timeout:120000});
+ // PR 1.4: nothing to press here either; the page says that edits go out by themselves.
+ await owner.getByTestId('share-sends-itself').waitFor();assert.equal(await owner.getByRole('button',{name:/publish/i}).count(),0,'A publish button is back');
  // Simple sharing, part 2b: the Owner's device code check, ticked and published with new keys. Devices that already hold
  // keys need no code; from now on a new device would wait for its code.
  await owner.getByTestId('share-grid-require-code').check();await owner.getByTestId('share-grid-changes').filter({hasText:'need their device code typed'}).waitFor();
  await sentGrid(owner);
- await open(owner);await click(owner,'Publish new keys');await owner.getByTestId('relay-device-checks').waitFor();
+ await open(owner);await owner.getByTestId('relay-device-checks').waitFor();assert.equal(await owner.getByTestId('relay-let-in').count(),0,'With no new device there is nothing to let in');assert.equal(await owner.getByRole('button',{name:/publish|keys/i}).count(),0);
  assert.equal(await owner.getByTestId('relay-device-code').count(),0,'A device that already holds keys asks for its code');assert.equal(await owner.getByTestId('relay-device-list').count(),0);
  await owner.evaluate(()=>{location.hash='settings-grid';});await owner.getByTestId('share-grid-require-code').and(owner.locator(':checked')).waitFor();
  await owner.evaluate(()=>{location.hash='home';});checks.sharingGridUi=true;
@@ -212,7 +227,7 @@ try{
  // An injected leak must trip the same scanner, including binary and base64.
  for(const value of [{ciphertext:Buffer.from(marker)}, {content:Buffer.from(marker).toString('base64')}])assert.throws(()=>assertNoRelayPlaintext(value,markers),/Private fixture content/);checks.scannerNegativeControls=true;
  for(let i=0;i<inspections.length;i++)await inspections[i];assert.deepEqual(failures,[]);checks.requestsHeadersBodiesConsole=true;
- assert.equal(Object.keys(checks).length,18,'Relay privacy check count changed; update the gate record');
+ assert.equal(Object.keys(checks).length,20,'Relay privacy check count changed; update the gate record');
  console.log('Relay browser/privacy gate: '+Object.keys(checks).length+' checks passed ('+channel+', '+(auth?'real authenticated local Supabase':'local PGlite transport; auth unverified')+').');
  await writeFile('test-results/vault-relay-'+channel+(auth?'-auth':'')+'.json',JSON.stringify(result,null,2)+'\n');
 }catch(e){

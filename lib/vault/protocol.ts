@@ -179,7 +179,7 @@ export type Commands = {
   create: { passphrase: string; tier: Tier; ownerName: string };
   unlock: { passphrase: string };
   lock: Record<string, never>;
-  touch: Record<string, never>;
+  touch: Record<string, never>; shareFlush: Record<string, never>;
   status: Record<string, never>;
   cancel: Record<string, never>;
   save: Record<string, never>;
@@ -333,7 +333,7 @@ export type Results = {
   backupRestore: Awaited<ReturnType<VaultService['backupRestore']>>;
   backupReplace: Awaited<ReturnType<VaultService['backupReplace']>>;
   init: VaultStatus; demoStart: VaultStatus; create: VaultStatus; unlock: VaultStatus; lock: VaultStatus; status: VaultStatus;
-  touch: { ok: boolean }; cancel: { ok: boolean }; save: VaultStatus;
+  touch: { ok: boolean }; shareFlush: { ok: boolean }; cancel: { ok: boolean }; save: VaultStatus;
   verify: { valid: boolean; entries: string }; storage: StorageStatus;
   studioAdd: StudioState; studioUpdate: StudioState; studioDrop: StudioState; studioClear: StudioState; studioState: StudioState;
   studioPlan: StudioState; recipeSave: StudioState; recipeApply: StudioState; recipeExport: { text: string }; recipeImport: StudioState;

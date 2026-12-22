@@ -15,7 +15,8 @@ export function fold(entries:Applied[],epochs:Epoch[],base:FoldBase|null=null){
   if(!c){rejected.push(e.id);continue;}
   // Team chat and record threads were retired on 14 Dec 2026. Older logs still hold their `thread` events: skip them, and
   // never count them as rejected (that would show every workspace that once chatted as a sync conflict).
-  if(c.kind==='thread')continue;
+  // A request for a fresh copy (PR 1.4) is about a data pack, not about a shared record.
+  if(c.kind==='thread'||c.kind==='resend')continue;
   try{
    const epoch=epochs.find(p=>p.id===e.epochId);if(!epoch)reject();
    if(c.kind==='share'){

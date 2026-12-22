@@ -9,20 +9,23 @@ import { Notice } from "@/components/ui/ui";
 import { STALE_DAYS, daysSince } from "@/lib/sharing/stale";
 
 type Book = { pack: string; version: string; publisher: string; receivedAt: string; via: string };
-type State = { books: Book[]; receiving: boolean; lastSyncedAt: string | null };
+type State = { books: Book[]; receiving: boolean; lastSyncedAt: string | null; awaited: { pack: string; name: string }[] };
 
 export function SharedBanner({ client, packs, version }: { client: VaultClient; packs: readonly string[]; version: string }) {
   const [state, setState] = useState<State | null>(null);
   useEffect(() => { let on = true; void client.call("shareState", {}).then(s => { if (on) setState(s); }).catch(() => { if (on) setState(null); }); return () => { on = false; }; }, [client, version]);
   if (!state?.receiving) return null;
   const books = state.books.filter(b => b.via === "relay" && packs.includes(b.pack));
-  if (!books.length) return null;
+  // PR 1.4: a copy that failed its checks is asked for again by itself; the page says who it is coming from.
+  const awaited = state.awaited.filter(a => packs.includes(a.pack)), again = awaited.length > 0 && <p data-testid="shared-banner-awaited">{t("share.banner.awaited", { name: awaited[0].name, packs: awaited.map(a => t(`share.pack.${a.pack}` as MessageKey)).join(", ") })}</p>;
+  if (!books.length) return again ? <Notice tone="warn" data-testid="shared-banner">{again}</Notice> : null;
   const names = [...new Set(books.map(b => b.publisher))].join(", "), newest = books.reduce((m, b) => b.receivedAt > m ? b.receivedAt : m, books[0].receivedAt);
   const age = daysSince(state.lastSyncedAt), stale = !!state.lastSyncedAt && age > STALE_DAYS;
   return <Notice tone={stale ? "warn" : "info"} title={t("share.banner.title", { name: names })} data-testid="shared-banner"
     actions={<a href="#settings-grid">{t("share.banner.changes")}</a>}>
     <p>{books.map(b => t("share.banner.pack", { pack: t(`share.pack.${b.pack}` as MessageKey), version: b.version })).join(" · ")} · {t("share.banner.received", { date: fmt.date(newest) })}</p>
     <p>{t("share.banner.body")}</p>
+    {again}
     {stale && <p data-testid="shared-banner-stale">{t("share.banner.stale", { count: age })}</p>}
   </Notice>;
 }

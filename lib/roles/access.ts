@@ -84,6 +84,8 @@ export const ACTIONS: Record<Action, { cap: Cap | null; mode: Mode }> = {
   shareGrid:r("roles"),shareGridSave:w("roles"),shareGridDiscard:w("roles"),
   // S3: publishing data packs to the team through the relay (publishers only; the worker checks the signed grid too).
   sharePublish:w("share"),
+  // PR 1.4: the page is being hidden, so an edit that is waiting to be sent goes now. It carries and returns nothing.
+  shareFlush:r(null),
   // 8B-1: Margin Drain inbox and cost index triggers read cost; saving settings and triggers is a pricing decision.
   agentState:r("cost"),agentRows:r("cost"),agentRun:w("cost"),agentMark:w("cost"),agentSettingsSave:w("pricing"),indexState:r("cost"),indexSkus:r("cost"),indexTriggerSave:w("pricing"),indexTriggerDelete:w("pricing"),deadState:r("cost"),benchState:r("cost"),benchPreview:r("cost"),benchMapSave:w("cost"),benchShared:w("cost"),benchFiguresSave:w("cost"),benchWithdrawn:w("cost"),deadRows:r("cost"),deadSettingsSave:w("pricing"),deadDraft:w("pricing"),
   // 7F-2: folder re-import is an import (Import Studio, every tier).
