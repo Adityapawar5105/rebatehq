@@ -20,7 +20,7 @@ export function labAssertion(device: string): LicenceEnvelope {
   const issued = Math.floor(Date.now() / 1000);
   return signLicence({ v: 1, sub: LAB_SCOPE.userId, workspace: LAB_SCOPE.tenantId, device, tier: 'scale', state: 'active', issued, expires: issued + ASSERTION_SECONDS, offlineUntil: issued + OFFLINE_GRACE_SECONDS, reason: '' });
 }
-export async function workspaceAssertion(db: PoolClient, ctx: AppContext, device: string) {
+export async function workspaceAssertion(db: PoolClient, ctx: AppContext, device: string, onWaiting?: () => void) {
   const l = (await db.query("SELECT tier,status,valid_until FROM workspace_licence WHERE tenant_id=$1::uuid",[ctx.tenantId])).rows[0];
   const seat = (await db.query("SELECT 1 FROM licence_seat WHERE tenant_id=$1::uuid AND user_id=$2::uuid",[ctx.tenantId,ctx.userId])).rowCount;
   let d = (await db.query("SELECT status,user_id FROM licence_device WHERE tenant_id=$1::uuid AND id=$2::uuid",[ctx.tenantId,device])).rows[0];
@@ -31,6 +31,7 @@ export async function workspaceAssertion(db: PoolClient, ctx: AppContext, device
     const waiting = Number((await db.query("SELECT count(*)::int AS n FROM licence_device WHERE tenant_id=$1::uuid AND user_id=$2::uuid AND status='pending'",[ctx.tenantId,ctx.userId])).rows[0]?.n ?? 0);
     if (waiting >= MAX_PENDING_DEVICES) crowded = true;
     else d = (await db.query("INSERT INTO licence_device(id,tenant_id,user_id) VALUES($1::uuid,$2::uuid,$3::uuid) RETURNING status,user_id",[device,ctx.tenantId,ctx.userId])).rows[0];
+    if (!crowded && d?.status === 'pending') onWaiting?.();
   }
   const issued = Math.floor(Date.now()/1000), active = !!l && l.status === 'active' && new Date(l.valid_until).getTime() > Date.now() && !!seat && d?.status === 'active' && d.user_id === ctx.userId;
   const end = active ? Math.floor(new Date(l.valid_until).getTime()/1000) : issued + ASSERTION_SECONDS;

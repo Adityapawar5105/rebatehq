@@ -1,11 +1,12 @@
 // Server boundary: public verification and opaque records only. No workspace or
 // private device key is accepted here; business content is never decrypted.
 import type { PoolClient } from 'pg';
-import { PostSchema,RelayError,RELAY_LIMITS,ZERO_HASH,type Device,type DirectoryDevice,type Epoch,type RelayEvent,type Directory,type Page,type Post,type PackVersion,type PackPage } from './protocol';
+import { PostSchema,RelayError,RELAY_LIMITS,ZERO_HASH,type Device,type DirectoryDevice,type Epoch,type RelayEvent,type Directory,type Page,type Post,type PackVersion,type PackPage,type DeviceState,type WaitingDevice } from './protocol';
 import { base64,unbase64,verifyDevice,verifyEpoch,verifyEvent,verifyPackVersion,fingerprint,epochBody,deviceBody } from './crypto';
 import { ALL_PACKS } from '../sharing/catalog';
 import { msg } from "../i18n/core";
-import { roleHints } from '../member-labels';
+import { labelsReady,roleHints } from '../member-labels';
+import { isInviteRole } from '../invite-roles';
 export type RelayDb=Pick<PoolClient,'query'>;
 export type RelayActor={tenantId:string;userId:string;deviceId:string};
 const blob=(s:string)=>unbase64(s);
@@ -14,10 +15,11 @@ const encoded=(v:Uint8Array)=>base64(new Uint8Array(v));
 const hex=(v:Uint8Array)=>Buffer.from(v).toString('hex');
 const iso=(v:Date|string)=>new Date(v).toISOString();
 type Row=Record<string,any>;
-export async function authorizeRelay(db:RelayDb,actor:RelayActor,administrator=false){
+/** `waiting` (PR 1.5): only for registering this device's own public key, which a device still waiting for approval may do. */
+export async function authorizeRelay(db:RelayDb,actor:RelayActor,administrator=false,waiting=false){
  const allowed=await db.query('SELECT public.relay_allowed($1::uuid,$2::boolean) AS allowed',[actor.tenantId,administrator]);
  if(!allowed.rows[0]?.allowed)throw new RelayError('ACCESS',msg("relay.store.sharingRequiresAnActive"));
- const device=await db.query("SELECT 1 FROM public.licence_device WHERE tenant_id=$1::uuid AND id=$2::uuid AND user_id=$3::uuid AND status='active'",[actor.tenantId,actor.deviceId,actor.userId]);
+ const device=await db.query("SELECT 1 FROM public.licence_device WHERE tenant_id=$1::uuid AND id=$2::uuid AND user_id=$3::uuid AND status=ANY($4::text[])",[actor.tenantId,actor.deviceId,actor.userId,waiting?['active','pending']:['active']]);
  if(!device.rowCount)throw new RelayError('ACCESS',msg("relay.store.askYourWorkspaceOwner"));
 }
 export const lockRelay=(db:RelayDb,tenant:string)=>db.query('SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1::text,7142))',[tenant]);
@@ -53,6 +55,37 @@ function eventFrom(r:Row):RelayEvent{return {v:'1',id:r.id,tenantId:r.tenant_id,
 export async function relayDirectory(db:RelayDb,actor:RelayActor,hints=false):Promise<Directory>{await authorizeRelay(db,actor);await lockRelay(db,actor.tenantId);const [devices,epochs,head]=await Promise.all([relayDevices(db,actor.tenantId),relayEpochs(db,actor.tenantId,{latest:true}),relayHead(db,actor.tenantId)]);
  const labels=hints&&devices.some(d=>d.userId===actor.userId&&d.role==='owner')?await roleHints(db,actor.tenantId):{};
  return {devices:devices.map(d=>labels[d.userId]?{...d,hint:labels[d.userId]}:d),latest:epochs[0]??null,head};}
+/** PR 1.5: this device's own state, for the screen that waits for an Owner's Approve. Read every few seconds, so it takes no workspace
+ *  lock and returns no key, no roster and nothing about anyone else but an Owner's name. */
+export async function relayDeviceState(db:RelayDb,actor:RelayActor):Promise<DeviceState>{
+ const allowed=await db.query('SELECT public.relay_allowed($1::uuid,false) AS allowed',[actor.tenantId]);
+ if(!allowed.rows[0]?.allowed)throw new RelayError('ACCESS',msg("relay.store.sharingRequiresAnActive"));
+ const own=(await db.query('SELECT status FROM public.licence_device WHERE tenant_id=$1::uuid AND id=$2::uuid AND user_id=$3::uuid',[actor.tenantId,actor.deviceId,actor.userId])).rows[0];
+ const registered=!!(await db.query('SELECT 1 FROM public.relay_device_key WHERE tenant_id=$1::uuid AND id=$2::uuid AND user_id=$3::uuid',[actor.tenantId,actor.deviceId,actor.userId])).rowCount;
+ const latest=(await db.query('SELECT $2::uuid=ANY(device_ids) AS included FROM public.relay_epoch WHERE tenant_id=$1::uuid ORDER BY epoch_number DESC LIMIT 1',[actor.tenantId,actor.deviceId])).rows[0];
+ const names=await waitingReady(db)?(await db.query('SELECT owner_name FROM public.workspace_owner_names($1::uuid)',[actor.tenantId])).rows:[];
+ return {device:own?.status??'none',registered,included:latest?.included===true,owner:names[0]?.owner_name??null};
+}
+/** Whether migration 20261223120000 is applied. Only "yes" is remembered, as for the role labels. */
+let ready=false;
+export async function waitingReady(db:RelayDb){return ready||=!!(await db.query("SELECT to_regprocedure('public.workspace_owner_names(uuid)') IS NOT NULL AS ok")).rows[0]?.ok;}
+export const forgetWaitingReady=()=>{ready=false;};
+/** PR 1.5: the devices waiting for approval, for an Owner on an approved device. The public key is included so that the Owner's own
+ *  device works out the code to compare and later wraps keys for exactly that key. */
+export async function relayWaiting(db:RelayDb,actor:RelayActor):Promise<{keysFirst:boolean;waiting:WaitingDevice[]}>{
+ await authorizeRelay(db,actor);
+ const owner=await db.query("SELECT 1 FROM public.membership WHERE tenant_id=$1::uuid AND user_id=$2::uuid AND status='active' AND role='owner'",[actor.tenantId,actor.userId]);
+ if(!owner.rowCount)throw new RelayError('ACCESS',msg("relay.store.sharingRequiresAnActive"));
+ const labels=await labelsReady(db);
+ const rows=(await db.query(`SELECT d.id,d.user_id,d.created_at,m.email,m.role,${labels?'m.display_name,m.rebatehq_role_hint':'NULL::text AS display_name,NULL::text AS rebatehq_role_hint'},
+  EXISTS(SELECT 1 FROM public.licence_device o WHERE o.tenant_id=d.tenant_id AND o.user_id=d.user_id AND o.status='active') AS known,k.agreement_public,k.signing_public,k.possession_proof,k.signed_at
+  FROM public.licence_device d JOIN public.membership m ON m.tenant_id=d.tenant_id AND m.user_id=d.user_id AND m.status='active'
+  JOIN public.licence_seat s ON s.tenant_id=d.tenant_id AND s.user_id=d.user_id
+  LEFT JOIN public.relay_device_key k ON k.tenant_id=d.tenant_id AND k.id=d.id AND k.user_id=d.user_id
+  WHERE d.tenant_id=$1::uuid AND d.status='pending' ORDER BY d.created_at,d.id LIMIT 200`,[actor.tenantId])).rows;
+ return {keysFirst:await waitingReady(db),waiting:rows.map(r=>({deviceId:r.id,userId:r.user_id,email:r.email??'',name:r.display_name,access:r.role,hint:isInviteRole(r.rebatehq_role_hint)?r.rebatehq_role_hint:null,since:iso(r.created_at),known:r.known,
+  key:r.agreement_public?deviceFrom({...r,user_id:r.user_id},actor.tenantId):null}))};
+}
 export async function relayPage(db:RelayDb,actor:RelayActor,after:string,epochAfter:string):Promise<Page>{
  await authorizeRelay(db,actor);await lockRelay(db,actor.tenantId);
  const epochs=await relayEpochs(db,actor.tenantId,{after:epochAfter}),head=await relayHead(db,actor.tenantId);
@@ -62,7 +95,7 @@ export async function relayPage(db:RelayDb,actor:RelayActor,after:string,epochAf
 }
 export async function relayPost(db:RelayDb,actor:RelayActor,input:unknown):Promise<{ok:true;id:string;removed?:string}>{
  const parsed=PostSchema.safeParse(input);if(!parsed.success)throw new RelayError('REQUEST',msg("relay.store.theSharingRequestHas"));
- const p:Post=parsed.data;await authorizeRelay(db,actor,p.action==='epoch');await lockRelay(db,actor.tenantId);
+ const p:Post=parsed.data;await authorizeRelay(db,actor,p.action==='epoch',p.action==='register');await lockRelay(db,actor.tenantId);
  if(p.action==='register'){
   const d=await verifyDevice(p.device);
   if(d.tenantId!==actor.tenantId||d.userId!==actor.userId||d.deviceId!==actor.deviceId)throw new RelayError('ACCESS',msg("relay.store.theSharingKeyBelongs"));

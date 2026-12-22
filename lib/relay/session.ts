@@ -65,6 +65,8 @@ export type RelayState={version:'1';lastSyncedAt?:string;identity:Identity|null;
  gridDraftBase?:string;
  /** PR 1.2: confirmed role changes and sharing choices not in a signed grid yet (lib/relay/grid-changes.ts). */
  gridChanges?:GridChange[];
+ /** PR 1.5: the exact sharing keys an Owner approved on this device, until a signed epoch carries them. */
+ confirmed?:{deviceId:string;fingerprint:string}[];
  /** PR 1.2: people this device added as Sales Reps because no role was chosen for them, until an Owner picks one. */
  gridDefaulted?:string[];
  /** Team sharing S3: the last verified version of each pack's chain, and the version this vault last applied. */
@@ -77,7 +79,9 @@ export function emptyRelay():RelayState{return {version:'1',identity:null,retire
 export type GridFor=(userIds:string[],previous:Grid|null,roster:Roster)=>Grid;
 export class RelaySession{
  private directory:Directory|null=null;
- constructor(private scope:{tenantId:string;userId:string;deviceId:string},private state:RelayState,private transport:RelayTransport,private save:(state:RelayState,stage:string)=>Promise<void>,private signal:AbortSignal){
+ /** The device whose key the vault already holds, so that asking again saves nothing. */
+ private savedIdentity='';
+ constructor(private scope:{tenantId:string;userId:string;deviceId:string},private state:RelayState,private transport:RelayTransport,private save:(state:RelayState,stage:string)=>Promise<void>,private signal:AbortSignal){this.savedIdentity=state.identity?.device.deviceId??'';
   if(state.version!=='1'||state.entries.length>STATE_BOUNDS.entries||state.epochs.length>STATE_BOUNDS.epochs)fail();
   if(state.identity&&(state.identity.device.tenantId!==scope.tenantId||state.identity.device.userId!==scope.userId))fail();
  }
@@ -106,12 +110,15 @@ export class RelaySession{
    packs:ALL_PACKS.filter(p=>!!last?.packs?.[p]),grid:last?.epoch.v==='2'?{namedOwner:last.epoch.grid.namedOwner,people:last.epoch.grid.people.map(p=>({userId:p.userId,role:p.role}))}:null,
    ownerDevices:d.devices.filter(v=>last?.epoch.v==='2'?last.epoch.grid.people.some(p=>p.userId===v.userId&&p.role==='owner'):v.role==='owner').length};
  }
- async register(){
+ async register(){await this.registerKey();await this.loadDirectory();return this.view();}
+ /** This device's key, on the server. A device waiting for approval (PR 1.5) can do this too, and only this. */
+ async registerKey(){
   if(!this.state.identity||this.state.identity.device.deviceId!==this.scope.deviceId){
    if(this.state.identity){if(this.state.retired.length>=10)throw new RelayError('LIMIT',msg("relay.err.thisVaultAlreadyRetains"));this.state.retired.push(this.state.identity);}
    this.state.identity=await generateIdentity(this.scope.tenantId,this.scope.userId,this.scope.deviceId);
   }
-  await this.persist('device_registration_pending');await this.transport.post({action:'register',device:this.currentIdentity().device});await this.loadDirectory();return this.view();
+  // Saved before it is sent, once: asking again with the same key (PR 1.5, a computer that waits) changes nothing in the vault.
+  if(this.state.identity.device.deviceId!==this.savedIdentity){await this.persist('device_registration_pending');this.savedIdentity=this.scope.deviceId;}await this.transport.post({action:'register',device:this.currentIdentity().device});
  }
  private async keyFor(epoch:Epoch){for(const identity of [this.currentIdentity(),...this.state.retired]){try{return await unwrapEpoch(identity,epoch);}catch{/* Only identities from this encrypted vault are tried. */}}throw new RelayError('KEY',msg("relay.err.thisDeviceWasNot"));}
  async join(administratorFingerprint:string){
@@ -159,14 +166,20 @@ export class RelaySession{
   * every listed device already holds keys; a new device then waits for its code. A key publication of this device's own
   * that never reached the server is dropped first, so it cannot block the screen. Returns true when new keys went out.
   */
- async autoRotate(gridFor:GridFor,changed=false):Promise<boolean>{
+ /** PR 1.5: the transport, for the Approve and Decline steps (lib/vault/service.ts). */
+ get server(){return this.transport;}
+ async autoRotate(gridFor:GridFor,changed=false,confirmed:readonly {deviceId:string;fingerprint:string}[]=[]):Promise<boolean>{
   this.waiting=null;if(!this.last())return false;await this.sync();
   if(this.state.pendingEpoch){this.state.pendingEpoch=null;await this.persist('stale_key_publication_dropped');}
   const d=this.directory!,last=this.last()!.epoch,you=d.devices.find(p=>p.deviceId===this.scope.deviceId);
   if(this.state.pending&&(changed||!this.rosterMatches(d)))this.waiting='sending';
   if(this.state.pending||(this.rosterMatches(d)&&!changed)||!you||!admin(you.role)||last.v!=='2'||gridPerson(last.grid,this.scope.userId)?.role!=='owner')return false;
-  if(!autoJoinOn(last.grid)&&!d.devices.every(v=>last.members.some(m=>m.deviceId===v.deviceId&&m.userId===v.userId&&m.ecdh===v.ecdh&&m.signing===v.signing))){this.waiting='device';return false;}
-  await this.rotate(await Promise.all(d.devices.map(async v=>({deviceId:v.deviceId,fingerprint:await fingerprint(v)}))),gridFor);return true;
+  const prints=await Promise.all(d.devices.map(async v=>({deviceId:v.deviceId,fingerprint:await fingerprint(v)})));
+  // PR 1.5: a key an Owner approved by name must be the one the server lists now, whichever way devices join.
+  const approved=(id:string)=>confirmed.find(c=>c.deviceId===id)?.fingerprint;
+  if(prints.some(p=>approved(p.deviceId)!==undefined&&approved(p.deviceId)!==p.fingerprint)){this.waiting='device';return false;}
+  if(!autoJoinOn(last.grid)&&!d.devices.every((v,i)=>approved(v.deviceId)===prints[i].fingerprint||last.members.some(m=>m.deviceId===v.deviceId&&m.userId===v.userId&&m.ecdh===v.ecdh&&m.signing===v.signing))){this.waiting='device';return false;}
+  await this.rotate(prints,gridFor);return true;
  }
  /** PR 1.2: why the last autoRotate sent nothing although something was waiting: a new device whose code the Owner has not
   *  typed yet (the server takes keys only for every listed device at once), or an approval of this device still being sent. */

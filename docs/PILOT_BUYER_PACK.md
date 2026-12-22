@@ -180,7 +180,7 @@ Use fictional data until step B3. Durations are not given: the owner should time
 - [ ] Settings › passphrase page: generate a recovery code, confirm it with the current passphrase within five minutes, and wait for the active message. Store the code apart from backups. Do not email it.
 - [ ] Choose a backup folder (Chrome and Edge) and download one encrypted backup to a place off this computer.
 - [ ] Load the Playground and walk the Leak Report and a supplier claim on fictional data.
-- [ ] Invite each colleague with their role; approve each new device under Settings › Licence, seats and devices.
+- [ ] Invite each colleague with their role; approve each new computer on Home, under Needs you.
 - [ ] If sharing will be used: choose who receives what (Settings › Team and roles), confirm Sales Reps receive no cost, publish keys.
 
 ### B3. Week 1: first real data

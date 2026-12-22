@@ -63,7 +63,10 @@ try{
  }
  active=true;
  // Simple sharing, part 2b (15 Dec 2026): a device sets up its own sharing key when its vault opens; nobody presses Set up.
- const createVault=async page=>{await page.goto(base+route);await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic local owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();};
+ const createVault=async page=>{await page.goto(base+route);await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel(/^(Pricing Owner \(name\)|Your name)$/).fill('Synthetic local owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();
+  // PR 1.5: a member's empty vault waits for the team's data. This gate follows the sharing page itself, so it goes in without it; the
+  // waiting screen has a gate of its own (scripts/test-invite-flow.mjs). It may already have let the person in.
+  if(auth&&page!==pages[0]){const skip=page.getByTestId('waiting-skip');await skip.waitFor({timeout:20000}).then(()=>skip.click({timeout:5000})).catch(()=>{});await page.getByTestId('waiting').waitFor({state:'detached'});}};
  const until=async(what,ok,ms=300000)=>{const t=Date.now();while(!(await ok())){if(Date.now()-t>ms)throw new Error(what);await pages[0].waitForTimeout(3000);}};
  const [owner,manager,rep]=pages;
  for(const page of [owner,manager])await createVault(page);

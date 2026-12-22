@@ -215,3 +215,14 @@ test("the worker sends quick changes together, two seconds after the last and at
   const worker = readFileSync("lib/vault/worker.ts", "utf8");
   assert.match(worker, /service\.onGridChange\(/); assert.match(worker, /changeBy = now \+ 5000/); assert.match(worker, /Math\.min\(2000, changeBy - now\)/);
 });
+
+test("PR 1.5: a role confirmed before the person is in the signed grid goes out with their first grid, and is not dropped", async () => {
+  const w = await workspace();
+  try {
+    const owner = await w.open(w.boss), rep = await w.open(w.rep); await w.auto(owner); await w.start(owner);
+    await owner.s.gridChange([{ kind: "role", userId: w.rep.userId, role: "accountant" }]); // Raj has no device in the team yet
+    await owner.s.relayBackground(true); assert.equal(stored(owner.c).gridChanges?.length, 1, "it waits for the person");
+    await w.auto(rep); assert.equal(await owner.s.relayBackground(true), true);
+    const grid = stored(owner.c).epochs.at(-1)!.epoch as any; assert.equal(grid.grid.people.find((p: any) => p.userId === w.rep.userId).role, "accountant"); assert.equal(stored(owner.c).gridChanges?.length ?? 0, 0);
+  } finally { await w.close(); }
+});

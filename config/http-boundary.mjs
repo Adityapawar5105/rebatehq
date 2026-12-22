@@ -9,7 +9,7 @@ export const CONTROL_API_PATHS = Object.freeze([
   'health','invites','tenant/delete','tenant/switch','tenants','users','users/[userId]',
   'licence','licence/seats','licence/locations','licence/devices','relay','bench',
   // Pre-pilot readiness phase 1 (8 Dec 2026): the public pilot request form. It emails support and stores nothing.
-  'pilot-request',
+  'pilot-request','profile',
   // Stress test plan F2 (15 Dec 2026): an Owner cancels a pending invitation (invite.revoked_at, audited).
   'invites/[inviteId]',
 ]);

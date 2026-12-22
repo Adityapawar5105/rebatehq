@@ -68,6 +68,8 @@ export async function removeMember(db: Db, ctx: AdminContext, userId: string) {
   // Revoking a device needs an active licence (enforce_licence_limits). The suspension alone already shuts the person out,
   // so an expired licence must not block a removal: the devices then stay as they are and drop out with the membership.
   const devices = await attempt(db, "remove_devices", async () => (await db.query("UPDATE licence_device SET status='revoked' WHERE tenant_id=$1 AND user_id=$2 AND status<>'revoked' RETURNING id", [ctx.tenantId, userId])).rows.length, e => code(e) === "23514");
+  // PR 1.5: a computer that only waited for approval left a key that nothing signed refers to; without it the seat can go too.
+  if ((await db.query<{ ok: boolean }>("SELECT to_regprocedure('public.forget_unused_device_keys(uuid,uuid)') IS NOT NULL AS ok")).rows[0]?.ok) await db.query("SELECT public.forget_unused_device_keys($1::uuid,$2::uuid)", [ctx.tenantId, userId]);
   const seat = await attempt(db, "remove_seat", async () => (await db.query("DELETE FROM licence_seat WHERE tenant_id=$1 AND user_id=$2 RETURNING id", [ctx.tenantId, userId])).rows.length > 0, e => code(e) === "23503");
   const result = { userId, email: target.email, devicesRevoked: devices ?? 0, seatReleased: seat === true, seatKept: seat === null };
   await appendAudit(db as PoolClient, { tenantId: ctx.tenantId, actorId: ctx.actorId, action: "membership.removed", entityType: "membership", entityId: userId,

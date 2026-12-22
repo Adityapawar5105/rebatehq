@@ -57,10 +57,12 @@
     "20261216120000_stress_f10_pack_compaction.sql"
   ],
   "pendingOrder": [
-    "20261222120000_member_labels.sql"
+    "20261222120000_member_labels.sql",
+    "20261223120000_waiting_devices.sql"
   ],
   "pendingMigrations": {
-    "20261222120000_member_labels.sql": "0a3dba8661006aaf7bc23dbd4488853c6113472e1bde6c1b9d522c30251e1b69"
+    "20261222120000_member_labels.sql": "0a3dba8661006aaf7bc23dbd4488853c6113472e1bde6c1b9d522c30251e1b69",
+    "20261223120000_waiting_devices.sql": "e86c47757d6881f4165f3ae49bdcbf6be053f44db0457f54347d4b7a2af4dffa"
   },
   "appliedMigrationEvidence": {
     "202610250001_revoke_platform_public_privileges.sql": {

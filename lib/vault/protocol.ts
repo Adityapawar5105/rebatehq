@@ -37,7 +37,7 @@ export function vaultPhase(s: { state: "locked" | "unlocked"; exists: boolean; d
 }
 export type VaultStatus = {
   phase: VaultPhase; recoveryEnabled?: boolean;
-  licence?: {writable:boolean;tier:Tier;offline:boolean;until:string|null;reason:string;problem:import("../licence-policy").LicenceProblem|""};
+  licence?: {writable: boolean; /** PR 1.5: this computer waits for an Owner. */ awaiting?: boolean;tier:Tier;offline:boolean;until:string|null;reason:string;problem:import("../licence-policy").LicenceProblem|""};
   state: "locked" | "unlocked"; exists: boolean; dirty: boolean; recovered: boolean;
   /** Open Playground (blueprint item 44): this worker is in demo mode, in memory only. */
   demo?: true;
@@ -180,6 +180,8 @@ export type Commands = {
   unlock: { passphrase: string };
   lock: Record<string, never>;
   touch: Record<string, never>; shareFlush: Record<string, never>;
+  /** PR 1.5: the computers waiting for an Owner, and the Owner's answer. `code` is the one the card was shown for or, with the code check on, the one the Owner typed. */
+  deviceWait: Record<string, never>; deviceList: Record<string, never>; deviceApprove: { deviceId: string; userId: string; role: import("../invite-roles").InviteRole | null; code: string | null }; deviceDecline: { deviceId: string; userId: string };
   status: Record<string, never>;
   cancel: Record<string, never>;
   save: Record<string, never>;
@@ -333,7 +335,8 @@ export type Results = {
   backupRestore: Awaited<ReturnType<VaultService['backupRestore']>>;
   backupReplace: Awaited<ReturnType<VaultService['backupReplace']>>;
   init: VaultStatus; demoStart: VaultStatus; create: VaultStatus; unlock: VaultStatus; lock: VaultStatus; status: VaultStatus;
-  touch: { ok: boolean }; shareFlush: { ok: boolean }; cancel: { ok: boolean }; save: VaultStatus;
+  touch: { ok: boolean }; shareFlush: { ok: boolean };
+  deviceWait: Awaited<ReturnType<VaultService["deviceWait"]>>; deviceList: Awaited<ReturnType<VaultService["deviceList"]>>; deviceApprove: Awaited<ReturnType<VaultService["deviceApprove"]>>; deviceDecline: Awaited<ReturnType<VaultService["deviceDecline"]>>; cancel: { ok: boolean }; save: VaultStatus;
   verify: { valid: boolean; entries: string }; storage: StorageStatus;
   studioAdd: StudioState; studioUpdate: StudioState; studioDrop: StudioState; studioClear: StudioState; studioState: StudioState;
   studioPlan: StudioState; recipeSave: StudioState; recipeApply: StudioState; recipeExport: { text: string }; recipeImport: StudioState;

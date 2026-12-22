@@ -258,6 +258,7 @@ const REVIEWED: Record<string, string> = {
   shareState: "team sharing S1: packs this device received (cost packs hidden from a role without cost) and price changes of packs without cost; scanned in tests/sharing.test.ts",
   shareImportPreview: "team sharing S1: who made a file and its pack row counts; a file with cost is refused for a role without cost (tests/sharing.test.ts)",
   shareImport: "team sharing S1: applies a sales copy; returns shareState; scanned in tests/sharing.test.ts",
+  deviceWait: "PR 1.5: this computer's own approval state, its own code and an Owner's name; no business data",
   shareFlush: "PR 1.4: the page is being hidden; asks a waiting send to go now and returns only ok",
   relayLocal: "v2.6 gap 2: a yes/no for this device's local relay identity, plus (8.4) whether a send is waiting and the last sync time; read from the vault; no cost, no network",
   gridTotals: "7V-3a: totals of numbers the caller already holds; returns only sums, counts, minimum and maximum of them",

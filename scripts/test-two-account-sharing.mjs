@@ -126,24 +126,9 @@ async function roles(a,b,db,device) {
 }
 async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase}){
   stage='join';
-  await a.goto(new URL('/home',a.url()).href);
-  await a.getByLabel('Vault passphrase').fill(passphrase);
-  await button(a,'Unlock vault').click();
-  await button(a,'Lock vault').waitFor();
-  await sharing(b,'B');
-  await sharing(a,'A');
-  await a.getByTestId('relay-device-list').locator('li').nth(1).waitFor();
-  await button(a,'Start workspace sharing').click();
-  await a.getByTestId('relay-packs').waitFor({timeout:120000});
-  const deadline=Date.now()+300000;
-  while(!await b.getByTestId('relay-packs').isVisible()){
-    if(Date.now()>deadline) throw Error('Member join timeout');
-    await b.waitForTimeout(4000);
-    if(await b.getByTestId('relay-packs').isVisible()) break;
-    await go(b,'B','home');
-    await b.getByTestId('relay-panel').waitFor({state:'detached'});
-    await sharing(b,'B');
-  }
+  // PR 1.5: Approve on Home was the last step for both people; B's screen lets them in when the data is there.
+  await b.getByTestId('waiting').waitFor({state:'detached',timeout:90000});
+  mark('t_b_let_in');
   const result=b.getByTestId('price-check-result');
   await priceCheck(b);
   await result.filter({hasText:'120.00'}).waitFor();
@@ -200,10 +185,13 @@ async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase}){
     summary[mode]={medianMs:ms[2],maxMs:ms[4]};
   }
   summary.lock={ms:lockMs};
+  // PR 1.5: from the click on Approve until the new person reads a shared price on their screen, as the handoff asks.
+  summary.join={approveToDataMs:times.t_b_first_pack-times.t_approve_clicked,approveToLetInMs:times.t_b_let_in-times.t_approve_clicked};
   const evidence={steps,times,measurements,summary,matrix};
   console.table(steps);console.table(times);console.table(summary);console.table(matrix);
   await writeFile('test-results/sharing-steps-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(evidence,null,2));
   console.log('sharing-evidence '+JSON.stringify(evidence));
+  if(summary.join.approveToDataMs>10000) throw Error('Data took longer than 10 s after Approve');
   if(summary.spaced.maxMs>15000) throw Error('An edit took longer than 15 s to reach the other person');
 }
 try {

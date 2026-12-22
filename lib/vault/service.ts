@@ -89,7 +89,7 @@ import * as documents from "../quotes/documents";
 import {RelaySession,emptyRelay,resendsOf,type GridFor,type RelayState,type RelayView} from '../relay/session';
 import { doorbell, type Doorbell, type DoorbellToken } from '../relay/doorbell';
 import {relayHttp} from '../relay/http';
-import {RelayError,levelsFor} from '../relay/protocol';
+import {RelayError,levelsFor,type WaitingDevice} from '../relay/protocol';
 import {minorUnits} from '../spike/exact';
 import { msg } from "../i18n/core";
 import { businessToday } from "./today";
@@ -100,8 +100,10 @@ import { ROLE_IDS } from "./schema";
 import { capsFor } from "../roles/access";
 import { RECOMMENDED, packsFor, costRole, type AnyPack } from "../sharing/catalog";
 import { GOVERNED, lockedPacks } from "../sharing/governed";
-import { GridSchema, codeCheckField, type Grid, type RelayRole } from "../relay/protocol";
-import { checkGrid, gridBody, gridPublisher } from "../relay/crypto";
+import { isInviteRole, type InviteRole } from "../invite-roles";
+import { roleConflict } from "../team";
+import { GridSchema, autoJoinOn, codeCheckField, type Grid, type RelayRole } from "../relay/protocol";
+import { checkGrid, fingerprint, gridBody, gridPublisher, verifyDevice } from "../relay/crypto";
 import { addChanges, applyChanges, diffGrid, earlierRole, nextGrid, readyChanges, type GridChange, type Roster } from "../relay/grid-changes";
 import { DEMO_BLOCKED, DEMO_SCOPE, demoClaims, demoOriginAllowed, demoStorage, splitAudit, type DemoAudit } from "./demo";
 import { setPdfWatermark } from "../margin/pdf";
@@ -366,7 +368,9 @@ export class VaultService {
   private async renewKeys(session: RelaySession, view: RelayView): Promise<boolean> {
     const signed = session.grid(); if (!signed) return false;
     const state = await this.relayStateRead(), list = state.gridChanges ?? [], sorted = readyChanges(list, new Map(view.devices.map(d => [d.userId, { access: d.role as RelayRole }])));
-    const same = this.signedHash(applyChanges(signed, sorted.ready)) === this.signedHash(applyChanges(signed, []));
+    // An edit about someone who is on the roster but not in the signed grid yet is not "already so": it goes out with their first grid.
+    const joining = sorted.ready.some(c => "userId" in c && !signed.people.some(p => p.userId === c.userId));
+    const same = !joining && this.signedHash(applyChanges(signed, sorted.ready)) === this.signedHash(applyChanges(signed, []));
     // Already so in the newest signed grid (another Owner made the same change, or it was undone): nothing to send.
     if (same && sorted.ready.length) await this.gridChangesDone(sorted.ready);
     this.changesWait = sorted.access.length ? "access" : null;
@@ -374,9 +378,10 @@ export class VaultService {
     let defaulted: string[] = [];
     const build: GridFor = (users, previous, roster) => { const next = this.ownerGrid(users, previous, roster, same ? [] : sorted.ready, earlierRole(state.epochs)); defaulted = next.defaulted; return next.grid; };
     try {
-      if (!await session.autoRotate(build, !same)) { if (!same) this.changesWait = session.waiting ?? "sending"; return false; }
+      if (!await session.autoRotate(build, !same, state.confirmed ?? [])) { if (!same) this.changesWait = session.waiting ?? "sending"; return false; }
       this.autoRotateAt = Date.now() + 300_000; this.autoRotateWait = 300_000;
       await this.gridChangesDone(same ? [] : sorted.ready, defaulted);
+      if (state.confirmed?.length) await this.gridStateWrite("sharing.devices_added", s => { const left = (s.confirmed ?? []).filter(c => !s.epochs.at(-1)?.epoch.members.some(m => m.deviceId === c.deviceId)); if (left.length) s.confirmed = left; else delete s.confirmed; });
       await this.mirrorGrid(session, await session.view());
       await this.publishAll(session, true).catch(() => undefined);
       return true;
@@ -451,7 +456,7 @@ export class VaultService {
       // PR 1.2: the waiting changes belong to the vault, not to the session, which works on the copy it was opened with. Before,
       // a session that went on saving after a key publication (publishing the packs) put the draft just signed back in place.
       const own=await this.relayStateRead(),value:RelayState={...session};
-      for(const field of ['gridDraft','gridDraftBase','gridChanges','gridDefaulted'] as const){delete value[field];if(own[field]!==undefined)Object.assign(value,{[field]:own[field]});}
+      for(const field of ['gridDraft','gridDraftBase','gridChanges','gridDefaulted','confirmed'] as const){delete value[field];if(own[field]!==undefined)Object.assign(value,{[field]:own[field]});}
       await this.write('relay.'+stage,{actor:this.identity.userId},async e=>{await e.conn.query(`INSERT INTO relay_state VALUES(1,${sqlText(JSON.stringify(value))}) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload`);});
     };
   }
@@ -725,6 +730,104 @@ export class VaultService {
   }
   /** What this workspace is set to once the confirmed changes are in: the signed grid with them applied. */
   private effectiveGrid(state:RelayState){const signed=this.signedGrid(state);return signed&&applyChanges(signed,state.gridChanges??[]);}
+  /**
+   * PR 1.5: the computers waiting for approval, for an Owner. `state` says what Approve can do from this computer: `ready`, or
+   * `start` when sharing has not started (Approve then starts it), or `elsewhere` when another of the Owner's computers holds the keys.
+   */
+  async deviceList(signal: AbortSignal) {
+    const session = await this.relaySession(signal), { waiting: list, keysFirst } = await session.server.waiting!(), stored = await this.relayStateRead(), signed = this.signedGrid(stored);
+    // Keys this computer signed but had not heard back about when the app closed are its own start, not another computer's.
+    const newest = signed ? null : (await session.server.directory()).latest, latest = newest?.id === stored.pendingEpoch?.epoch.id ? null : newest, joined = !!signed?.people.some(p => p.userId === this.identity.userId && p.role === "owner");
+    const requireCode = !!signed && !autoJoinOn(signed);
+    // With the code check on, the code is not given to the page: the Owner types the one their colleague reads out, so an Owner who has
+    // not heard it cannot approve (security review, 22 Dec 2026). The page only learns that the computer is ready to be checked.
+    // The check runs both ways: the new computer asks its person for this one's code before it trusts the keys.
+    const own = requireCode ? (await this.relayStateRead()).identity : null;
+    return { state: joined ? "ready" as const : signed || latest ? "elsewhere" as const : "start" as const, requireCode, ownCode: own ? await fingerprint(own.device) : null,
+      // Only on a server where a waiting computer cannot register its key yet: the code is then typed after the approval.
+      codeLater: requireCode && !keysFirst,
+      waiting: (await this.waitingCodes(list)).map(({ w, code }) => ({ codeReady: code !== null, code: requireCode ? null : code, deviceId: w.deviceId, userId: w.userId, email: w.email, name: w.name, access: w.access, hint: w.hint, since: w.since, known: w.known })) };
+  }
+  private waitingCodes(list: readonly WaitingDevice[]) { return Promise.all(list.map(async w => ({ w, code: w.key ? await fingerprint(await verifyDevice(w.key)) : null }))); }
+  /**
+   * PR 1.5: the Owner's one Approve. The order matters, because the app can close between any two steps: the role is written down
+   * before the computer is let in, so whatever finishes the job later (this command again, or the background renewal) signs that
+   * role and never a different one; and sharing is started first, so there is always a signed grid for that renewal to work from.
+   */
+  async deviceApprove(input: { deviceId: string; userId: string; role: InviteRole | null; code: string | null }, signal: AbortSignal) {
+    const refuse = (key: "devices.changed" | "devices.gone" | "devices.elsewhere" | "devices.codeFirst" | "devices.access" | "devices.pickRole") => new VaultError("DEVICE", msg(key));
+    if (!input || typeof input !== "object" || (input.role !== null && !isInviteRole(input.role))) throw refuse("devices.pickRole");
+    const session = await this.relaySession(signal), before = await this.deviceList(signal), row = before.waiting.find(w => w.deviceId === input.deviceId);
+    const actual = row ? (await this.waitingCodes((await session.server.waiting!()).waiting.filter(w => w.deviceId === row.deviceId)))[0]?.code ?? null : null;
+    // Typed with spaces, dashes or capitals, it is still the same code.
+    const given = typeof input.code === "string" ? input.code.replace(/[\s-]/g, "").toLowerCase() : null;
+    if (before.state === "elsewhere") throw refuse("devices.elsewhere");
+    if (!row) {
+      // Approved already, by this command before it was interrupted or by another Owner: finish what is left and say so.
+      const listed = (await session.server.directory()).devices.some(d => d.deviceId === input.deviceId && d.userId === input.userId);
+      if (!listed) throw refuse("devices.gone");
+    } else {
+      if (row.userId !== input.userId) throw refuse("devices.changed");
+      if (before.requireCode && !before.codeLater ? !actual || given !== actual : given && given !== actual) throw refuse(before.requireCode ? "devices.codeFirst" : "devices.changed");
+      if (!row.known && !input.role) throw refuse("devices.pickRole");
+      if (input.role && roleConflict(input.role, false, row.access)) throw refuse("devices.access");
+      if (before.state === "start") {
+        let view = await session.view(); if (!view.registered) view = await session.register();
+        // A start that was interrupted is finished as it was signed; if the server no longer accepts it, it is signed again.
+        const half = !!(await this.relayStateRead()).pendingEpoch;
+        const resumed = half && await session.retry().then(() => true, async (e: unknown) => { if (!(e instanceof RelayError) || e.code === "NETWORK") throw e; view = await session.discard(); return false; });
+        if (!resumed) {
+          const grid = await this.gridBuilder(false);
+          await session.rotate(view.devices.map(d => ({ deviceId: d.deviceId, fingerprint: d.fingerprint })), grid.build);
+          const { changes, defaulted } = grid.done(); await this.gridChangesDone(changes, defaulted);
+        }
+      }
+      if (!row.known && input.role) await this.gridChange([{ kind: "role", userId: row.userId, role: input.role }]);
+      if (given) await this.gridStateWrite("sharing.device_confirmed", s => { s.confirmed = [...(s.confirmed ?? []).filter(c => c.deviceId !== row.deviceId), { deviceId: row.deviceId, fingerprint: given }]; });
+      await session.server.setDevice!(row.deviceId, "active");
+    }
+    this.relayOn = true; this.autoRotateAt = 0;
+    const fresh = await this.relaySession(signal), sent = await this.renewKeys(fresh, await fresh.sync());
+    // What the Owner is told next: the data is on its way; the person still sets up their vault; a code is still to be typed; or offline.
+    const next = sent ? "sent" as const : before.codeLater ? "code" as const : !(await fresh.server.directory()).devices.some(d => d.deviceId === input.deviceId) ? "setup" as const : "offline" as const;
+    return { next, ...await this.deviceList(signal) };
+  }
+  private waitTried = 0;
+  /**
+   * PR 1.5: the waiting computer's own view: is it approved, are its keys there, and who approves. It registers this computer's key
+   * and the person's name on the way; neither is needed for the approval itself, so a refusal is tried again later and not shown.
+   */
+  async deviceWait(signal: AbortSignal) {
+    // Asked every few seconds by a page nobody may be looking at, so it never counts as the person being active (the idle lock).
+    this.quiet = true; try { return await this.waitingState(signal); } finally { this.quiet = false; }
+  }
+  private waitingState(signal: AbortSignal) {
+    return this.licence.whileWaiting(async () => {
+      const session = await this.relaySession(signal); let state = await session.server.deviceState!();
+      if (state.device === "pending" && !state.registered && Date.now() - this.waitTried > 60_000) {
+        this.waitTried = Date.now();
+        const mine = (await this.requireEngine().conn.query(`SELECT display_name FROM role_assignments WHERE user_id=${sqlText(this.identity.userId)}`)).toArray()[0];
+        if (mine) await session.server.setName!(plainText(String(mine.display_name)).slice(0, 120)).catch(() => undefined);
+        await session.registerKey().then(async () => { state = await session.server.deviceState!(); }, () => undefined);
+      }
+      const own = await this.relayStateRead(), held = own.epochs.at(-1)?.packs ?? {};
+      // Keys arrive a moment before the data they open: how many of the packs this computer may open have not come yet.
+      const here = new Set((await this.requireEngine().conn.query("SELECT pack FROM shared_books")).toArray().map(r => String(r.pack)));
+      return { ...state, code: own.identity ? await fingerprint(own.identity.device) : null, joined: own.epochs.length > 0, missing: Object.keys(held).filter(p => p in sharing.PACKS && !here.has(p)).length };
+    });
+  }
+  /** PR 1.5: Decline. A new person loses their place in the workspace; someone who already works here loses only this computer. */
+  async deviceDecline(input: { deviceId: string; userId: string }, signal: AbortSignal) {
+    const session = await this.relaySession(signal), row = (await session.server.waiting!()).waiting.find(w => w.deviceId === input?.deviceId && w.userId === input.userId);
+    if (!row) throw new VaultError("DEVICE", msg("devices.gone"));
+    // One call each, so a decline is never half done: removing a person also shuts out their computers.
+    if (row.known || row.userId === this.identity.userId) await session.server.setDevice!(row.deviceId, "revoked"); else await session.server.removeMember!(row.userId);
+    const state = await this.relayStateRead(), about = (c: GridChange) => !row.known && "userId" in c && c.userId === row.userId;
+    if (state.confirmed?.some(c => c.deviceId === row.deviceId) || state.gridChanges?.some(about)) await this.gridStateWrite("sharing.device_declined", s => {
+      s.confirmed = (s.confirmed ?? []).filter(c => c.deviceId !== row.deviceId); if (!s.confirmed.length) delete s.confirmed;
+      s.gridChanges = (s.gridChanges ?? []).filter(c => !about(c)); if (!s.gridChanges.length) delete s.gridChanges; });
+    return this.deviceList(signal);
+  }
   /** The confirmed changes still to be sent, and why; edits about people who have no device in the team are not counted. */
   private waitingChanges(state:RelayState,grid:Grid|null){
     const list=(state.gridChanges??[]).filter(c=>!('userId' in c)||grid?.people.some(p=>p.userId===c.userId));
@@ -932,7 +1035,9 @@ export class VaultService {
     this.onWarn?.();
   }
   /** `ownerName` names the Pricing Owner at setup (the worker requires it; direct harness calls may omit it). */
-  async create(passphrase: string, tier: Tier, ownerName?: string) {
+  /** PR 1.5: a person whose computer still waits for approval sets their vault up now, so that Approve is the last step. */
+  create(passphrase: string, tier: Tier, ownerName?: string) { return this.licence.whileWaiting(() => this.createNow(passphrase, tier, ownerName)); }
+  private async createNow(passphrase: string, tier: Tier, ownerName?: string) {
     this.licence.assert(); tier=this.licence.effective(tier);
     if (this.engine || await this.storage.exists()) throw new VaultError("EXISTS", msg("vault.aVaultAlreadyExists"));
     if (!["starter", "professional", "scale"].includes(tier)) throw new VaultError("TIER", msg("vault.chooseASupportedPlan"));

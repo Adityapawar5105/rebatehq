@@ -383,6 +383,9 @@ jobs:
           let ready=false;for(let i=0;i<60;i++){try{if((await fetch('http://127.0.0.1:3001/lab/vault')).ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,1000))}if(!ready)throw Error('Lab app did not start for Firefox');
           JS
           pnpm test:vault --browser=firefox
+          # PR 1.5: an invited person from an empty vault to the team's prices, with one Approve; then with the code check on.
+          node scripts/test-invite-flow.mjs --browser=firefox
+          node scripts/test-invite-flow.mjs --browser=firefox --code-check
       - name: Required Firefox navigation gate on the real account pages (PR 1.1)
         # The vault stays unlocked between Settings and the Users, Licence, Workspace and Audit pages. The lab has no
         # sign-in, so this starts the same build once more without the lab, on the address the local Auth stack redirects to.

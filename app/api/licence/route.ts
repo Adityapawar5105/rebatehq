@@ -5,6 +5,8 @@ import { labAssertion, workspaceAssertion } from '@/lib/licence-server';
 import { msg } from "../../../lib/i18n/core";
 import { rateLimit } from '@/lib/rate-limit';
 import { crossSiteFetch } from '@/lib/request';
+import { after } from 'next/server';
+import { sendWaitingEmail, waitingNotice } from '@/lib/waiting-email';
 export const runtime = 'nodejs';
 export async function GET(request: Request) {
   try {
@@ -20,7 +22,10 @@ export async function GET(request: Request) {
     // Review R2: each call can register a pending device, so one person cannot flood the Owner's approval list; a device refreshes
     // every 5 minutes, and a 429 keeps the saved licence inside its offline allowance.
     if (!(await rateLimit(request,'licence',60,10*60_000,{subject:ctx.userId,memoryFallback:true})).ok) return Response.json({error:msg('api.licence.tooManyRequests')},{status:429,headers:{'Cache-Control':'no-store','Retry-After':'60'}});
-    const result = await withDatabase(databaseContext(ctx,request.headers), db => workspaceAssertion(db,ctx,device));
+    let added=false;
+    const result = await withDatabase(databaseContext(ctx,request.headers), db => workspaceAssertion(db,ctx,device,()=>{added=true;}));
+    // PR 1.5: a computer that just started to wait. The Owners are told after this answer has gone out, from a transaction of its own.
+    if(added)after(async()=>{try{const notice=await withDatabase(databaseContext(ctx,request.headers),db=>waitingNotice(db,ctx.tenantId,device));if(notice)await sendWaitingEmail(notice);}catch{/* the Owner still sees the request on Home */}});
     return Response.json(result,{headers:{'Cache-Control':'no-store'}});
   } catch (e) { return errorResponse(e); }
 }

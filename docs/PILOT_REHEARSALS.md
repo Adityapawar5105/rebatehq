@@ -10,7 +10,7 @@ Proves: the production Resend sender, the email template and link, and acceptanc
 2. Settings › Users and invitations: invite a mailbox you control on a different provider from your own (for example a Gmail address if you use Outlook), as Sales Rep.
 3. Record: the time sent, the time it arrived, whether it landed in the inbox or spam, the sender address shown, and that the link opens app.rebatehq.app.
 4. On a different browser or machine, open the link, request the sign-in link, sign in. Record that the workspace opens as a Sales Rep with a seat.
-5. As the Owner, approve the device in Settings › Licence, seats and devices. Record that the colleague's vault opens with an active licence.
+5. As the Owner, open Home and choose Approve under Needs you. Record that the colleague's vault opens with an active licence.
 6. Then remove the colleague (Users and invitations › Remove) and record that their next page load no longer opens the workspace. Cancel a second invitation and record that its link says the invitation is not valid.
 
 ## 2. Restore on a second laptop
