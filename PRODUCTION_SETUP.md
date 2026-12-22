@@ -63,9 +63,11 @@ Done by Claude Code at the owner's "Yes, switch now". Secrets went from the oper
 - **Check:** `/api/relay` answers 401 to a signed-out request; with the switch off it answers 404.
 - **To turn sharing off:** set the variable back to `false` and redeploy.
 
-## Sign-in email template (pending the owner's OK; 6 Dec 2026, with a code since 22 Dec 2026)
+## Sign-in email template (applied 22 Dec 2026, with a 6-digit code)
 
-Production still uses Supabase's default sign-in email. Its PKCE link works only in the browser that asked for it, so a link opened on a phone or another computer fails, and the login page says so. The app already accepts the device-independent `token_hash` link (`app/auth/callback/route.ts`): a GET only shows `/auth/callback`'s confirm page, and only its same-origin POST signs in, so mail scanners cannot use up the link. Since the pre-pilot phase 4 change, the callback also reads an invitation from the link's `next` value, so an invitation opened on another device still joins the workspace.
+**Applied on 22 Dec 2026 to `rebatehq-production` and `rebatehq-staging`, with the owner's OK, just before PR 2.2 was merged:** both templates, the subject, and a code length of 6 (it was 8). Read back after saving. Token verifications were already 30 per 5 minutes, and both Site URLs were right. The first real email is still to be checked by the owner.
+
+Until then production used Supabase's default sign-in email. Its PKCE link works only in the browser that asked for it, so a link opened on a phone or another computer fails, and the login page says so. The app already accepts the device-independent `token_hash` link (`app/auth/callback/route.ts`): a GET only shows `/auth/callback`'s confirm page, and only its same-origin POST signs in, so mail scanners cannot use up the link. Since the pre-pilot phase 4 change, the callback also reads an invitation from the link's `next` value, so an invitation opened on another device still joins the workspace.
 
 **The change, in Supabase `rebatehq-production` → Authentication → Emails → Templates**, for both **Magic link** and **Confirm signup** (custom SMTP is on, so both can be edited):
 
@@ -78,7 +80,7 @@ Production still uses Supabase's default sign-in email. Its PKCE link works only
 <p>If you did not ask to sign in, you can ignore this email.</p>
 ```
 
-Subject for both: "Your RebateHQ sign-in code". Also set Authentication → Providers → Email → **Email OTP length** to 6 (expiry stays 3600 seconds), and check Authentication → Rate Limits → **Token verifications**: keep it at 30 per 5 minutes for each IP address, or lower (SECURITY_REVIEW.md R35). The Site URL must stay `https://app.rebatehq.app`. Apply this **before** the release with PR 2.2: today's app already accepts the link, and the new sign-in page asks for the code. The same text is `supabase/templates/sign-in.html`, which the local stack and CI use. **Check after the change:** sign in on one device with the code read on another; request a link, open it on a second device, choose the confirm button and land on Home; then do the same from an invitation (pre-pilot phase 4, the hosted rehearsal). To roll back, choose "Reset to default" on both templates.
+Subject for both: "Your RebateHQ sign-in code". Also set Authentication → Providers → Email → **Email OTP length** to 6 (expiry stays 3600 seconds), and check Authentication → Rate Limits → **Token verifications**: keep it at 30 per 5 minutes for each IP address, or lower (SECURITY_REVIEW.md R35). The Site URL must stay `https://app.rebatehq.app`. Apply this **before** the release with PR 2.2: today's app already accepts the link, and the new sign-in page asks for the code. The same text is `supabase/templates/sign-in.html`, which the local stack and CI use. **Check after the change:** sign in on one device with the code read on another; request a link, open it on a second device, choose the confirm button and land on Home; then do the same from an invitation (pre-pilot phase 4, the hosted rehearsal). To roll back, choose "Reset to default" on both templates and set the code length to 8.
 
 **Staging (`rebatehq-staging`) serves the same pages, so it needs the same change**, with its Site URL kept at `https://staging.rebatehq.app`. If the project does not allow template edits (Supabase asks for custom SMTP), its email keeps the default link, which works in the browser that asked for it, and has no code: a known gap for staging only.
 

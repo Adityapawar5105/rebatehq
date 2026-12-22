@@ -21,6 +21,7 @@ import { once } from "node:events";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import assert from "node:assert/strict";
+import { keepRecoveryCode } from './recovery-step.mjs';
 
 const [tier, kind, ...rest] = process.argv.slice(2);
 // Independent expected per-file limits. Two sequential Scale imports are tested by pilot-lab --scale.
@@ -92,7 +93,7 @@ for (const n of sizes) {
     await page.getByLabel("Type the passphrase again").fill(passphrase);
     await page.getByLabel("Pricing Owner (name)").fill("Capacity test owner");
     assert.equal(await page.getByLabel("Vault capacity (licensed tier or lower)").inputValue(), tier, "the vault opens at the licensed tier");
-    await create.click();
+    await keepRecoveryCode(page); await create.click();
     await ready(page);
     await page.locator('nav a[href="#data-hub"]').first().click();
     test.bytes = (await stat(await fixture(n))).size;

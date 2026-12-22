@@ -11,6 +11,7 @@ import JSZip from "jszip";
 import net from "node:net";
 import { chromium, firefox } from "@playwright/test";
 import { signInLocal } from "./vault-test-auth.mjs";
+import { keepRecoveryCode } from './recovery-step.mjs';
 const auth = process.argv.includes("--auth"), full = process.argv.includes("--full"), makeFixture = process.argv.includes("--make-fixture");
 const channel = process.argv.find(v => v.startsWith("--browser="))?.split("=")[1] || "chrome";
 const base = process.env.VAULT_TEST_URL || "http://127.0.0.1:3100", route = auth ? "/home" : "/lab/vault";
@@ -203,7 +204,7 @@ async function rebatesUi(){
  context=await browserType.launchPersistentContext(await mkdtemp(path.join(os.tmpdir(),'rebatehq-rebates-')),browserOptions);await configureContext();page=await openPage();
  try{
   dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();
-  await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic rebate owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
+  await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic rebate owner');await keepRecoveryCode(page); await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
   await openSub('settings-currency');await page.locator('section[aria-labelledby="currency-heading"] select').selectOption('CAD');await page.getByRole('button',{name:'Save currency',exact:true}).click();await page.getByText('Current currency: CAD',{exact:true}).waitFor();
   const customer=marker+'-RC',sku=marker+'-RP',ref=marker+'-NORTH';
   const sales=Buffer.from('line_id,product_id,customer_id,sale_date,quantity,list_amount,discount_amount,freight_amount,rebate_amount,cost_amount\n1,'+sku+','+customer+',2026-03-31,1,29500.00,0,0,350.00,10000.00\n');
@@ -230,7 +231,7 @@ async function vendorsUi(){
  const savedContext=context,savedPage=page,active=dataPlaneActive;
  context=await browserType.launchPersistentContext(await mkdtemp(path.join(os.tmpdir(),'rebatehq-vendors-')),browserOptions);await configureContext();page=await openPage();
  try{
- dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic vendor owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
+ dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic vendor owner');await keepRecoveryCode(page); await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
  await openSub('settings-currency');await page.locator('section[aria-labelledby="currency-heading"] select').selectOption('CAD');await page.getByRole('button',{name:'Save currency',exact:true}).click();await page.getByText('Current currency: CAD',{exact:true}).waitFor();
  const sku=marker+'-VALVE',vendor=marker+'-MILLS',unknown=marker+'-NOT-IN-ITEMS';
  const batch=async files=>{await page.locator('nav a[href="#data-hub"]').click();await review(files);await page.getByRole('button',{name:'Confirm and import locally',exact:true}).click();await page.getByRole('heading',{name:'Batch report'}).waitFor({state:'detached'});};
@@ -264,7 +265,7 @@ async function simUi(){
  const savedContext=context,savedPage=page,active=dataPlaneActive;
  context=await browserType.launchPersistentContext(await mkdtemp(path.join(os.tmpdir(),'rebatehq-sim-')),browserOptions);await configureContext();page=await openPage();
  try{
- dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic simulator owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
+ dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic simulator owner');await keepRecoveryCode(page); await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
  await openSub('settings-currency');await page.locator('section[aria-labelledby="currency-heading"] select').selectOption('CAD');await page.getByRole('button',{name:'Save currency',exact:true}).click();await page.getByText('Current currency: CAD',{exact:true}).waitFor();
  const sku=marker+'-SIMVALVE',customer=marker+'-SIMCUST';
  await page.locator('nav a[href="#data-hub"]').click();await review([
@@ -312,7 +313,7 @@ async function convertersUi(){
  await context.addInitScript(()=>{window.showDirectoryPicker=async()=>await(await navigator.storage.getDirectory()).getDirectoryHandle('rebatehq-import-seam',{create:true});});
  page=await openPage();
  try{
- dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic converter owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
+ dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic converter owner');await keepRecoveryCode(page); await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
  // Short customer IDs fit the report's fixed columns; the privacy marker travels in the saved recipe's name.
  const c1='CV-1',c2='CV-2',recipeName='Print sales '+marker;
  const sales=printReport([['1','P-100',c1,'2026-01-05','2','200.00','120.00'],['2','P-200',c2,'2026-01-06','10','1250.50','900.00'],['3','P-100',c1,'2026-01-07','1','100.00','60.00']]);
@@ -365,7 +366,7 @@ async function guidanceUi(){
  const savedContext=context,savedPage=page,active=dataPlaneActive;
  context=await browserType.launchPersistentContext(await mkdtemp(path.join(os.tmpdir(),'rebatehq-guidance-')),browserOptions);await configureContext();page=await openPage();
  try{
- dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic guidance owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
+ dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic guidance owner');await keepRecoveryCode(page); await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
  // v2.6 gap 2: the relay set-up card appears only where the relay answers and this device has no key; "Not now" is remembered.
  // Stress test plan F19: wait for the card's decision (its hidden marker leaves "pending"), not a fixed sleep. Where the card
  // is not offered at all (no sharing capability on this plan) the marker never renders, and the bounded wait says so.
@@ -408,7 +409,7 @@ async function agentsUi(){
  const savedContext=context,savedPage=page,active=dataPlaneActive;
  context=await browserType.launchPersistentContext(await mkdtemp(path.join(os.tmpdir(),'rebatehq-agents-')),browserOptions);await configureContext();page=await openPage();
  try{
- dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic agents owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
+ dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic agents owner');await keepRecoveryCode(page); await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
  const sku=marker+'-AGWIRE',other=marker+'-AGVALVE',customer=marker+'-AGCUST',series='Copper '+marker;
  await page.locator('nav a[href="#data-hub"]').click();await importFiles([
   {name:'agents-items.csv',mimeType:'text/csv',buffer:Buffer.from('product_id,description,category,uom,current_cost,list_price\n'+sku+',Synthetic wire,Wire,EA,60.00,100.00\n'+other+',Synthetic valve,Valves,EA,20.00,40.00\n')},
@@ -452,7 +453,7 @@ async function deadStockUi(){
  const savedContext=context,savedPage=page,active=dataPlaneActive;
  context=await browserType.launchPersistentContext(await mkdtemp(path.join(os.tmpdir(),'rebatehq-dead-')),browserOptions);await configureContext();page=await openPage();
  try{
- dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic dead-stock owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
+ dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic dead-stock owner');await keepRecoveryCode(page); await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
  const d1=marker+'-DEAD',a1=marker+'-LIVE',customer=marker+'-DC',ago=n=>new Date(Date.now()-n*86400000).toISOString().slice(0,10);
  await page.locator('nav a[href="#data-hub"]').click();await importFiles([
   {name:'dead-items.csv',mimeType:'text/csv',buffer:Buffer.from('product_id,description,category,uom,current_cost,list_price\n'+d1+',Synthetic slow valve,Valves,EA,60.00,100.00\n'+a1+',Synthetic fast valve,Valves,EA,50.00,90.00\n')},
@@ -490,7 +491,7 @@ async function activationUi(){
  const savedContext=context,savedPage=page,active=dataPlaneActive;
  context=await browserType.launchPersistentContext(await mkdtemp(path.join(os.tmpdir(),'rebatehq-activation-')),browserOptions);await configureContext();page=await openPage();
  try{
- dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic activation owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
+ dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic activation owner');await keepRecoveryCode(page); await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
  await page.getByTestId('home-start').waitFor();assert.equal(await page.getByTestId('sample-banner').count(),0,'A new vault shows the sample banner');
  await page.getByTestId('home-start').getByRole('button',{name:'Try the Playground',exact:true}).click();
  const leak=page.getByTestId('cash-leak-value');
@@ -563,7 +564,7 @@ async function phase8Ui(){
  const savedContext=context,savedPage=page,active=dataPlaneActive;
  context=await browserType.launchPersistentContext(await mkdtemp(path.join(os.tmpdir(),'rebatehq-phase8-')),browserOptions);await configureContext();page=await openPage();
  try{
- dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic phase 8 owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).first().waitFor({timeout:120000});dataPlaneActive=true;
+ dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic phase 8 owner');await keepRecoveryCode(page); await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).first().waitFor({timeout:120000});dataPlaneActive=true;
  // 8 Dec 2026 team test: the logo used to be a full-page link to /home, which reloaded the app and locked the vault.
  await page.locator('nav a[href="#data-hub"]').click();await page.getByTestId('brand-home').click();
  assert.equal(await page.evaluate(()=>location.hash),'#home','The logo did not open Home inside the app');
@@ -630,9 +631,25 @@ async function passphraseUi(){
  await page.getByLabel('Vault passphrase',{exact:true}).fill(secret);const reveal=page.getByRole('button',{name:'Show passphrase',exact:true}).first();await reveal.click();
  assert.equal(await page.getByLabel('Vault passphrase',{exact:true}).getAttribute('type'),'text','Show passphrase did not reveal it');assert.equal(await reveal.getAttribute('aria-pressed'),'true');await reveal.click();
  assert.equal(await page.getByLabel('Vault passphrase',{exact:true}).getAttribute('type'),'password','Hide did not mask the passphrase again');
- await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic recovery owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
+ await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic recovery owner');
+ // PR 2.3: the vault cannot be made until the code on the page was kept, and that code opens it.
+ const make=page.getByRole('button',{name:'Create encrypted vault',exact:true}),shown=(await page.getByTestId('recovery-secret').innerText()).trim();
+ assert.ok(await make.isDisabled(),'A vault can be created without confirming the recovery code');await page.getByTestId('recovery-confirm').fill(shown.endsWith('0000')?'1111':'0000');
+ await page.getByText('These are not the last 4 characters',{exact:false}).waitFor();assert.ok(await make.isDisabled(),'A wrong confirmation creates a vault');
+ const saved=page.waitForEvent('download');await page.getByTestId('recovery-download').click();const kept=await readFile(await (await saved).path(),'utf8');assert.ok(kept.includes(shown),'The downloaded file lacks the code');
+ const setupCode=await keepRecoveryCode(page); await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
+ assert.equal(await page.getByTestId('setup-recovery').count(),0,'A new vault asks for a recovery code again');
+ await page.getByRole('button',{name:'Lock vault',exact:true}).first().click();await ready();
+ {const forgot=page.getByTestId('recovery-help');await forgot.locator('summary').click();await forgot.getByTestId('recovery-no-code').waitFor();const first=secret+'-after-loss';
+  await forgot.getByTestId('recover-code').fill(setupCode);await forgot.getByTestId('recover-next').fill(first);await forgot.getByTestId('recover-again').fill(first);await forgot.getByTestId('recover-submit').click();
+  await page.getByRole('button',{name:'Lock vault',exact:true}).first().waitFor({timeout:90000});
+  // The used code is retired: Home asks for a new one, for everybody, and Settings carries a mark.
+  await page.getByRole('link',{name:'Home',exact:true}).first().click();const card=page.getByTestId('setup-recovery');await card.waitFor();await openSub('settings-passphrase');await page.getByTestId('subnav-alert').waitFor();
+  await page.getByRole('link',{name:'Home',exact:true}).first().click();await page.getByTestId('setup-recovery-open').click();const second=await keepRecoveryCode(page);assert.notEqual(second,setupCode);
+  await page.getByTestId('recovery-current').fill(first);await page.getByTestId('recovery-enable').click();await card.waitFor({state:'detached',timeout:90000});
+  results.checks.recoveryAtSetup={requiredToCreate:true,setupCodeOpens:true,retiredCodeAsksAgain:true,homeCardEnrolls:true};}
  await openSub('settings-passphrase');await page.getByTestId('passphrase-card').waitFor();
- await page.getByTestId('passphrase-current').fill(secret);await page.getByTestId('passphrase-next').fill(next);await page.getByTestId('passphrase-again').fill(next);
+ await page.getByTestId('passphrase-current').fill(secret+'-after-loss');await page.getByTestId('passphrase-next').fill(next);await page.getByTestId('passphrase-again').fill(next);
  await page.getByTestId('passphrase-submit').click();await page.getByRole('status').filter({hasText:'Passphrase changed'}).waitFor({timeout:60000});
  assert.equal(await page.getByTestId('passphrase-current').inputValue(),'','A passphrase stayed in the form after the change');
  await page.getByRole('button',{name:'Lock vault',exact:true}).first().click();await ready();
@@ -653,7 +670,7 @@ async function passphraseUi(){
  await page.getByTestId("recovery-generate").click();
  const recoveryCode = await page.getByTestId("recovery-secret").innerText();
  assert.equal(await page.getByTestId("recovery-enable").isDisabled(),true);
- await page.getByTestId("recovery-confirm").fill(recoveryCode);
+ await page.getByTestId("recovery-confirm").fill(recoveryCode.slice(-4));
  await page.getByTestId("recovery-current").fill(next);
  await page.getByTestId("recovery-enable").click();
  await page.getByTestId("recovery-enroll").getByText(/Recovery is active/).waitFor({timeout:90000});
@@ -704,7 +721,7 @@ async function relayOffUi(){
   const probe=await fetch(base+'/api/relay?device=00000000-0000-4000-8000-000000000000&mode=directory');
   assert.equal(probe.status,404,'The relay-off pass is talking to a server with the relay on (status '+probe.status+')');
   dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();
-  await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic relay-off owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
+  await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic relay-off owner');await keepRecoveryCode(page); await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
   const sales=Buffer.from('line_id,product_id,customer_id,sale_date,quantity,list_amount,discount_amount,freight_amount,rebate_amount,cost_amount\n1,'+marker+'-OFF-P,'+marker+'-OFF-C,2026-03-31,1,98765.43,0,0,0,50000.00\n');
   await page.locator('nav a[href="#data-hub"]').click();// A clean one-line file has no issues to acknowledge (CI #290 waited for the acknowledgement box).
   await importFiles([{name:'synthetic-relay-off-sales.csv',mimeType:'text/csv',buffer:sales}],'1');
@@ -730,7 +747,7 @@ async function shareUi(){
  const savedContext=context,savedPage=page,active=dataPlaneActive;
  context=await browserType.launchPersistentContext(await mkdtemp(path.join(os.tmpdir(),'rebatehq-share-')),browserOptions);await configureContext();page=await openPage();
  try{
- dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic sharing owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
+ dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic sharing owner');await keepRecoveryCode(page); await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
  await openSub('settings-handoff');await page.getByTestId('share-card').waitFor();
  await page.getByTestId('share-role').selectOption('sales_rep');
  assert.ok(await page.getByTestId('share-pack-cost').isDisabled(),'Cost can be ticked for a Sales Rep');assert.ok(!await page.getByTestId('share-pack-cost').isChecked(),'Cost is ticked for a Sales Rep');
@@ -749,7 +766,7 @@ async function winLossUi(){
  const savedContext=context,savedPage=page,active=dataPlaneActive;
  context=await browserType.launchPersistentContext(await mkdtemp(path.join(os.tmpdir(),'rebatehq-winloss-')),browserOptions);await configureContext();page=await openPage();
  try{
- dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic win/loss owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
+ dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic win/loss owner');await keepRecoveryCode(page); await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
  const sku=marker+'-WL',customer=marker+'-WLC',day=new Date(Date.now()-20*86400000).toISOString().slice(0,10);
  await page.locator('nav a[href="#data-hub"]').click();await importFiles([
   {name:'winloss-items.csv',mimeType:'text/csv',buffer:Buffer.from('product_id,description,category,uom,current_cost,list_price\n'+sku+',Synthetic fitting,Fittings,EA,70.00,120.00\n')},
@@ -808,7 +825,7 @@ async function offlineUi(){
  try{
  // Session cookies are per host, not per port, so a sign-in on the app server also signs in through the relay.
  // Storage is per origin, so pin one active device id for both addresses; otherwise the relay origin registers a second, pending device.
- dataPlaneActive=false;if(auth)await signInLocal(context,page,base,{deviceId:crypto.randomUUID()});await page.goto(relay.url+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic offline owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
+ dataPlaneActive=false;if(auth)await signInLocal(context,page,base,{deviceId:crypto.randomUUID()});await page.goto(relay.url+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic offline owner');await keepRecoveryCode(page); await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
  const sku=marker+'-OFF',customer=marker+'-OFFC';
  await page.locator('nav a[href="#data-hub"]').click();await importFiles([
   {name:'offline-items.csv',mimeType:'text/csv',buffer:Buffer.from('product_id,description,category,uom,current_cost,list_price\n'+sku+',Synthetic offline item,Offline,EA,4.00,9.00\n')},
@@ -854,7 +871,7 @@ async function benchUi(){
   if(b.action==='withdraw'){state={optedIn:false,version:1,decidedAt:new Date().toISOString()};return r.fulfill({json:{deleted:1,consent:state}});}
   return r.fulfill({status:400,json:{error:'unexpected'}});});}
  try{
- dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic benchmark owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
+ dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic benchmark owner');await keepRecoveryCode(page); await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
  const wire='Wire '+marker,pipe='Pipe '+marker,w=marker+'-BW',p=marker+'-BP',day=i=>new Date(start+(i%60)*86400000).toISOString().slice(0,10),lines=['line_id,product_id,customer_id,sale_date,quantity,list_amount,discount_amount,freight_amount,rebate_amount,cost_amount'];
  for(let i=1;i<=240;i++)lines.push([i,w,marker+'-BC'+(i%24+1),day(i),1,'100.00','10.00','3.00','2.00','60.00'].join(','));
  for(let i=241;i<=245;i++)lines.push([i,p,marker+'-BC1',day(i),1,'50.00','10.00','0','0','30.00'].join(','));
@@ -893,7 +910,7 @@ async function reportsUi(){
  const savedContext=context,savedPage=page,active=dataPlaneActive;
  context=await browserType.launchPersistentContext(await mkdtemp(path.join(os.tmpdir(),'rebatehq-reports-')),browserOptions);await configureContext();page=await openPage();
  try{
- dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic review owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
+ dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic review owner');await keepRecoveryCode(page); await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
  await openSub('settings-currency');await page.locator('section[aria-labelledby="currency-heading"] select').selectOption('CAD');await page.getByRole('button',{name:'Save currency',exact:true}).click();await page.getByText('Current currency: CAD',{exact:true}).waitFor();
  const sku=marker+'-REVIEW-P',customer=marker+'-REVIEW-C';
  await page.locator('nav a[href="#data-hub"]').click();await importFiles([
@@ -938,7 +955,7 @@ async function suppliersUi(){
  const savedContext=context,savedPage=page,active=dataPlaneActive;
  context=await browserType.launchPersistentContext(await mkdtemp(path.join(os.tmpdir(),'rebatehq-suppliers-')),browserOptions);await configureContext();page=await openPage();
  try{
- dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic supplier owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
+ dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic supplier owner');await keepRecoveryCode(page); await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
  await openSub('settings-currency');await page.locator('section[aria-labelledby="currency-heading"] select').selectOption('CAD');await page.getByRole('button',{name:'Save currency',exact:true}).click();await page.getByText('Current currency: CAD',{exact:true}).waitFor();
  const supplier=marker+'-SUP',sku=marker+'-PURCHASE',ref=marker+'-CLAIM';
  const csv=Buffer.from('line_id,receipt_ref,supplier,product_id,receipt_date,quantity,purchase_amount,entry_kind,uom\n1,PO1,'+supplier+','+sku+',2026-03-31,1,30000.00,receipt,EA\n2,PO2,'+supplier+','+sku+',2026-03-31,1,400.00,return,EA\n3,PO3,'+supplier+','+sku+',2026-03-31,0,100.00,credit_memo,EA\n');
@@ -1019,7 +1036,7 @@ async function monitorUi(){
  context=await browserType.launchPersistentContext(await mkdtemp(path.join(os.tmpdir(),'rebatehq-monitor-')),browserOptions);await configureContext();page=await openPage();
  try{
   dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();
-  await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic monitor owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
+  await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic monitor owner');await keepRecoveryCode(page); await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
   await openSub('settings-currency');await page.locator('section[aria-labelledby="currency-heading"] select').selectOption('CAD');await page.getByRole('button',{name:'Save currency',exact:true}).click();await page.getByText('Current currency: CAD',{exact:true}).waitFor();
   const today=new Date().toISOString().slice(0,10),before=new Date(Date.now()-100*86400000).toISOString().slice(0,10),sku=marker+'-MON',customer=marker+'-CUSTOMER';
   const items=Buffer.from('product_id,category,current_cost,list_price\n'+[[sku,'Parts','50.00','100.00'],[sku+'-A','Parts','60.00','120.00'],[sku+'-B','Parts','60.00','110.00'],[sku+'-C','Parts','60.00','110.00']].map(r=>r.join(',')).join('\n')+'\n');
@@ -1166,9 +1183,9 @@ try {
   // Review R1: the capacity starts at the licensed tier (the lab licence is Scale); this flow then picks Starter on purpose,
   // because its cap and "Use licensed capacity" checks need a Starter vault. A mismatched repeat keeps Create disabled.
   const capacity = page.getByLabel("Vault capacity (licensed tier or lower)"); if (!auth) assert.equal(await capacity.inputValue(), "scale", "A new vault does not start at the licensed capacity"); await capacity.selectOption("starter");
-  await page.getByLabel("Type the passphrase again").fill(secret + "x"); assert.ok(await page.getByRole("button", { name: "Create encrypted vault", exact: true }).isDisabled(), "A vault can be created with a mistyped passphrase"); await page.getByLabel("Type the passphrase again").fill(secret);
+  await keepRecoveryCode(page); await page.getByLabel("Type the passphrase again").fill(secret + "x"); assert.ok(await page.getByRole("button", { name: "Create encrypted vault", exact: true }).isDisabled(), "A vault can be created with a mistyped passphrase"); await page.getByLabel("Type the passphrase again").fill(secret);
   assert.ok(await page.getByRole("button", { name: "Create encrypted vault", exact: true }).isEnabled()); await page.getByLabel("Pricing Owner (name)").fill(""); assert.ok(await page.getByRole("button", { name: "Create encrypted vault", exact: true }).isDisabled(), "A vault can be created without naming the Pricing Owner");
-  await page.getByLabel("Pricing Owner (name)").fill("Synthetic Pricing Owner"); await page.getByRole("button", { name: "Create encrypted vault", exact: true }).click();
+  await page.getByLabel("Pricing Owner (name)").fill("Synthetic Pricing Owner"); await keepRecoveryCode(page); await page.getByRole("button", { name: "Create encrypted vault", exact: true }).click();
   await page.getByRole("button", { name: "Lock vault", exact: true }).waitFor();
   await page.getByRole("link", { name: "Data Hub", exact: true }).click();
   const csvPath = path.resolve("test-results", marker + ".csv"); await writeFile(csvPath, csv(100000));
@@ -1794,7 +1811,7 @@ try {
   await Promise.all(headerChecks); assert.deepEqual(failures, []); results.checks.privacy = true;
   // Review R1: the relay gate pins its check count; this gate pins the sections that must run in every mode, so one
   // skipped or removed section fails here instead of passing silently. offlineUi runs in Chrome and Edge only.
-  const required = ["activationUi","agentsUi","benchUi","convertersUi","currencyUi","deadStockUi","gridTrustUi","gridsUi","guidanceUi","licenceOutageUi","marginUi","monitorUi","notesUi","passphraseUi","recoveryCode","pricingOpsUi","pricingToolsUi","pricingUi","quoteDeskUi","quoteFlowUi","quotesUi","rebatesUi","reportsUi","roiUi","roleViewsUi","shareUi","simUi","suppliersUi","vendorsUi","winLossUi", ...(channel === "firefox" ? [] : ["offlineUi"])];
+  const required = ["activationUi","agentsUi","benchUi","convertersUi","currencyUi","deadStockUi","gridTrustUi","gridsUi","guidanceUi","licenceOutageUi","marginUi","monitorUi","notesUi","passphraseUi","recoveryAtSetup","recoveryCode","pricingOpsUi","pricingToolsUi","pricingUi","quoteDeskUi","quoteFlowUi","quotesUi","rebatesUi","reportsUi","roiUi","roleViewsUi","shareUi","simUi","suppliersUi","vendorsUi","winLossUi", ...(channel === "firefox" ? [] : ["offlineUi"])];
   const missing = required.filter(name => !results.checks[name]); assert.deepEqual(missing, [], "Vault gate sections did not run");
   results.requests = { count: requests.length, paths: [...new Set(requests)].filter(p => !p.startsWith("/_next/")) };
   results.status = "passed"; console.log(JSON.stringify({ status: "passed", auth, browser: results.browser, checks: Object.keys(results.checks), startupTargets: full ? { oneMillion: results.checks.startup1000000Under3s, twoMillion: results.checks.startup2000000Under3s } : undefined, measurements: results.measurements }, null, 2));

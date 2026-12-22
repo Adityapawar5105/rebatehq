@@ -57,7 +57,8 @@ import { BenchmarksView } from './BenchmarksView';
 import { CommandPalette, OPEN_PALETTE_EVENT } from "./CommandPalette";
 import { GlossaryCard } from "./Glossary";
 import { recoveryIntent } from "@/lib/recovery-intent";
-import { PassphraseCard, StartAgain, Recover } from "./Recovery";
+import { PassphraseCard, StartAgain, Recover, RecoveryCode, RecoveryNeeded } from "./Recovery";
+import { confirmsCode, newRecoveryCode } from "@/lib/recovery-code";
 import { waitingDevices } from "@/lib/licence-devices";
 import { NeedsYou, Waiting } from "./TeamAccess";
 import { openAtTop, scrollToHeading } from "./scroll";
@@ -215,7 +216,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
   const sharedLock = (action: import("@/lib/vault/protocol").Action) => lockedPacks(action, access?.shared ?? null).length > 0;
   const pages = pagesOf(shown), page = pageOfHash(hash, pages.filter(p => p.hash)) ?? "", pageInfo = pages.length > 1 ? pages.find(p => p.hash === page) : undefined;
   const sideItems: SideNavItem[] = navItems.map(item => ({ href: `#${SECTION_HASH[item]}`, label: t(SECTION_LABEL[item]), icon: SECTION_ICON[item], current: shown === item,
-    children: pagesOf(item).map(p => ({ href: p.href, label: p.label, testId: p.testId, note: p.note, group: p.group, current: shown === item && !!p.hash && p.hash === page })) }));
+    children: pagesOf(item).map(p => ({ href: p.href, label: p.label, testId: p.testId, note: p.note, alert: p.href === "#settings-passphrase" && status?.recoveryEnabled === false ? t("recover.setupTitle") : undefined, group: p.group, current: shown === item && !!p.hash && p.hash === page })) }));
   // Overnight sweep: a status line such as "Audit chain verified" belongs to the page it came from, so it clears when another page opens.
   // Stress test S15 (17 Dec 2026): another page opens at the top, not at the scroll position of the page before.
   const shownPage = useRef(""); useEffect(() => { const key = `${shown}|${page}`; if (unlocked && shownPage.current && shownPage.current !== key) { setMessage(""); openAtTop(); } shownPage.current = key; }, [shown, page, unlocked]);
@@ -229,6 +230,9 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
     void waitingDevices().then(n => { if (on) setWaiting(n); }).catch(() => undefined);
     return () => { on = false; };
   }, [unlocked, lab]);
+  // PR 2.3: the code of the vault about to be made. It protects nothing until then, and it leaves the page once the vault exists.
+  const [recovery, setRecovery] = useState(""), [kept, setKept] = useState(""), making = !demo && !!status && !status.exists && !unlocked;
+  useEffect(() => { setRecovery(making ? newRecoveryCode() : ""); setKept(""); }, [making]);
   // A failed action's red notice belongs to the page it happened on: changing page clears it.
   useEffect(() => { setError(""); }, [shown]);
   const locked = !unlocked;
@@ -336,14 +340,15 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
             </> : <>
             <h2 id="auth-heading">{t(status.exists ? "shell.unlockHeading" : "shell.createHeading")}</h2>
             {status.exists ? <p className={sh.authNote}>{t("shell.passphraseNote")}</p> : invited ? <Notice data-testid="invited-note">{t("shell.invitedNote")}</Notice> : <><OnboardingSteps/><p>{t("recover.emptyProfile")}</p></>}
-            <form onSubmit={event => { event.preventDefault(); if (!status.exists && repeat !== passphrase) return; const secret = passphrase; setPassphrase(""); setRepeat(""); void operation(async () => { const result = status.exists ? await client.current!.call("unlock", { passphrase: secret }) : await client.current!.call("create", { passphrase: secret, tier, ownerName }); setStatus(result); setMessage(msg("shell.vaultReady")); window.dispatchEvent(new CustomEvent("vault-ready")); }); }}>
+            <form onSubmit={event => { event.preventDefault(); if (!status.exists && (repeat !== passphrase || !confirmsCode(recovery, kept))) return; const secret = passphrase; setPassphrase(""); setRepeat(""); void operation(async () => { const result = status.exists ? await client.current!.call("unlock", { passphrase: secret }) : await client.current!.call("create", { passphrase: secret, tier, ownerName, recovery }); setStatus(result); setMessage(msg("shell.vaultReady")); window.dispatchEvent(new CustomEvent("vault-ready")); }); }}>
               {!status.exists && invited && <Field label={t("shell.yourName")} hint={t("shell.ownerHelpInvited")}><input required maxLength={160} value={ownerName} onChange={event => setOwnerName(event.target.value)} disabled={busy}/></Field>}
               <Field label={t("shell.passphrase")} hint={status.exists ? undefined : t("shell.passphraseHint")}><PassphraseInput showLabel={t("common.showPassphrase")} minLength={12} maxLength={256} required autoComplete={status.exists ? "current-password" : "new-password"} value={passphrase} onChange={event => setPassphrase(event.target.value)} disabled={busy}/></Field>
-              {/* Recovery requires prior enrollment. Confirm the initial passphrase twice. */}
+              {/* The passphrase is typed twice, and the recovery code is confirmed below it. */}
               {!status.exists && <Field label={t("shell.passphraseRepeat")} hint={repeat && repeat !== passphrase ? <span role="alert">{t("shell.passphraseMismatch")}</span> : undefined}><PassphraseInput showLabel={t("common.showPassphrase")} minLength={12} maxLength={256} required autoComplete="new-password" value={repeat} onChange={event => setRepeat(event.target.value)} disabled={busy}/></Field>}
               {!status.exists && !invited && <Field label={t("shell.ownerName")} hint={t("shell.ownerHelp")}><input required maxLength={160} value={ownerName} onChange={event => setOwnerName(event.target.value)} disabled={busy}/></Field>}
               {!status.exists && !invited && <Field label={t("shell.capacity")} hint={t("shell.capacityHint")}><select value={tier} onChange={event => setTier(event.target.value as Tier)} disabled={busy}><option value="starter">{t("shell.tier.starter")}</option><option value="professional" disabled={status.licence?.tier==='starter'}>{t("shell.tier.professional")}</option><option value="scale" disabled={status.licence?.tier!=='scale'}>{t("shell.tier.scale")}</option></select></Field>}
-              <Button type="submit" variant="primary" size="lg" block icon={status.exists ? "key" : "shield"} disabled={busy || (!status.exists && (!ownerName.trim() || repeat !== passphrase))}>{busy ? t("shell.openingButton") : t(status.exists ? "shell.unlockButton" : "shell.createButton")}</Button>
+              {!status.exists && <RecoveryCode code={recovery} typed={kept} onTyped={setKept} busy={busy}/>}
+              <Button type="submit" variant="primary" size="lg" block icon={status.exists ? "key" : "shield"} disabled={busy || (!status.exists && (!ownerName.trim() || repeat !== passphrase || !confirmsCode(recovery, kept)))}>{busy ? t("shell.openingButton") : t(status.exists ? "shell.unlockButton" : "shell.createButton")}</Button>
             </form>
             </>}
             {licenceLine}
@@ -372,7 +377,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
               {status.sample === "only" && visible.includes("Data Hub") && <ButtonLink size="sm" variant="primary" icon="upload" href="#data-hub">{t("shell.sample.import")}</ButtonLink>}
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => void operation(async () => { const out = await client.current!.call("playgroundRemove", {}); setStatus(out.status); setMessage(msg("studio.removedPlaygroundFilesAnd", { count: Number(out.removed) })); })}>{t("shell.sample.remove")}</Button>
             </> : undefined}>{t(status.sample === "only" ? "shell.sample.only" : "shell.sample.mixed")}</Notice>}
-            {shown === "Home" && !demo && settingsAdmin && !status.recoveryEnabled && <Notice tone="warn" data-testid="setup-recovery" actions={<ButtonLink href="#settings-passphrase">{t("recover.setupLink")}</ButtonLink>}>{t("recover.setupReminder")}</Notice>}
+            {shown === "Home" && !demo && client.current && !access?.viewAs && status.recoveryEnabled === false && <RecoveryNeeded client={client.current} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}
             {shown === "Home" && client.current && caps.includes("backup") && status.ownData && <RecoveryCheck client={client.current} version={status.generation}/>}
           </div>
           {/* 11 Dec 2026 QA: the tour panel stays on every page, so Next can lead from page to page. */}

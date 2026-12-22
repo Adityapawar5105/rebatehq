@@ -8,6 +8,7 @@ import { build } from 'esbuild';
 import { chromium, firefox } from '@playwright/test';
 import { localUrl } from './vault-test-auth.mjs';
 import { assertNoRelayPlaintext } from './relay-privacy-scan.mjs';
+import { keepRecoveryCode } from './recovery-step.mjs';
 
 const channel = process.argv.find(v => v.startsWith('--browser='))?.split('=')[1] ?? 'chrome', codeCheck = process.argv.includes('--code-check'), shots = process.argv.includes('--screenshots');
 const base = process.env.VAULT_TEST_URL ?? 'http://127.0.0.1:3100', secret = 'invite-flow-passphrase-' + randomUUID(), storageUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'http://127.0.0.1:54321';
@@ -49,7 +50,7 @@ try {
   await db.query("UPDATE public.membership SET display_name='Adi Owner' WHERE user_id=$1::uuid", [owner.userId]);
   await db.query("UPDATE public.membership SET rebatehq_role_hint='sales_rep' WHERE user_id=$1::uuid", [maria.userId]);
   a = await open(owner, false);
-  await a.getByLabel('Vault passphrase').fill(secret); await a.getByLabel('Type the passphrase again').fill(secret); await a.getByLabel('Pricing Owner (name)').fill('Adi Owner'); await button(a, 'Create encrypted vault').click(); await button(a, 'Lock vault').waitFor();
+  await a.getByLabel('Vault passphrase').fill(secret); await a.getByLabel('Type the passphrase again').fill(secret); await a.getByLabel('Pricing Owner (name)').fill('Adi Owner'); await keepRecoveryCode(a); await button(a, 'Create encrypted vault').click(); await button(a, 'Lock vault').waitFor();
   await a.getByTestId('home-start').getByRole('button', { name: 'Try the Playground', exact: true }).click(); await a.getByTestId('home-start').waitFor({ state: 'detached', timeout: 240000 });
   if (codeCheck) {
     await go(a, 'settings-sharing'); await a.getByTestId('relay-require-code').check(); await button(a, 'Start workspace sharing').click(); await a.getByTestId('relay-packs').waitFor({ timeout: 120000 }); await go(a, 'home');
@@ -58,7 +59,7 @@ try {
   // The invited person: a name and a password of their own. No Pricing Owner, no capacity, nothing about sharing.
   stage = 'setup'; b = await open(maria, true); await button(b, 'Create encrypted vault').waitFor();
   assert.equal(await b.getByLabel('Pricing Owner (name)').count(), 0); assert.equal(await b.getByLabel('Vault capacity (licensed tier or lower)').count(), 0); await shot(b, '1-setup');
-  await b.getByLabel('Your name').fill('Maria Rep'); await b.getByLabel('Vault passphrase').fill(secret); await b.getByLabel('Type the passphrase again').fill(secret); actions = 3; await press(button(b, 'Create encrypted vault'));
+  await b.getByLabel('Your name').fill('Maria Rep'); await b.getByLabel('Vault passphrase').fill(secret); await b.getByLabel('Type the passphrase again').fill(secret); await keepRecoveryCode(b); actions = 4; await press(button(b, 'Create encrypted vault'));
   stage = 'waiting'; await b.getByTestId('waiting-status').filter({ hasText: 'Waiting for Adi Owner to approve this computer' }).waitFor(); const personActions = actions; assert.equal(await b.getByText('Read-only', { exact: false }).count(), 0); assert.equal(await b.getByRole('link', { name: 'Data Hub', exact: true }).count(), 0); await shot(b, '2-waiting');
   await until('The key was not registered', async () => (await db.query('SELECT 1 FROM public.relay_device_key WHERE id=$1::uuid', [maria.deviceId])).rows.length === 1);
   checks.waiting = { ownerNamed: true, personActions };
@@ -91,12 +92,12 @@ try {
   assert.equal((await db.query('SELECT status FROM public.licence_device WHERE id=$1::uuid', [second])).rows[0].status, 'revoked'); assert.ok(!sent.some(s => s.method === 'DELETE')); checks.declined = { onlyThatComputer: true };
   // A new person, declined: the card says what happens to them, their seat is free, and their own screen stops saying it waits.
   stage = 'declined person'; await db.query("UPDATE public.licence_device SET status='pending' WHERE id=$1::uuid", [manager.deviceId]); const d = await open(manager, true);
-  await d.getByLabel('Your name').fill('Nico New'); await d.getByLabel('Vault passphrase').fill(secret); await d.getByLabel('Type the passphrase again').fill(secret); await button(d, 'Create encrypted vault').click(); await d.getByTestId('waiting-status').filter({ hasText: 'Waiting for Adi Owner' }).waitFor();
+  await d.getByLabel('Your name').fill('Nico New'); await d.getByLabel('Vault passphrase').fill(secret); await d.getByLabel('Type the passphrase again').fill(secret); await keepRecoveryCode(d); await button(d, 'Create encrypted vault').click(); await d.getByTestId('waiting-status').filter({ hasText: 'Waiting for Adi Owner' }).waitFor();
   const nico = a.locator(`[data-testid="needs-you-row"][data-device="${manager.deviceId}"]`); await nico.filter({ hasText: 'Nico New' }).waitFor({ timeout: 45000 }); await nico.getByTestId('needs-you-decline').click(); await nico.getByTestId('needs-you-decline-confirm').filter({ hasText: 'their seat is free again' }).waitFor(); await nico.getByTestId('needs-you-decline-yes').click(); await nico.waitFor({ state: 'detached' });
   await d.getByTestId('waiting').filter({ hasText: 'no longer has access to the workspace' }).waitFor(); await shot(d, '6-declined'); assert.equal((await db.query('SELECT 1 FROM public.licence_seat WHERE user_id=$1::uuid', [manager.userId])).rows.length, 0, 'The declined person keeps a seat'); checks.declinedPerson = { seatFree: true, toldSo: true }; await d.context().close();
   // They are let back in and approved: someone whose computer is approved but has no keys yet can go in and use their own vault.
   await db.query("UPDATE public.membership SET status='active' WHERE user_id=$1::uuid", [manager.userId]); await db.query('INSERT INTO public.licence_seat(tenant_id,user_id) VALUES($1::uuid,$2::uuid)', [manager.tenantId, manager.userId]); await db.query("INSERT INTO public.licence_device(id,tenant_id,user_id,status) VALUES($1::uuid,$2::uuid,$3::uuid,'pending')", [manager.deviceId, manager.tenantId, manager.userId]); await db.query("UPDATE public.licence_device SET status='active' WHERE id=$1::uuid", [manager.deviceId]);
-  stage = 'skip'; c = await open(manager, true); await c.getByLabel('Your name').fill('Mia Manager'); await c.getByLabel('Vault passphrase').fill(secret); await c.getByLabel('Type the passphrase again').fill(secret); await button(c, 'Create encrypted vault').click();
+  stage = 'skip'; c = await open(manager, true); await c.getByLabel('Your name').fill('Mia Manager'); await c.getByLabel('Vault passphrase').fill(secret); await c.getByLabel('Type the passphrase again').fill(secret); await keepRecoveryCode(c); await button(c, 'Create encrypted vault').click();
   await c.getByTestId('waiting-skip').click(); await c.getByTestId('waiting').waitFor({ state: 'detached' }); await c.getByRole('link', { name: 'Data Hub', exact: true }).waitFor(); checks.skip = true;
   await Promise.all(inspections); assert.deepEqual(failures, []); console.log('INVITE FLOW PASS', channel, codeCheck ? 'code check' : 'automatic', JSON.stringify(checks), JSON.stringify(stages));
 } catch (e) {

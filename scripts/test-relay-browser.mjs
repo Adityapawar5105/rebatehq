@@ -6,6 +6,7 @@ import {chromium} from '@playwright/test';
 import pg from 'pg';
 import {signInLocal,localUrl,localDatabaseUrl} from './vault-test-auth.mjs';
 import {assertNoRelayPlaintext,scanRelayDatabase,RELAY_7A_TABLES} from './relay-privacy-scan.mjs';
+import { keepRecoveryCode } from './recovery-step.mjs';
 const auth=process.argv.includes('--auth'),channel=process.argv.find(v=>v.startsWith('--browser='))?.split('=')[1]??'chrome';
 const base=process.env.VAULT_TEST_URL??'http://localhost:3100',route=auth?'/home':'/lab/vault';
 localUrl(base,'Relay browser app');
@@ -63,7 +64,7 @@ try{
  }
  active=true;
  // Simple sharing, part 2b (15 Dec 2026): a device sets up its own sharing key when its vault opens; nobody presses Set up.
- const createVault=async page=>{await page.goto(base+route);await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel(/^(Pricing Owner \(name\)|Your name)$/).fill('Synthetic local owner');await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();
+ const createVault=async page=>{await page.goto(base+route);await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel(/^(Pricing Owner \(name\)|Your name)$/).fill('Synthetic local owner');await keepRecoveryCode(page); await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();
   // PR 1.5: a member's empty vault waits for the team's data. This gate follows the sharing page itself, so it goes in without it; the
   // waiting screen has a gate of its own (scripts/test-invite-flow.mjs). It may already have let the person in.
   if(auth&&page!==pages[0]){const skip=page.getByTestId('waiting-skip');await skip.waitFor({timeout:20000}).then(()=>skip.click({timeout:5000})).catch(()=>{});await page.getByTestId('waiting').waitFor({state:'detached'});}};

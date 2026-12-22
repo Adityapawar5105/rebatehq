@@ -1036,8 +1036,8 @@ export class VaultService {
   }
   /** `ownerName` names the Pricing Owner at setup (the worker requires it; direct harness calls may omit it). */
   /** PR 1.5: a person whose computer still waits for approval sets their vault up now, so that Approve is the last step. */
-  create(passphrase: string, tier: Tier, ownerName?: string) { return this.licence.whileWaiting(() => this.createNow(passphrase, tier, ownerName)); }
-  private async createNow(passphrase: string, tier: Tier, ownerName?: string) {
+  create(passphrase: string, tier: Tier, ownerName?: string, recovery?: string) { return this.licence.whileWaiting(() => this.createNow(passphrase, tier, ownerName, recovery)); }
+  private async createNow(passphrase: string, tier: Tier, ownerName?: string, recovery?: string) {
     this.licence.assert(); tier=this.licence.effective(tier);
     if (this.engine || await this.storage.exists()) throw new VaultError("EXISTS", msg("vault.aVaultAlreadyExists"));
     if (!["starter", "professional", "scale"].includes(tier)) throw new VaultError("TIER", msg("vault.chooseASupportedPlan"));
@@ -1046,15 +1046,18 @@ export class VaultService {
     const owner = ownerName === undefined ? undefined : pricing.label(plainText(ownerName));
     await this.lease();
     try {
-      this.key = this.demo ? null : await deriveKey(passphrase); passphrase = "";
+      // PR 2.3: every new vault has a recovery code from its first save, and that save is read back with the passphrase and with the code.
+      if (!this.demo) { this.key = await enrolledKey(passphrase, recovery ?? "", this.storage.scope); this.verifyRotation = { passphrase, code: recovery }; }
+      passphrase = ""; recovery = "";
       this.engine = await openMemory(); this.vaultTier = tier; this.tier = tier;
       await this.engine.conn.query(`BEGIN; ${V1_SQL} INSERT INTO vault_meta VALUES(1,1,${sqlText(tier)},${sqlText(this.storage.scope)},${sqlText(GENESIS)},0)`);
       await appendAudit(this.engine, "vault.created", { schema_version: "1" });
       await this.engine.conn.query("COMMIT");
-      await this.migrate(); this.dirty = true; await this.save();
+      await this.migrate(); this.dirty = true; await this.save(); this.verifyRotation = undefined;
       if (owner !== undefined) await this.setupOwner(owner);
       this.touch(); return this.status();
     } catch (error) { await this.dispose(); if (error instanceof VaultError && error.code === "SAVE") throw new VaultError("SAVE", msg("vault.initialVaultSetupCould")); throw error; }
+    finally { this.verifyRotation = undefined; }
   }
   /** The person creating the vault is its first Owner and names themselves Pricing Owner (required at setup). */
   private async setupOwner(name: string) {

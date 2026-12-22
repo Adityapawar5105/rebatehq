@@ -66,3 +66,6 @@ input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:3px s
 
 /* Stress test S28 (17 Dec 2026): room for the scrollbar is kept on every page, so the layout does not jump 6px sideways between a page that scrolls and one that does not. */
 html{scrollbar-gutter:stable}
+
+/* PR 2.3: printing a recovery code prints the code alone. */
+@media print{body[data-print-only=recovery] *{visibility:hidden}body[data-print-only=recovery] .print-only-recovery,body[data-print-only=recovery] .print-only-recovery *{visibility:visible}body[data-print-only=recovery] .print-only-recovery{position:fixed;inset:0;padding:40px;font-size:18pt}}

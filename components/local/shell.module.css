@@ -32,6 +32,7 @@
 .subGroupStart:not(:first-child){margin-top:var(--space-2)}
 .subGroup{display:block;padding:var(--space-1) var(--space-3) 2px;font-size:var(--fs-xs);font-weight:500;color:var(--text-muted)}
 .subNote{color:var(--text-muted)}
+.subAlert{display:inline-grid;place-items:center;width:16px;height:16px;margin-left:var(--space-2);border:1px solid var(--warn-border);border-radius:50%;background:var(--warn-bg);color:var(--warn-text);font-size:var(--fs-xs);font-weight:600;line-height:1}
 .subLink[aria-current=page]::before{content:"";position:absolute;left:-13px;top:6px;bottom:6px;width:2px;border-radius:2px;background:var(--accent)}
 .navLink:focus-visible,.subLink:focus-visible,.brand:focus-visible,.collapse:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 /* Collapsed to icons (wide screens only): the open section's sub-pages show as a flyout on hover or focus. */

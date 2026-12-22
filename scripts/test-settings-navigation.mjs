@@ -11,6 +11,7 @@ import { createPrivateKey, sign } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { chromium, firefox } from "@playwright/test";
 import { signInLocal } from "./vault-test-auth.mjs";
+import { keepRecoveryCode } from './recovery-step.mjs';
 
 const auth = process.argv.includes("--auth");
 const channel = process.argv.find(v => v.startsWith("--browser="))?.split("=")[1] || "chrome";
@@ -86,7 +87,7 @@ try {
   await page.goto(base + home); await passphrase().waitFor({ timeout: 60000 });
   await passphrase().fill(secret); await page.getByLabel("Type the passphrase again").fill(secret);
   await page.getByLabel("Pricing Owner (name)").fill("Synthetic navigation owner");
-  await page.getByRole("button", { name: "Create encrypted vault", exact: true }).click();
+  await keepRecoveryCode(page); await page.getByRole("button", { name: "Create encrypted vault", exact: true }).click();
   await page.getByRole("button", { name: "Lock vault", exact: true }).first().waitFor({ timeout: 120000 });
   await page.evaluate(() => { window.__unlockedHere = true; });
 

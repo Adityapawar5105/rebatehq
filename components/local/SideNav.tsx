@@ -7,7 +7,7 @@ import { AppLink } from "@/components/ui/AppLink";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import sh from "./shell.module.css";
 
-export type SideNavChild = { href: string; label: string; current: boolean; testId?: string; /** A plain-language note on the link (its tooltip). */ note?: string; /** Starts a labelled group (UI audit S08). */ group?: string };
+export type SideNavChild = { href: string; label: string; current: boolean; testId?: string; /** A plain-language note on the link (its tooltip). */ note?: string; /** Something on that page needs the person; said in words, shown as a mark. */ alert?: string; /** Starts a labelled group (UI audit S08). */ group?: string };
 export type SideNavItem = { href: string; label: string; icon: IconName; current: boolean; children: SideNavChild[] };
 
 export function SideNav({ label, items, collapsed = false, onNavigate }: { label: string; items: SideNavItem[]; collapsed?: boolean; onNavigate?: (href: string) => void }) {
@@ -20,7 +20,7 @@ export function SideNav({ label, items, collapsed = false, onNavigate }: { label
       </AppLink>
       {open && <ul className={sh.subnav}>
         {collapsed && <li className={sh.subnavTitle} aria-hidden="true">{item.label}</li>}
-        {item.children.map(c => <li key={c.href} className={c.group ? sh.subGroupStart : undefined}>{c.group && <span className={sh.subGroup}>{c.group}</span>}<AppLink href={c.href} className={sh.subLink} aria-current={c.current ? "page" : undefined} data-testid={c.testId} title={c.note ? `${c.label}: ${c.note}` : c.label} onClick={() => onNavigate?.(c.href)}>{c.label}{c.note && <span className={sh.subNote} aria-hidden="true"> ↗</span>}</AppLink></li>)}
+        {item.children.map(c => <li key={c.href} className={c.group ? sh.subGroupStart : undefined}>{c.group && <span className={sh.subGroup}>{c.group}</span>}<AppLink href={c.href} className={sh.subLink} aria-current={c.current ? "page" : undefined} data-testid={c.testId} title={c.note ? `${c.label}: ${c.note}` : c.label} onClick={() => onNavigate?.(c.href)}>{c.label}{c.note && <span className={sh.subNote} aria-hidden="true"> ↗</span>}{c.alert && <span className={sh.subAlert} role="img" aria-label={c.alert} title={c.alert} data-testid="subnav-alert">!</span>}</AppLink></li>)}
       </ul>}
     </div>;
   })}</nav>;

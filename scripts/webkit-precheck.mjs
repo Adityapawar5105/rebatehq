@@ -8,6 +8,7 @@ import { webkit } from "@playwright/test";
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { keepRecoveryCode } from './recovery-step.mjs';
 const base = process.env.VAULT_TEST_URL || "http://127.0.0.1:3100", route = "/lab/vault", secret = "WebKit pre-check passphrase 2026!";
 const result = { browser: "Playwright WebKit (not Safari)", version: null, platform: process.platform, startedAt: new Date().toISOString(), checks: {}, errors: [] };
 const step = async (name, work) => { try { result.checks[name] = await work(); } catch (e) { result.checks[name] = false; result.errors.push(`${name}: ${String(e?.message ?? e).split("\n")[0].slice(0, 300)}`); } };
@@ -40,7 +41,7 @@ try {
   await step("createVault", async () => {
     await page.getByRole("button", { name: /Create encrypted vault|Unlock vault/ }).waitFor({ timeout: 60000 });
     await page.getByLabel("Vault passphrase").fill(secret); await page.getByLabel("Type the passphrase again").fill(secret); await page.getByLabel("Pricing Owner (name)").fill("WebKit pre-check owner");
-    await page.getByRole("button", { name: "Create encrypted vault", exact: true }).click(); await page.getByRole("button", { name: "Lock vault", exact: true }).waitFor({ timeout: 120000 }); return true;
+    await keepRecoveryCode(page); await page.getByRole("button", { name: "Create encrypted vault", exact: true }).click(); await page.getByRole("button", { name: "Lock vault", exact: true }).waitFor({ timeout: 120000 }); return true;
   });
   await step("importCsv", async () => {
     await page.locator('nav a[href="#data-hub"]').click();

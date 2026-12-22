@@ -1,6 +1,7 @@
 // The single door from the UI into the vault. Every command passes the role check
 // (lib/roles/access.ts ACTION_CAP) before any query runs, so a role without a capability
 // never receives the data behind it. The Web Worker and the browser test gate both use this.
+import { RECOVERY_CODE } from "../recovery-code";
 import { ACTION_CAP } from "../roles/access";
 import { GOVERNED } from "../sharing/governed";
 import { storageStatus } from "./storage";
@@ -169,7 +170,8 @@ async function run(service: VaultService, request: Request, hooks: Hooks): Promi
     case "create": {
       // A vault always starts with a named Pricing Owner; the worker refuses to create one without.
       if (typeof request.data.ownerName !== "string" || !request.data.ownerName.trim()) throw new VaultError("OWNER", msg("vault.dispatch.nameThePricingOwner"));
-      return service.create(request.data.passphrase, request.data.tier, request.data.ownerName);
+      if (typeof request.data.recovery !== "string" || !RECOVERY_CODE.test(request.data.recovery)) throw new VaultError("RECOVERY", msg("vault.dispatch.needsRecoveryCode"));
+      return service.create(request.data.passphrase, request.data.tier, request.data.ownerName, request.data.recovery);
     }
     case "unlock": { const result = await service.unlock(request.data.passphrase, progress); hooks.unlocked?.(); return result; }
     case "lock": return service.lock();
