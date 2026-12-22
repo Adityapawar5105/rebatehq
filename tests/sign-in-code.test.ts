@@ -67,6 +67,7 @@ test("the sign-in email has the code, a link for any device, and the invitation'
 
 test("signing out is of this browser unless every device was asked for", () => {
   const route = readFileSync("app/api/auth/logout/route.ts", "utf8"), form = readFileSync("components/SignOut.tsx", "utf8");
+  const app = readFileSync("components/local/VaultApp.tsx", "utf8"); assert.match(app, /const signOut = !lab && !demo && <SignOut everywhere\/>;/); assert.match(app, /className=\{sh\.authAccount\}>.*\{signOut\}/, "every device can be signed out from a locked vault too"); assert.match(app, /footer=\{signOut \|\| undefined\}/);
   assert.match(route, /get\("everywhere"\)==="yes"/); assert.match(route, /everywhere\?"global":"local"/); assert.match(form, /all && <input type="hidden" name="everywhere" value="yes"\/>/);
 });
 

@@ -225,7 +225,8 @@ try {
   await thirdPage.getByRole('link', { name: 'Open my workspace', exact: true }).click(); await thirdPage.waitForURL(u => u.pathname === '/home');
   // PR 2.2: they sign out of every device; no session of theirs is left.
   const sessions = async () => (await db.query('SELECT count(*)::int AS n FROM auth.sessions WHERE user_id=$1::uuid', [accounts.rows[0].id])).rows[0].n; assert.ok(await sessions() >= 1, 'The code made no session');
-  await thirdPage.getByTestId('account-menu').click(); await thirdPage.getByTestId('sign-out-all').click(); await thirdPage.getByTestId('sign-out-all-yes').click(); await thirdPage.waitForURL(u => u.pathname === '/login'); assert.equal(await sessions(), 0, 'Signing out of all devices left a session');
+  // They have no vault here yet, so the screen shows no workspace menu: the same choice is under the card.
+  await thirdPage.getByRole('button', { name: 'Create encrypted vault', exact: true }).waitFor(); await thirdPage.getByTestId('sign-out-all').click(); await thirdPage.getByTestId('sign-out-all-yes').click(); await thirdPage.waitForURL(u => u.pathname === '/login'); assert.equal(await sessions(), 0, 'Signing out of all devices left a session');
   // Asked directly, without the app's own lower-casing, Supabase still knows the same account.
   await fetch(new URL('/auth/v1/otp', process.env.NEXT_PUBLIC_SUPABASE_URL), { method: 'POST', headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, 'content-type': 'application/json' }, body: JSON.stringify({ email: elsewhere.toUpperCase(), create_user: true }) }).then(r => assert.ok(r.ok || r.status === 429, 'Supabase answered ' + r.status));
   assert.equal((await db.query('SELECT count(*)::int AS n FROM auth.users WHERE lower(email)=$1', [elsewhere])).rows[0].n, 1, 'Supabase made a second account for the same address');
