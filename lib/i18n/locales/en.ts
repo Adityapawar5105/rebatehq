@@ -3700,6 +3700,8 @@ const auth3 = {
 const share = {
   "relay.live": "Live",
   "relay.liveHint": "New shared data arrives within seconds. Without a live connection it still arrives within a minute.",
+  "relay.checking": "Checking every minute",
+  "relay.lastUpdate": "Last update received: {packs}, {date}, from",
   "share.readOnlyHint": "{name} shares this data, so it is read-only on this device.",
   "nav.settings.sharing": "Sharing",
   "pagedesc.settingsSharing": "Set up this device for sharing and see the sharing status. Approvals are in Quotes › Approval inbox.",

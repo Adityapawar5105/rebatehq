@@ -327,7 +327,7 @@ export class RelaySession{
   * order, or nothing is applied. Nothing is persisted here: the vault calls packMarkApplied once its own write succeeded,
   * so a failed or interrupted apply is simply walked again.
   */
- async packReceive(pack:PackId):Promise<{version:string;createdAt:string;sender:string;head:{version:string;hash:string};steps:Array<{kind:'snapshot';version:string;data:PackData}|{kind:'delta';version:string;data:DeltaData}>}|null>{
+ async packReceive(pack:PackId):Promise<{version:string;createdAt:string;waitingSince:number|null;sender:string;head:{version:string;hash:string};steps:Array<{kind:'snapshot';version:string;data:PackData}|{kind:'delta';version:string;data:DeltaData}>}|null>{
   const t=this.packTransport(),start=this.state.packHeads?.[pack]??null;let head=start,after=head?.version??'0';const seen:Array<{v:PackVersion;key:string|null}>=[];
   // Review R2 (R26): when the server says when it received each version and what time it is now, the not-ready window
   // runs on the server clock (offset from this device), not on the publisher clock in the signed version.
@@ -374,7 +374,9 @@ export class RelaySession{
   // PR 1.4: edits go out as many small versions, so a device that was away downloads several at a time, in order.
   for(let i=0;i<chosen.length;i+=8)steps.push(...await Promise.all(chosen.slice(i,i+8).map(open)));
   const lastStep=chosen[chosen.length-1].v;
-  return {version:lastStep.version,createdAt:lastStep.createdAt,sender:lastStep.senderUser,head:{version:lastStep.version,hash:lastStep.hash},steps};
+  // PR 3.3: when the server received the oldest of these versions, on this device's clock.
+  const arrived=chosen.flatMap(({v})=>{const at=received.get(v.id.toLowerCase());return at!==undefined&&offset!==null?[at-offset]:[];});
+  return {version:lastStep.version,createdAt:lastStep.createdAt,waitingSince:arrived.length?Math.min(...arrived):null,sender:lastStep.senderUser,head:{version:lastStep.version,hash:lastStep.hash},steps};
  }
  /** Forget where this pack's walk stopped, so the next receive starts again from its newest snapshot (S4b recovery). */
  /** The newest version of each pack the server listed in this session, whether or not this device could use it (PR 1.4). */

@@ -75,7 +75,7 @@ export const ACTIONS: Record<Action, { cap: Cap | null; mode: Mode }> = {
   // 8A: deal guidance and cross-sell are Quote Desk reads; rep-safe and scanned for decision 16 (tests/quotes.test.ts).
   quoteGuidance:r("quote"),quoteCrossSell:r("quote"),
   // v2.6 gap 2: local yes/no for the relay set-up card (reviewed for decision 16 in tests/quotes.test.ts).
-  relayLocal:r("collaborate"),
+  relayLocal:r("collaborate"),shareHealth:r("collaborate"),
   // Team sharing S1: the hand-off file. Export is a publisher's; anyone with a vault may open and import one (cost packs
   // are refused in the worker for a role without "cost").
   shareState:r("view"),shareCounts:r("share"),shareExport:w("share"),shareImportPreview:r("view"),shareImport:w("view"),

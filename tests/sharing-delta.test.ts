@@ -78,7 +78,7 @@ async function sharing(db: any) {
   const client = (p: typeof owner) => new RelaySession(p.actor, structuredClone(saved.get(p.actor.deviceId) ?? emptyRelay()), {
     directory: () => asRelay(db, p.actor, () => relayDirectory(db, p.actor)),
     page: (after, epoch) => asRelay(db, p.actor, () => relayPage(db, p.actor, after, epoch)),
-    packPage: (pack, after) => asRelay(db, p.actor, () => relayPackPage(db, p.actor, pack, after)),
+    packPage: (pack, after) => asRelay(db, p.actor, () => relayPackPage(db, p.actor, pack, after, true)),
     async post(value) { await asRelay(db, p.actor, () => relayPost(db, p.actor, value)); },
     chunks: { async put(path, bytes) { objects.set(path, new Uint8Array(bytes)); }, async get(path) { const b = objects.get(path); if (!b) throw new Error("missing"); return b; } },
   }, async v => { saved.set(p.actor.deviceId, structuredClone(v)); }, new AbortController().signal);
@@ -160,6 +160,9 @@ INSERT INTO price_matrix(id,product_id,category,customer_id,tier,qty_break,price
     await R.receiveAll(client(rep), undefined);
     assert.equal(price("m1"), "10500");
     const bookV1 = books().book;
+    // PR 3.3: what was already waiting when the vault opened says nothing about speed; a later change is timed once.
+    const applied = async () => (await (R as unknown as { shareHealth(): Promise<{ applied: { count: number; medianMs: number | null } }> }).shareHealth()).applied;
+    assert.equal((await applied()).count, 0);
     assert.ok(!q(seat, "SELECT DISTINCT pack FROM shared_pack_rows").some(r => r.pack === "cost" || r.pack === "cost_floors"), "decision 16: a rep's vault keeps no cost rows");
     // One price of eight changes: only the book pack goes, as a one-row delta.
     pub.query("UPDATE price_matrix SET price=10400 WHERE id='m1'");
@@ -168,6 +171,7 @@ INSERT INTO price_matrix(id,product_id,category,customer_id,tier,qty_break,price
     assert.equal(q(pub, "SELECT deltas_since::VARCHAR n FROM shared_published WHERE pack='book'")[0].n, "1");
     await R.receiveAll(client(rep), undefined);
     assert.equal(price("m1"), "10400"); assert.equal(price("m2"), "9000", "rows outside the delta are kept");
+    assert.equal((await applied()).count, 1); assert.ok((await applied()).medianMs! < 60_000);
     assert.ok(Number(books().book) > Number(bookV1));
     assert.ok(q(seat, "SELECT key FROM shared_changes WHERE pack='book'").length === 1, "What changed lists the one row");
     // A cost change alone publishes only cost: nothing for the rep to fetch, and its copy stays as it is.
