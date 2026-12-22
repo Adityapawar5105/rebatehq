@@ -1,9 +1,10 @@
 // Invitations with the RebateHQ roles (10 Dec 2026 team test: the invite form offered three workspace roles, while the
-// product has seven RebateHQ roles). The server still stores only the workspace access level (owner, manager, analyst,
-// rep; the invite table's check constraint), so an invitation carries the level each RebateHQ role needs, and the role the
-// Owner chose is remembered in this browser as a suggestion that Settings › Team and roles offers once the person joins.
+// product has seven RebateHQ roles). An invitation carries the workspace access level its role needs and, since PR 1.2 (22 Dec
+// 2026), the role itself as a label the Owner's device uses when the person joins. The browser remembers the role only when
+// the server answers that it could not store the label (its migration is not applied yet); that bridge goes once it is.
 // Owner is not offered here: it is a promotion after joining (it needs Owner workspace access, set in Account › Users).
-import type { RoleId } from "./roles/access";
+// The server's invitation API reads this file, so the role type comes from the catalogue, which imports nothing (no vault code).
+import type { RoleId } from "./sharing/catalog";
 import type { WorkspaceRole } from "./team";
 
 export const INVITE_ROLES = ["pricing_owner", "pricing_manager", "sales_manager", "sales_rep", "accountant", "admin"] as const satisfies readonly RoleId[];
@@ -13,6 +14,9 @@ export type InviteRole = (typeof INVITE_ROLES)[number];
 export const ACCESS_FOR: Readonly<Record<InviteRole, Exclude<WorkspaceRole, "owner">>> = {
   pricing_owner: "manager", pricing_manager: "analyst", sales_manager: "manager", sales_rep: "rep", accountant: "analyst", admin: "manager",
 };
+
+/** The workspace access a RebateHQ role goes with, Owner included (PR 1.2: one confirm changes both). */
+export const accessFor = (role: RoleId): WorkspaceRole => role === "owner" ? "owner" : ACCESS_FOR[role];
 
 export const isInviteRole = (value: unknown): value is InviteRole => typeof value === "string" && (INVITE_ROLES as readonly string[]).includes(value);
 

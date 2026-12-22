@@ -20,7 +20,7 @@ test("the invite form offers every RebateHQ role except Owner, and each one maps
   assert.equal(ACCESS_FOR.pricing_owner, "manager", "a publishing role needs Owner or Manager access");
 });
 
-test("the chosen role is remembered per workspace and email, and unreadable or unknown values are ignored", () => {
+test("a role the server could not store is remembered per workspace and email, and unreadable or unknown values are ignored", () => {
   const s = store();
   rememberInviteRole(s, "t1", " Jack@Example.com ", "pricing_manager");
   rememberInviteRole(s, "t1", "kim@example.com", "accountant");
@@ -35,11 +35,11 @@ test("the chosen role is remembered per workspace and email, and unreadable or u
 
 test("the people list shows the invited role as a suggestion until a role is assigned", () => {
   const people = readFileSync("components/local/PeopleView.tsx", "utf8");
-  assert.match(people, /const hint = v \? undefined : invited\[m\.email\.toLowerCase\(\)\]/);
+  assert.match(people, /const hint = v \? undefined : m\.hint \?\? invited\[m\.email\.toLowerCase\(\)\]/, "the server's label first: it is the same in every browser");
   assert.match(people, /suggested: !!hint/);
   const form = readFileSync("components/InviteForm.tsx", "utf8");
-  assert.match(form, /body: JSON\.stringify\(\{ email, role: ACCESS_FOR\[role\] \}\)/, "the server receives the workspace access, not the RebateHQ role");
-  assert.match(form, /rememberInviteRole\(window\.localStorage, tenantId, email, role\)/);
+  assert.match(form, /body: JSON\.stringify\(\{ email, role: ACCESS_FOR\[role\], rebatehqRole: role \}\)/, "the server receives the workspace access and the role label");
+  assert.match(form, /if \(!x\.roleStored\) rememberInviteRole\(window\.localStorage, tenantId, email, role\)/, "this browser remembers it only while the server cannot");
 });
 
 test("restore from Settings: Owner/Admin only, a write, refused on a receiving seat, and ordered so a bad backup changes nothing", () => {

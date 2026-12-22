@@ -19,6 +19,10 @@ const result={date:new Date().toISOString(),auth,channel,browser:browser.version
 // Next.js keeps a hidden route announcer (role alert) that reads out the page title after an in-app navigation, such as the
 // #inbox-team redirect below (14 Dec 2026); it is not an app error, so it is left out of the alert check.
 async function settled(page){await page.locator('[data-testid="relay-panel"][aria-busy="false"]').waitFor({state:'attached',timeout:60000});await page.getByRole('status').filter({hasText:'Working in the encrypted vault…'}).waitFor({state:'hidden',timeout:60000});const alerts=await page.getByRole('alert').and(page.locator(':not(#__next-route-announcer__)')).filter({hasText:/\S/}).allInnerTexts();assert.equal(alerts.length,0,'Relay UI reported an error (content suppressed)');}
+// PR 1.2: an Owner's role change is one confirm, so Team and roles may send exactly this: one member's workspace access and role name.
+const roleChange=(u,r)=>r.method()==='PATCH'&&/^\/api\/users\/[0-9a-f-]{36}$/.test(u.pathname)&&!u.search&&/^\{"role":"(owner|manager|analyst|rep)"(,"rebatehqRole":"[a-z_]{5,15}")?\}$/.test(r.postData()??'');
+// The saved choice goes out by itself: the page says it is on its way, then the notice goes.
+async function sentGrid(page){await page.getByTestId('share-grid-save').click();await page.getByTestId('sharing-waiting').waitFor();await page.getByTestId('sharing-waiting').waitFor({state:'detached',timeout:120000});await noAlert(page,'Who receives what');}
 async function click(page,name){await page.getByRole('button',{name,exact:true}).click();await settled(page);}
 // Simple sharing (15 Dec 2026): sharing is the Settings › Sharing page itself (no dialog). Opening it always reloads it.
 async function open(page){await page.evaluate(()=>{location.hash='home';});await page.evaluate(()=>{location.hash='settings-sharing';});await page.getByTestId('relay-panel').waitFor();await settled(page);}
@@ -38,7 +42,7 @@ try{
  for(let i=0;i<3;i++){
   // Service workers are blocked: Playwright routes (identity, licence, relay seams) do not see requests a service worker answers.
   const context=await browser.newContext({viewport:{width:1365,height:900},serviceWorkers:"block"});contexts.push(context);
-  context.on('request',r=>{inspections.push(r.allHeaders().then(headers=>{assertNoRelayPlaintext([r.url(),headers,r.postDataBuffer()??''],markers,'request');const u=new URL(r.url());const chunk=/^\/storage\/v1\/object\/(authenticated\/)?relay-packs\/[0-9a-f-]{36}\/([a-z_]+)\/[0-9a-f-]{36}\/\d{1,3}$/.exec(u.pathname);if(chunk){storageRequests.push({page:i,pack:chunk[2],read:!!chunk[1]});}if(active&&!chunk){assert.equal(u.origin,new URL(base).origin,'Unexpected external request');if(u.pathname.startsWith('/api/'))assert.ok(u.pathname==='/api/licence'&&r.method()==='GET'||u.pathname==='/api/licence/devices'&&r.method()==='GET'&&!u.search&&!r.postData()||u.pathname==='/api/relay'&&['GET','POST'].includes(r.method()),'Unexpected API in relay flow');}}).catch(()=>failures.push('Private content or unapproved request reached the network')));});
+  context.on('request',r=>{inspections.push(r.allHeaders().then(headers=>{assertNoRelayPlaintext([r.url(),headers,r.postDataBuffer()??''],markers,'request');const u=new URL(r.url());const chunk=/^\/storage\/v1\/object\/(authenticated\/)?relay-packs\/[0-9a-f-]{36}\/([a-z_]+)\/[0-9a-f-]{36}\/\d{1,3}$/.exec(u.pathname);if(chunk){storageRequests.push({page:i,pack:chunk[2],read:!!chunk[1]});}if(active&&!chunk){assert.equal(u.origin,new URL(base).origin,'Unexpected external request');if(u.pathname.startsWith('/api/'))assert.ok(u.pathname==='/api/licence'&&r.method()==='GET'||u.pathname==='/api/licence/devices'&&r.method()==='GET'&&!u.search&&!r.postData()||u.pathname==='/api/relay'&&['GET','POST'].includes(r.method())||roleChange(u,r),'Unexpected API in relay flow');}}).catch(()=>failures.push('Private content or unapproved request reached the network')));});
   context.on('console',m=>{inspections.push(Promise.all(m.args().map(a=>a.jsonValue())).then(args=>assertNoRelayPlaintext([m.text(),args],markers,'console')).catch(()=>failures.push('Private fixture content appeared in console output')));});
   const page=await context.newPage();pages.push(page);page.setDefaultTimeout(45000);page.on('pageerror',()=>failures.push('Unhandled relay page error'));
   // Review R2: every WebSocket frame the page reports is scanned for the private markers too. Playwright may not report a
@@ -185,18 +189,21 @@ try{
  // Reload must recover this device's keys and sharing history from encrypted OPFS.
  await owner.reload();await owner.getByLabel('Vault passphrase').fill(secret);await owner.getByRole('button',{name:'Unlock vault',exact:true}).click();await owner.getByRole('button',{name:'Lock vault',exact:true}).waitFor();await open(owner);
  assert.equal(await owner.getByTestId('relay-own-fingerprint').first().innerText(),pin,'The reloaded device has a different sharing key');await owner.getByTestId('relay-sync-status').filter({hasText:'Synced'}).waitFor();checks.reloadEncryptedKeys=true;
- // Team sharing S3a: the Owner's grid screen shows the cost lock, previews a change, then saves and discards a draft.
+ // Team sharing S3a: the Owner's grid screen shows the cost lock, previews a change, and what is saved
+ // goes out by itself (PR 1.2): no draft and no second step.
  await owner.evaluate(()=>{location.hash='settings-grid';});await owner.getByTestId('share-grid').waitFor();
  assert.equal(await owner.getByTestId('share-grid-lock-sales_rep-cost').count(),1,'The cost lock is missing for Sales Reps');
  await owner.getByTestId('share-grid-sales_rep-contracts').uncheck();await owner.getByTestId('share-grid-changes').filter({hasText:'will stop receiving'}).waitFor();
- await owner.getByTestId('share-grid-save').click();await owner.getByTestId('share-grid-draft').waitFor();
- await owner.getByRole('button',{name:'Discard draft',exact:true}).click();await owner.getByTestId('share-grid-draft').waitFor({state:'detached'});
+ await sentGrid(owner);
+ {const held=async on=>{await open(rep);return (await rep.getByTestId('relay-packs').innerText()).includes('Customer contract prices')===on;};
+  await until('The rep still holds the contract prices the Owner stopped sending',()=>held(false),120000);
+  await owner.getByTestId('share-grid-sales_rep-contracts').check();await sentGrid(owner);await until('The rep did not get the contract prices back',()=>held(true),120000);}
  // Publish now stays: with nothing changed it sends a fresh full copy (how a seat whose copy failed recovers).
  await owner.getByTestId('share-publish').click();await owner.getByText(/^Nothing had changed, so a fresh full copy of \d+ kinds of data was sent\.$/).waitFor({timeout:120000});
  // Simple sharing, part 2b: the Owner's device code check, ticked and published with new keys. Devices that already hold
  // keys need no code; from now on a new device would wait for its code.
  await owner.getByTestId('share-grid-require-code').check();await owner.getByTestId('share-grid-changes').filter({hasText:'need their device code typed'}).waitFor();
- await owner.getByTestId('share-grid-save').click();await owner.getByTestId('share-grid-draft').waitFor();
+ await sentGrid(owner);
  await open(owner);await click(owner,'Publish new keys');await owner.getByTestId('relay-device-checks').waitFor();
  assert.equal(await owner.getByTestId('relay-device-code').count(),0,'A device that already holds keys asks for its code');assert.equal(await owner.getByTestId('relay-device-list').count(),0);
  await owner.evaluate(()=>{location.hash='settings-grid';});await owner.getByTestId('share-grid-require-code').and(owner.locator(':checked')).waitFor();

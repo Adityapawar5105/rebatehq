@@ -17,7 +17,7 @@ export async function localRelayDatabase(storageUrl:string){
   }),
   handle:(actor:typeof fixture.actors[0]['actor'],method:string,url:string,body:unknown)=>serial(()=>asRelay<unknown>(db,actor,()=>{
    const u=new URL(url);if(u.searchParams.get('mode')==='token')return Promise.resolve({url:storageUrl,apikey:'local-harness',token:'local-'+actor.userId,expiresAt:new Date(Date.now()+3600_000).toISOString()});
-   return method==='POST'?relayPost(db,actor,body):u.searchParams.get('mode')==='directory'?relayDirectory(db,actor):u.searchParams.get('mode')==='packs'?relayPackPage(db,actor,u.searchParams.get('pack')??'',u.searchParams.get('after')??'0'):relayPage(db,actor,u.searchParams.get('after')??'0',u.searchParams.get('epochAfter')??'0');
+   return method==='POST'?relayPost(db,actor,body):u.searchParams.get('mode')==='directory'?relayDirectory(db,actor,u.searchParams.get('hints')==='1'):u.searchParams.get('mode')==='packs'?relayPackPage(db,actor,u.searchParams.get('pack')??'',u.searchParams.get('after')??'0'):relayPage(db,actor,u.searchParams.get('after')??'0',u.searchParams.get('epochAfter')??'0');
   })),
  };
 }

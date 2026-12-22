@@ -10,6 +10,8 @@ import type { PoolClient } from "pg";
 import { appendAudit } from "./audit";
 import { HttpError } from "./authz";
 import { msg } from "./i18n/core";
+import type { InviteRole } from "./invite-roles";
+import { labelFits, setRoleHint } from "./member-labels";
 
 export type AdminContext = { tenantId: string; userId: string; actorId: string };
 type Db = Pick<PoolClient, "query">;
@@ -36,8 +38,11 @@ export async function lockOwners(db: Db, ctx: AdminContext): Promise<number> {
   return locked.length;
 }
 
-/** Changes a member's workspace role. The last active Owner can never be demoted, even by two requests at once. */
-export async function changeRole(db: Db, ctx: AdminContext, userId: string, role: "owner" | "manager" | "analyst" | "rep") {
+/** Changes a member's workspace role. The last active Owner can never be demoted, even by two requests at once.
+ *  PR 1.2: `label` is the RebateHQ role the change is for, kept beside the membership (lib/member-labels.ts). A change that
+ *  names none clears the label, so a role given earlier can never come back through it. */
+export async function changeRole(db: Db, ctx: AdminContext, userId: string, role: "owner" | "manager" | "analyst" | "rep", label: InviteRole | null = null) {
+  if (label && !labelFits(label, role)) throw new HttpError(400, msg("api.users.chooseAValidWorkspace"));
   if (userId === ctx.userId) throw new HttpError(409, msg("api.users.askAnotherOwnerTo"));
   const owners = await lockOwners(db, ctx);
   const target = (await db.query<{ role: string; email: string; status: string }>("SELECT role,email,status FROM membership WHERE tenant_id=$1 AND user_id=$2 FOR UPDATE", [ctx.tenantId, userId])).rows[0];
@@ -45,8 +50,9 @@ export async function changeRole(db: Db, ctx: AdminContext, userId: string, role
   if (target.status !== "active") throw new HttpError(409, msg("api.users.alreadyRemoved", { email: target.email }));
   if (target.role === "owner" && role !== "owner" && owners <= 1) throw new HttpError(409, msg("api.users.aWorkspaceMustKeep"));
   await db.query("UPDATE membership SET role=$3 WHERE tenant_id=$1 AND user_id=$2", [ctx.tenantId, userId, role]);
+  await setRoleHint(db, ctx.tenantId, userId, label);
   await appendAudit(db as PoolClient, { tenantId: ctx.tenantId, actorId: ctx.actorId, action: "membership.role_changed", entityType: "membership", entityId: userId,
-    before: { role: target.role }, after: { role, email: target.email } });
+    before: { role: target.role }, after: { role, email: target.email, ...(label ? { rebatehq_role: label } : {}) } });
   return { userId, email: target.email, role };
 }
 
@@ -58,6 +64,7 @@ export async function removeMember(db: Db, ctx: AdminContext, userId: string) {
   if (target.status !== "active") throw new HttpError(409, msg("api.users.alreadyRemoved", { email: target.email }));
   if (target.role === "owner" && owners <= 1) throw new HttpError(409, msg("api.users.aWorkspaceMustKeep"));
   await db.query("UPDATE membership SET role='rep',status='suspended' WHERE tenant_id=$1 AND user_id=$2", [ctx.tenantId, userId]);
+  await setRoleHint(db, ctx.tenantId, userId, null); // PR 1.2: someone who comes back starts from the role chosen then
   // Revoking a device needs an active licence (enforce_licence_limits). The suspension alone already shuts the person out,
   // so an expired licence must not block a removal: the devices then stay as they are and drop out with the membership.
   const devices = await attempt(db, "remove_devices", async () => (await db.query("UPDATE licence_device SET status='revoked' WHERE tenant_id=$1 AND user_id=$2 AND status<>'revoked' RETURNING id", [ctx.tenantId, userId])).rows.length, e => code(e) === "23514");
@@ -80,6 +87,7 @@ export async function restoreMember(db: Db, ctx: AdminContext, userId: string, r
   // any leftover devices are revoked, never with their prior approval.
   await db.query("UPDATE licence_device SET status='revoked' WHERE tenant_id=$1 AND user_id=$2 AND status<>'revoked'", [ctx.tenantId, userId]);
   await db.query("UPDATE membership SET status='active',role=$3 WHERE tenant_id=$1 AND user_id=$2", [ctx.tenantId, userId, role]);
+  await setRoleHint(db, ctx.tenantId, userId, null);
   const hasSeat = (await db.query("SELECT 1 FROM licence_seat WHERE tenant_id=$1 AND user_id=$2", [ctx.tenantId, userId])).rows.length > 0;
   if (!hasSeat) {
     try { await db.query("INSERT INTO licence_seat(tenant_id,user_id) VALUES($1,$2)", [ctx.tenantId, userId]); }

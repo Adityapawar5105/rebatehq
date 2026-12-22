@@ -16,6 +16,7 @@ INSERT INTO pg_temp.phase1_function_allowlist(signature,grantees) VALUES
  ('public.prevent_audit_mutation()',ARRAY['$owner']),
  ('public.create_tenant_with_owner(text)',ARRAY['$owner','rebatehq_app']),
  ('public.accept_tenant_invite(text)',ARRAY['$owner','rebatehq_app']),
+ ('public.set_own_display_name(uuid,text)',ARRAY['$owner','rebatehq_app']),
  ('public.record_failed_login(text,text,text)',ARRAY['$owner','rebatehq_app']),
  ('public.verified_request_actor()',ARRAY['$owner','rebatehq_app']),
  ('public.append_control_audit(uuid,text,text,text,jsonb,jsonb)',ARRAY['$owner','rebatehq_app']),

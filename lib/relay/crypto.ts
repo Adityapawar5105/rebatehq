@@ -64,7 +64,7 @@ const packWrapHeader=(tenant:string,epoch:string,sender:string,w:Omit<PackWrap,'
 export async function newEpoch(identity:Identity,roster:DirectoryDevice[],previous:Epoch|null,head:{sequence:string;hash:string},grid?:Grid){
  const id=crypto.randomUUID(),key=crypto.getRandomValues(new Uint8Array(32)),members:Wrap[]=[],packKeys:Partial<Record<AnyPack,string>>={};
  try{for(const member of [...roster].sort((a,b)=>a.deviceId.localeCompare(b.deviceId))){
-  const {role: _role,label: _label,...registration}=member;await verifyDevice(registration);
+  const {role: _role,label: _label,hint: _hint,...registration}=member;await verifyDevice(registration);
   const ephemeral=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},false,['deriveBits']);
   const w:Wrap={id:crypto.randomUUID(),deviceId:member.deviceId,userId:member.userId,role:member.role,ecdh:member.ecdh,signing:member.signing,ephemeral:await point(ephemeral.publicKey),iv:base64(crypto.getRandomValues(new Uint8Array(12))),wrappedKey:''};
   const header=wrapHeader(identity.device.tenantId,id,identity.device.deviceId,w),k=await wrappingKey(ephemeral.privateKey,w.ecdh,id,header);

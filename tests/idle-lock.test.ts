@@ -2,6 +2,7 @@
 // workspace Owner chose. The browser half is scripts/test-settings-navigation.mjs.
 import test from "node:test";
 import assert from "node:assert/strict";
+import type { GridChange, Roster } from "../lib/relay/grid-changes";
 import { readFileSync, readdirSync } from "node:fs";
 import { duckdbConnection } from "./helpers/duckdb-node";
 import { SCHEMA_VERSION, schemaSql, tablesFor, upgradeSql } from "../lib/vault/schema";
@@ -23,7 +24,7 @@ async function fixture(role: string, state?: object) {
   c.query(`INSERT INTO vault_meta(id,schema_version,tier,scope,audit_tip,audit_count,pricing_revision) VALUES(1,${SCHEMA_VERSION},'professional','unit','tip',0,0)`);
   c.query(`INSERT INTO role_assignments VALUES('${me}','Me','${role}','${me}','2026-01-01')`);
   if (state) c.query(`INSERT INTO relay_state VALUES(1,'${JSON.stringify(state).replace(/'/g, "''")}')`);
-  const s = new VaultService(() => undefined) as unknown as Record<string, unknown> & { idleSet(m: unknown): Promise<unknown>; idleMinutes(): number; mirrorGrid(session: unknown, view: unknown): Promise<void>; autoGridFor(): (u: string[], g: Grid) => Grid; gridBuilder(): Promise<(u: string[], g: Grid | null) => Grid> };
+  const s = new VaultService(() => undefined) as unknown as Record<string, unknown> & { idleSet(m: unknown): Promise<unknown>; idleMinutes(): number; mirrorGrid(session: unknown, view: unknown): Promise<void>; ownerGrid(u: string[], g: Grid, r: Roster, c: GridChange[], e: () => null): { grid: Grid }; gridBuilder(): Promise<{ build: (u: string[], g: Grid | null, r: Roster) => Grid }> };
   s.engine = { conn: { query: async (sql: string) => c.query(sql) } }; s.identity = { userId: me, tenantId: "t" };
   s.licence = { tier: "professional", assert() {}, guard() {}, view: () => null, claims: { tier: "professional" }, writable: true };
   s.writable = async () => s.engine; s.save = async () => undefined; s.touch = () => undefined; s.status = async () => ({ idleMinutes: s.idleMinutes() });
@@ -84,11 +85,11 @@ test("with sharing on, the Owner's choice joins the next signed grid, renewals k
     const grid = signedFor(owner.me, "owner"), users = grid.people.map(p => p.userId);
     owner.c.query(`INSERT INTO relay_state VALUES(1,'${JSON.stringify(state(grid)).replace(/'/g, "''")}')`);
     await owner.s.idleSet(5);
-    const draft = (JSON.parse(String(owner.rows("SELECT payload FROM relay_state")[0].payload)) as { gridDraft: Grid }).gridDraft;
-    assert.equal(draft.idleMinutes, 5); assert.deepEqual(draft.people, grid.people, "nothing else in the grid moves");
-    assert.equal((await owner.s.gridBuilder())(users, grid).idleMinutes, 5, "the Owner's next grid carries it");
-    assert.equal(owner.s.autoGridFor()(users, { ...grid, idleMinutes: 60 }).idleMinutes, 60, "an automatic key renewal keeps the signed choice");
-    assert.equal(owner.s.autoGridFor()(users, grid).idleMinutes, undefined, "and does not send an unsigned draft");
+    const waiting = (JSON.parse(String(owner.rows("SELECT payload FROM relay_state")[0].payload)) as { gridChanges: GridChange[] }).gridChanges;
+    assert.deepEqual(waiting.map(c => [c.kind, c.kind === "idle" && c.minutes]), [["idle", 5]], "one change, nothing else in the grid moves");
+    const roster = new Map(users.map(u => [u, { access: u === owner.me ? "owner" as const : "manager" as const, hint: null }]));
+    const next = (await owner.s.gridBuilder()).build(users, grid, roster); assert.equal(next.idleMinutes, 5, "the Owner's next grid carries it"); assert.deepEqual(next.people, grid.people);
+    assert.equal(owner.s.ownerGrid(users, { ...grid, idleMinutes: 60 }, roster, [], () => null).grid.idleMinutes, 60, "a key renewal with nothing waiting keeps the signed choice");
   } finally { owner.c.close(); }
   const member = await fixture("sales_rep");
   try {

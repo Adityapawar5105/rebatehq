@@ -13,12 +13,13 @@ import { VaultService } from "../lib/vault/service";
 
 test("people: members and invitations become plain props with dates as text and unknown roles as rep", () => {
   const d = teamDirectory(
-    [{ user_id: "u1", email: "a@example.invalid", role: "owner", status: "active", created_at: new Date("2026-01-02T03:04:05Z") }, { user_id: "u2", email: "b@example.invalid", role: "superuser", status: "suspended", created_at: "2026-02-01" }],
-    [{ email: "c@example.invalid", role: "manager", expires_at: new Date("2026-03-01T00:00:00Z"), created_at: "2026-02-20" }], true);
+    [{ user_id: "u1", email: "a@example.invalid", role: "owner", status: "active", created_at: new Date("2026-01-02T03:04:05Z"), display_name: "Ana" }, { user_id: "u2", email: "b@example.invalid", role: "superuser", status: "suspended", created_at: "2026-02-01", rebatehq_role_hint: "accountant" }, { user_id: "u3", email: "d@example.invalid", role: "rep", status: "active", created_at: "2026-02-02", rebatehq_role_hint: "owner" }],
+    [{ email: "c@example.invalid", role: "manager", expires_at: new Date("2026-03-01T00:00:00Z"), created_at: "2026-02-20", rebatehq_role: "sales_manager" }], true);
   assert.deepEqual(d.members, [
-    { userId: "u1", email: "a@example.invalid", role: "owner", status: "active", joinedAt: "2026-01-02T03:04:05.000Z" },
-    { userId: "u2", email: "b@example.invalid", role: "rep", status: "suspended", joinedAt: "2026-02-01" }]);
-  assert.deepEqual(d.invites, [{ email: "c@example.invalid", role: "manager", expiresAt: "2026-03-01T00:00:00.000Z", sentAt: "2026-02-20" }]);
+    { userId: "u1", email: "a@example.invalid", role: "owner", status: "active", joinedAt: "2026-01-02T03:04:05.000Z", hint: null, displayName: "Ana" },
+    { userId: "u2", email: "b@example.invalid", role: "rep", status: "suspended", joinedAt: "2026-02-01", hint: "accountant", displayName: null },
+    { userId: "u3", email: "d@example.invalid", role: "rep", status: "active", joinedAt: "2026-02-02", hint: null, displayName: null }], "Owner is never a label");
+  assert.deepEqual(d.invites, [{ email: "c@example.invalid", role: "manager", expiresAt: "2026-03-01T00:00:00.000Z", sentAt: "2026-02-20", hint: "sales_manager" }]);
   assert.equal(d.canInvite, true);
 });
 
@@ -32,12 +33,15 @@ test("people: the pairs the S2 grid verifier refuses are caught when a role is c
   assert.equal(roleConflict("owner", false, null), null, "no server data (the lab): nothing to compare");
 });
 
-test("people: /home passes members and invitations as props, only for a role that may read users; the vault page asks for nothing new", () => {
+test("people: /home passes members and invitations as props, only for a role that may read users; the page's only own request is the role change an Owner confirms", () => {
   const home = readFileSync("app/home/page.tsx", "utf8");
   assert.match(home, /can\(context\.role, "users\.read"\)/);
   assert.match(home, /FROM membership WHERE tenant_id=\$1/); assert.match(home, /FROM invite WHERE tenant_id=\$1 AND accepted_at IS NULL AND revoked_at IS NULL/);
   const view = readFileSync("components/local/PeopleView.tsx", "utf8") + readFileSync("components/local/RolesView.tsx", "utf8");
-  assert.doesNotMatch(view, /fetch\(|\/api\//, "Team and roles makes no request of its own: writes to workspace access stay on the account Users page");
+  // PR 1.2: one confirm changes the role and the workspace access it needs, so the page sends exactly this one request.
+  assert.equal(view.match(/fetch\(/g)?.length, 1); assert.match(view, /fetch\(`\/api\/users\/\$\{row\.userId\}`, \{ method: "PATCH"/);
+  assert.match(view, /body: JSON\.stringify\(\{ role, \.\.\.\(label \? \{ rebatehqRole: label \} : \{\}\) \}\)/, "a workspace access level and a role, nothing else");
+  assert.match(view, /if \(!setsAccess \|\| !row\.workspace\) return;/, "only a workspace Owner, and only for an active member");
 });
 
 async function vault() {
@@ -55,18 +59,18 @@ function service(c: Awaited<ReturnType<typeof duckdbConnection>>, userId: string
   return s as unknown as VaultService;
 }
 
-test("people: roleList says whether sharing is on, whether edits are a draft, and the built packs each person receives", async () => {
+test("people: roleList says whether sharing is on, what still waits to be sent, and the built packs each person receives", async () => {
   const c = await vault();
   try {
     c.query("INSERT INTO role_assignments VALUES('boss','Boss','owner','boss','2025-01-01'),('raj','Raj','sales_rep','boss','2025-01-01'),('sam','Sam','sales_manager','boss','2025-01-01');INSERT INTO pricing_settings VALUES(1,'boss','Boss',7)");
     const boss = service(c, "boss");
     const off = await boss.roleList();
-    assert.deepEqual(off.sharing, { joined: false, canSign: false, draft: false, receives: null }, "sharing off: nothing to show");
+    assert.deepEqual(off.sharing, { joined: false, canSign: false, receives: null, waiting: null, oldDraft: false, defaulted: [] }, "sharing off: nothing to show");
     const grid: Grid = { v: "1", namedOwner: "boss", people: [{ userId: "boss", role: "owner", extras: [] }, { userId: "raj", role: "sales_rep", extras: [] }, { userId: "sam", role: "sales_manager", extras: [] }],
       ticks: ROLE_IDS.map(r => [r, [...RECOMMENDED[r]]]) as Grid["ticks"] };
     c.query(`INSERT INTO relay_state VALUES(1,'${JSON.stringify({ ...emptyRelay(), epochs: [{ epoch: { v: "2", grid } }] }).replace(/'/g, "''")}')`);
     const on = await boss.roleList();
-    assert.equal(on.sharing.joined, true); assert.equal(on.sharing.canSign, true); assert.equal(on.sharing.draft, false);
+    assert.equal(on.sharing.joined, true); assert.equal(on.sharing.canSign, true); assert.equal(on.sharing.waiting, null);
     const r = on.sharing.receives!;
     assert.ok(r.raj.includes("book") && !r.raj.some(p => COST_PACKS.includes(p as never)), "decision 16: a rep receives prices, never a cost pack");
     assert.ok(r.sam.includes("cost"), "a Sales Manager receives cost");

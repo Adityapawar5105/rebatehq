@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { INVITE_ROLES,type InviteRole } from '../invite-roles';
 import { ALL_PACKS, VAULT_ROLES } from "../sharing/catalog";
 import { IDLE_CHOICES } from "../vault/idle";
 export const RELAY_LIMITS = { messageBytes: 16_384, totalBytes: 16_777_216, events: 10_000, devices: 60, epochs: 256, page: 25, responseBytes: 3_145_728 } as const;
@@ -15,7 +16,8 @@ export const RelayRole = z.enum(['owner','manager','rep','analyst']);
 export type RelayRole = z.infer<typeof RelayRole>;
 export const DeviceSchema = z.object({v:z.literal('1'),tenantId:uuid,userId:uuid,deviceId:uuid,ecdh:b64(65),signing:b64(65),createdAt:date,signature:b64(64)}).strict();
 export type Device = z.infer<typeof DeviceSchema>;
-export type DirectoryDevice = Device & {role:RelayRole;label?:string};
+/** `hint` (PR 1.2): the RebateHQ role label the server keeps for this person, sent only to an Owner's device that asks. */
+export type DirectoryDevice = Device & {role:RelayRole;label?:string;hint?:InviteRole};
 export const WrapSchema = z.object({id:uuid,deviceId:uuid,userId:uuid,role:RelayRole,ecdh:b64(65),signing:b64(65),ephemeral:b64(65),iv:b64(12),wrappedKey:b64(48)}).strict();
 export type Wrap = z.infer<typeof WrapSchema>;
 const epochFields = {id:uuid,tenantId:uuid,number:positive,previousHash:hash,baseSequence:counter,baseHash:hash,signerUser:uuid,signerDevice:uuid,createdAt:date,members:z.array(WrapSchema).min(1).max(RELAY_LIMITS.devices),signature:b64(64),hash};
@@ -86,7 +88,7 @@ export const PackPageSchema=z.object({versions:z.array(PackVersionSchema).max(RE
  received:z.record(z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),date).refine(r=>Object.keys(r).length<=RELAY_LIMITS.page).optional(),now:date.optional()}).strict();
 export type PackPage = z.infer<typeof PackPageSchema>;
 export type Page = {epochs:Epoch[];events:RelayEvent[];latestEpoch:string;head:{sequence:string;hash:string}};
-export const DirectorySchema=z.object({devices:z.array(DeviceSchema.extend({role:RelayRole,label:z.string().max(320).optional()}).strict()).max(RELAY_LIMITS.devices),latest:EpochSchema.nullable(),head:z.object({sequence:counter,hash}).strict()}).strict();
+export const DirectorySchema=z.object({devices:z.array(DeviceSchema.extend({role:RelayRole,label:z.string().max(320).optional(),hint:z.enum(INVITE_ROLES).optional()}).strict()).max(RELAY_LIMITS.devices),latest:EpochSchema.nullable(),head:z.object({sequence:counter,hash}).strict()}).strict();
 export const PageSchema=z.object({epochs:z.array(EpochSchema).max(8),events:z.array(EventSchema).max(RELAY_LIMITS.page),latestEpoch:counter,head:z.object({sequence:counter,hash}).strict()}).strict();
 export { RelayError, fail, levelsFor } from "./approval-levels";
 export const admin = (role:string) => role==='owner'||role==='manager';

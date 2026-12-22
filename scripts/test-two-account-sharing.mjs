@@ -65,25 +65,26 @@ async function priceCheck(b){
 const names=['Items (no cost)','Customers and tiers','Book prices','Customer contract prices','Guardrails','Item cost and cost basis','Floors based on cost'];
 const defaults={sales_rep:'1111100',sales_manager:'1111111',accountant:'1111010',pricing_manager:'1111111',pricing_owner:'1111111',admin:'1010000'};
 async function roles(a,b) {
-  // Record what actually arrives before any manual key publication.
+  // PR 1.2: one confirm by the Owner changes the role on the other person's screen. Nobody publishes anything.
   for(const [role,bits] of Object.entries(defaults)){
     stage=role;
     await go(a,'A','settings-team');
     await a.getByTestId('people-edit').click();
     await a.getByTestId('people-dialog-role').selectOption(role);
-    if(await a.getByTestId('people-conflict').isVisible()){
-      matrix.push({role,blocked:'Workspace manager required'});
-      await button(a,'Cancel').click();
-
-      continue;
-    }
+    if(await a.getByTestId('people-conflict').isVisible()) throw Error('Role blocked');
     await a.getByTestId('people-dialog-save').click();
     await a.getByTestId('people-toast').waitFor();
     const saved=Date.now();
-    await sharing(b,'B');
-    await b.waitForTimeout(10000);
-    const held=await b.getByTestId('relay-packs').innerText();
-    const cells={role,saved,observed:Date.now()};
+    let held='';
+    const right=()=>names.every((n,i)=>held.includes(n)===(bits[i]==='1'));
+    do {
+      if(Date.now()-saved>60000) break;
+      await go(b,'B','home');
+      await sharing(b,'B');
+      await b.waitForTimeout(1500);
+      held=await b.getByTestId('relay-packs').innerText();
+    } while(!right());
+    const cells={role,saved,observed:Date.now(),appliedMs:Date.now()-saved};
     for(const [i,n] of names.entries()){
       const actual=held.includes(n);
       cells[n]=actual===(bits[i]==='1')?'pass':actual?'unexpected':'missing';
@@ -106,6 +107,7 @@ async function roles(a,b) {
       if(cells[section] && bits[5]==='0') throw Error('Restricted value');
     }
     matrix.push(cells);
+    if(!right()) throw Error('Role not in force within 60 s');
   }
 }
 async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase}){
