@@ -6,7 +6,7 @@ import { useLiveReload } from "./useLiveReload";
 import { useNearError } from "./useNearError";
 import type { VaultClient } from "@/lib/vault/client";
 import type { Cap } from "@/lib/roles/access";
-import type { Guard, LineInput, PricePoint, PriceSource, QuoteStatus, QuoteSummary, QuoteView } from "@/lib/quotes/quotes";
+import type { Guard, LineChange, LineInput, PriceChoice, PricePoint, PriceSource, QuoteStatus, QuoteSummary, QuoteView } from "@/lib/quotes/quotes";
 import type { CreditSignal } from "@/lib/quotes/credit";
 import type { Basis, Reason } from "@/lib/quotes/guidance";
 import type { QuoteRelayInbox, Results } from "@/lib/vault/protocol";
@@ -35,6 +35,8 @@ const CREDIT: Record<CreditSignal["level"], MessageKey> = { green: "quotes.credi
 const TONE: Record<string, string> = { green: "ok", yellow: "warn", amber: "warn", red: "bad" };
 /** Hands a file built in the worker to the browser as a download (nothing is uploaded). */
 const saveFile = (name: string, blob: Blob) => { const url = URL.createObjectURL(blob), a = document.createElement("a"); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60_000); };
+/** PR 3.2: lines named in the "prices changed" notice; the rest are counted. */
+const SHOWN_CHANGES = 8;
 const money = (v: string | null | undefined) => v === null || v === undefined ? t("quotes.none") : fmt.currency(v);
 
 // Typed prices go through lib/money-text.ts, shared with the price guardrails (pre-pilot audit, 5 Dec 2026).
@@ -176,33 +178,59 @@ export function QuotesView({ client, version, userId, caps, tier, busy, operatio
     const args = checked.current, before = point?.bookCents;
     if (args && point) void client.call("priceCheck", args).then(p => { if (checked.current !== args) return; if (before !== undefined && p.bookCents !== before) setWas(before); setPoint(p); }).catch(() => undefined);
     if (tab === "inbox" || tab === "history") void load(tab === "inbox").catch(() => undefined);
+    void recheck();
   });
+  // PR 3.2: the open quote is read again, to see what changed for its lines. What the person has typed is never replaced, and an answer that
+  // is older than their last save is dropped.
+  const recheck = async () => {
+    if (!quote) return;
+    try { const v = await client.call("quoteGet", { id: quote.id }); setQuote(q => q && q.id === v.id && q.updatedAt === v.updatedAt ? v : q); } catch { /* the next change, or the next save, asks again */ }
+  };
   if (tier === "starter") return <Card title={t("quotes.heading")}><p>{t("quotes.needsProfessional")}</p></Card>;
 
   // Stress test S6 (17 Dec 2026): a refused Price Check, line change, submit or decision is shown beside its button,
   // with focus, not in the status line at the top of the page.
   const checkError = useNearError(operation, "price-check-error"), lineError = useNearError(operation, "quote-line-error");
-  const submitError = useNearError(operation, "quote-submit-error"), actionError = useNearError(operation, "quote-action-error");
+  const submitError = useNearError(operation, "quote-submit-error"), actionError = useNearError(operation, "quote-action-error"), choiceError = useNearError(operation, "quote-choice-error");
+  const changeText = (c: LineChange) => c.gone ? t("quotes.changes.gone") : [
+    ...(c.bookNow !== c.bookWas ? [t("quotes.changes.book", { was: money(c.bookWas), now: money(c.bookNow) })] : []),
+    ...(c.limits ? [t("quotes.changes.limits")] : []),
+    ...(c.approvalNow ? [t("quotes.changes.approval")] : []),
+  ].join(" ");
   const show = (v: QuoteView) => { setQuote(v); setLines(v.lines.map(l => ({ productId: l.productId, quantity: trimQty(l.quantity), price: centsToText(l.unitCents) }))); };
   // The worker says which moves this person can make next; the buttons follow that list only.
   const next = quote?.allowedNext ?? [], editable = next.includes("edit");
   // Typed quantities and prices that differ from the saved lines. Submit saves them first, so a typed price is never dropped.
   const dirty = !!quote && editable && (lines.length !== quote.lines.length || lines.some((l, i) => l.quantity.trim() !== trimQty(quote.lines[i].quantity) || l.price.trim() !== centsToText(quote.lines[i].unitCents)));
-  const save = async (changed: typeof lines): Promise<QuoteView | null> => {
+  // PR 3.2: prices or limits changed since the lines were saved. Nothing is saved or sent until the person has answered; an item that is gone has no answer to give.
+  const changes = editable && quote ? quote.changes : [], undecided = changes.some(c => !c.gone), newBook = changes.some(c => !c.gone && c.bookNow !== null && c.bookNow !== c.bookWas);
+  const save = async (changed: typeof lines, choice?: PriceChoice): Promise<QuoteView | null> => {
+    if (undecided && !choice) throw new Error(msg("quote.pricesChanged"));
     const input: LineInput[] = [];
     for (const l of changed) {
       const unit = l.price.trim() === "" ? null : priceToCents(l.price);
       if (l.price.trim() !== "" && unit === null) throw new Error(msg("quotes.priceFormat"));
       input.push({ productId: l.productId, quantity: l.quantity, unitCents: unit });
     }
-    const v = await client.call("quoteLines", { id: quote!.id, lines: input }); show(v); return v;
+    try { const v = await client.call("quoteLines", { id: quote!.id, lines: input, ...(choice ? { choice } : {}) }); show(v); return v; }
+    catch (e) { await recheck(); throw e; } // a change that arrived a moment ago: show it with its choices
+  };
+  /** Removing a line needs no answer about prices. While one is waited for, only the saved line goes and the other typed values stay as they are. */
+  const remove = async (at: number) => {
+    if (!undecided) { await save(lines.filter((_, j) => j !== at)); return; }
+    const kept = lines.filter((_, j) => j !== at);
+    setQuote(await client.call("quoteLines", { id: quote!.id, lines: quote!.lines.filter((_, j) => j !== at).map(l => ({ productId: l.productId, quantity: trimQty(l.quantity), unitCents: l.unitCents })) }));
+    setLines(kept);
   };
   const submit = async () => {
     let v: QuoteView | null = quote;
+    if (undecided) throw new Error(msg("quote.pricesChanged"));
     if (dirty) { v = await save(lines); if (!v) return; }
     // A typed price can take a line below its floor: then the reason box appears and nothing is sent yet.
     if (v!.needsApproval && !reason.trim()) throw new Error(msg("quotes.reasonNowNeeded"));
-    show(await client.call("quoteSubmit", { id: v!.id, reason: reason.trim() || null })); setNote(msg(v!.needsApproval ? (canShare ? "quotes.exceptionRequested" : "quotes.exceptionLocal") : "quotes.submitted"));
+    let sent: QuoteView;
+    try { sent = await client.call("quoteSubmit", { id: v!.id, reason: reason.trim() || null }); } catch (e) { await recheck(); throw e; }
+    show(sent); setNote(msg(v!.needsApproval ? (canShare ? "quotes.exceptionRequested" : "quotes.exceptionLocal") : "quotes.submitted"));
   };
   const open = (id: string) => void operation(async () => { show(await client.call("quoteGet", { id })); setTab("new"); });
 
@@ -287,6 +315,14 @@ export function QuotesView({ client, version, userId, caps, tier, busy, operatio
         <Button type="submit" disabled={busy || validity === (quote.validUntil ?? "")}>{t("qdoc.validitySave")}</Button>
       </form>}
       {quote.warnings.length > 0 && <Notice tone="warn" role="note"><ul>{quote.warnings.map(w => <li key={w}>{say(w)}</li>)}</ul></Notice>}
+      {changes.length > 0 && <Notice tone="warn" role="status" data-testid="quote-changes" data-undecided={undecided ? "yes" : "no"} actions={undecided ? <>
+        {newBook && <Button size="sm" variant="primary" disabled={busy} data-testid="quote-update-lines" onClick={() => void choiceError.run(async () => { if (await save(lines, "update")) setNote(msg("quotes.changes.updated")); })}>{t("quotes.changes.update")}</Button>}
+        <Button size="sm" variant={newBook ? undefined : "primary"} disabled={busy} data-testid="quote-keep-prices" onClick={() => void choiceError.run(async () => { if (await save(lines, "keep")) setNote(msg("quotes.changes.kept")); })}>{t("quotes.changes.keep")}</Button></> : undefined}>
+        {undecided && <p><strong>{t("quotes.changes.title")}</strong> {t(newBook ? "quotes.changes.body" : "quotes.changes.bodyLimits")}</p>}
+        <ul>{changes.slice(0, SHOWN_CHANGES).map(c => <li key={c.lineNo} data-testid={`quote-change-${c.lineNo}`}><span translate="no">{c.productId}</span>{": "}<span>{changeText(c)}</span></li>)}</ul>
+        {changes.length > SHOWN_CHANGES && <p>{t("quotes.changes.more", { count: changes.length - SHOWN_CHANGES })}</p>}
+      </Notice>}
+      {choiceError.node}
       <dl className={styles.totals}>
         <div><dt>{t("quotes.total")}</dt><dd data-testid="quote-total">{fmt.currency(quote.totalCents)}</dd></div>
         <div><dt>{t("quotes.position")}</dt><dd>{quote.positionBp === null ? t("quotes.none") : fmt.percent((Number(quote.positionBp) / 100).toFixed(1))}</dd></div>
@@ -308,13 +344,13 @@ export function QuotesView({ client, version, userId, caps, tier, busy, operatio
           return <div className={styles.wrap} data-testid={`guidance-${l.lineNo}`} data-suggested={g.suggestedCents ?? ""} data-basis={g.basis}>
             {g.suggestedCents === null ? t("guidance.basis.none") : <><strong>{money(g.suggestedCents)}</strong><br/><span className={styles.muted}>{t(BASIS[g.basis])}</span></>}
             <details><summary>{t("guidance.why")}</summary><ul className={styles.small}>{g.reasons.map((r, n) => <li key={n}>{reasonText(r)}</li>)}</ul></details>
-            {editable && g.suggestedCents !== null && g.suggestedCents !== String(l.unitCents) && <Button size="sm" disabled={busy} aria-label={t("guidance.useFor", { sku: l.productId })} data-testid={`guidance-use-${l.lineNo}`}
+            {editable && g.suggestedCents !== null && g.suggestedCents !== String(l.unitCents) && <Button size="sm" disabled={busy || undecided} aria-label={t("guidance.useFor", { sku: l.productId })} data-testid={`guidance-use-${l.lineNo}`}
               onClick={() => void lineError.run(async () => { await save(lines.map((x, j) => j === i ? { ...x, price: centsToText(g.suggestedCents!) } : x)); })}>{t("guidance.use")}</Button>}
           </div>;
         } },
         { id: "total", name: t("quotes.lineTotal"), type: "money", value: l => String(l.totalCents) },
         ...(seesCost ? [{ id: "margin", name: t("quotes.lineMargin"), type: "percent" as const, value: (l: QuoteView["lines"][number]) => l.marginRate == null ? null : String(l.marginRate), cell: (l: QuoteView["lines"][number]) => l.marginRate == null ? t("quotes.none") : fmt.percent(l.marginRate) }] : []),
-        ...(editable ? [{ id: "actions", name: t("quotes.actions"), cell: (l: QuoteView["lines"][number]) => <Button size="sm" variant="ghost" disabled={busy} onClick={() => void lineError.run(async () => { await save(lines.filter((_, j) => j !== quote.lines.indexOf(l))); })}>{t("quotes.remove")}</Button> }] : []),
+        ...(editable ? [{ id: "actions", name: t("quotes.actions"), cell: (l: QuoteView["lines"][number]) => <Button size="sm" variant="ghost" disabled={busy} onClick={() => void lineError.run(() => remove(quote.lines.indexOf(l)))}>{t("quotes.remove")}</Button> }] : []),
       ]}/>
       {quote.lines.length > 0 && <p className={styles.small}>{t("guidance.note")}</p>}
       {quote.lines.length > 0 && cross && <section aria-labelledby="cross-heading" data-testid="cross-sell">
@@ -326,22 +362,22 @@ export function QuotesView({ client, version, userId, caps, tier, busy, operatio
           { id: "together", name: t("cross.together"), type: "int", num: true, value: x => x.together },
           { id: "confidence", name: t("cross.confidence"), type: "percent", num: true, value: x => x.confidence, cell: x => fmt.percent(x.confidence) },
           { id: "lift", name: t("cross.lift"), type: "decimal", num: true, value: x => x.lift, cell: x => fmt.decimal(x.lift) },
-          ...(editable ? [{ id: "add", name: t("quotes.actions"), cell: (x: Results["quoteCrossSell"]["suggestions"][number]) => <Button size="sm" disabled={busy} aria-label={t("cross.addFor", { sku: x.productId })} data-testid={`cross-add-${x.productId}`}
+          ...(editable ? [{ id: "add", name: t("quotes.actions"), cell: (x: Results["quoteCrossSell"]["suggestions"][number]) => <Button size="sm" disabled={busy || undecided} aria-label={t("cross.addFor", { sku: x.productId })} data-testid={`cross-add-${x.productId}`}
             onClick={() => void lineError.run(async () => { await save([...lines, { productId: x.productId, quantity: "1", price: "" }]); })}>{t("cross.add")}</Button> }] : []),
         ]}/>}
       </section>}
       {editable && <>
         {dirty && <p className={styles.muted} role="status" data-testid="quote-unsaved">{t("quotes.unsaved")}</p>}
-        <Button disabled={busy || !lines.length} onClick={() => void lineError.run(async () => { await save(lines); })}>{t("quotes.reprice")}</Button>
+        <Button disabled={busy || undecided || !lines.length} onClick={() => void lineError.run(async () => { await save(lines); })}>{t("quotes.reprice")}</Button>
         <form className={styles.quoteForm} onSubmit={e => { e.preventDefault(); if (!add.productId.trim()) return; void lineError.run(async () => { await save([...lines, { productId: add.productId.trim(), quantity: add.quantity.trim() || "1", price: "" }]); setAdd({ productId: "", quantity: "1" }); }); }}>
           <Lookup client={client} kind="product" label={t("quotes.addSku")} value={add.productId} onChange={v => setAdd(a => ({ ...a, productId: v }))} testId="add-sku"/>
           <Field label={t("quotes.quantity")}><input value={add.quantity} inputMode="decimal" onChange={e => setAdd({ ...add, quantity: e.target.value })} maxLength={20}/></Field>
-          <Button type="submit" disabled={busy || !add.productId.trim()}>{t("quotes.addLine")}</Button>
+          <Button type="submit" disabled={busy || undecided || !add.productId.trim()}>{t("quotes.addLine")}</Button>
         </form>
         {lineError.node}
         {quote.needsApproval && !canShare && <Notice tone="warn" data-testid="quote-sharing-warning">{t("quotes.sharingOffBefore")}</Notice>}
         {quote.needsApproval && <Field label={t("quotes.reason")}><textarea className={styles.textarea} value={reason} maxLength={500} onChange={e => setReason(e.target.value)} data-testid="exception-reason"/></Field>}
-        <Button variant="primary" disabled={busy || !lines.length || (!dirty && quote.needsApproval && !reason.trim())} data-testid="quote-submit" onClick={() => void submitError.run(submit)}>{t(quote.needsApproval ? "quotes.requestException" : "quotes.submit")}</Button>
+        <Button variant="primary" disabled={busy || undecided || !lines.length || (!dirty && quote.needsApproval && !reason.trim())} data-testid="quote-submit" onClick={() => void submitError.run(submit)}>{t(quote.needsApproval ? "quotes.requestException" : "quotes.submit")}</Button>
         {submitError.node}
       </>}
       {quote.exceptionReason && <p><strong>{t("quotes.reasonLabel")}</strong> {quote.exceptionReason}</p>}

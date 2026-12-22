@@ -156,7 +156,7 @@ try{
   }
   console.log('Live update reached the rep in '+Math.round((Date.now()-t0)/1000)+' s ('+(auth?'Realtime doorbell':'lab poll')+').');
   // PR 1.4: an edit followed at once by Lock vault still reaches the team, while the Owner's vault stays locked.
-  const guard=async floor=>{await owner.evaluate(()=>{location.hash='#home';});await owner.evaluate(()=>{location.hash='#pricing';});for(const [label,value] of Object.entries({'Customer tier':'TS4B','Product category':'Valves','Start price':'120.00','Target price':'100.00','Floor price':floor}))await owner.getByLabel(label,{exact:true}).fill(value);
+  const guard=async(floor,tier='TS4B')=>{await owner.evaluate(()=>{location.hash='#home';});await owner.evaluate(()=>{location.hash='#pricing';});for(const [label,value] of Object.entries({'Customer tier':tier,'Product category':'Valves','Start price':'120.00','Target price':'100.00','Floor price':floor}))await owner.getByLabel(label,{exact:true}).fill(value);
    await owner.getByRole('button',{name:'Save guardrails',exact:true}).click();await owner.getByRole('status').filter({hasText:'Guardrails saved.'}).waitFor();};
   const newer=async(than,ms,what)=>{const from=Date.now();for(;;){const v=(await versions(rep)).guards;if(v>than)return v;if(Date.now()-from>ms)throw Error(what);await rep.waitForTimeout(2000);}};
   await guard('81.00');await owner.getByRole('button',{name:'Lock vault',exact:true}).click();await owner.getByRole('button',{name:'Unlock vault',exact:true}).waitFor();
@@ -170,6 +170,18 @@ try{
    while(now<=locked){if(Date.now()-from>360000)throw Error('No fresh copy arrived after a damaged one');now=(await versions(rep)).guards;told||=await rep.getByTestId('shared-banner-awaited').count()>0;await rep.waitForTimeout(1500);}
    assert.ok(hits>0,'No copy was damaged');assert.ok(told,'The rep was not told that a fresh copy is on its way');assert.ok(now>=locked+2,'The damaged version was used');assert.equal(await rep.getByTestId('shared-banner-awaited').count(),0);
    result.freshCopyMs=Date.now()-from;await contexts[2].unroute('**/storage/v1/object/authenticated/relay-packs/*/guards/**');checks.freshCopyByItself=true;}
+  // PR 3.2: the Owner raises the floor while the rep is typing a price. The typed price stays, nothing can be sent until the rep answers, and
+  // the kept price is checked against the new floor.
+  await rep.evaluate(()=>{location.hash='quotes-new';});await rep.getByTestId('quote-customer').fill('C-0001');await rep.getByTestId('quote-customer').press('Enter');
+  await rep.getByRole('textbox',{name:'Quantity',exact:true}).fill('3');await rep.getByTestId('add-sku').fill('P-00001');await rep.getByTestId('add-sku').press('Enter');await rep.getByTestId('price-1').waitFor();
+  assert.equal(await rep.getByTestId('quote-changes').count(),0,'A new quote already says that prices changed');await rep.getByTestId('price-1').fill('95.00');await rep.getByTestId('quote-unsaved').waitFor();
+  await guard('97.00','T08');await rep.getByTestId('quote-changes').waitFor({timeout:180000});
+  const said=await rep.getByTestId('quote-changes').innerText();assert.match(said,/P-00001: The target or floor price changed\./);assert.ok(!/cost/i.test(said),'The notice names cost to a rep');
+  assert.equal(await rep.getByTestId('price-1').inputValue(),'95.00','The typed price was replaced');assert.ok(await rep.getByTestId('quote-submit').isDisabled(),'The quote can be sent before the rep has answered');
+  assert.equal(await rep.getByTestId('quote-update-lines').count(),0,'There is no new book price to take');await rep.screenshot({path:'test-results/relay-open-quote.png',fullPage:true});
+  await rep.getByTestId('quote-keep-prices').click();await rep.getByTestId('quote-changes').waitFor({state:'detached'});assert.equal(await rep.getByTestId('price-1').inputValue(),'95.00');
+  await rep.locator('[data-testid="quote"] tr[data-zone="red"]').getByText('Red: below floor',{exact:true}).waitFor();await rep.getByTestId('exception-reason').waitFor();await noAlert(rep,'The open quote');
+  await guard('80.00','T08');checks.openQuoteAsks=true;
   for(const page of [owner,rep])await reopen(page);}
  checks.liveUpdate=true;
  // Team chat and record threads were retired on 14 Dec 2026: the old Inbox pages open Inbox › Sharing, the shared inbox has
@@ -236,7 +248,7 @@ try{
  // An injected leak must trip the same scanner, including binary and base64.
  for(const value of [{ciphertext:Buffer.from(marker)}, {content:Buffer.from(marker).toString('base64')}])assert.throws(()=>assertNoRelayPlaintext(value,markers),/Private fixture content/);checks.scannerNegativeControls=true;
  for(let i=0;i<inspections.length;i++)await inspections[i];assert.deepEqual(failures,[]);checks.requestsHeadersBodiesConsole=true;
- assert.equal(Object.keys(checks).length,21,'Relay privacy check count changed; update the gate record');
+ assert.equal(Object.keys(checks).length,22,'Relay privacy check count changed; update the gate record');
  console.log('Relay browser/privacy gate: '+Object.keys(checks).length+' checks passed ('+channel+', '+(auth?'real authenticated local Supabase':'local PGlite transport; auth unverified')+').');
  await writeFile('test-results/vault-relay-'+channel+(auth?'-auth':'')+'.json',JSON.stringify(result,null,2)+'\n');
 }catch(e){
