@@ -74,7 +74,8 @@ export function ShareGrid({ client, busy, operation }: { client: VaultClient; bu
     {preview && <p data-testid="share-grid-preview-result">{t("share.grid.previewGets", { name: name(preview.userId), packs: list(gets(grid, preview.userId)) })}</p>}
     <h3>{t("share.grid.changes")}</h3>
     <ul className={styles.guardList} data-testid="share-grid-changes">{changes.length ? changes.map((c, i) => <li key={i}>{c}</li>) : <li>{t("share.grid.noChanges")}</li>}</ul>
-    {state.canPublish && <p><Button variant="primary" icon="upload" disabled={busy} data-testid="share-publish" onClick={() => void operation(async () => { const r = await client.call("sharePublish", {}); setNote(msg(r.fresh ? "share.grid.publishedFresh" : "share.grid.published", { count: r.published.length })); })}>{t("share.grid.publish")}</Button> <span className={styles.muted}>{t("share.grid.publishNote")}</span></p>}
+    {/* PR 1.4: edits go to the team by themselves, so there is nothing to press. */}
+    {state.canPublish && <p className={styles.muted} data-testid="share-sends-itself">{t("share.grid.sendsNote")}</p>}
     {state.canSign && <p><Button variant="primary" disabled={!edit} data-testid="share-grid-save" onClick={() => void operation(async () => { const s = await client.call("shareGridSave", { grid }); setState(s); setGrid(s.grid); setNote(msg("share.grid.sent")); })}>{t("share.grid.save")}</Button></p>}
   </Card>;
 }

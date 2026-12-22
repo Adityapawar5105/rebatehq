@@ -86,7 +86,7 @@ import type { Access, CleanupApplied, CleanupMergedAll, CleanupUndone, HomeData,
 import { isLocale, plainText, translate } from "../i18n/core";
 import * as quotes from "../quotes/quotes";
 import * as documents from "../quotes/documents";
-import {RelaySession,emptyRelay,type GridFor,type RelayState,type RelayView} from '../relay/session';
+import {RelaySession,emptyRelay,resendsOf,type GridFor,type RelayState,type RelayView} from '../relay/session';
 import { doorbell, type Doorbell, type DoorbellToken } from '../relay/doorbell';
 import {relayHttp} from '../relay/http';
 import {RelayError,levelsFor} from '../relay/protocol';
@@ -126,8 +126,9 @@ export class VaultService {
       .filter(c=>known(c.pack)&&!sharing.PACKS[c.pack].cost);
     // S3: a receiving seat (relay copies, not a publisher) shows shared sections as read-only; a relay copy is stale only when
     // this device has not synced for a week, not when the publisher simply had nothing new to send.
-    const receiving=!!(await this.receivingPacks()),lastSyncedAt=(await this.relayStateRead()).lastSyncedAt??null;
-    return {books,changes,receiving,lastSyncedAt,tier:this.licence.tier,canExport:a.caps.includes('share')&&this.licence.tier!=='starter',
+    const receiving=!!(await this.receivingPacks()),relay=await this.relayStateRead(),lastSyncedAt=relay.lastSyncedAt??null;
+    const awaited=receiving?(await this.awaitedPacks(relay)).filter(x=>cost||!sharing.PACKS[x.pack].cost):[];
+    return {books,changes,receiving,lastSyncedAt,awaited,tier:this.licence.tier,canExport:a.caps.includes('share')&&this.licence.tier!=='starter',
       roles:ROLE_IDS.map(role=>({role,locked:!capsFor(role,false).includes('cost')}))};
   }
   /** Rows in each pack on this (publishing) device, for the export screen. */
@@ -219,7 +220,7 @@ export class VaultService {
    * governed write sets the time it may go out: about a minute after the last such change, and at least five minutes after
    * the previous automatic publish, so quick edits go out together and the workspace's lifetime storage (256 MB, no
    * compaction yet) is spent slowly. Only packs that changed are sent. Kept in memory: a change made just before the vault
-   * locks goes out with the next change or Publish now.
+   * locks goes out as it locks, or else after the next unlock (PR 1.4).
    */
   private publishDueAt = 0;
   private lastAutoPublish = 0;
@@ -232,14 +233,78 @@ export class VaultService {
   private relayOn = false;
   private autoRotateAt = 0;
   private autoRotateWait = 300_000;
-  static readonly AUTO_PUBLISH_QUIET_MS = 60_000;
-  static readonly AUTO_PUBLISH_GAP_MS = 300_000;
+  /** PR 1.4 (22 Dec 2026): an edit goes out five seconds after the last one, sends start at least 15 seconds apart, and steady
+   *  editing cannot hold one back for longer than that. They were one and five minutes. */
+  static readonly AUTO_PUBLISH_QUIET_MS = 5_000;
+  static readonly AUTO_PUBLISH_GAP_MS = 15_000;
+  /** How long locking may wait for the network to take an edit that has not been sent. */
+  static readonly LOCK_SEND_MS = 5_000;
+  /** At most one full copy of a pack in this long, however many devices ask for one. */
+  static readonly RESEND_GAP_MS = 600_000;
+  /** When the first edit that has not been sent was made, and how long the last send took. */
+  private unsentSince = 0;
+  private publishTook = 0;
+  private publishHook: ((at: number) => void) | null = null;
+  /** The worker passes how to run a send at a given time. */
+  onPublishDue(hook: (at: number) => void) { this.publishHook = hook; }
   /** Called after a write that changes data a shared pack carries (dispatch, and the folder pickup's own import). */
   async sharedChanged() {
     if (!this.engine || this.demo) return;
     const state = await this.relayStateRead(), signed = this.signedGrid(state);
     if (!state.epochs.length || !signed || !gridPublisher(signed, this.identity.userId)) return;
-    this.publishDueAt = Math.max(Date.now() + VaultService.AUTO_PUBLISH_QUIET_MS, this.lastAutoPublish + VaultService.AUTO_PUBLISH_GAP_MS);
+    const now = Date.now(); this.unsentSince ||= now;
+    // On a very large vault a send takes seconds, and the vault does nothing else meanwhile: it may use a quarter of the time.
+    const gap = Math.max(VaultService.AUTO_PUBLISH_GAP_MS, this.publishTook * 4);
+    this.publishDueAt = Math.max(Math.min(now + VaultService.AUTO_PUBLISH_QUIET_MS, this.unsentSince + gap), this.lastAutoPublish + gap);
+    this.publishHook?.(this.publishDueAt);
+  }
+  /** PR 1.4: the page is being hidden, so a waiting edit is sent now instead of a few seconds later. */
+  flushSoon() {
+    if (this.engine && this.publishDueAt > Date.now()) { this.publishDueAt = Date.now(); this.publishHook?.(this.publishDueAt); }
+    return { ok: true };
+  }
+  /**
+   * PR 1.4: after an unlock, an edit that did not reach the team before the app was closed is sent, as if it had just been made. Only a
+   * difference from what this device itself last sent counts. A device that never sent a pack, or whose key is newer than its
+   * last send, has nothing unsent by that alone: otherwise a second publisher's empty or older vault would replace the team's data
+   * just by being opened. The one exception is the device that signed the newest keys: sending every pack under them is its job,
+   * and it finishes that here if it was closed in between.
+   */
+  async findUnsent(): Promise<boolean> {
+    if (!this.engine || this.demo || !this.licence.claims || !this.licence.writable || this.licence.tier === "starter" || this.publishDueAt) return false;
+    const e = this.engine, state = await this.relayStateRead(), signed = this.signedGrid(state);
+    if (!state.epochs.length || !signed || !gridPublisher(signed, this.identity.userId)) return false;
+    const newest = state.epochs.at(-1)!.epoch, sent = (await e.conn.query("SELECT pack,version,epoch FROM shared_published")).toArray();
+    if (newest.signerDevice === state.identity?.device.deviceId && Object.keys(state.epochs.at(-1)!.packs ?? {}).some(p => (sharing.PACK_IDS as readonly string[]).includes(p) && !sent.some(r => String(r.pack) === p && String(r.epoch) === newest.id))) { await this.sharedChanged(); return true; }
+    for (const r of sent) {
+      const p = String(r.pack) as sharing.PackId; if (!sharing.PACK_IDS.includes(p)) continue;
+      if ((await delta.diffPack(p, await this.packRows(e, p), delta.toRows(p, await sharing.readPack(e, p)), String(r.version))).size) { await this.sharedChanged(); return true; }
+    }
+    return false;
+  }
+  /**
+   * PR 1.4: locking sends a waiting edit first, for at most LOCK_SEND_MS of network time. The screen is locked before this runs. What
+   * does not get through is found again at the next unlock (findUnsent), so a failure here is not an error.
+   */
+  private async sendBeforeLock() {
+    if (!this.engine || this.demo || !(this.publishDueAt || this.republishAt)) return;
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), VaultService.LOCK_SEND_MS);
+    this.quiet = true;
+    try { const session = await this.relaySession(stop.signal); await session.sync(); if (session.isPublisher()) await this.publishAll(session, false, true); }
+    catch { /* sent after the next unlock */ }
+    finally { clearTimeout(timer); this.quiet = false; }
+  }
+  /**
+   * PR 1.4: several changes made in one go are committed one by one but written to disk once, at the end. Every save writes the
+   * whole vault, and a send or receive makes several changes for each pack. If the app closes in between, the server's signed
+   * chain is ahead of this vault, which it already handles: the next send goes in full and the next receive applies again.
+   */
+  private oneSave = false;
+  private async withOneSave<T>(work: () => Promise<T>): Promise<T> {
+    if (this.oneSave || this.dirty) return work();
+    this.oneSave = true;
+    try { return await work(); }
+    finally { this.oneSave = false; if (this.engine && this.dirty) await this.save(); }
   }
   /** For the browser gate and tests: when the pending automatic publish may go out (0 when none is pending). */
   autoPublishDue() { return this.publishDueAt; }
@@ -265,8 +330,10 @@ export class VaultService {
     const owner = (this.relayOn || !!state.gridChanges?.length) && !!this.signedGrid(state)?.people.some(p => p.userId === this.identity.userId && p.role === "owner");
     // With the doorbell joined, a slow safety poll is enough; without it, every minute.
     // An automatic publish that is due runs on this tick, whatever the poll interval.
-    const publishDue = this.publishDueAt > 0 && Date.now() >= this.publishDueAt;
-    if (!ring && !publishDue && Date.now() - this.lastBackground < (this.bell?.door.open() && !owner ? 595_000 : 55_000)) return false;
+    const publishDue = this.publishDueAt > 0 && Date.now() >= this.publishDueAt, signedNow = this.signedGrid(state);
+    // PR 1.4: a publisher's device also looks every minute, because a request for a fresh copy rings no doorbell.
+    const watches = owner || (!!signedNow && gridPublisher(signedNow, this.identity.userId));
+    if (!ring && !publishDue && Date.now() - this.lastBackground < (this.bell?.door.open() && !watches ? 595_000 : 55_000)) return false;
     this.lastBackground = Date.now();
     const seen = async () => JSON.stringify((await this.requireEngine().conn.query("SELECT pack,version FROM shared_books ORDER BY pack")).toArray().map(r => [String(r.pack), String(r.version)]));
     const before = await seen(), head = state.head?.sequence ?? "0";
@@ -277,11 +344,14 @@ export class VaultService {
       let published = false;
       if (!session.isPublisher()) { this.publishDueAt = 0; await this.receiveAll(session, view, true); }
       else if (publishDue) {
-        this.publishDueAt = 0; this.lastAutoPublish = Date.now();
+        this.publishDueAt = 0; this.unsentSince = 0; this.lastAutoPublish = Date.now();
         published = await this.publishAll(session, false, true).then(r => r.published.length > 0, () => false);
+        this.publishTook = Date.now() - this.lastAutoPublish;
       }
-      else if (this.republishAt && Date.now() >= this.republishAt) await this.publishAll(session, false).catch(() => undefined);
+      else if (this.republishAt && Date.now() >= this.republishAt) await this.publishAll(session, false, true).catch(() => undefined);
       if (owner && session.isPublisher() && await this.renewKeys(session, view)) published = true;
+      // Last, and never in the way: a fresh copy that cannot be sent must not hold up a role change or a removal.
+      if (session.isPublisher() && await this.answerResends(session).catch(() => false)) published = true;
       this.relayListen(session);
       return published || before !== await seen() || ((await this.relayStateRead()).head?.sequence ?? "0") !== head;
     } catch { if (owner && state.gridChanges?.length) this.changesWait = "offline"; return false; }
@@ -409,18 +479,36 @@ export class VaultService {
    * The publisher's record is written only once the version and all its chunks are on the server.
    */
   /** `auto` (simple sharing, part 2a): send nothing when nothing changed, instead of Publish now's fresh full copy. */
-  private async publishAll(session:RelaySession,rotated:boolean,auto=false){
-    try { const r = await this.publishAllOnce(session, rotated, auto); this.republishAt = 0; this.republishWait = 60_000; return r; }
+  private async publishAll(session:RelaySession,rotated:boolean,auto=false,only?:sharing.PackId){
+    try { const r = await this.withOneSave(() => this.publishAllOnce(session, rotated, auto, only)); this.republishAt = 0; this.republishWait = 60_000; return r; }
     catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) { this.republishAt = Date.now() + this.republishWait; this.republishWait = Math.min(this.republishWait * 2, 3_600_000); }
       throw error;
     }
   }
-  private async publishAllOnce(session:RelaySession,rotated:boolean,auto=false){
+  /**
+   * PR 1.4: requests from receiving devices whose copy of a pack failed its checks. The device that signed the failed version sends
+   * that pack in full, once for all who asked, unless a full copy went out since. Decided requests are remembered until the
+   * vault locks; after that the server's chain gives the same answer again.
+   */
+  private readonly resendDone = new Set<string>();
+  private readonly resendAt = new Map<sharing.PackId, number>();
+  private async answerResends(session:RelaySession):Promise<boolean>{
+    let sent=false;
+    for(const r of session.resends()){
+      if(this.resendDone.has(r.id)||!session.heldPacks().includes(r.pack))continue;
+      if(!await session.mustResend(r)){this.resendDone.add(r.id);continue;}
+      if(Date.now()-(this.resendAt.get(r.pack)??0)<VaultService.RESEND_GAP_MS)continue;
+      await this.publishAll(session,true,false,r.pack);
+      this.resendAt.set(r.pack,Date.now());this.resendDone.add(r.id);sent=true;
+    }
+    return sent;
+  }
+  private async publishAllOnce(session:RelaySession,rotated:boolean,auto=false,only?:sharing.PackId){
     const e=this.requireEngine(),out:{pack:string;version:string;rows:string;kind:'snapshot'|'delta'}[]=[];
     const plans=[],epoch=session.epochId()??'';
     for(const p of sharing.PACK_IDS){
-      if(!session.heldPacks().includes(p))continue;
+      if(!session.heldPacks().includes(p)||(only&&p!==only))continue;
       const full=await sharing.readPack(e,p),next=delta.toRows(p,full);
       const row=(await e.conn.query(`SELECT epoch,version,hash,snapshot_version,snapshot_at,deltas_since FROM shared_published WHERE pack=${sqlText(p)}`)).toArray()[0];
       const last=row?{epoch:String(row.epoch),version:String(row.version),hash:String(row.hash),snapshotVersion:String(row.snapshot_version),snapshotAt:String(row.snapshot_at),deltas:Number(row.deltas_since)}:null;
@@ -464,17 +552,18 @@ export class VaultService {
     for(let attempt=0;;attempt++){
       const got=await session.packReceive(p);if(!got)return null;
       try{
-        let rows:delta.PackRows|null=null;
+        let rows:delta.PackRows|null=null;const changes:delta.DeltaData[]=[];
         for(const step of got.steps){
-          if(step.kind==='snapshot'){rows=delta.toRows(p,step.data);continue;}
+          if(step.kind==='snapshot'){rows=delta.toRows(p,step.data);changes.length=0;continue;}
           if(!rows){
             const book=(await e.conn.query(`SELECT version,via FROM shared_books WHERE pack=${sqlText(p)}`)).toArray()[0];
             if(!book||String(book.via)!=='relay'||String(book.version)!==step.data.base)throw new RelayError('CONTENT',msg('share.err.damaged'));
             rows=await this.packRows(e,p);
           }
-          rows=await delta.applyDelta(p,rows,step.data);
+          changes.push(step.data);
         }
         if(!rows)return null;
+        if(changes.length)rows=await delta.applyDeltas(p,rows,changes);
         return {got,rows};
       }catch(error){
         if(attempt||!(error instanceof RelayError&&error.code==='CONTENT'))throw error;
@@ -499,11 +588,14 @@ export class VaultService {
     return true;
   }
   /** On a receiving seat, bring each pack this device holds up to its newest version, verified end to end. */
-  private async receiveAll(session:RelaySession,view:RelayView|undefined,quiet=false){
+  private receiveAll(session:RelaySession,view:RelayView|undefined,quiet=false){return this.withOneSave(()=>this.receiveAllOnce(session,view,quiet));}
+  private async receiveAllOnce(session:RelaySession,view:RelayView|undefined,quiet:boolean){
     const labels=new Map((view?.devices??[]).map((d:{userId:string;label:string})=>[d.userId,d.label]));
     // One pack that fails its checks (a chunk missing after a restore or a half-finished publish, or changed bytes) is
     // skipped without touching the vault; the others still apply, and the person is told to ask for a fresh publish.
-    let failed=0,overCapacity=false;const cost=(await this.access()).caps.includes('cost');
+    // PR 1.4: the device then asks for a fresh copy by itself. Only a copy that arrived and is unusable counts as failed, not a
+    // network problem or a limit, which the next sync settles.
+    const failed:sharing.PackId[]=[];let unreachable:unknown=null,overCapacity=false;const cost=(await this.access()).caps.includes('cost');
     for(const p of sharing.PACK_IDS){
       if(sharing.PACKS[p].cost&&(!cost||!session.heldPacks().includes(p))){
         // PR 1.2: a seat that no longer receives a cost pack (its role was lowered, or the Owner stopped sending it) deletes
@@ -517,7 +609,7 @@ export class VaultService {
       if((this.capacityRefused.get(p)??0)>Date.now()-3_600_000){overCapacity=true;continue;}
       let got:Awaited<ReturnType<VaultService['receivePack']>>;
       // S4: a version whose chunks are still uploading (the doorbell can ring first) is not ready yet, not a failure.
-      try{got=await this.receivePack(session,p);}catch(error){if(error instanceof DOMException&&error.name==='AbortError')throw error;if(!(error instanceof RelayError&&error.code==='NOT_READY'))failed++;continue;}
+      try{got=await this.receivePack(session,p);}catch(error){if(error instanceof DOMException&&error.name==='AbortError')throw error;if(error instanceof RelayError&&['NETWORK','LIMIT','NOT_READY','ROTATE','CONFLICT'].includes(error.code)){if(error.code!=='NOT_READY')unreachable=error;}else failed.push(p);continue;}
       if(!got)continue;
       const full=delta.toData(p,got.rows),g=got.got;
       try{await this.applyShared('share.received',{actor:this.identity.userId,pack:p,version:g.version,from:g.sender},[{pack:p,data:full,version:g.version,publisherId:g.sender,publisherName:labels.get(g.sender)??g.sender,publishedAt:g.createdAt,hash:await packHash(full),rows:got.rows}],'relay',null);}
@@ -527,7 +619,23 @@ export class VaultService {
     }
     this.accessCache=null;
     if(overCapacity&&!quiet)throw new VaultError('LICENCE',msg('share.overCapacity',{tier:msg(`tier.${this.tier}` as import("../i18n/core").MessageKey)}));
-    if(failed&&!quiet)throw new VaultError('SHARE',msg('share.receiveFailed',{count:failed}));
+    for(const p of failed)await session.requestResend(p);
+    if(failed.length&&!quiet)throw new VaultError('SHARE',msg('share.receiveFailed',{name:await this.publisherName(failed[0],session.grid(),labels)}));
+    if(unreachable&&!quiet)throw unreachable;
+  }
+  /** Who sends a pack: the person its last good copy came from, or else a workspace Owner. */
+  private async publisherName(p:sharing.PackId,signed:Grid|null,labels:Map<string,string>=new Map()):Promise<string>{
+    const e=this.requireEngine(),from=(await e.conn.query(`SELECT publisher_name FROM shared_books WHERE pack=${sqlText(p)} AND via='relay'`)).toArray()[0];
+    if(from)return String(from.publisher_name);
+    const owner=signed?.people.find(x=>x.role==='owner')?.userId??'',known=(await e.conn.query(`SELECT display_name FROM role_assignments WHERE user_id=${sqlText(owner)}`)).toArray()[0];
+    return known?String(known.display_name):labels.get(owner)??msg('role.owner');
+  }
+  /** PR 1.4: packs this device asked a fresh copy of and has not received since, for the note on the shared pages. */
+  private async awaitedPacks(state:RelayState):Promise<{pack:sharing.PackId;name:string}[]>{
+    const device=state.identity?.device.deviceId,out:{pack:sharing.PackId;name:string}[]=[];
+    for(const p of new Set(resendsOf(state).filter(r=>r.device===device&&BigInt(r.version)>BigInt(state.packHeads?.[r.pack]?.version??'0')).map(r=>r.pack)))
+      out.push({pack:p,name:await this.publisherName(p,this.signedGrid(state))});
+    return out;
   }
   /** Settings Ã¢â‚¬Âº Who receives what Ã¢â‚¬Âº Publish now: send every pack this publisher's device holds to the team. */
   async sharePublish(signal:AbortSignal){
@@ -1015,7 +1123,7 @@ export class VaultService {
   private async writable(progress?: Progress) {
     this.licence.assert();
     const engine = this.requireEngine();
-    if (this.dirty) throw new VaultError("SAVE", msg("vault.saveThePendingChange"));
+    if (this.dirty && !this.oneSave) throw new VaultError("SAVE", msg("vault.saveThePendingChange"));
     if (engine.warm !== "writable") { progress?.(engine.warm === "copying" || engine.warm === "copied" ? msg("vault.finishingPreparingTheVault") : msg("vault.preparingTheVaultFor"), "0", "1"); void this.warmNow(); await makeWritable(engine); }
     return engine;
   }
@@ -1774,7 +1882,7 @@ export class VaultService {
     // Review flaw 16: totals left out of date by a failed rebuild after an import are rebuilt inside the next change.
     try {await work(e);if(this.derivedStale)await this.financialBody(e);await appendAudit(e,action,details);await e.conn.query('COMMIT');this.derivedStale=false;}
     catch(error){await e.conn.query('ROLLBACK').catch(()=>undefined);throw error;}
-    this.dirty=true;this.dataVersion++;this.leakCache=null;await this.save();this.touch();
+    this.dirty=true;this.dataVersion++;this.leakCache=null;if(!this.oneSave)await this.save();this.touch();
   }
   // ---- 5A: access, home, checklist, item cleanup, cost basis -----------------------------
   /** What the signed-in person may do here (cached until a role, the owner or the preview changes). */
@@ -2121,16 +2229,20 @@ export class VaultService {
   async verify() { return verifyAudit(this.requireEngine()); }
   async lock() {
     if (this.engine && this.dirty) await this.save();
+    await this.sendBeforeLock();
     await this.dispose(); return this.status();
   }
-  async autoLock() {
+  /** `locked` is called as soon as the last change is on disk, so the screen locks before a waiting edit is sent. */
+  async autoLock(locked?: (saved: boolean) => void) {
     let saved = true;
     try { if (this.engine && this.dirty) await this.save(); } catch { saved = false; }
+    try { locked?.(saved); if (saved) await this.sendBeforeLock(); }
     finally { await this.dispose(); }
     return saved;
   }
   private async dispose() {
     if (this.timer) clearTimeout(this.timer); this.timer = null; this.stopBell(); this.lastBackground = 0;
+    this.publishDueAt = 0; this.unsentSince = 0; this.republishAt = 0; this.oneSave = false; this.resendDone.clear();
     if (this.warmTimer) clearTimeout(this.warmTimer); this.warmTimer = null; this.warmDone?.resolve(false); this.warmDone = null;
     const engine = this.engine; this.engine = null; this.key = null; this.packLast=null; this.agentsOpened = false; this.studio.clear(); this.leakCache = null; this.accessCache = null; this.viewAs = null;
     if (engine) await closeMemory(engine).catch(() => undefined);

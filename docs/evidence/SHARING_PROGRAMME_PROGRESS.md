@@ -11,8 +11,8 @@ This file is the resume point: **start from the first row that is not Verified.*
 |---|---|---|---|---|---|---|
 | 1.1 Settings never ask for the passphrase; idle lock setting | [PR #183](https://github.com/Adityapawar5105/rebatehq/pull/183) | `f9b9b9d` | CI #609, Sharing baseline #8, both Vercel: passed | `22f4358` (a merge commit, not a squash; same content as the checked head) | CI #610, smoke #124, both Vercel: passed | Verified |
 | 1.2 Invite carries the role; one confirm for role changes | [PR #184](https://github.com/Adityapawar5105/rebatehq/pull/184) | `d7e2b97` | CI, Sharing baseline, both Vercel: passed. Sharing baseline #9 on the first head failed: the test looked for a page Admin / IT may not open | `d595ebe` (squash) | CI #613, Sharing baseline #11, smoke #125, both Vercel: passed | Verified |
-| 1.3 Preview every role; role matrix from code | `claude/1-3-role-matrix` | | | | | In progress |
-| 1.4 Edits send on their own; no Publish buttons | | | | | | |
+| 1.3 Preview every role; role matrix from code | [PR #185](https://github.com/Adityapawar5105/rebatehq/pull/185) | `f125c8d` | CI, Sharing baseline #12, both Vercel: passed | `e4255b9` (squash) | CI, smoke, both Vercel: passed | Verified |
+| 1.4 Edits send on their own; no Publish buttons | `claude/1-4-auto-send` | | | | | In progress |
 | 1.5 Invite, vault, Approve, data, end to end | | | | | | |
 | 2.1 One account per email, one workspace per account | | | | | | |
 | 2.2 Sign-in code; sign out of all devices | | | | | | |
@@ -41,6 +41,7 @@ D1 workspace recovery off. D2 code check off, a second device still needs one Ap
 | What | Blocks |
 |---|---|
 | A Restore Drill run, then approval to apply it to staging and production, for each new Supabase migration (now: `20261222120000_member_labels.sql`) | Work that reads the new columns |
+| A schedule for `scripts/purge-compacted-pack-chunks.ts` (PR 1.4 makes about ten times more versions) | Nothing yet; Storage grows until it runs |
 
 ## PR 1.1 notes
 
@@ -68,3 +69,13 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 
 - The expected table in the handoff (section 5.4) and the code agree for every data area and role.
 - Cells the handoff left to check, as the code has them: a Pricing Owner and an Admin / IT may change roles inside a vault, but once team sharing is on only an Owner's change is signed; the finance package is open to every role with cost, Sales Manager included; Audit is open to Owner, Pricing Owner, Pricing Manager, Accountant and Admin / IT. Nothing was changed; the owner may want to look at the finance package for Sales Managers.
+
+## PR 1.4 notes
+
+- **The timings alone would not have worked:** a waiting send was looked at only once a minute. The worker now sets a timer for it.
+- **What the 15 seconds covers:** the target is measured with edits more than 15 seconds apart. An edit made straight after a send waits for the 15-second gap first, so back-to-back edits can take longer; the two-account test records them separately and does not hold them to the target.
+- **The real guarantee is the next unlock.** Sending while a tab closes is best effort, because the browser may end the worker at once. What did not get out is found by comparing with what this device last sent.
+- **Storage is not flat by itself, which the handoff assumed.** After a full copy the older versions leave the database, but their encrypted chunks stay in Storage until an operator runs `scripts/purge-compacted-pack-chunks.ts`. With about ten times more versions this needs a schedule; it is on the owner's list.
+- **Still calling `relayRotate` from the screen until PR 1.5:** starting sharing, and letting in a new device when the Owner checks device codes. Without the second one, workspaces with the code check could not add anyone.
+- **Old open tabs:** a tab opened before this version shows a request for a fresh copy as one operation it could not read, until it is reloaded.
+- Local timing: 500 small updates to a 100,000-row price book apply in about a quarter of a second.

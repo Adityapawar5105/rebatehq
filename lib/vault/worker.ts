@@ -15,14 +15,14 @@ const jobs = new Jobs(); // which job Cancel stops: lib/vault/jobs.ts
 let inFlight = 0, lockAfterWork = false;
 const service = new VaultService(() => {
   if (inFlight > 0) { lockAfterWork = true; return; }
-  queue = queue.then(() => jobs.background(async () => { const minutes = service.idleMinutes(), saved = await service.autoLock(); post({ event: "locked", reason: saved ? msg("vault.worker.lockedAfterIdle", { minutes }) : msg("vault.worker.autoLockedTheLast") }); }));
+  queue = queue.then(() => jobs.background(async () => { const minutes = service.idleMinutes(), tell = (saved: boolean) => post({ event: "locked", reason: saved ? msg("vault.worker.lockedAfterIdle", { minutes }) : msg("vault.worker.autoLockedTheLast") }); await service.autoLock(tell); }));
 }, undefined, undefined, undefined, () => post({ event: "locking" }));
 let reported = false;
 const progress = (stage: string, done: string, total: string, kind?: import("../studio/studio").ProgressKind) => { reported = true; post({ event: "progress", stage, done, total, ...(kind ? { kind } : {}) }); };
 async function handle(request: Request, controller: AbortController) {
   reported = false;
   try {
-    const work = () => jobs.page(request.id, controller, () => dispatch(service, request, { signal: () => controller.signal, progress, unlocked: () => { void service.warmup()?.then(() => { post({ event: "writable" }); agentsDue(); relayDue(); }); } }));
+    const work = () => jobs.page(request.id, controller, () => dispatch(service, request, { signal: () => controller.signal, progress, unlocked: () => { void service.warmup()?.then(() => { post({ event: "writable" }); agentsDue(); relayDue(); unsentDue(); }); } }));
     const result = await service.pageWork(work);
     post({ id: request.id, action: request.action, result } as Response);
   } finally { if (reported) { reported = false; post({ event: "progressEnd" }); } }
@@ -58,6 +58,11 @@ const pickupDue = () => { queue = queue.then(() => jobs.background(() => service
 const relayDue = (ring = false) => { queue = queue.then(() => jobs.background(() => service.relayBackground(ring))).then(changed => { if (changed) post({ event: "relay" }); }).catch(() => undefined); };
 let ringTimer: ReturnType<typeof setTimeout> | null = null;
 service.onRelayRing(() => { if (ringTimer) return; ringTimer = setTimeout(() => { ringTimer = null; relayDue(true); }, 1500); });
+// PR 1.4: an edit goes to the team seconds after the last one. The 60-second tick below stays as the fallback.
+let publishTimer: ReturnType<typeof setTimeout> | null = null;
+service.onPublishDue(at => { if (publishTimer) clearTimeout(publishTimer); publishTimer = setTimeout(() => { publishTimer = null; relayDue(); }, Math.max(0, at - Date.now()) + 20); });
+/** After an unlock: an edit that did not go out before the app was closed. */
+const unsentDue = () => { queue = queue.then(() => jobs.background(() => service.findUnsent())).then(() => undefined).catch(() => undefined); };
 // PR 1.2: a confirmed role change or sharing choice goes out two seconds after the last one, and within five of the first.
 let changeTimer: ReturnType<typeof setTimeout> | null = null, changeBy = 0;
 service.onGridChange(() => { const now = Date.now(); if (changeTimer) clearTimeout(changeTimer); else changeBy = now + 5000;

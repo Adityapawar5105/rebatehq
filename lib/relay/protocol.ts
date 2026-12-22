@@ -69,6 +69,9 @@ export const ContentSchema = z.discriminatedUnion('kind',[
  z.object({kind:z.literal('comment'),text:z.string().trim().min(1).max(4000)}).strict(),
  // Team chat and record threads (S5a/S5b) were retired on 14 Dec 2026. The app no longer sends this kind, but older relay
  // logs hold it: it must still parse, so those events stay known content (skipped by the fold, never a sync conflict).
+ // PR 1.4 (22 Dec 2026): a receiving device could not use version `version` of a pack and asks for a full copy. It carries no data:
+ // the pack's name and a number. The publisher's open vault answers with a new snapshot (VaultService.answerResends).
+ z.object({kind:z.literal('resend'),pack:PackId,version:positive}).strict(),
  z.object({kind:z.literal('thread'),pack:z.union([PackId,z.literal('team')]),iv:b64(12),body:z.string().min(24).max(12_000).regex(/^[A-Za-z0-9+/]+={0,2}$/)}).strict(),
 ]);
 export type Content = z.infer<typeof ContentSchema>;

@@ -134,7 +134,8 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
         window.dispatchEvent(new CustomEvent("vault-pickup"));
         void c.call("status", {}).then(s => { if (active) setStatus(s); }).catch(() => undefined);
       }
-      else { setLocking(false); setPassphrase(""); setMessage(event.reason); void c.call("status", {}).then(s => { if (active) setStatus(s); }); }
+      // PR 1.4: the screen locks at once; the worker may still be sending the last edit to the team for a few seconds.
+      else { setStatus(s => s && { ...s, state: "locked" as const, phase: "locked" as const }); setLocking(false); setPassphrase(""); setMessage(event.reason); void c.call("status", {}).then(s => { if (active) setStatus(s); }); }
     }, () => { if (active) setDead(true); }, { demo });
     // A worker that never answers is treated as dead, instead of an endless "starting" card (audit X-4). The Playground's
     // start also loads the sample distributor, so it is given longer.
@@ -224,7 +225,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
   useEffect(() => { setError(""); }, [shown]);
   const locked = !unlocked;
   const signOut = !lab && !demo && <form className={sh.signout} method="post" action="/api/auth/logout" onSubmit={e => { const form = e.currentTarget; e.preventDefault(); try { forgetInviteRoles(localStorage); } catch { /* storage blocked */ } void clearOfflineCopy().finally(() => form.submit()); }}><Button type="submit" variant="ghost" size="sm" icon="logout">{t("shell.signOut")}</Button></form>;
-  const lock = () => void operation(async () => { setStatus(await client.current!.call("lock", {})); setPassphrase(""); setMessage(msg("shell.locked")); });
+  const lock = () => void operation(async () => { setStatus(s => s && { ...s, state: "locked" as const, phase: "locked" as const }); setStatus(await client.current!.call("lock", {})); setPassphrase(""); setMessage(msg("shell.locked")); });
   // Settings links only for roles that can open Settings; every role gets the theme and language pickers in the menu.
   const accountMenuLinks: AccountMenuLink[] = [
     ...(!unlocked || visible.includes("Settings") ? [{ href: "#settings-general", label: t("shell.section.settings"), icon: "settings" as const }, ...(demo || !settingsAdmin ? [] : [{ href: "#settings-team", label: t("roles.teamAndRoles"), icon: "users" as const }])] : []),

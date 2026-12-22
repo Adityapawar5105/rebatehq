@@ -22,6 +22,14 @@ function lockOnPageHide(client: VaultClient) {
   window.addEventListener("pagehide", leaving);
   return () => window.removeEventListener("pagehide", leaving);
 }
+/** PR 1.4: the page is hidden (another tab, a minimised window, often the moment before it closes), so an edit still waiting to be sent goes
+ *  to the team now. The vault stays unlocked. */
+function sendOnHide(client: VaultClient) {
+  if (typeof document === "undefined") return () => undefined;
+  const hidden = () => { if (document.visibilityState === "hidden") void client.call("shareFlush", {}).catch(() => undefined); };
+  document.addEventListener("visibilitychange", hidden);
+  return () => document.removeEventListener("visibilitychange", hidden);
+}
 /** At most one "touch" to the worker in this long, however busy the person is. */
 const TOUCH_MS = 5000;
 /**
@@ -45,8 +53,8 @@ export function acquireVaultClient(scope: Scope, onEvent: Handler, onFailed?: ()
   if (current && (current.key !== key || current.client.failed)) closeCurrent();
   if (current) { current.client.rebind(onEvent, onFailed); return current.client; }
   const client = new VaultClient(scope, onEvent, onFailed, options);
-  const unhide = lockOnPageHide(client), untouch = touchOnActivity(client);
-  current = { key, client, unwatch: () => { unhide(); untouch(); } };
+  const unhide = lockOnPageHide(client), untouch = touchOnActivity(client), unsend = sendOnHide(client);
+  current = { key, client, unwatch: () => { unhide(); untouch(); unsend(); } };
   return client;
 }
 

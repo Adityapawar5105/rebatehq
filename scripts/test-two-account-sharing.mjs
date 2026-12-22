@@ -152,39 +152,59 @@ async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase}){
   const head=async()=>Number((await db.query("SELECT max(version) AS v FROM public.relay_pack_version WHERE tenant_id=$1 AND pack='book'",[owner.tenantId])).rows[0].v);
   for(let i=1;i<=10;i++){
     const before=await head();
-    stage=i<=5?'auto':'manual';
+    // PR 1.4: nobody presses anything. The first five edits come after the 15 seconds in which a next send waits; the other
+    // five follow straight on, so they include that wait and are recorded, not held to the target.
+    stage=i<=5?'spaced':'backToBack';
+    if(stage==='spaced') await a.waitForTimeout(16000);
     const price=(120+i)+'.00';
     console.log('Trial',i);
     await load(a,price);
     const saved=Date.now();
-    if(stage==='manual'){
-      await go(a,'A','settings-grid');
-      await a.getByTestId('share-publish').click();
-    }
     const visible=result.filter({hasText:price});
     let refreshed=false;
     while(await head()<=before){
-      if(Date.now()-saved>330000) throw Error('Book publication timeout');
-      await b.waitForTimeout(1000);
+      if(Date.now()-saved>60000) throw Error('Book publication timeout');
+      await b.waitForTimeout(250);
     }
     const published=Date.now();
-    try{await visible.waitFor({timeout:30000})}
-    catch{refreshed=true;await button(b,'Check price').click();await visible.waitFor()}
+    // Until open screens refresh themselves (PR 3.1), B asks for the price again.
+    while(!await visible.isVisible()){
+      if(Date.now()-saved>90000) throw Error('Price did not arrive');
+      refreshed=true;await button(b,'Check price').click();await b.waitForTimeout(500);
+    }
     measurements.push({mode:stage,t_published_observed:published,t_edit_saved:saved,t_b_screen_shows:Date.now(),refreshed});
     await go(a,'A','home');
     await a.getByTestId('after-import').waitFor({state:'detached'});
   }
+  // PR 1.4: an edit, then Lock vault at once. B gets it while A's vault is still locked.
+  stage='lock';
+  await a.waitForTimeout(16000);
+  await load(a,'131.00');
+  const locked=Date.now();
+  await button(a,'Lock vault').click();
+  await button(a,'Unlock vault').waitFor();
+  while(!await result.filter({hasText:'131.00'}).isVisible()){
+    if(Date.now()-locked>60000) throw Error('Edit before lock did not arrive');
+    await button(b,'Check price').click();await b.waitForTimeout(500);
+  }
+  mark('t_lock_edit_seen');
+  const lockMs=Date.now()-locked;
+  await a.getByLabel('Vault passphrase').fill(passphrase);
+  await button(a,'Unlock vault').click();
+  await button(a,'Lock vault').waitFor();
   await roles(a,b,db,{id:device.id,tenantId:owner.tenantId});
   for(const verify of scans) await verify(db,owner.tenantId);
   const summary={};
-  for(const mode of ['auto','manual']){
+  for(const mode of ['spaced','backToBack']){
     const ms=measurements.filter(x=>x.mode===mode).map(x=>x.t_b_screen_shows-x.t_edit_saved).sort((a,b)=>a-b);
     summary[mode]={medianMs:ms[2],maxMs:ms[4]};
   }
+  summary.lock={ms:lockMs};
   const evidence={steps,times,measurements,summary,matrix};
   console.table(steps);console.table(times);console.table(summary);console.table(matrix);
   await writeFile('test-results/sharing-steps-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(evidence,null,2));
   console.log('sharing-evidence '+JSON.stringify(evidence));
+  if(summary.spaced.maxMs>15000) throw Error('An edit took longer than 15 s to reach the other person');
 }
 try {
   await inviteGate({mark,run,async page(ctx,actor){

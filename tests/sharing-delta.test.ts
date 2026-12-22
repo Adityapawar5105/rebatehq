@@ -60,13 +60,13 @@ test("S4b delta format is checked as strictly as a full pack, and survives seali
   await assert.rejects(openDelta("book", full.manifest, full.chunks, k, id), "nor a full pack as a delta");
 });
 
-test("S4b snapshot rules: rotation, no earlier publish, a week, 50 deltas, or more than a quarter of the pack", () => {
+test("S4b snapshot rules: rotation, no earlier publish, a week, 500 deltas, or more than a quarter of the pack", () => {
   const now = Date.parse("2026-11-25T12:00:00Z"), last = { version: "5", hash: "h", snapshotAt: new Date(now - 86_400_000).toISOString(), deltas: 3 };
   assert.equal(needsSnapshot({ rotated: false, last, size: 10, total: 100, now }), false);
   assert.equal(needsSnapshot({ rotated: true, last, size: 1, total: 100, now }), true);
   assert.equal(needsSnapshot({ rotated: false, last: null, size: 1, total: 100, now }), true);
   assert.equal(needsSnapshot({ rotated: false, last: { ...last, snapshotAt: new Date(now - SNAPSHOT_EVERY_MS).toISOString() }, size: 1, total: 100, now }), true);
-  assert.equal(needsSnapshot({ rotated: false, last: { ...last, deltas: 50 }, size: 1, total: 100, now }), true);
+  assert.equal(needsSnapshot({ rotated: false, last: { ...last, deltas: 500 }, size: 1, total: 100, now }), true);
   assert.equal(needsSnapshot({ rotated: false, last, size: 26, total: 100, now }), true);
   assert.equal(needsSnapshot({ rotated: false, last, size: 25, total: 100, now }), false);
 });
@@ -246,7 +246,7 @@ test("S4b: the stored pack rows are a delta base only; no read command, screen o
   assert.equal(reads.length, 2, "one read in packRows, one count before clearing a seat that lost cost");
   assert.ok(reads.some(l => l.includes("SELECT part,row_key,row_json")) && reads.some(l => l.includes("SELECT count(*)")));
   const calls = [...src.matchAll(/this\.packRows\(/g)].length;
-  assert.equal(calls, 3, "packRows is called only by publishAll, receivePack and clearReceivedCost");
+  assert.equal(calls, 4, "packRows is called only by publishAll, receivePack, clearReceivedCost and findUnsent (which returns yes or no)");
   // PR 1.2: removing received cost from a seat that lost it reads which items the team had sent, never a value.
   const clear = src.slice(src.indexOf("private async clearReceivedCost("), src.indexOf("/** On a receiving seat, bring each pack"));
   assert.match(clear, /products=kept\.some\(m=>m\.size\)\?\[\.\.\.kept\[0\]\.keys\(\)\]/, "only the keys of the item part"); assert.doesNotMatch(clear, /\.values\(\)|\.entries\(\)|\.get\(/);
@@ -290,7 +290,7 @@ INSERT INTO price_matrix(id,product_id,category,customer_id,tier,qty_break,price
   } finally { pub.close(); await db.close(); }
 });
 
-test("simple sharing, part 2a: only a publisher's governed writes schedule an automatic publish, after a quiet minute and five minutes apart", async () => {
+test("simple sharing, part 2a: only a publisher's governed writes schedule an automatic publish, five quiet seconds after the last edit and 15 seconds apart", async () => {
   const s = new VaultService(() => undefined) as unknown as Record<string, unknown> & { sharedChanged(): Promise<void>; autoPublishDue(): number };
   const owner = "00000000-0000-4000-8000-000000000001", rep = "00000000-0000-4000-8000-000000000002";
   const signed = grid({ [owner]: "owner", [rep]: "sales_rep" })([owner, rep], null);
@@ -300,9 +300,9 @@ test("simple sharing, part 2a: only a publisher's governed writes schedule an au
   s.identity = { userId: owner, tenantId: "t" };
   const before = Date.now(); await s.sharedChanged();
   const due = s.autoPublishDue();
-  assert.ok(due >= before + VaultService.AUTO_PUBLISH_QUIET_MS && due <= Date.now() + VaultService.AUTO_PUBLISH_QUIET_MS, "about a minute after the last change");
+  assert.ok(due >= before + VaultService.AUTO_PUBLISH_QUIET_MS && due <= Date.now() + VaultService.AUTO_PUBLISH_QUIET_MS, "five seconds after the last change");
   s.lastAutoPublish = Date.now(); await s.sharedChanged();
-  assert.ok(s.autoPublishDue() >= (s.lastAutoPublish as number) + VaultService.AUTO_PUBLISH_GAP_MS, "at least five minutes after the last automatic publish");
+  assert.ok(s.autoPublishDue() >= (s.lastAutoPublish as number) + VaultService.AUTO_PUBLISH_GAP_MS, "at least 15 seconds after the last automatic publish");
   s.relayStateRead = async () => ({ epochs: [] }); s.publishDueAt = 0; await s.sharedChanged();
   assert.equal(s.autoPublishDue(), 0, "nothing is scheduled before sharing starts");
 });

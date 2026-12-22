@@ -19,7 +19,7 @@ test('worker session performs share/request/two approvals/comment, retains encry
   await client(a).register();await client(b).register();await client(c).register();
   const initial=await client(a).view(),confirmations=initial.devices.map(d=>({deviceId:d.deviceId,fingerprint:d.fingerprint}));
   assert.equal(initial.sync.status,'pending');assert.equal(initial.sync.lastSyncedAt,null);
-  await assert.rejects(client(a).rotate([]),/every device/);
+  await assert.rejects(client(a).rotate([]),/every new device/);
   const root=await client(a).rotate(confirmations),pin=root.fingerprint;
   assert.equal(root.sync.status,'synced');assert.ok(root.sync.lastSyncedAt);assert.equal(saved.get(a.actor.deviceId)!.lastSyncedAt,root.sync.lastSyncedAt);
   await assert.rejects(client(b).join('a'.repeat(64)),/fingerprint/);
@@ -43,7 +43,7 @@ test('worker session performs share/request/two approvals/comment, retains encry
   for(const marker of ['RELAY-PRIVATE-SUBJECT-UNIQUE','PRIVATE-REFERENCE-UNIQUE','987654321098765432','RELAY-PRIVATE-COMMENT-UNIQUE','RELAY-PRIVATE-LOST-ACK-UNIQUE'])assert.ok(network.every(body=>!body.includes(marker)));
   await db.query("UPDATE public.membership SET status='suspended' WHERE tenant_id=$1::uuid AND user_id=$2::uuid",[fixture.tenantId,c.actor.userId]);
   await assert.rejects(client(c).sync(),/Professional or Scale/);
-  await assert.rejects(client(a).share({objectKind:'rebate',title:'fresh',reference:'rebate-ref',amountMinor:'1',currency:'USD',preset:'standard'}),/rotate/);
+  await assert.rejects(client(a).share({objectKind:'rebate',title:'fresh',reference:'rebate-ref',amountMinor:'1',currency:'USD',preset:'standard'}),(e:any)=>e.code==='ROTATE');
   const changed=await client(a).view();await client(a).rotate(changed.devices.map(d=>({deviceId:d.deviceId,fingerprint:d.fingerprint})));
   view=await client(a).share({objectKind:'rebate',title:'fresh',reference:'rebate-ref',amountMinor:'1',currency:'USD',preset:'standard'});assert.equal(view.head.epoch,'2');
   assert.ok((await client(b).sync()).objects.some(o=>o.subject.reference==='rebate-ref'));
