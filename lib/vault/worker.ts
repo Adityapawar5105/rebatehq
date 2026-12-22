@@ -15,7 +15,7 @@ const jobs = new Jobs(); // which job Cancel stops: lib/vault/jobs.ts
 let inFlight = 0, lockAfterWork = false;
 const service = new VaultService(() => {
   if (inFlight > 0) { lockAfterWork = true; return; }
-  queue = queue.then(() => jobs.background(async () => { const saved = await service.autoLock(); post({ event: "locked", reason: saved ? msg("vault.worker.lockedAfter10Minutes") : msg("vault.worker.autoLockedTheLast") }); }));
+  queue = queue.then(() => jobs.background(async () => { const minutes = service.idleMinutes(), saved = await service.autoLock(); post({ event: "locked", reason: saved ? msg("vault.worker.lockedAfterIdle", { minutes }) : msg("vault.worker.autoLockedTheLast") }); }));
 }, undefined, undefined, undefined, () => post({ event: "locking" }));
 let reported = false;
 const progress = (stage: string, done: string, total: string, kind?: import("../studio/studio").ProgressKind) => { reported = true; post({ event: "progress", stage, done, total, ...(kind ? { kind } : {}) }); };

@@ -44,6 +44,8 @@ export type VaultStatus = {
   /** writable: the first change will not need a copy; preparing: that copy is running in the background. */
   writable: boolean; preparing: boolean;
   lines: string; products: string; customers: string; auditEntries: string;
+  /** Minutes without activity before this vault locks itself (PR 1.1; lib/vault/idle.ts). */
+  idleMinutes: number;
   currency: string; schemaVersion: string; generation: string; tier: Tier; lastSaved: string | null;
   /** Unlocked only: the last saved snapshot's size against the 512 MiB limit; near from 85% (review flaw 11). */
   size?: { bytes: string; limit: string; near: boolean };
@@ -113,7 +115,7 @@ export type Commands = {
   rebateDelete:{id:string};
   rebateRecalculate:Record<string,never>;
   homeMonitor:{thresholdBp?:string};
-  currencySet: { currency: string };
+  currencySet: { currency: string }; idleSet: { minutes: number };
   competitorList:{product:string;customer?:string|null};
   competitorAdd:{input:import("../pricing/market").CompetitorInput};
   priceGrid:{offset?:number;search?:string;grid?:GridQuery};
@@ -284,7 +286,7 @@ export type Results = {
   rebateDelete:Awaited<ReturnType<VaultService['rebateDelete']>>;
   rebateRecalculate:Awaited<ReturnType<VaultService['rebateRecalculate']>>;
   homeMonitor:Awaited<ReturnType<VaultService['homeMonitor']>>;
-  currencySet: VaultStatus;
+  currencySet: VaultStatus; idleSet: VaultStatus;
   competitorList:Awaited<ReturnType<VaultService["competitorList"]>>;
   competitorAdd:Awaited<ReturnType<VaultService["competitorAdd"]>>;
   priceGrid:Awaited<ReturnType<VaultService["priceGrid"]>>;
@@ -369,7 +371,6 @@ export class VaultError extends Error {
 // One reviewed limit definition is shared with assertion issuance and tests.
 export { LICENCE_LIMITS as CAPS } from '../licence-policy';
 export const MAX_CSV_BYTES = 256 * 1024 * 1024;
-export const AUTO_LOCK_MS = 10 * 60 * 1000;
 /** QA 30 Nov 2026: after unlock, the copy for the first change starts once the page has been quiet this long, and at
  * the latest this long after the unlock. */
 export const WARM_QUIET_MS = 1500, WARM_LATEST_MS = 10_000;

@@ -38,7 +38,7 @@ export const NOT_GOVERNED: Readonly<Partial<Record<Action, string>>> = {
   supplierClaimSave: "supplier claims", supplierClaimStatus: "supplier claims", supplierClaimExport: "supplier claims",
   supplierPaymentRecord: "claim payments", supplierPaymentVoid: "claim payments", supplierClaimAdjust: "claim payments", supplierClaimReopen: "supplier claims", supplierStatementConfirm: "claim payments", rebateFinanceExport: "a generated file", rebateControllerExport: "a generated file", rebateFinancePackage: "a generated file",
   noteSet: "own notes, kept local", rebateSave: "rebate programmes", rebateDelete: "rebate programmes", rebateRecalculate: "rebate accruals",
-  currencySet: "currency settings", competitorAdd: "competitor log", priceGridDraft: "a draft that needs approval",
+  currencySet: "currency settings", idleSet: "the idle lock time", competitorAdd: "competitor log", priceGridDraft: "a draft that needs approval",
   priceLandedCheck: "export receipts", serviceFlag: "cost-to-serve flags", pricePlan: "a draft that needs approval",
   priceRollback: "a draft that needs approval", priceLetter: "a generated file", quoteOutcome: "quotes", auditPack: "a generated file",
   negotiationSheet: "a generated file", rebateAgreement: "a generated file", relayView: "relay state", relayRegister: "relay state",

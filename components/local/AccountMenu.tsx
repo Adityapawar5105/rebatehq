@@ -4,6 +4,7 @@
 // shortcut to them (the only one for roles without a Settings section, such as Sales Rep). A disclosure (a button that
 // shows a panel), not an ARIA menu: Tab moves through it, Escape closes it and returns focus to the button.
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { AppLink } from "@/components/ui/AppLink";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import sh from "./shell.module.css";
 
@@ -29,7 +30,7 @@ export function AccountMenu({ label, workspace, email, links, prefs, footer }: {
     {open && <div id={id} className={sh.accountPanel}>
       <div className={sh.accountWho}><strong translate="no">{workspace}</strong><span translate="no">{email}</span></div>
       {prefs && <div className={sh.accountPrefs}>{prefs}</div>}
-      {links.length > 0 && <ul>{links.map(l => <li key={l.href}><a href={l.href} onClick={() => setOpen(false)}><Icon name={l.icon} size={16}/><span>{l.label}</span>{l.note && <span className={sh.subNote} aria-hidden="true">↗</span>}</a></li>)}</ul>}
+      {links.length > 0 && <ul>{links.map(l => <li key={l.href}>{/* An app link: a plain one reloaded the page, which locked the vault (PR 1.1). */}<AppLink href={l.href} onClick={() => setOpen(false)}><Icon name={l.icon} size={16}/><span>{l.label}</span>{l.note && <span className={sh.subNote} aria-hidden="true">↗</span>}</AppLink></li>)}</ul>}
       {footer && <div className={sh.accountFoot}>{footer}</div>}
     </div>}
   </div>;

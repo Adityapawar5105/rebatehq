@@ -3,8 +3,9 @@ import {ReportsView} from './ReportsView';
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { HomeData } from "@/lib/vault/protocol";
 import { CurrencySettings } from './CurrencySettings';
+import { IdleLock } from './IdleLock';
 import { VaultClient } from "@/lib/vault/client";
-import { acquireVaultClient, releaseVaultClient } from "@/lib/vault/shared-client";
+import { ACTIVITY, acquireVaultClient, releaseVaultClient } from "@/lib/vault/shared-client";
 import { AppLink } from "@/components/ui/AppLink";
 import type { Scope, StorageStatus, Tier, VaultStatus } from "@/lib/vault/protocol";
 import { fmt, msg, say, t, useLocale, setWorkspaceCurrency, type MessageKey } from "@/lib/i18n";
@@ -143,15 +144,14 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
     c.ready.then(() => c.call("status", {})).then(s => { gotStatus = true; clearTimeout(startTimer); if (active) { setStatus(s); if (s.state === "locked") setMessage(msg(s.exists ? "shell.unlockPrompt" : "shell.createPrompt")); else if (demo) setMessage(""); } }).catch(e => { if (active) setError(e instanceof Error ? e.message : msg("common.operationFailed")); });
     void c.call("storage", {}).then(s => { if (active) setStorage(s); }).catch(() => undefined);
     setSupported(/Chrome|Edg\/|Firefox\//.test(navigator.userAgent));
-    let lastActivity = 0;
-    const touch = () => { setLocking(false); if (Date.now() - lastActivity > 5000) { lastActivity = Date.now(); void c.call("touch", {}).catch(() => undefined); } };
-    // Reading counts as activity too: the mouse wheel and scrolling (audit B-8).
-    window.addEventListener("pointerdown", touch); window.addEventListener("keydown", touch); window.addEventListener("wheel", touch, { passive: true }); window.addEventListener("scroll", touch, { passive: true, capture: true });
+    // The worker hears about activity from lib/vault/shared-client.ts, on every page; here it only clears the warning.
+    const touch = () => setLocking(false);
+    for (const [name, options] of ACTIVITY) window.addEventListener(name, touch, options);
     const hash = () => { const moved = MOVED[location.hash.slice(1)]; if (moved) { history.replaceState(null, "", "#" + moved); } const raw = location.hash.slice(1); setHash(raw); const match = sectionOfHash(raw); if (match) setSection(match); setError(""); };
     // A view that changes its own sub-page (an opened quote) rewrites the hash without a hashchange event.
     const subpage = () => setHash(location.hash.slice(1));
     hash(); window.addEventListener("hashchange", hash); window.addEventListener(SUBPAGE_EVENT, subpage);
-    return () => { active = false; clearTimeout(startTimer); window.removeEventListener("pointerdown", touch); window.removeEventListener("keydown", touch); window.removeEventListener("wheel", touch); window.removeEventListener("scroll", touch, { capture: true }); window.removeEventListener("hashchange", hash); window.removeEventListener(SUBPAGE_EVENT, subpage); releaseVaultClient(c); client.current = null; };
+    return () => { active = false; clearTimeout(startTimer); for (const [name, options] of ACTIVITY) window.removeEventListener(name, touch, options); window.removeEventListener("hashchange", hash); window.removeEventListener(SUBPAGE_EVENT, subpage); releaseVaultClient(c); client.current = null; };
   }, [scope.userId, scope.tenantId]);
   async function operation(work: () => Promise<void>) {
     const before = document.activeElement, turn = nextFocusTurn();
@@ -200,7 +200,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
   const navCtx = { caps, tier: status?.licence?.tier, demo, sharing };
   const pagesOf = (s: Section) => [
     ...sectionPages(s, navCtx).map(p => ({ href: "#" + p.hash, hash: p.hash, label: t(p.label), testId: p.testId, note: undefined as string | undefined, group: p.group ? t(p.group) : undefined })),
-    ...(s === "Settings" && !lab ? account.map((a, i) => ({ href: a.href, hash: "", label: t(a.label), testId: undefined, note: t("shell.accountLeaves"), group: i === 0 ? t("nav.group.account") : undefined })) : []),
+    ...(s === "Settings" ? account.map((a, i) => ({ href: a.href, hash: "", label: t(a.label), testId: undefined, note: t("shell.accountLeaves"), group: i === 0 ? t("nav.group.account") : undefined })) : []),
   ];
   // S3c: whether a write is read-only on this receiving seat (the same rule the worker enforces).
   const sharedLock = (action: import("@/lib/vault/protocol").Action) => lockedPacks(action, access?.shared ?? null).length > 0;
@@ -228,7 +228,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
   // Settings links only for roles that can open Settings; every role gets the theme and language pickers in the menu.
   const accountMenuLinks: AccountMenuLink[] = [
     ...(!unlocked || visible.includes("Settings") ? [{ href: "#settings-general", label: t("shell.section.settings"), icon: "settings" as const }, ...(demo || !settingsAdmin ? [] : [{ href: "#settings-team", label: t("roles.teamAndRoles"), icon: "users" as const }])] : []),
-    ...(!lab && !demo ? account.map(a => ({ href: a.href, label: t(a.label), icon: (a.href.endsWith("licence") ? "key" : a.href.endsWith("audit") ? "shield" : a.href.endsWith("users") ? "users" : "settings") as IconName, note: t("shell.accountLeaves") })) : []),
+    ...(!demo ? account.map(a => ({ href: a.href, label: t(a.label), icon: (a.href.endsWith("licence") ? "key" : a.href.endsWith("audit") ? "shield" : a.href.endsWith("users") ? "users" : "settings") as IconName, note: t("shell.accountLeaves") })) : []),
   ];
   // Pre-pilot plan 4: a read-only line names its cause (data-problem, and the reason text) and offers "Check again".
   const recheck = () => void operation(async () => { const next = await client.current!.recheckLicence(); setStatus(next); if (next.licence?.writable) setMessage(msg("shell.licenceRestored")); });
@@ -409,6 +409,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
           {shown === "Settings" && page === "settings-currency" && client.current && <CurrencySettings client={client.current} status={status} busy={busy} operation={operation} onStatus={setStatus}/>}
           {shown === "Settings" && page === "settings-backup" && client.current && caps.includes("backup") && <BackupView client={client.current} busy={busy} operation={operation} unlocked onStatus={setStatus}/>}
           {shown === "Settings" && page === "settings-passphrase" && client.current && <PassphraseCard enabled={status.recoveryEnabled} client={client.current} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}
+          {shown === "Settings" && page === "settings-passphrase" && client.current && <IdleLock client={client.current} status={status} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}
           {shown === "Settings" && page === "settings-team" && client.current && <RolesView client={client.current} tenantId={scope.tenantId} busy={busy} operation={operation} team={team} refresh={async () => setStatus(await client.current!.call("status", {}))}>
             {caps.includes('collaborate') && status.licence?.tier !== 'starter' && <RelaySetupLine client={client.current} userId={scope.userId} tenantId={scope.tenantId} relayEnabled={relayEnabled}/>}
           </RolesView>}
@@ -416,7 +417,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
           {shown === "Settings" && page === "settings-grid" && client.current && caps.includes("collaborate") && caps.includes("roles") && status.licence?.tier !== "starter" && <ShareGrid client={client.current} busy={busy} operation={operation}/>}
           {shown === "Settings" && page === "settings-branding" && client.current && caps.includes("quote") && status.licence?.tier !== "starter" && <QuoteBranding client={client.current} busy={busy} operation={operation} canEdit={caps.includes("roles")}/>}
           {/* 8.17: used and available space as tiles in MB or GB, not byte counts. */}
-          {shown === "Settings" && page === "settings-storage" && <Card headingId="storage-heading" title={t("shell.storage.heading")} description={t("shell.storage.summary", { saved: status.lastSaved ? fmt.dateTime(status.lastSaved) : t("common.none") })}
+          {shown === "Settings" && page === "settings-storage" && <Card headingId="storage-heading" title={t("shell.storage.heading")} description={t("shell.storage.summary", { minutes: status.idleMinutes, saved: status.lastSaved ? fmt.dateTime(status.lastSaved) : t("common.none") })}
             actions={status.licence?.writable&&status.tier!==status.licence.tier&&caps.includes('roles')?<Button disabled={busy} onClick={()=>void operation(async()=>{setStatus(await client.current!.call('capacityUpgrade',{}));setMessage(msg("shell.storage.upgraded"));})}>{t("shell.storage.upgrade")}</Button>:undefined}>
             <Grid min={180} data-testid="storage-tiles">
               <StatTile icon="database" label={t("shell.storage.used")} value={storage?.usage ? fmt.bytes(Number(storage.usage)) : t("common.unknown")} valueProps={{ "data-testid": "storage-used" }} hint={storage?.namedOpfsBytes ? t("shell.storage.vaultFiles", { size: fmt.bytes(Number(storage.namedOpfsBytes)) }) : undefined}/>

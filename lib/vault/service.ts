@@ -69,7 +69,8 @@ import { dismissSql, fixGroups, fixRows, fixSetSql, recheck, roleOf } from "../s
 import { health } from "../studio/health";
 import { PLAYGROUND_PREFIX, SAMPLE_COUNTS_SQL, generatePlayground, playgroundRebateFile, sampleState } from "../studio/playground";
 import { REMOVE_PLAYGROUND_CLAIMS_SQL, loadPlaygroundClaims, playgroundPurchasesFile } from "../studio/playground-supplier";
-import { AUTO_LOCK_MS, WARM_QUIET_MS, WARM_LATEST_MS, LOCK_WARNING_MS, LEASE_WAIT_MS, VaultError, vaultPhase, type LeaksView, type Scope, type Tier, type VaultStatus } from "./protocol";
+import { DEFAULT_IDLE_MINUTES, idleField, isIdleMinutes, readIdle, type IdleMinutes } from "./idle";
+import { WARM_QUIET_MS, WARM_LATEST_MS, LOCK_WARNING_MS, LEASE_WAIT_MS, VaultError, vaultPhase, type LeaksView, type Scope, type Tier, type VaultStatus } from "./protocol";
 import { RECON_PREVIEW, REBUILD_SQL, differencesChanged, effectiveRebuildSql, findDifferences, reconSummary, recordSql } from "../margin/aggregate";
 import { drill, math, waterfall, whale, type Dim, type Filters, type Metric } from "../margin/views";
 import { findLeaks, leakRows, scopeTotals, type LeakResult, type LeakWatch } from "../margin/leaks";
@@ -494,7 +495,7 @@ export class VaultService {
   private async gridBuilder(requireCode=false){
     const e=this.requireEngine(),me=this.identity.userId,state=await this.relayStateRead(),draft=state.gridDraft??null,draftBase=state.gridDraftBase??null;
     const roles=new Map((await e.conn.query('SELECT user_id,role FROM role_assignments')).toArray().map(r=>[String(r.user_id),String(r.role)]));
-    const named=(await e.conn.query('SELECT owner_id FROM pricing_settings WHERE id=1')).toArray()[0]?.owner_id;
+    const named=(await e.conn.query('SELECT owner_id FROM pricing_settings WHERE id=1')).toArray()[0]?.owner_id,idle=await this.loadIdle();
     return (users:string[],previous:Grid|null):Grid=>{
       if(previous&&previous.people.find(p=>p.userId===me)?.role!=='owner')return previous;
       // S3a (advisor review of S2b): once a grid is signed, it is the base. An Owner on a second device, or a second Owner,
@@ -504,9 +505,9 @@ export class VaultService {
       if(draft&&previous&&draftBase!==this.signedHash(previous))throw new VaultError('SHARE',msg('share.grid.stale'));
       const base=draft??previous;
       if(base)return {v:'1',namedOwner:base.namedOwner&&users.includes(base.namedOwner)?base.namedOwner:null,
-        people:users.map(u=>base.people.find(p=>p.userId===u)??{userId:u,role:'sales_rep' as const,extras:[]}),ticks:base.ticks,...codeCheckField(!autoJoinOn(base))};
+        people:users.map(u=>base.people.find(p=>p.userId===u)??{userId:u,role:'sales_rep' as const,extras:[]}),ticks:base.ticks,...codeCheckField(!autoJoinOn(base)),...idleField(readIdle(base.idleMinutes))};
       const role=(u:string)=>{const r=roles.get(u)??(roles.size===0&&u===me?'owner':'sales_rep');return isRole(r)?r:'sales_rep';};
-      return {v:'1',namedOwner:typeof named==='string'&&users.includes(named)?named:null,people:users.map(u=>({userId:u,role:role(u),extras:[]})),ticks:ROLE_IDS.map(r=>[r,[...RECOMMENDED[r]]]) as Grid['ticks'],...codeCheckField(requireCode)};
+      return {v:'1',namedOwner:typeof named==='string'&&users.includes(named)?named:null,people:users.map(u=>({userId:u,role:role(u),extras:[]})),ticks:ROLE_IDS.map(r=>[r,[...RECOMMENDED[r]]]) as Grid['ticks'],...codeCheckField(requireCode),...idleField(idle)};
     };
   }
   /**
@@ -520,7 +521,7 @@ export class VaultService {
     return (users:string[],previous:Grid|null):Grid=>{
       if(!previous||previous.people.find(p=>p.userId===me)?.role!=='owner')throw new VaultError('SHARE',msg('share.grid.ownerOnly'));
       return {v:'1',namedOwner:previous.namedOwner&&users.includes(previous.namedOwner)?previous.namedOwner:null,
-        people:users.map(u=>previous.people.find(p=>p.userId===u)??{userId:u,role:'sales_rep' as const,extras:[]}),ticks:previous.ticks,...codeCheckField(!autoJoinOn(previous))};
+        people:users.map(u=>previous.people.find(p=>p.userId===u)??{userId:u,role:'sales_rep' as const,extras:[]}),ticks:previous.ticks,...codeCheckField(!autoJoinOn(previous)),...idleField(readIdle(previous.idleMinutes))};
     };
   }
   /** After an automatic key renewal, the Owner's draft follows the new roster: new people as signed, people who left dropped. */
@@ -537,6 +538,8 @@ export class VaultService {
   private async mirrorGrid(session:RelaySession,view:RelayView|undefined){
     const grid=session.grid();if(!grid||!view)return;
     const pending=await this.relayStateRead(),me=grid.people.find(p=>p.userId===this.identity.userId);if(!me||(pending.gridDraft&&!this.draftStale(pending)))return;
+    // PR 1.1: everyone follows the Owner's idle lock time; a grid without it means the default.
+    if(readIdle(grid.idleMinutes)!==await this.loadIdle())await this.idleSave(readIdle(grid.idleMinutes),'workspace.idle_lock_received');
     const e=this.requireEngine(),labels=new Map<string,string>((view.devices??[]).map((d:{userId:string;label:string})=>[d.userId,d.label]));
     const current=(await e.conn.query('SELECT user_id,display_name,role FROM role_assignments ORDER BY user_id')).toArray().map(r=>[String(r.user_id),String(r.role)].join('|')).join(',');
     const wanted=[...grid.people].sort((a,b)=>a.userId<b.userId?-1:1).map(p=>[p.userId,p.role].join('|')).join(',');
@@ -677,7 +680,8 @@ export class VaultService {
   private warnTimer: ReturnType<typeof setTimeout> | null = null;
   readonly studio = new Studio();
   // autoWarm: start the copy-on-write in the background right after unlock.
-  constructor(private onIdle: () => void, private idleMs = AUTO_LOCK_MS, private leaseWaitMs = LEASE_WAIT_MS, private autoWarm = true, private onWarn?: () => void) {}
+  // fixedIdleMs: an idle time for tests; the app leaves it unset and the vault's own setting applies.
+  constructor(private onIdle: () => void, private fixedIdleMs?: number, private leaseWaitMs = LEASE_WAIT_MS, private autoWarm = true, private onWarn?: () => void) {}
   private preparedEngine: Promise<Engine> | null = null;
   async init(scope: Scope) {
     if (this.storage) throw new VaultError("STATE", msg("vault.workspaceIsAlreadySelected"));
@@ -713,22 +717,55 @@ export class VaultService {
   private quiet = false;
   touch() {
     if (this.quiet) return;
+    this.lastActive = Date.now(); this.armIdle();
+    return { ok: true };
+  }
+  /** The idle lock time in use: the Owner's choice in this vault, or the default before it is read. */
+  private idleChoice: IdleMinutes = DEFAULT_IDLE_MINUTES;
+  private lastActive = 0;
+  idleMinutes(): IdleMinutes { return this.idleChoice; }
+  private idleTime() { return this.fixedIdleMs ?? this.idleChoice * 60_000; }
+  /** Starts the idle timers from the person's last activity, so a changed setting never restarts the wait. */
+  private armIdle() {
     if (this.timer) clearTimeout(this.timer);
     if (this.warnTimer) clearTimeout(this.warnTimer);
-    this.warnTimer = null;
-    if (this.engine && !this.demo) { // The Playground never locks: there is nothing to unlock it with.
-      this.timer = setTimeout(this.onIdle, this.idleMs);
-      // A minute's warning before the idle lock, so nobody loses unsaved mapping by surprise (audit B-8).
-      if (this.onWarn && this.idleMs > LOCK_WARNING_MS) this.warnTimer = setTimeout(this.onWarn, this.idleMs - LOCK_WARNING_MS);
+    this.timer = this.warnTimer = null;
+    if (!this.engine || this.demo) return; // The Playground never locks: there is nothing to unlock it with.
+    const left = Math.max(0, this.lastActive + this.idleTime() - Date.now());
+    this.timer = setTimeout(this.onIdle, left);
+    // A minute's warning before the idle lock, so nobody loses unsaved mapping by surprise (audit B-8).
+    if (this.onWarn && left > LOCK_WARNING_MS) this.warnTimer = setTimeout(this.onWarn, left - LOCK_WARNING_MS);
+  }
+  /** Reads the setting from the open vault and applies a change at once. A vault from before schema 27 has the default. */
+  private async loadIdle() {
+    const row = await this.requireEngine().conn.query("SELECT value FROM workspace_prefs WHERE name='idle_minutes'").then(r => r.toArray()[0], () => undefined);
+    const minutes = readIdle(row?.value);
+    if (minutes !== this.idleChoice) { this.idleChoice = minutes; if (this.timer) this.armIdle(); }
+    return minutes;
+  }
+  private async idleSave(minutes: IdleMinutes, action: string) {
+    await this.write(action, { actor: this.identity.userId, minutes: String(minutes) }, async w => { await w.conn.query(`INSERT INTO workspace_prefs VALUES('idle_minutes',${sqlText(String(minutes))},${sqlText(this.identity.userId)},${sqlText(new Date().toISOString())}) ON CONFLICT(name) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=excluded.updated_at`); });
+    await this.loadIdle();
+  }
+  /** PR 1.1: the workspace Owner picks the idle lock time. With sharing on, it joins the grid the Owner signs next. */
+  async idleSet(minutes: unknown) {
+    if (!isIdleMinutes(minutes)) throw new VaultError("IDLE", msg("idle.choose"));
+    if ((await this.access()).role !== "owner") throw new VaultError("FORBIDDEN", msg("idle.ownerOnly"));
+    const state = await this.relayStateRead(), signed = this.signedGrid(state);
+    if (signed) {
+      if (!signed.people.some(p => p.userId === this.identity.userId && p.role === "owner")) throw new VaultError("FORBIDDEN", msg("idle.ownerOnly"));
+      const { idleMinutes: _before, ...base } = (this.draftStale(state) ? null : state.gridDraft) ?? signed; void _before;
+      await this.gridDraftSet({ ...base, ...idleField(minutes) }, "sharing.grid_drafted");
     }
-    return { ok: true };
+    await this.idleSave(minutes, "workspace.idle_lock_set");
+    return this.status();
   }
   /** The idle time ran out while a job was running: warn now and lock a minute later unless the person comes back. */
   graceLock() {
     if (!this.engine) return;
     if (this.timer) clearTimeout(this.timer);
     if (this.warnTimer) clearTimeout(this.warnTimer);
-    this.warnTimer = null; this.timer = setTimeout(this.onIdle, Math.min(LOCK_WARNING_MS, this.idleMs));
+    this.warnTimer = null; this.timer = setTimeout(this.onIdle, Math.min(LOCK_WARNING_MS, this.idleTime()));
     this.onWarn?.();
   }
   /** `ownerName` names the Pricing Owner at setup (the worker requires it; direct harness calls may omit it). */
@@ -2034,7 +2071,7 @@ export class VaultService {
     if (this.warmTimer) clearTimeout(this.warmTimer); this.warmTimer = null; this.warmDone?.resolve(false); this.warmDone = null;
     const engine = this.engine; this.engine = null; this.key = null; this.packLast=null; this.agentsOpened = false; this.studio.clear(); this.leakCache = null; this.accessCache = null; this.viewAs = null;
     if (engine) await closeMemory(engine).catch(() => undefined);
-    this.releaseLease?.(); this.releaseLease = null; this.dirty = false; this.snapshotSize = 0;
+    this.releaseLease?.(); this.releaseLease = null; this.dirty = false; this.snapshotSize = 0; this.idleChoice = DEFAULT_IDLE_MINUTES;
   }
   async currencySet(currency: string) {
     await this.write('workspace.currency_set', {}, async e => { const sql = await currencyChangeSql(e, currency); if (sql) await e.conn.query(sql); });
@@ -2043,9 +2080,10 @@ export class VaultService {
   }
   async status(): Promise<VaultStatus> {
     const base: VaultStatus = { phase: "none", recoveryEnabled: !!this.key?.slots, licence:this.licence.view(), state: this.engine ? "unlocked" : "locked", exists: await this.storage.exists(), dirty: this.dirty,
-      writable: !!this.engine && readyToWrite(this.engine), preparing: this.engine?.warm === "copying", recovered: this.recovered, lines: "0", products: "0", customers: "0", auditEntries: "0", currency: "USD", schemaVersion: "0", generation: this.generation, tier: this.tier, lastSaved: this.lastSaved, ...(this.demo ? { demo: true as const } : {}) };
+      writable: !!this.engine && readyToWrite(this.engine), preparing: this.engine?.warm === "copying", recovered: this.recovered, lines: "0", products: "0", customers: "0", auditEntries: "0", idleMinutes: this.idleChoice, currency: "USD", schemaVersion: "0", generation: this.generation, tier: this.tier, lastSaved: this.lastSaved, ...(this.demo ? { demo: true as const } : {}) };
     base.phase = vaultPhase(base); // 9.2: one value beside the flags, from the same facts
     if (!this.engine) return base;
+    base.idleMinutes = await this.loadIdle();
     const data = (await this.engine.conn.query(`SELECT (SELECT count(*) FROM sales_lines)::VARCHAR AS lines,(SELECT count(*) FROM products)::VARCHAR AS products,(SELECT count(*) FROM customers)::VARCHAR AS customers,audit_count::VARCHAR AS entries,schema_version::VARCHAR AS version FROM vault_meta WHERE id=1`)).toArray()[0];
     // A role without cost access never has cost or margin selected: the query itself leaves them out.
     const access = await this.access(), cost = access.caps.includes("cost");

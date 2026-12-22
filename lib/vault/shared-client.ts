@@ -8,6 +8,8 @@ import type { Response, Scope } from "./protocol";
 
 type Handler = (event: Extract<Response, { event: string }>) => void;
 let current: { key: string; client: VaultClient; unwatch: () => void } | null = null;
+/** What counts as the person being active. */
+export const ACTIVITY: readonly (readonly [string, AddEventListenerOptions])[] = [["pointerdown", {}], ["keydown", {}], ["wheel", { passive: true }], ["scroll", { passive: true, capture: true }]];
 const keyOf = (scope: Scope) => `${scope.userId}:${scope.tenantId}`;
 
 /**
@@ -20,6 +22,20 @@ function lockOnPageHide(client: VaultClient) {
   window.addEventListener("pagehide", leaving);
   return () => window.removeEventListener("pagehide", leaving);
 }
+/** At most one "touch" to the worker in this long, however busy the person is. */
+const TOUCH_MS = 5000;
+/**
+ * The person's activity keeps the vault open on every page of the app, not only the vault's own (PR 1.1): registered by the view,
+ * it stopped while an account page was open, so the idle lock ran out under someone working there. Reading counts as well: the
+ * mouse wheel and scrolling (audit B-8).
+ */
+function touchOnActivity(client: VaultClient) {
+  if (typeof window === "undefined") return () => undefined;
+  let last = 0;
+  const touch = () => { if (Date.now() - last > TOUCH_MS) { last = Date.now(); void client.call("touch", {}).catch(() => undefined); } };
+  for (const [name, options] of ACTIVITY) window.addEventListener(name, touch, options);
+  return () => { for (const [name, options] of ACTIVITY) window.removeEventListener(name, touch, options); };
+}
 function closeCurrent() { if (!current) return; current.unwatch(); current.client.close(); current = null; }
 
 /** The running client for this person and workspace, rebound to the caller, or a new one. A client for another person, or a
@@ -29,7 +45,8 @@ export function acquireVaultClient(scope: Scope, onEvent: Handler, onFailed?: ()
   if (current && (current.key !== key || current.client.failed)) closeCurrent();
   if (current) { current.client.rebind(onEvent, onFailed); return current.client; }
   const client = new VaultClient(scope, onEvent, onFailed, options);
-  current = { key, client, unwatch: lockOnPageHide(client) };
+  const unhide = lockOnPageHide(client), untouch = touchOnActivity(client);
+  current = { key, client, unwatch: () => { unhide(); untouch(); } };
   return client;
 }
 

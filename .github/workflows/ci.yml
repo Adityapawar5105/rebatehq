@@ -182,6 +182,7 @@ jobs:
           JS
           TEST_PUBLIC_ROOT=1 TEST_LOGIN_LINK=1 node scripts/test-public-walkthrough.mjs --browser=chromium
           pnpm test:vault:privacy --browser=chromium
+          node scripts/test-settings-navigation.mjs --auth --browser=chromium
           node scripts/test-relay-browser.mjs --auth --browser=chromium
           # The same build is restarted for two more passes (RELAY_ENABLED and the limiter and email settings are read at
           # run time, so no rebuild is needed). CI #289: killing pnpm left Next's server running (it renames itself
@@ -382,6 +383,20 @@ jobs:
           let ready=false;for(let i=0;i<60;i++){try{if((await fetch('http://127.0.0.1:3001/lab/vault')).ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,1000))}if(!ready)throw Error('Lab app did not start for Firefox');
           JS
           pnpm test:vault --browser=firefox
+      - name: Required Firefox navigation gate on the real account pages (PR 1.1)
+        # The vault stays unlocked between Settings and the Users, Licence, Workspace and Audit pages. The lab has no
+        # sign-in, so this starts the same build once more without the lab, on the address the local Auth stack redirects to.
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          node node_modules/next/dist/bin/next start --hostname 0.0.0.0 --port 3000 > "$RUNNER_TEMP/firefox-account-app.log" 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || :' EXIT
+          node --input-type=module <<'JS'
+          let ready=false;for(let i=0;i<60;i++){try{if((await fetch('http://localhost:3000/login')).ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,1000))}if(!ready)throw Error('App did not start for the Firefox navigation gate');
+          JS
+          node scripts/test-settings-navigation.mjs --auth --browser=firefox
       - name: Upload privacy gate failure diagnostics
         if: failure()
         uses: actions/upload-artifact@v6
