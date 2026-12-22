@@ -14,7 +14,12 @@ const marker='RELAY-PRIVATE-'+randomUUID(),amount='9876543210.98',secret='relay-
 // Simple sharing (15 Dec 2026): approvals go through real quotes. The exception reason stays on the rep's device, and the
 // quote total (203 x 49.87) is shared only encrypted; neither may reach the server or a log in plain text.
 const markers=[marker,marker+'-reason',amount,'987654321098','9,876,543,210.98','10123.61','1012361','10,123.61','5000.00','500000',secret];
-const checks={},failures=[],inspections=[],contexts=[],pages=[],actors=[],storageRequests=[];const storageUrl=process.env.NEXT_PUBLIC_SUPABASE_URL||'http://127.0.0.1:54321';let active=false,local=null,db=null;
+const checks={},failures=[],inspections=[],contexts=[],pages=[],actors=[],storageRequests=[],relayCalls=[];
+/** The most reads one person made in any 60 seconds (the server allows 240), and the requests that were refused. */
+function relayTraffic(){
+ for(const person of new Set(relayCalls.map(c=>c.person))){const all=relayCalls.filter(c=>c.person===person),reads=all.filter(c=>c.kind!=='write').map(c=>c.at);let most=0;for(let a=0,b=0;b<reads.length;b++){while(reads[b]-reads[a]>60000)a++;most=Math.max(most,b-a+1);}
+  console.log('Relay traffic, person '+person+': '+reads.length+' reads, at most '+most+' in a minute; refused: '+JSON.stringify(all.filter(c=>c.status>=400).slice(-12).map(c=>[c.kind,c.status,c.code??'none',new Date(c.at).toISOString().slice(11,19)])));}
+}const storageUrl=process.env.NEXT_PUBLIC_SUPABASE_URL||'http://127.0.0.1:54321';let active=false,local=null,db=null;
 const browser=await chromium.launch({...(channel==='chromium'?{}:{channel}),headless:true});
 const result={date:new Date().toISOString(),auth,channel,browser:browser.version(),checks,webSocketFrames:0};
 // Next.js keeps a hidden route announcer (role alert) that reads out the page title after an in-app navigation, such as the
@@ -43,6 +48,9 @@ try{
  for(let i=0;i<3;i++){
   // Service workers are blocked: Playwright routes (identity, licence, relay seams) do not see requests a service worker answers.
   const context=await browser.newContext({viewport:{width:1365,height:900},serviceWorkers:"block"});contexts.push(context);
+  // Main CI, 23 Dec 2026: "Sharing is unavailable" once, with nothing to say why. Which sharing requests were refused and how many there were, for
+  // each person: the mode, the status and our own code only.
+  const person=contexts.length-1;context.on('response',r=>{const u=new URL(r.url());if(u.pathname!=='/api/relay')return;const q=r.request(),kind=q.method()==='GET'?u.searchParams.get('mode'):'write',entry={person,at:Date.now(),kind,status:r.status()};relayCalls.push(entry);if(r.status()>=400)void r.json().then(b=>{entry.code=/^[A-Z_]{1,20}$/.test(b?.code??'')?b.code:'none';},()=>undefined);});
   context.on('request',r=>{inspections.push(r.allHeaders().then(headers=>{assertNoRelayPlaintext([r.url(),headers,r.postDataBuffer()??''],markers,'request');const u=new URL(r.url());const chunk=/^\/storage\/v1\/object\/(authenticated\/)?relay-packs\/[0-9a-f-]{36}\/([a-z_]+)\/([0-9a-f-]{36})\/\d{1,3}$/.exec(u.pathname);if(chunk){storageRequests.push({page:i,pack:chunk[2],read:!!chunk[1],id:chunk[3]});}if(active&&!chunk){assert.equal(u.origin,new URL(base).origin,'Unexpected external request');if(u.pathname.startsWith('/api/'))assert.ok(u.pathname==='/api/licence'&&r.method()==='GET'||u.pathname==='/api/licence/devices'&&r.method()==='GET'&&!u.search&&!r.postData()||u.pathname==='/api/relay'&&['GET','POST'].includes(r.method())||roleChange(u,r),'Unexpected API in relay flow');}}).catch(()=>failures.push('Private content or unapproved request reached the network')));});
   context.on('console',m=>{inspections.push(Promise.all(m.args().map(a=>a.jsonValue())).then(args=>assertNoRelayPlaintext([m.text(),args],markers,'console')).catch(()=>failures.push('Private fixture content appeared in console output')));});
   const page=await context.newPage();pages.push(page);page.setDefaultTimeout(45000);page.on('pageerror',()=>failures.push('Unhandled relay page error'));
@@ -258,9 +266,11 @@ try{
  for(const value of [{ciphertext:Buffer.from(marker)}, {content:Buffer.from(marker).toString('base64')}])assert.throws(()=>assertNoRelayPlaintext(value,markers),/Private fixture content/);checks.scannerNegativeControls=true;
  for(let i=0;i<inspections.length;i++)await inspections[i];assert.deepEqual(failures,[]);checks.requestsHeadersBodiesConsole=true;
  assert.equal(Object.keys(checks).length,24,'Relay privacy check count changed; update the gate record');
+ relayTraffic();
  console.log('Relay browser/privacy gate: '+Object.keys(checks).length+' checks passed ('+channel+', '+(auth?'real authenticated local Supabase':'local PGlite transport; auth unverified')+').');
  await writeFile('test-results/vault-relay-'+channel+(auth?'-auth':'')+'.json',JSON.stringify(result,null,2)+'\n');
 }catch(e){
+ relayTraffic();
  for(let i=0;i<pages.length;i++)try{await pages[i].screenshot({path:'test-results/vault-relay-'+channel+'-'+i+'-failure.png',fullPage:true});const alerts=await pages[i].getByRole('alert').filter({hasText:/\S/}).allInnerTexts();console.error('Relay page '+i+' alerts: '+markers.reduce((v,m)=>v.replaceAll(m,'[private]'),JSON.stringify(alerts)));const panel=await pages[i].evaluate(()=>{const d=document.querySelector('[data-testid="relay-panel"]');return d?{hash:location.hash,busy:d.getAttribute('aria-busy'),codes:d.querySelectorAll('[data-testid="relay-device-code"]').length,buttons:[...d.querySelectorAll('button')].map(b=>b.textContent?.trim()).slice(0,20)}:{hash:location.hash,panel:false};});console.error('Relay page '+i+' panel: '+markers.reduce((v,m)=>v.replaceAll(m,'[private]'),JSON.stringify(panel)));}catch{}
  throw e;
 }finally{for(const c of contexts)await c.close();await browser.close();if(local)await local.close();else await db?.end();}
