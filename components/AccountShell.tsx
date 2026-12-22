@@ -8,15 +8,13 @@ import { usePathname } from "next/navigation";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { SideNav } from "@/components/local/SideNav";
 import { useDrawer } from "@/components/local/drawer";
-import { Button } from "@/components/ui/ui";
 import { AppLink } from "@/components/ui/AppLink";
-import { clearOfflineCopy } from "@/components/local/OfflineMode";
-import { forgetInviteRoles } from "@/lib/invite-roles";
+import { SignOut } from "@/components/SignOut";
 import sh from "@/components/local/shell.module.css";
 import vault from "@/components/local/vault.module.css";
 
 export type AccountNavItem = { href: string; label: string; icon: IconName; children?: { href: string; label: string }[] };
-export type AccountShellText = { brand: string; brandMark: string; sidebar: string; mainNav: string; menu: string; closeMenu: string; signOut: string };
+export type AccountShellText = { brand: string; brandMark: string; sidebar: string; mainNav: string; menu: string; closeMenu: string };
 
 export function AccountShell({ text, nav, workspace, email, tools, footer, children }: { text: AccountShellText; nav: AccountNavItem[]; workspace: string; email: string; tools?: ReactNode; footer?: ReactNode; children: ReactNode }) {
   const path = usePathname(), menu = useDrawer(), drawer = menu.open; // a modal drawer on phones (UI audit I01)
@@ -37,9 +35,7 @@ export function AccountShell({ text, nav, workspace, email, tools, footer, child
         <button type="button" ref={menu.menuRef} className={sh.menuButton} aria-label={text.menu} aria-expanded={drawer} aria-controls="account-sidebar" onClick={menu.openDrawer}><Icon name="menu"/></button>
         <div className={sh.tools}>
           {tools}
-          <form className={sh.signout} method="post" action="/api/auth/logout" onSubmit={e => { const form = e.currentTarget; e.preventDefault(); try { forgetInviteRoles(localStorage); } catch { /* storage blocked */ } void clearOfflineCopy().finally(() => form.submit()); }}>
-            <Button type="submit" variant="ghost" size="sm" icon="logout">{text.signOut}</Button>
-          </form>
+          <SignOut/>
         </div>
       </header>
       <main id="account-content" className={sh.content} tabIndex={-1}>{children}</main>

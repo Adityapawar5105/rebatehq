@@ -6,6 +6,7 @@ import { CurrencySettings } from './CurrencySettings';
 import { IdleLock } from './IdleLock';
 import { VaultClient } from "@/lib/vault/client";
 import { ACTIVITY, acquireVaultClient, releaseVaultClient } from "@/lib/vault/shared-client";
+import { SignOut } from "@/components/SignOut";
 import { AppLink } from "@/components/ui/AppLink";
 import type { Scope, StorageStatus, Tier, VaultStatus } from "@/lib/vault/protocol";
 import { fmt, msg, say, t, useLocale, setWorkspaceCurrency, type MessageKey } from "@/lib/i18n";
@@ -231,7 +232,8 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
   // A failed action's red notice belongs to the page it happened on: changing page clears it.
   useEffect(() => { setError(""); }, [shown]);
   const locked = !unlocked;
-  const signOut = !lab && !demo && <form className={sh.signout} method="post" action="/api/auth/logout" onSubmit={e => { const form = e.currentTarget; e.preventDefault(); try { forgetInviteRoles(localStorage); } catch { /* storage blocked */ } void clearOfflineCopy().finally(() => form.submit()); }}><Button type="submit" variant="ghost" size="sm" icon="logout">{t("shell.signOut")}</Button></form>;
+  // PR 2.2: both ways to sign out, also on the unlock screen, which has no workspace menu.
+  const signOut = !lab && !demo && <SignOut everywhere/>;
   const lock = () => void operation(async () => { setStatus(s => s && { ...s, state: "locked" as const, phase: "locked" as const }); setStatus(await client.current!.call("lock", {})); setPassphrase(""); setMessage(msg("shell.locked")); });
   // Settings links only for roles that can open Settings; every role gets the theme and language pickers in the menu.
   const accountMenuLinks: AccountMenuLink[] = [
@@ -285,7 +287,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
           {/* UI audit I08 and S06: Lock vault keeps one fixed place in the top bar; theme and language are in Settings, and the
               workspace menu holds the account pages and Sign out. */}
           {unlocked && !demo && <button type="button" className={sh.iconButton} disabled={busy} onClick={lock} aria-label={t("shell.lock")} title={t("shell.lock")}><Icon name="lock" size={17}/></button>}
-          <AccountMenu label={t("shell.account.menu")} workspace={workspace} email={email} links={accountMenuLinks} prefs={<><p className={sh.accountPrefsTitle}>{t("shell.account.prefs")}</p><Preferences pseudo={lab} demo={demo}/></>} footer={signOut || undefined}/>
+          <AccountMenu label={t("shell.account.menu")} workspace={workspace} email={email} role={access ? say(access.roleLabel) : ""} links={accountMenuLinks} prefs={<><p className={sh.accountPrefsTitle}>{t("shell.account.prefs")}</p><Preferences pseudo={lab} demo={demo}/></>} footer={signOut || undefined}/>
         </div>
       </header>}
       {lab && <p className={sh.labNotice} role="note"><Icon name="flask" size={15}/><span>{t("shell.labNotice")}</span></p>}

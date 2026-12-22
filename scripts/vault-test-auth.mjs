@@ -15,7 +15,22 @@ export function localDatabaseUrl(value, label) {
   assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(url.hostname), `${label} must target the disposable local stack`);
   assert.ok(["postgres:", "postgresql:"].includes(url.protocol), `${label} must be a Postgres connection string`); return url;
 }
-export async function emailLink(mailUrl, email, authUrl, previous = null) {
+/** Follows a sign-in link as a person does: a link that works on any device shows one confirm button first (app/auth/confirm).
+ *  That link opens the local Site URL, so it is taken to the address the gate runs on: its cookies belong there. */
+export function onBase(link, base) {
+  const url = new URL(link); return url.pathname === "/auth/callback" ? new URL(url.pathname + url.search, base).href : url.href;
+}
+export async function openEmailLink(page, link, base) {
+  await page.goto(onBase(link, base)); if (new URL(page.url()).pathname === "/auth/confirm") await page.getByTestId("confirm-sign-in").click();
+}
+/** The 6-digit code of the newest sign-in email (PR 2.2). */
+export async function emailCode(mailUrl, email, authUrl) { return emailLink(mailUrl, email, authUrl, null, extractCode); }
+/** The mail server may have only the HTML, or a text of its own with *marks* around the code. */
+export function extractCode(item) {
+  for (const body of [item.HTML, item.body?.html, item.Text, item.body?.text]) { const found = /sign-in code is[\s*_]*(\d{6})(?!\d)/.exec(String(body ?? "").replace(/<[^>]*>/g, " ")); if (found) return found[1]; }
+  return null;
+}
+export async function emailLink(mailUrl, email, authUrl, previous = null, read = extractMagicLink) {
   const mailbox = email.split("@")[0];
   for (let attempt = 0; attempt < 45; attempt++) {
     for (const mode of ["mailpit", "inbucket"]) {
@@ -27,7 +42,7 @@ export async function emailLink(mailUrl, email, authUrl, previous = null) {
           if (mode === "mailpit" && !(message.To || []).some(to => to.Address === email)) continue;
           const id = mode === "mailpit" ? message.ID : message.id;
           const item = await (await fetch(new URL(mode === "mailpit" ? `/api/v1/message/${id}` : `/api/v1/mailbox/${mailbox}/${id}`, mailUrl), { signal: AbortSignal.timeout(3000) })).json();
-          const link = extractMagicLink(item, authUrl); if (link && link !== previous) return link;
+          const link = read(item, authUrl); if (link && link !== previous) return link;
         }
       } catch { /* Both local mail API shapes are supported; fail after deadline. */ }
     }
@@ -41,6 +56,7 @@ export function extractMagicLink(item, authUrl) {
   for (const candidate of urls) {
     const url = new URL(candidate);
     if (["localhost","127.0.0.1","[::1]"].includes(url.hostname) && url.port === authUrl.port && ["http:","https:"].includes(url.protocol) && url.pathname === "/auth/v1/verify") return url.href;
+    if (["localhost","127.0.0.1","[::1]"].includes(url.hostname) && url.port === "3000" && url.protocol === "http:" && url.pathname === "/auth/callback" && url.searchParams.get("token_hash")) return url.href;
   }
   return null;
 }
@@ -60,7 +76,7 @@ export async function signInLocal(context, page, base, options = {}) {
   const { error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: new URL("/auth/callback", base).href, shouldCreateUser: true } });
   assert.ok(!error, "Local Supabase could not send the PKCE magic link");
   const link = await emailLink(mailUrl, email, authUrl);
-  await page.goto(link); await page.waitForURL(url => ["/setup", "/home", "/login"].includes(url.pathname));
+  await openEmailLink(page, link, base); await page.waitForURL(url => ["/setup", "/home", "/login"].includes(url.pathname));
   assert.ok(!new URL(page.url()).searchParams.has("error"), "Magic-link callback rejected the real session");
   const { data, error: userError } = await supabase.auth.getUser(); assert.ok(!userError && data.user?.id, "The local Supabase session was not verified");
   const db = new pg.Client({ connectionString: process.env.APP_DATABASE_URL }); await db.connect();
@@ -84,7 +100,7 @@ export async function signInLocal(context, page, base, options = {}) {
     }
     assert.ok(!login.error, "Existing-account email verification failed");
     const fresh = await emailLink(mailUrl, email, authUrl, link);
-    await page.goto(fresh);
+    await openEmailLink(page, fresh, base);
     await page.waitForURL(url => url.pathname === "/home");
     const verified = await supabase.auth.getClaims();
     assert.equal(verified.data?.claims?.sub, data.user.id, "Email verification switched users");

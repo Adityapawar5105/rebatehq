@@ -93,9 +93,9 @@ test("B-8: the worker never cancels a running request for the idle lock; a touch
 });
 
 test("B-10: the used invite cookie is deleted on the path it was set on", () => {
-  const login = readFileSync("app/api/auth/login/route.ts", "utf8"), callback = readFileSync("app/auth/callback/route.ts", "utf8");
+  const login = readFileSync("app/api/auth/login/route.ts", "utf8"), callback = readFileSync("lib/auth-finish.ts", "utf8");
   assert.match(login, /cookies\.set\("md-invite",[^)]*path:"\/auth\/callback"/);
-  assert.match(callback, /cookieStore\.delete\(\{name:"md-invite",path:"\/auth\/callback"\}\)/);
+  assert.match(callback, /cookieStore\.delete\(\{ name: "md-invite", path: "\/auth\/callback" \}\)/);
 });
 
 test("X-4: the page keeps the worker's error code and notices a dead worker", () => {

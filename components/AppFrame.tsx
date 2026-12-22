@@ -18,7 +18,7 @@ export async function AppFrame({ context, children }: { context: AppContext; chi
     ...accountLinks(context.role, process.env.NODE_ENV === "development" && process.env.DEV_IMPERSONATION_ENABLED === "true").map(l => ({ href: l.href, label: t(l.label) })),
   ] }];
   return <AccountShell workspace={context.tenantName} email={context.email} nav={nav}
-    text={{ brand: t("app.name"), brandMark: t("shell.brandMark"), sidebar: t("shell.sidebar"), mainNav: t("shell.mainNav"), menu: t("shell.menu"), closeMenu: t("shell.closeMenu"), signOut: t("shell.signOut") }}
+    text={{ brand: t("app.name"), brandMark: t("shell.brandMark"), sidebar: t("shell.sidebar"), mainNav: t("shell.mainNav"), menu: t("shell.menu"), closeMenu: t("shell.closeMenu") }}
     tools={<Badge tone="info">{role}</Badge>}
     footer={<>
       <TenantSwitcher tenants={context.memberships} selected={context.tenantId} />

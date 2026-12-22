@@ -5,7 +5,7 @@ export const RETIRED_API_PATHS = Object.freeze([
   'quotes/[quoteId]/decision','quotes/[quoteId]/send','search','tenant/export',
 ]);
 export const CONTROL_API_PATHS = Object.freeze([
-  'audit','auth/login','auth/logout','dev/impersonate','dev/impersonate/stop',
+  'audit','auth/login','auth/code','auth/logout','dev/impersonate','dev/impersonate/stop',
   'health','invites','tenant/delete','tenant/switch','tenants','users','users/[userId]',
   'licence','licence/seats','licence/locations','licence/devices','relay','bench',
   // Pre-pilot readiness phase 1 (8 Dec 2026): the public pilot request form. It emails support and stores nothing.
