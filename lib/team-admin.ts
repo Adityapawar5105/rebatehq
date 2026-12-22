@@ -77,27 +77,15 @@ export async function removeMember(db: Db, ctx: AdminContext, userId: string) {
   return result;
 }
 
-/** Gives a removed member their access back with an explicitly selected role. Their devices stay revoked: the Owner approves them again
- *  in Licence, so nothing removed comes back without a decision. A seat is taken again if theirs was released. */
-export async function restoreMember(db: Db, ctx: AdminContext, userId: string, role: "manager" | "analyst" | "rep") {
-  if (!["manager", "analyst", "rep"].includes(role)) throw new HttpError(400, msg("api.users.chooseAValidWorkspace"));
-  await lockOwners(db, ctx);
-  const target = (await db.query<{ role: string; email: string; status: string }>("SELECT role,email,status FROM membership WHERE tenant_id=$1 AND user_id=$2 FOR UPDATE", [ctx.tenantId, userId])).rows[0];
-  if (!target) throw new HttpError(404, msg("api.users.workspaceMemberNotFound"));
-  if (target.status === "active") throw new HttpError(409, msg("api.users.alreadyActive", { email: target.email }));
-  // Expiry may have prevented revocation on removal. Restore only after
-  // any leftover devices are revoked, never with their prior approval.
-  await db.query("UPDATE licence_device SET status='revoked' WHERE tenant_id=$1 AND user_id=$2 AND status<>'revoked'", [ctx.tenantId, userId]);
-  await db.query("UPDATE membership SET status='active',role=$3 WHERE tenant_id=$1 AND user_id=$2", [ctx.tenantId, userId, role]);
-  await setRoleHint(db, ctx.tenantId, userId, null);
-  const hasSeat = (await db.query("SELECT 1 FROM licence_seat WHERE tenant_id=$1 AND user_id=$2", [ctx.tenantId, userId])).rows.length > 0;
-  if (!hasSeat) {
-    try { await db.query("INSERT INTO licence_seat(tenant_id,user_id) VALUES($1,$2)", [ctx.tenantId, userId]); }
-    catch (e) { if (code(e) === "23514") throw new HttpError(409, msg("api.users.noSeatToRestore")); throw e; }
-  }
-  await appendAudit(db as PoolClient, { tenantId: ctx.tenantId, actorId: ctx.actorId, action: "membership.restored", entityType: "membership", entityId: userId,
-    before: { status: target.status }, after: { status: "active", role, email: target.email, seat_taken: !hasSeat } });
-  return { userId, email: target.email, role };
+/** PR 2.1: a removed person comes back by accepting a new invitation. An Owner cannot switch their access on again without asking: an
+ *  account is in one live workspace at a time, so that would keep the person out of any other, and a refusal would tell the Owner that
+ *  they are in one. Expiry may have prevented the revocation on removal, so any leftover device is revoked now: nothing removed
+ *  comes back without a decision. False when the person still holds a seat and the server cannot accept them with it yet. */
+export async function mayInviteAgain(db: Db, ctx: AdminContext, email: string): Promise<boolean> {
+  const row = (await db.query<{ user_id: string }>("SELECT user_id FROM membership WHERE tenant_id=$1 AND email=$2 AND status='suspended'", [ctx.tenantId, email])).rows[0];
+  if (!row) return true;
+  await db.query("UPDATE licence_device SET status='revoked' WHERE tenant_id=$1 AND user_id=$2 AND status<>'revoked'", [ctx.tenantId, row.user_id]);
+  return (await db.query<{ ok: boolean }>("SELECT to_regprocedure('public.one_live_workspace()') IS NOT NULL OR NOT EXISTS(SELECT 1 FROM licence_seat WHERE tenant_id=$1 AND user_id=$2) AS ok", [ctx.tenantId, row.user_id])).rows[0].ok;
 }
 
 /** Cancels a pending invitation: its link stops working at once (accept_tenant_invite requires revoked_at IS NULL) and

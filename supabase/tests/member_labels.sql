@@ -69,6 +69,7 @@ DO $$ DECLARE person text:=current_setting('app.labels_person'); step record; ha
   RESET ROLE; PERFORM pg_temp.use_identity('');
   got:=got||(SELECT rebatehq_role_hint||':'||role||':'||status FROM public.membership WHERE tenant_id='__PHASE1_RELAY_TENANT_A_ID__' AND user_id=person::uuid)||',';
   DELETE FROM public.licence_seat WHERE tenant_id='__PHASE1_RELAY_TENANT_A_ID__' AND user_id=person::uuid;
+  UPDATE public.membership SET status='suspended' WHERE tenant_id='__PHASE1_RELAY_TENANT_A_ID__' AND user_id=person::uuid; -- PR 2.1: a member cannot accept again
  END LOOP;
  PERFORM set_config('app.labels_accepted',got,true);
 END $$;

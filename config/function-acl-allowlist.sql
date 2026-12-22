@@ -13,6 +13,8 @@ INSERT INTO pg_temp.phase1_function_allowlist(signature,grantees) VALUES
  ('public.is_tenant_role(uuid,text[])',ARRAY['$owner','rebatehq_app']),
  ('public.is_tenant_role_any_status(uuid,text[])',ARRAY['$owner','rebatehq_app']),
  ('public.audit_row_change()',ARRAY['$owner']),
+ ('public.one_live_workspace()',ARRAY['$owner']),
+ ('public.one_live_workspace_on_restore()',ARRAY['$owner']),
  ('public.prevent_audit_mutation()',ARRAY['$owner']),
  ('public.create_tenant_with_owner(text)',ARRAY['$owner','rebatehq_app']),
  ('public.accept_tenant_invite(text)',ARRAY['$owner','rebatehq_app']),

@@ -59,7 +59,7 @@ test("S24: the too-many-devices reason is shown in each language, and a refused 
 });
 
 test("S25: the pages that need a signed-in person", () => {
-  for (const p of ["/home", "/setup", "/account", "/account/users", "/account/licence"]) assert.ok(signedInPage(p), p);
+  for (const p of ["/home", "/setup", "/invite/other-workspace", "/account", "/account/users", "/account/licence"]) assert.ok(signedInPage(p), p);
   for (const p of ["/", "/login", "/walkthrough", "/invite/abc", "/auth/callback", "/api/health", "/homework", "/accounting", "/lab/vault"]) assert.equal(signedInPage(p), false, p);
 });
 

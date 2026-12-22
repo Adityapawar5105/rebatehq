@@ -24,3 +24,5 @@ export function inviteFromNext(next: string | null | undefined): string | null {
  * address with SQLSTATE 42501 (insufficient_privilege). Such a refusal keeps the sign-in; any other error does not.
  */
 export function inviteRefused(error: unknown) { return !!error && typeof error === "object" && (error as { code?: unknown }).code === "42501"; }
+/** Sharing programme PR 2.1: the database refuses a second live workspace for one account (migration 20261224120000) with its own SQLSTATE. */
+export function inAnotherWorkspace(error: unknown) { return !!error && typeof error === "object" && (error as { code?: unknown }).code === "RB001"; }

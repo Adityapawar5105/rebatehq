@@ -7,7 +7,7 @@ import { testDatabase } from "./helpers/database";
 import { testIdentity } from "./helpers/signed-context";
 import { relayFixture, asRelay } from "./helpers/relay-fixtures";
 import { relayDirectory } from "../lib/relay/store";
-import { changeRole, removeMember, restoreMember } from "../lib/team-admin";
+import { changeRole, removeMember } from "../lib/team-admin";
 import { forgetLabels, inviteLabelColumn, labelsReady, memberLabelColumns, roleHints } from "../lib/member-labels";
 import { InviteSchema } from "../lib/validators";
 import { HttpError } from "../lib/authz";
@@ -29,6 +29,7 @@ test("accepting an invitation gives the member its role label, for a new member 
     const accept = async (label: string | null, access: string) => {
       const token = randomUUID() + randomUUID();
       await asRelay(db, owner, () => db.query("INSERT INTO invite(tenant_id,email,role,token_hash,invited_by,expires_at,rebatehq_role) VALUES($1,$2,$3,$4,$5,now()+interval '7 days',$6)", [tenantId, email, access, createHash("sha256").update(token).digest("hex"), owner.userId, label]));
+      await db.query("UPDATE public.membership SET status='suspended' WHERE user_id=$1::uuid", [person]); // PR 2.1: a member cannot accept again; the second time they come back after a removal
       await asRelay(db, { ...owner, userId: person }, () => db.query("SELECT public.accept_tenant_invite($1)", [token]));
     };
     await accept("accountant", "analyst"); assert.equal(await hintOf(db, person), "accountant");
@@ -50,7 +51,6 @@ test("every role change sets or clears the label, so an earlier role can never c
     assert.equal(await hintOf(db, manager), "admin", "a refused change changes nothing");
     await as(() => changeRole(db, ctx, manager, "analyst")); assert.equal(await hintOf(db, manager), null, "a change of access alone clears it");
     await as(() => changeRole(db, ctx, manager, "analyst", "accountant")); await as(() => removeMember(db, ctx, manager)); assert.equal(await hintOf(db, manager), null, "removal clears it");
-    await db.query("UPDATE public.membership SET rebatehq_role_hint='accountant' WHERE user_id=$1::uuid", [manager]); await as(() => restoreMember(db, ctx, manager, "rep")); assert.equal(await hintOf(db, manager), null, "a restored member starts without one");
   } finally { await db.close(); forgetLabels(); }
 });
 

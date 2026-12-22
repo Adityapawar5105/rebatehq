@@ -60,8 +60,12 @@
     "20261222120000_member_labels.sql",
     "20261223120000_waiting_devices.sql"
   ],
-  "pendingOrder": [],
-  "pendingMigrations": {},
+  "pendingOrder": [
+    "20261224120000_one_workspace.sql"
+  ],
+  "pendingMigrations": {
+    "20261224120000_one_workspace.sql": "6bd4545a915993cda6622fee275bd01e3841b9f5c41e1ad68f2c3156254dff16"
+  },
   "appliedMigrationEvidence": {
     "202610250001_revoke_platform_public_privileges.sql": {
       "date": "2026-10-26",

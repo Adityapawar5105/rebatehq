@@ -21,6 +21,7 @@ export function errorResponse(error: unknown): Response {
   // missing value is 400; a duplicate, a row still in use or two changes at the same moment is 409. Only the rest is 500.
   if (error instanceof ZodError) return Response.json({ error: msg("api.request.invalid") }, { status: 400 });
   if (/^(22P02|22003|22001|22007|22008|22023|23502|23514)$/.test(code)) return Response.json({ error: msg("api.request.invalid") }, { status: 400 });
+  if (code === "RB001") return Response.json({ error: msg("api.request.oneWorkspace") }, { status: 409 }); // PR 2.1
   if (code === "23505") return Response.json({ error: msg("api.request.duplicate") }, { status: 409 });
   if (code === "23503") return Response.json({ error: msg("api.request.inUse") }, { status: 409 });
   if (/^(40001|40P01|55P03)$/.test(code)) return Response.json({ error: msg("api.request.conflict") }, { status: 409 });
