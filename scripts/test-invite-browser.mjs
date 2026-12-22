@@ -13,6 +13,7 @@ import pg from 'pg';
 import { signInLocal, localUrl, localDatabaseUrl, emailLink, emailCode, openEmailLink } from './vault-test-auth.mjs';
 
 import { pathToFileURL } from 'node:url';
+import { keepRecoveryCode } from './recovery-step.mjs';
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await inviteGate();
 
 export async function inviteGate(probe) {
@@ -45,7 +46,7 @@ async function until(test, message, ms = 60000) { const end = Date.now() + ms; f
 async function createVault(page, owner) {
   await page.getByLabel('Vault passphrase').fill(passphrase); await page.getByLabel('Type the passphrase again').fill(passphrase);
   // PR 1.5: an invited person gives their own name; only a workspace's first vault names a Pricing Owner.
-  await page.getByLabel(/^(Pricing Owner \(name\)|Your name)$/).fill(owner); await page.getByRole('button', { name: 'Create encrypted vault', exact: true }).click();
+  await page.getByLabel(/^(Pricing Owner \(name\)|Your name)$/).fill(owner); await keepRecoveryCode(page); await page.getByRole('button', { name: 'Create encrypted vault', exact: true }).click();
   await page.getByRole('button', { name: 'Lock vault', exact: true }).waitFor({ timeout: 120000 });
 }
 const tone = page => page.getByTestId('licence-status').getAttribute('data-tone');

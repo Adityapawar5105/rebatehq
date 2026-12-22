@@ -6,6 +6,7 @@ import type { VaultClient } from "@/lib/vault/client";
 import type { VaultStatus } from "@/lib/vault/protocol";
 import { fmt, msg, t } from "@/lib/i18n";
 import { Button, Card, Field, PassphraseInput, Notice } from "@/components/ui/ui";
+import { confirmsCode, groupedCode, newRecoveryCode, normalizeCode } from "@/lib/recovery-code";
 import styles from "./vault.module.css";
 
 type Op = (work: () => Promise<void>) => Promise<void>;
@@ -55,22 +56,51 @@ type Props = {
   client: VaultClient; busy: boolean; operation: Op;
   onStatus: (s: VaultStatus) => void; setMessage: (m: string) => void;
 };
-const normalize = (text: string) => text.replace(/[\s-]/g, "").toUpperCase();
+/** PR 2.3: the code, once, with three ways to keep it and the check that it was kept. Used when a vault is made and when a code is replaced. */
+export function RecoveryCode({ code, typed, onTyped, busy }: { code: string; typed: string; onTyped: (v: string) => void; busy: boolean }) {
+  const [copied, setCopied] = useState<"" | "yes" | "no">("");
+  const wrong = normalizeCode(typed).length >= 4 && !confirmsCode(code, typed);
+  const download = () => {
+    const url = URL.createObjectURL(new Blob([t("recovery.file", { code: groupedCode(code), date: fmt.date(new Date().toISOString()) }) + "\n"], { type: "text/plain" })), a = document.createElement("a");
+    a.href = url; a.download = "rebatehq-recovery-code.txt"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  // Only the code is printed: the rest of the page is hidden while body carries this mark (app/globals.css).
+  const print = () => { document.body.dataset.printOnly = "recovery"; try { window.print(); } finally { delete document.body.dataset.printOnly; } };
+  return <div role="group" aria-label={t("recovery.title")}>
+    <p>{t("recovery.save")}</p>
+    <div className="print-only-recovery"><p><strong>{t("app.name")} · {t("recovery.title")}</strong></p><code translate="no" style={{ overflowWrap: "anywhere", userSelect: "all" }} data-testid="recovery-secret">{groupedCode(code)}</code></div>
+    <div className={styles.row}>
+      <Button size="sm" icon="download" disabled={busy || !code} onClick={download} data-testid="recovery-download">{t("recovery.download")}</Button>
+      <Button size="sm" disabled={busy || !code} onClick={print} data-testid="recovery-print">{t("recovery.print")}</Button>
+      <Button size="sm" disabled={busy || !code} onClick={() => void navigator.clipboard.writeText(groupedCode(code)).then(() => setCopied("yes"), () => setCopied("no"))} data-testid="recovery-copy">{t("recovery.copy")}</Button>
+    </div>
+    <p role="status">{copied === "yes" ? t("recovery.copied") : copied === "no" ? t("recovery.notCopied") : ""}</p>
+    <Field label={t("recovery.repeat")} hint={wrong ? <span role="alert">{t("recovery.repeatWrong")}</span> : undefined}><input type="text" autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={9} required disabled={busy} data-testid="recovery-confirm" value={typed} onChange={e => onTyped(e.target.value)}/></Field>
+  </div>;
+}
 
-function Enroll({ enabled, client, busy, operation, onStatus, setMessage }: Props & {enabled?: boolean}) {
-  const [code, show] = useState(""), [saved, confirm] = useState(""), [current, setCurrent] = useState("");
+/** Home, for anyone whose vault has no active code: an older vault, or one whose passphrase was changed or recovered. */
+export function RecoveryNeeded(props: Props) {
+  const [open, setOpen] = useState(false);
+  return <Notice tone="warn" title={t("recover.setupTitle")} data-testid="setup-recovery" actions={open ? undefined : <Button size="sm" variant="primary" icon="key" onClick={() => setOpen(true)} data-testid="setup-recovery-open">{t("recover.setupLink")}</Button>}>
+    <p>{t("recover.setupReminder")}</p>
+    {open && <Enroll {...props} start/>}
+  </Notice>;
+}
+
+function Enroll({ enabled, start, client, busy, operation, onStatus, setMessage }: Props & {enabled?: boolean; /** Show a code at once: the person has just asked for one. */ start?: boolean}) {
+  const [code, show] = useState(() => start ? newRecoveryCode() : ""), [saved, confirm] = useState(""), [current, setCurrent] = useState("");
   const clear = () => { show(""); confirm(""); setCurrent(""); };
   useEffect(() => {
     if (!code) return;
     const timer = setTimeout(clear, 300_000);
     return () => clearTimeout(timer);
   }, [code]);
-  const generate = () => show(Array.from(crypto.getRandomValues(new Uint8Array(20)),
-    byte => byte.toString(16).padStart(2, "0")).join("").toUpperCase());
-  const ready = !busy && code && normalize(saved) === code && current.length >= 12;
+  const generate = () => show(newRecoveryCode());
+  const ready = !busy && confirmsCode(code, saved) && current.length >= 12;
   return <section data-testid="recovery-enroll">
-    <h3>{t("recovery.title")}</h3>
-    <p>{t(enabled ? "recovery.enabled" : "recovery.disabled")}</p>
+    {!start && <><h3>{t("recovery.title")}</h3>
+    <p>{t(enabled ? "recovery.enabled" : "recovery.disabled")}</p></>}
     <p>{t("recovery.safety")}</p>
     {!code ? <Button disabled={busy} data-testid="recovery-generate" onClick={generate}>{t("recovery.generate")}</Button> :
       <form autoComplete="off" onSubmit={e => {
@@ -83,9 +113,7 @@ function Enroll({ enabled, client, busy, operation, onStatus, setMessage }: Prop
           setMessage(msg("recovery.enabled"));
         });
       }}>
-        <p>{t("recovery.save")}</p>
-        <code translate="no" style={{overflowWrap:"anywhere",userSelect:"all"}} data-testid="recovery-secret">{code.match(/.{5}/g)?.join("-")}</code>
-        <Field label={t("recovery.repeat")}><input type="password" autoComplete="off" data-testid="recovery-confirm" value={saved} onChange={e=>confirm(e.target.value)}/></Field>
+        <RecoveryCode code={code} typed={saved} onTyped={confirm} busy={busy}/>
         <Field label={t("passphrase.current")}><input type="password" autoComplete="current-password" data-testid="recovery-current" value={current} onChange={e=>setCurrent(e.target.value)}/></Field>
         <Button variant="primary" type="submit" disabled={!ready} data-testid="recovery-enable">{t("recovery.activate")}</Button>
         <Button type="button" onClick={clear}>{t("notes.cancel")}</Button>
@@ -113,14 +141,14 @@ function RecoveryForm({ verifiedUntil, backup, client, busy, operation, onStatus
     const timer = setTimeout(() => { setVerified(false); setCode(""); setNext(""); setAgain(""); setFile(undefined); }, remaining);
     return () => clearTimeout(timer);
   }, [verifiedUntil]);
-  const ready = verified && !busy && (!backup || !!file) && /^[A-F0-9]{40}$/.test(normalize(code)) && next.length >= 12 && next === again;
+  const ready = verified && !busy && (!backup || !!file) && /^[A-F0-9]{40}$/.test(normalizeCode(code)) && next.length >= 12 && next === again;
   return <>
     <p>{t("shell.reset.help")}</p>
     <a href="/login?mode=recovery">{t("recovery.verify")}</a>
     {verified ? <form autoComplete="off" onSubmit={e => {
       e.preventDefault();
       if (!ready || Date.now() >= verifiedUntil) { if (Date.now() >= verifiedUntil) setVerified(false); return; }
-      const request = {recover:true as const, code:normalize(code), next, file};
+      const request = {recover:true as const, code:normalizeCode(code), next, file};
       setCode(""); setNext(""); setAgain(""); setFile(undefined);
       void operation(async () => {
         const restored = await client.call("passphraseChange", request);
@@ -136,5 +164,6 @@ function RecoveryForm({ verifiedUntil, backup, client, busy, operation, onStatus
       {again && next !== again && <Notice tone="bad" role="alert">{t("passphrase.mismatch")}</Notice>}
       <Button type="submit" variant="primary" disabled={!ready} data-testid="recover-submit">{t("recovery.submit")}</Button>
     </form> : <p>{t("recovery.email")}</p>}
+    <p data-testid="recovery-no-code">{t("recovery.noCode")}</p>
   </>;
 }

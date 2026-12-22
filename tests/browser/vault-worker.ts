@@ -25,7 +25,9 @@ import { ensureParquet } from "../../lib/vault/parquet-engine";
 import { printReport, priceListPdf } from "../helpers/converter-fixtures";
 import { makePdf } from "../helpers/pdf";
 // Test-only signed metadata. Private test key is injected into this intercepted test bundle only.
+const RECOVERY = "0123456789ABCDEF0123456789ABCDEF01234567";
 class VaultService extends ProductionVaultService {
+ override create(passphrase:string,tier:Parameters<ProductionVaultService["create"]>[1],ownerName?:string,recovery=RECOVERY){return super.create(passphrase,tier,ownerName,recovery);}
  override async init(scope:import('../../lib/vault/protocol').Scope){
   await super.init(scope);
   const key=await crypto.subtle.importKey('pkcs8',Uint8Array.from(atob(process.env.TEST_LICENCE_PRIVATE_KEY!),c=>c.charCodeAt(0)),'Ed25519',false,['sign']);
@@ -1016,10 +1018,12 @@ async function phase5a() {
   let lockedRefused=false;try{await call(service,'folderPickupSet',{every:15,auto:false});}catch(e){lockedRefused=(e as {code?:string}).code==='LOCKED';}
   assert(lockedRefused,'A role-checked command ran while the vault was locked');
   assert(typeof (await call(service,'backupStatus')).configured==='boolean','The restore card lost its backup reminder');
-  let refusedNoOwner=false;try{await call(service,'create',{passphrase:secret,tier:'professional',ownerName:'  '});}catch(e){refusedNoOwner=(e as Error).message.includes('Pricing Owner');}
+  let refusedNoOwner=false;try{await call(service,'create',{passphrase:secret,tier:'professional',ownerName:'  ',recovery:RECOVERY});}catch(e){refusedNoOwner=(e as Error).message.includes('Pricing Owner');}
   assert(refusedNoOwner&&!(await service.status()).exists,'A vault was created without a named Pricing Owner');
-  const created=await call(service,'create',{passphrase:secret,tier:'professional',ownerName:'Synthetic Pricing Owner'});
-  assert(created.schemaVersion===String(SCHEMA_VERSION)&&created.access.role==='owner'&&created.access.ownerNamed&&created.access.caps.includes('approve'),'The creator is not the Owner and named Pricing Owner');
+  let refusedNoCode=false;try{await call(service,'create',{passphrase:secret,tier:'professional',ownerName:'Synthetic Pricing Owner',recovery:''});}catch(e){refusedNoCode=(e as {code?:string}).code==='RECOVERY';}
+  assert(refusedNoCode&&!(await service.status()).exists,'A vault was created without a recovery code');
+  const created=await call(service,'create',{passphrase:secret,tier:'professional',ownerName:'Synthetic Pricing Owner',recovery:RECOVERY});
+  assert(created.schemaVersion===String(SCHEMA_VERSION)&&created.access.role==='owner'&&created.access.ownerNamed&&created.recoveryEnabled===true&&created.access.caps.includes('approve'),'The creator is not the Owner and named Pricing Owner');
   assert((await call(service,'pricingState')).owner.name==='Synthetic Pricing Owner','Pricing Owner was not stored at setup');
   // Sample data never completes setup steps; it still feeds every view.
   await service.playgroundLoad(()=>undefined);
@@ -1117,7 +1121,7 @@ INSERT INTO sales_lines(source_id,line_id,product_id,customer_id,sale_date,quant
 // 5A timings on a synthetic 1M-line vault (100,000 products, 1,000 look-alike duplicates, 500 odd unit spellings, 2,000 uncategorised).
 async function phase5aBenchmark(){
  const scope={userId:'p5b-'+crypto.randomUUID(),tenantId:'p5b-'+crypto.randomUUID()},call=(s:VaultService,action:string,data:unknown={})=>dispatch(s,{id:'1',action,data} as never,{signal:()=>new AbortController().signal,progress:()=>undefined}) as Promise<any>;
- const service=new VaultService(()=>undefined);await service.init(scope);await call(service,'create',{passphrase:secret,tier:'scale',ownerName:'Benchmark Owner'});
+ const service=new VaultService(()=>undefined);await service.init(scope);await call(service,'create',{passphrase:secret,tier:'scale',ownerName:'Benchmark Owner',recovery:RECOVERY});
  try{const e=service.engine!,src=crypto.randomUUID();
   await e.conn.query(`BEGIN;INSERT INTO products(product_id,category,uom,current_cost,list_price) SELECT 'P'||i,CASE WHEN i%50=0 THEN '' ELSE 'Cat'||(i%40) END,CASE WHEN i%200=0 THEN 'Each' ELSE 'EA' END,6000,10000 FROM range(100000)t(i);
 INSERT INTO products(product_id,category,uom,current_cost,list_price) SELECT 'p'||i,'Cat'||(i%40),'EA',6000,10000 FROM range(1000)t(i) WHERE i%1<>2;

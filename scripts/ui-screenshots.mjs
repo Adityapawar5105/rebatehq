@@ -5,6 +5,7 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { chromium } from "@playwright/test";
+import { keepRecoveryCode } from './recovery-step.mjs';
 
 const arg = (name, fallback) => process.argv.find(v => v.startsWith(`--${name}=`))?.split("=").slice(1).join("=") ?? fallback;
 const out = arg("out", "docs/ui/after"), base = arg("url", process.env.VAULT_TEST_URL || "http://localhost:3001"), channel = arg("browser", "chrome");
@@ -27,7 +28,7 @@ try {
   for (const [size, viewport] of Object.entries(SIZES)) { await page.setViewportSize(viewport); await settle(); await shot(`create-light-${size}`); }
   await page.setViewportSize(SIZES.desktop);
   await page.getByLabel("Vault passphrase").fill(secret); await page.getByLabel("Type the passphrase again").fill(secret); await page.getByLabel("Pricing Owner (name)").fill("Synthetic Pricing Owner");
-  await page.getByRole("button", { name: "Create encrypted vault", exact: true }).click();
+  await keepRecoveryCode(page); await page.getByRole("button", { name: "Create encrypted vault", exact: true }).click();
   await page.getByRole("button", { name: "Lock vault", exact: true }).waitFor();
   await page.locator('nav a[href="#data-hub"]').click();
   await page.getByRole("button", { name: "Load the Playground", exact: true }).click();

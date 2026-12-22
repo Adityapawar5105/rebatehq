@@ -176,7 +176,7 @@ export type Commands = {
   /** ownerName is required: a vault always starts with a named Pricing Owner. */
   capacityUpgrade: Record<string, never>;
   licenceSet: { envelope: import("../licence-policy").LicenceEnvelope | null; device:string; offline:boolean; problem?: import("../licence-policy").LicenceProblem | ""; serverTime?: number };
-  create: { passphrase: string; tier: Tier; ownerName: string };
+  create: { passphrase: string; tier: Tier; ownerName: string; /** The recovery code the person has just saved (PR 2.3). */ recovery: string };
   unlock: { passphrase: string };
   lock: Record<string, never>;
   touch: Record<string, never>; shareFlush: Record<string, never>;
