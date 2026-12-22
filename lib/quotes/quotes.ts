@@ -167,16 +167,17 @@ UPDATE quotes SET status='draft', updated_at=${Q(at)}, decided_by=NULL, decided_
 /**
  * Stress test S2 (17 Dec 2026): a price below cost must not go out unchecked when no guardrail is set. A line becomes
  * red (an exception reason and the Pricing Owner's approval on submit) when:
- *  - master cost is missing, even for a price inside the guardrail;
+ *  - master cost is missing, even for a price inside the guardrail. A person who is not sent costs has none on their computer; for them it
+ *    is missing only when the team has none either (`onFile`, PR 3.2b), which says nothing about the amount;
  *  - the person pricing it can see cost (`withCost`) and the price is below the item's cost, guardrail or not;
  *  - the person cannot see cost (a Sales Rep), the line has no guardrail, and the price is below the book price or there
  *    is no book price. Their lines never depend on the cost amount: otherwise trying prices until a line turned red would reveal
  *    it (decision 16). A guardrail floor based on cost is already replaced by the target for them (`costFloors`).
  */
-export function needsApproval(guard: Guard, unit: bigint, bookCents: string | null, costCents: string | null, withCost: boolean): Guard {
-  if (costCents === null) return "red";
+export function needsApproval(guard: Guard, unit: bigint, bookCents: string | null, costCents: string | null, withCost: boolean, onFile = false): Guard {
+  if (costCents === null && (withCost || !onFile)) return "red";
   if (guard === "red") return guard;
-  if (withCost) return unit < BigInt(costCents) ? "red" : guard;
+  if (withCost) return unit < BigInt(costCents!) ? "red" : guard;
   return guard === "unset" && (bookCents === null || unit < BigInt(bookCents)) ? "red" : guard;
 }
 /** One line today: its price point, the item's cost and the zone of `unit` (the book price when null). */
@@ -184,8 +185,8 @@ async function checkLine(e: Engine, customerId: string, productId: string, quant
   const point = await pricePoint(e, productId, customerId, quantity, today(), costFloors, false), unit = unitCents ?? point.bookCents ?? "0";
   if (!CENTS.test(unit)) bad("quote.priceInvalid");
   const zone: Guard = point.targetCents !== null && point.floorCents !== null ? guardStatus(BigInt(unit), BigInt(point.targetCents), BigInt(point.floorCents)) as Guard : "unset";
-  const cost = str((await rows(e, `SELECT current_cost::VARCHAR AS c FROM products WHERE product_id=${Q(point.productId)}`))[0]?.c);
-  return { point, unit, cost, guard: needsApproval(zone, BigInt(unit), point.bookCents, cost, costFloors) };
+  const item = (await rows(e, `SELECT current_cost::VARCHAR AS c, coalesce(cost_on_file,false) AS on_file FROM products WHERE product_id=${Q(point.productId)}`))[0], cost = str(item?.c);
+  return { point, unit, cost, guard: needsApproval(zone, BigInt(unit), point.bookCents, cost, costFloors, item?.on_file === true) };
 }
 /** PR 3.2: the lines that would be priced or checked differently today than when they were saved. The snapshot in quote_lines is what the author last saw. */
 async function lineChanges(e: Engine, id: string, customerId: string, costFloors: boolean): Promise<LineChange[]> {
@@ -230,6 +231,8 @@ async function atNewBook(e: Engine, id: string, customerId: string, lines: LineI
   }
   return out;
 }
+/** SQL: the line's cost is missing for this person (see `needsApproval`). `l` is quote_lines, `p` the item. */
+const noCost = (withCost: boolean) => withCost ? "(l.cost_cents IS NULL OR p.current_cost IS NULL)" : "(p.current_cost IS NULL AND NOT coalesce(p.cost_on_file,false))";
 /** quote_lines rows for a quote: each line priced and checked against today's guardrail, keeping that snapshot. */
 async function lineValues(e: Engine, id: string, customerId: string, lines: LineInput[], costFloors: boolean) {
   if (!Array.isArray(lines) || lines.length > MAX_LINES) bad("quote.tooManyLines", { max: MAX_LINES });
@@ -296,7 +299,7 @@ export async function submitSql(e: Engine, id: string, reason: string | null, us
   const q = await quoteRow(e, id);
   assertMove(String(q.status), "submitted", "quote.notEditable");
   if (String(q.created_by) !== userId) bad("quote.notYours");
-  const lines = await rows(e, `SELECT l.guard_status, (l.cost_cents IS NULL OR p.current_cost IS NULL) AS missing_cost FROM quote_lines l LEFT JOIN products p USING(product_id) WHERE l.quote_id=${Q(id)}`);
+  const lines = await rows(e, `SELECT l.guard_status, ${noCost(costFloors)} AS missing_cost FROM quote_lines l LEFT JOIN products p USING(product_id) WHERE l.quote_id=${Q(id)}`);
   if (!lines.length) bad("quote.noLines");
   // PR 3.2: the saved zones may be older than today's floor. Nothing goes out on them until the author has seen what changed.
   if (blocking(await lineChanges(e, id, String(q.customer_id), costFloors))) bad("quote.pricesChanged");
@@ -340,7 +343,7 @@ export async function view(e: Engine, id: string, userId: string, withCost: bool
   const c = (await rows(e, `SELECT name, tier FROM customers WHERE customer_id=${Q(String(q.customer_id))}`))[0];
   const total = (qty: string, unit: string) => rhaSql(`CAST(${unit} AS HUGEINT)*CAST(${qty}*10000 AS HUGEINT)`, "10000");
   const ls = await rows(e, `SELECT l.line_no, l.product_id, coalesce(p.description,'') AS description, l.quantity::VARCHAR AS qty, l.unit_price_cents::VARCHAR AS unit, l.book_price_cents::VARCHAR AS book, l.price_source,
- l.start_cents::VARCHAR AS s, l.target_cents::VARCHAR AS t, l.floor_cents::VARCHAR AS f, l.guard_status, l.cost_cents::VARCHAR AS cost, p.current_cost IS NULL AS missing_cost,
+ l.start_cents::VARCHAR AS s, l.target_cents::VARCHAR AS t, l.floor_cents::VARCHAR AS f, l.guard_status, l.cost_cents::VARCHAR AS cost, ${noCost(withCost)} AS missing_cost,
  CAST(${total("l.quantity", "l.unit_price_cents")} AS BIGINT)::VARCHAR AS line_total,
  CASE WHEN l.cost_cents IS NULL THEN NULL ELSE CAST(${total("l.quantity", "l.cost_cents")} AS BIGINT)::VARCHAR END AS line_cost,
  CASE WHEN l.target_cents IS NULL THEN NULL ELSE CAST(${total("l.quantity", "l.target_cents")} AS BIGINT)::VARCHAR END AS line_target
@@ -350,7 +353,7 @@ FROM quote_lines l LEFT JOIN products p USING(product_id) WHERE l.quote_id=${Q(i
     const lineTotal = BigInt(String(r.line_total)); sum += lineTotal;
     if (r.line_cost === null) uncosted++; else { cost += BigInt(String(r.line_cost)); costedPrice += lineTotal; }
     if (r.line_target !== null) { targeted += lineTotal; targetSum += BigInt(String(r.line_target)); }
-    const base: QuoteLineView = { lineNo: Number(r.line_no), productId: String(r.product_id), description: String(r.description), quantity: String(r.qty), unitCents: String(r.unit), bookCents: str(r.book), source: String(r.price_source) as PriceSource, startCents: str(r.s), targetCents: str(r.t), floorCents: str(r.f), guard: q.status === "draft" && (r.cost === null || r.missing_cost) ? "red" : String(r.guard_status) as Guard, totalCents: lineTotal.toString() };
+    const base: QuoteLineView = { lineNo: Number(r.line_no), productId: String(r.product_id), description: String(r.description), quantity: String(r.qty), unitCents: String(r.unit), bookCents: str(r.book), source: String(r.price_source) as PriceSource, startCents: str(r.s), targetCents: str(r.t), floorCents: str(r.f), guard: q.status === "draft" && r.missing_cost ? "red" : String(r.guard_status) as Guard, totalCents: lineTotal.toString() };
     if (!withCost) return base;
     const lc = r.line_cost === null ? null : BigInt(String(r.line_cost)), margin = lc === null ? null : lineTotal - lc;
     return { ...base, costCents: str(r.cost), marginCents: margin === null ? null : margin.toString(), marginRate: margin === null ? null : bp(rateBp(margin, lineTotal)) };
@@ -388,11 +391,11 @@ function dateText(v: unknown): string {
 async function revisionRef(e: Engine, id: string) { const r = (await rows(e, `SELECT number FROM quotes WHERE id=${Q(id)}`))[0]; return r ? { id, number: String(r.number) } : null; }
 
 /** Quote history. `pendingOnly` is the approval inbox; `mineOnly` limits a rep to their own quotes. */
-export async function list(e: Engine, opts: { pendingOnly?: boolean; latestDraft?: boolean; userId: string; mineOnly: boolean }): Promise<QuoteSummary[]> {
+export async function list(e: Engine, opts: { pendingOnly?: boolean; latestDraft?: boolean; userId: string; mineOnly: boolean; withCost: boolean }): Promise<QuoteSummary[]> {
   const where = [opts.latestDraft ? "q.status='draft'" : "true", opts.pendingOnly ? "q.status='pending'" : "true", (opts.mineOnly || opts.latestDraft) ? `q.created_by=${Q(opts.userId)}` : "true"].join(" AND ");
   const r = await rows(e, `SELECT q.id, q.number, q.customer_id, coalesce(c.name,'') AS name, q.relay_object IS NOT NULL AS linked, q.status, q.updated_at, q.created_by,
  coalesce((SELECT sum(CAST(${rhaSql("CAST(l.unit_price_cents AS HUGEINT)*CAST(CAST(l.quantity AS DECIMAL(38,4))*10000 AS HUGEINT)", "10000")} AS BIGINT)) FROM quote_lines l WHERE l.quote_id=q.id),0)::VARCHAR AS total,
- coalesce((SELECT max(CASE WHEN q.status='draft' AND (l.cost_cents IS NULL OR p.current_cost IS NULL) THEN 3
+ coalesce((SELECT max(CASE WHEN q.status='draft' AND ${noCost(opts.withCost)} THEN 3
  ELSE CASE guard_status WHEN 'red' THEN 3 WHEN 'yellow' THEN 2 WHEN 'green' THEN 1 ELSE 0 END END)
  FROM quote_lines l LEFT JOIN products p USING(product_id) WHERE l.quote_id=q.id),0) AS worst
 FROM quotes q LEFT JOIN customers c USING(customer_id) WHERE ${where} ORDER BY q.updated_at DESC, q.number DESC LIMIT ${opts.latestDraft ? 1 : 200}`);

@@ -1,5 +1,5 @@
 import { msg } from "../i18n/core";
-export const SCHEMA_VERSION = 27;
+export const SCHEMA_VERSION = 28;
 const V1_TABLES = ["vault_meta", "products", "customers", "price_matrix", "price_guardrails", "source_files", "import_batches", "sales_lines", "vendor_costs", "cost_basis_settings", "rules", "rule_runs", "price_versions", "roi_ledger", "audit_log", "import_issues", "converter_recipes"] as const;
 const V4_TABLES = [...V1_TABLES, "rejected_rows"] as const;
 const V5_TABLES = [...V4_TABLES, "agg_cpm", "agg_cm", "agg_p", "recon_issues"] as const;
@@ -261,7 +261,9 @@ ALTER TABLE claim_payments ADD COLUMN void_note VARCHAR;
 CREATE INDEX claim_payment_claim_v26 ON claim_payments(claim_id);`;
 // PR 1.1 (22 Dec 2026): small workspace settings, one row per name (lib/vault/idle.ts: the idle lock time). Never business data.
 export const V27_SQL = `CREATE TABLE workspace_prefs(name VARCHAR PRIMARY KEY CHECK(length(name) BETWEEN 1 AND 60),value VARCHAR NOT NULL CHECK(length(value)<=2000),updated_by VARCHAR NOT NULL,updated_at VARCHAR NOT NULL);`;
-const STEPS = [V1_SQL, V2_SQL, V3_SQL, V4_SQL, V5_SQL, V6_SQL, V7_SQL, V8_SQL, V9_SQL, V10_SQL, V11_SQL, V12_SQL, V13_SQL,V14_SQL,V15_SQL,V16_SQL,V17_SQL,V18_SQL,V19_SQL,V20_SQL,V21_SQL,V22_SQL,V23_SQL,V24_SQL,V25_SQL,V26_SQL,V27_SQL];
+// PR 3.2b (22 Dec 2026): on a computer that is not sent costs, whether the team has a cost for the item: yes or no, never the amount.
+export const V28_SQL = `ALTER TABLE products ADD COLUMN cost_on_file BOOLEAN;`;
+const STEPS = [V1_SQL, V2_SQL, V3_SQL, V4_SQL, V5_SQL, V6_SQL, V7_SQL, V8_SQL, V9_SQL, V10_SQL, V11_SQL, V12_SQL, V13_SQL,V14_SQL,V15_SQL,V16_SQL,V17_SQL,V18_SQL,V19_SQL,V20_SQL,V21_SQL,V22_SQL,V23_SQL,V24_SQL,V25_SQL,V26_SQL,V27_SQL,V28_SQL];
 function checkVersion(version: number) {
   if (!Number.isInteger(version) || version < 1 || version > SCHEMA_VERSION) throw new Error(msg("vault.schema.unsupportedVaultSchemaVersion"));
 }
