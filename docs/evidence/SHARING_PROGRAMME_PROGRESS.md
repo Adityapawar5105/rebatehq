@@ -32,6 +32,7 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 2026-12-21 UTC | 12dbf9b | 55 logged join operations including 26 polling navigations; human counts pending | 64.037 s | 358.809 s automatic, with recheck | Yes | Rep matched, four stale, one blocked | Owner unlocked again |
 | 2026-12-22 | d7e2b97 | Not counted | 61 s after the vault was ready | 358.808 s automatic; 31.108 s with Publish now, with recheck | Yes (removed in 1.4) | 6 of 6, each in 1.7 to 9.4 s after one confirm | None in Settings (PR 1.1) |
 | 2026-12-22 | 7c42a70 | Not counted | 60 s after the vault was ready | 7.383 s median, 7.387 s max; straight after another edit 14.449 s max; edit then lock 2.374 s | No | 6 of 6, each in 1.7 to 7.4 s after one confirm | None in Settings (PR 1.1) |
+| 2026-12-22 | 20b754a | 5 / 5 / 0 | 6.445 s from the click on Approve to a readable shared price | 7.158 s median, 7.176 s max; straight after another edit 13.961 s max; edit then lock 2.401 s | No | 6 of 6, each in 1.7 to 8.5 s after one confirm | None in Settings (PR 1.1) |
 
 ## Defaults in use until the owner decides
 

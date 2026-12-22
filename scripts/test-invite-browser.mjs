@@ -201,7 +201,7 @@ try {
   checks.invitationCancelled = { rowGone: true, revoked: true };
 
   const count = Object.keys(checks).length;
-  assert.equal(count, 10, 'The invite gate ran fewer checks than planned');
+  assert.equal(count, 11, 'The number of invite gate checks changed: a step was skipped, or one was added and this count was not updated');
   await writeFile(`test-results/invite-gate-${channel}.json`, JSON.stringify({ date: new Date().toISOString(), browser: browser.version(), checks }, null, 2));
   console.log(`Invite gate: ${count} checks passed (${channel}, real authenticated local Supabase).`);
 } finally {
