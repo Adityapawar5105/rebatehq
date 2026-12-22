@@ -1,7 +1,8 @@
 "use client";
 // Quote Desk and Price Check (chunk 7B). Cost and margin appear only when the worker sends them,
 // which it does only for the "cost" capability (decision 16): this screen never derives them.
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useLiveReload } from "./useLiveReload";
 import { useNearError } from "./useNearError";
 import type { VaultClient } from "@/lib/vault/client";
 import type { Cap } from "@/lib/roles/access";
@@ -106,7 +107,7 @@ function reasonText(r: Reason) {
 }
 const BASIS: Record<Basis, MessageKey> = { history: "guidance.basis.history", similar: "guidance.basis.similar", target: "guidance.basis.target", book: "guidance.basis.book", none: "guidance.basis.none" };
 
-export function QuotesView({ client, userId, caps, tier, busy, operation, relayEnabled = false, example }: { client: VaultClient; userId: string; caps: Cap[]; tier: string | undefined; busy: boolean; operation: Op; relayEnabled?: boolean; /** The Playground opens Price Check already run on one sample item and customer (QA 11 Dec 2026: the page was empty). */ example?: { productId: string; customerId: string } }) {
+export function QuotesView({ client, version, userId, caps, tier, busy, operation, relayEnabled = false, example }: { client: VaultClient; version: string; userId: string; caps: Cap[]; tier: string | undefined; busy: boolean; operation: Op; relayEnabled?: boolean; /** The Playground opens Price Check already run on one sample item and customer (QA 11 Dec 2026: the page was empty). */ example?: { productId: string; customerId: string } }) {
   // Sharing works only when the server has the relay on and this role may collaborate; otherwise no one else can see a quote.
   const canApprove = caps.includes("quoteApprove"), seesCost = caps.includes("cost"), canShare = caps.includes("collaborate") && relayEnabled;
   const tabs: Tab[] = ["check", "new", ...(canApprove ? ["inbox" as const] : []), "history", "winloss"];
@@ -133,7 +134,7 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
   const [check, setCheck] = useState({ productId: example?.productId ?? "", customerId: example?.customerId ?? "", quantity: "1" }), [point, setPoint] = useState<PricePoint | null>(null);
-  useEffect(() => { if (example) void operation(async () => { setPoint(await client.call("priceCheck", { productId: example.productId, customerId: example.customerId, quantity: "1" })); }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (example) void operation(async () => { await lookUp({ productId: example.productId, customerId: example.customerId, quantity: "1" }); }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [customer, setCustomer] = useState(""), [quote, setQuote] = useState<QuoteView | null>(null), [lines, setLines] = useState<{ productId: string; quantity: string; price: string }[]>([]);
   const [add, setAdd] = useState({ productId: "", quantity: "1" }), [reason, setReason] = useState(""), [decisionNote, setDecisionNote] = useState("");
   const [list, setList] = useState<QuoteSummary[]>([]), [confirmNew, setConfirmNew] = useState(false), [confirmPdf, setConfirmPdf] = useState(false);
@@ -168,6 +169,14 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
   }, [client, userId, tier, tab, quote]);
   const load = async (pendingOnly: boolean) => setList(await client.call("quoteList", { pendingOnly }));
   useEffect(() => { if (tab === "inbox" || tab === "history") void load(tab === "inbox").catch(e => setNote(e instanceof Error ? e.message : msg("common.operationFailed"))); }, [tab, client]);
+  // PR 3.1: an answer on the screen follows a colleague's change by itself. It asks again for what was checked, not for what is being typed.
+  const checked = useRef<{ productId: string; customerId: string | null; quantity: string } | null>(null), [was, setWas] = useState<string | null>(null);
+  const lookUp = async (args: { productId: string; customerId: string | null; quantity: string }) => { checked.current = null; setWas(null); setPoint(null); const p = await client.call("priceCheck", args); checked.current = args; setPoint(p); };
+  useLiveReload(version, busy, () => {
+    const args = checked.current, before = point?.bookCents;
+    if (args && point) void client.call("priceCheck", args).then(p => { if (checked.current !== args) return; if (before !== undefined && p.bookCents !== before) setWas(before); setPoint(p); }).catch(() => undefined);
+    if (tab === "inbox" || tab === "history") void load(tab === "inbox").catch(() => undefined);
+  });
   if (tier === "starter") return <Card title={t("quotes.heading")}><p>{t("quotes.needsProfessional")}</p></Card>;
 
   // Stress test S6 (17 Dec 2026): a refused Price Check, line change, submit or decision is shown beside its button,
@@ -211,7 +220,7 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
 
     {tab === "check" && <Card title={t("quotes.check.heading")} headingId="price-check-heading" description={t("quotes.check.body")}>
       {example && <p className={styles.muted} data-testid="price-check-example">{t("demo.priceCheckExample")}</p>}
-      <form className={styles.quoteForm} onSubmit={e => { e.preventDefault(); void checkError.run(async () => { setPoint(null); setPoint(await client.call("priceCheck", { productId: check.productId.trim(), customerId: check.customerId.trim() || null, quantity: check.quantity.trim() || "1" })); }); }}>
+      <form className={styles.quoteForm} onSubmit={e => { e.preventDefault(); void checkError.run(async () => { await lookUp({ productId: check.productId.trim(), customerId: check.customerId.trim() || null, quantity: check.quantity.trim() || "1" }); }); }}>
         <Lookup client={client} kind="product" label={t("quotes.sku")} value={check.productId} onChange={v => setCheck(c => ({ ...c, productId: v }))} testId="check-sku"/>
         <Lookup client={client} kind="customer" label={t("quotes.customer")} value={check.customerId} onChange={v => setCheck(c => ({ ...c, customerId: v }))} testId="check-customer"/>
         <Field label={t("quotes.quantity")}><input value={check.quantity} inputMode="decimal" onChange={e => setCheck({ ...check, quantity: e.target.value })} maxLength={20}/></Field>
@@ -228,6 +237,7 @@ export function QuotesView({ client, userId, caps, tier, busy, operation, relayE
         <h3><span translate="no">{point.productId}</span> {point.description}</h3>
         <Answer guard={point.guard}/>
         <p>{t("quotes.bookPrice", { price: money(point.bookCents), source: t(SOURCE[point.source]) })}</p>
+        {was !== null && <p data-testid="price-check-was">{t("live.priceWas", { price: money(was) })}</p>}
         {point.customerId && <div className={styles.row}><span>{t("quotes.customerTier", { name: point.customerName || point.customerId, tier: point.tier || t("quotes.none") })}</span><Credit credit={point.credit}/></div>}
         <Thermometer value={point.bookCents} floor={point.floorCents} target={point.targetCents} start={point.startCents} label={t("quotes.meterLabel", { sku: point.productId })}/>
         {/* UI audit S04 (30 Nov 2026): carry the check into a draft instead of typing the customer and item again. */}

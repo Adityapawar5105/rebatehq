@@ -8,6 +8,7 @@ import {PricingOperations,type OpsTab} from "./PricingOps";
 import {ExportLayoutEditor,useExportLayouts} from "./ExportLayouts";
 
 import { useEffect,useState } from 'react';
+import { useLiveReload } from './useLiveReload';
 import type { VaultClient } from '@/lib/vault/client';
 import type { Results } from '@/lib/vault/protocol';
 import type { Cap } from '@/lib/roles/access';
@@ -25,7 +26,7 @@ const GUARD_FIELD:Record<'tier'|'category'|'start'|'target'|'floor',MessageKey>=
 const RULE_FIELD:Record<'name'|'category'|'vendor'|'threshold'|'increase',MessageKey>={name:"pricing.ruleName",category:"pricing.ruleCategory",vendor:"pricing.costSourceSupplier",threshold:"pricing.costRiseThreshold",increase:"pricing.priceIncrease"};
 const RUN_STATUS:Record<string,MessageKey>={preview:"pricing.status.preview",approved:"pricing.status.approved",exported:"pricing.status.exported"};
 const runStatus=(s:string)=>s in RUN_STATUS?t(RUN_STATUS[s]):s;
-function PricingRulesView({client,userId,caps,busy,operation,refresh,initialPreview,tier}:{client:VaultClient;userId:string;caps:Cap[];busy:boolean;operation:(f:()=>Promise<void>)=>Promise<void>;refresh:()=>Promise<void>;initialPreview?:Preview|null;tier?:import("@/lib/vault/protocol").Tier}){
+function PricingRulesView({client,version,userId,caps,busy,operation,refresh,initialPreview,tier}:{client:VaultClient;version:string;userId:string;caps:Cap[];busy:boolean;operation:(f:()=>Promise<void>)=>Promise<void>;refresh:()=>Promise<void>;initialPreview?:Preview|null;tier?:import("@/lib/vault/protocol").Tier}){
  const lock=useSharedLock(),guardLock=lock("guardSet"),approveLock=lock("ruleApprove");
  const [state,setState]=useState<Results['pricingState']|null>(null),[owner,setOwner]=useState(''),[g,setG]=useState({tier:'T01',category:'Valves',start:'150.00',target:'100.00',floor:'50.00',protectedFloor:false});
  const [rule,setRule]=useState({name:t("pricing.passThroughSupplierCost") as string,category:'Valves',vendor:'SteelWorks',threshold:'5',increase:'4.5'}),[needsSave,setNeedsSave]=useState(false),[ruleId,setRuleId]=useState(''),[p,setP]=useState<Preview|null>(initialPreview??null),[pq,setPq]=useState<GridQuery>({}),[profile,setProfile]=useState<string>('generic'),[format,setFormat]=useState<'csv'|'xlsx'>('csv'),[note,setNote]=useState('');
@@ -35,6 +36,7 @@ function PricingRulesView({client,userId,caps,busy,operation,refresh,initialPrev
  const custom=profile.startsWith('custom:')?profile.slice(7):null;
  const load=async()=>setState(await client.call('pricingState',{}));
  useEffect(()=>{void load().catch(()=>setNote(msg("pricing.couldNotLoadPricing")));},[client]);
+ useLiveReload(version,busy,()=>void load().catch(()=>undefined));
  const run=(work:()=>Promise<void>)=>void operation(async()=>{await work();await load();await refresh();});
  // Stress test S6 (17 Dec 2026): a refused guardrail (a floor above the target, say) is shown under Save, with focus.
  const guardError=useNearError(operation,"guard-error");
@@ -88,5 +90,5 @@ export function PricingView(props:Parameters<typeof PricingRulesView>[0]){
  const [tab,setTab]=useState<'rules'|'grid'|'landed'|OpsTab>('rules'),[draft,setDraft]=useState<Preview|null>(null);
  const canOps=props.caps.includes('pricing')&&(props.tier==='professional'||props.tier==='scale'),shown=tab==='grid'&&props.caps.includes('pricing')?'grid':canOps?tab:'rules';
  useEffect(()=>{const read=()=>{const id=location.hash.replace('#pricing-','');setTab(['grid','landed','planner','versions','exceptions','expiry'].includes(id)?id as typeof tab:'rules');};read();window.addEventListener('hashchange',read);return()=>window.removeEventListener('hashchange',read);},[]);
- return <>{shown==='grid'?<PriceGrid client={props.client} onReview={p=>{setDraft(p);setTab('rules');location.hash='pricing-rules';}}/>:shown==='landed'?<LandedCheck client={props.client}/>:shown==='rules'?<PricingRulesView {...props} initialPreview={draft}/>:<PricingOperations client={props.client} tab={shown} busy={props.busy} operation={props.operation} refresh={props.refresh} onReview={p=>{setDraft(p);setTab('rules');location.hash='pricing-rules';}}/>}</>;
+ return <>{shown==='grid'?<PriceGrid client={props.client} version={props.version} onReview={p=>{setDraft(p);setTab('rules');location.hash='pricing-rules';}}/>:shown==='landed'?<LandedCheck client={props.client}/>:shown==='rules'?<PricingRulesView {...props} initialPreview={draft}/>:<PricingOperations client={props.client} version={props.version} tab={shown} busy={props.busy} operation={props.operation} refresh={props.refresh} onReview={p=>{setDraft(p);setTab('rules');location.hash='pricing-rules';}}/>}</>;
 }

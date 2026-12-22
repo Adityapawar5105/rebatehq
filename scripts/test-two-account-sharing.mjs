@@ -152,18 +152,18 @@ async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase}){
     await load(a,price);
     const saved=Date.now();
     const visible=result.filter({hasText:price});
-    let refreshed=false;
     while(await head()<=before){
       if(Date.now()-saved>60000) throw Error('Book publication timeout');
       await b.waitForTimeout(250);
     }
     const published=Date.now();
-    // Until open screens refresh themselves (PR 3.1), B asks for the price again.
+    // PR 3.1: B's open screen follows by itself. Nobody presses or reloads anything, and a notice says what changed.
     while(!await visible.isVisible()){
-      if(Date.now()-saved>90000) throw Error('Price did not arrive');
-      refreshed=true;await button(b,'Check price').click();await b.waitForTimeout(500);
+      if(Date.now()-saved>90000) throw Error('The open screen did not follow the new price');
+      await b.waitForTimeout(100);
     }
-    measurements.push({mode:stage,t_published_observed:published,t_edit_saved:saved,t_b_screen_shows:Date.now(),refreshed});
+    if(!/Book prices updated by .+ (?:just now|at )/.test(await b.getByTestId('live-update').innerText())) throw Error('No notice of the change');
+    measurements.push({mode:stage,t_published_observed:published,t_edit_saved:saved,t_b_screen_shows:Date.now()});
     await go(a,'A','home');
     await a.getByTestId('after-import').waitFor({state:'detached'});
   }
@@ -176,7 +176,7 @@ async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase}){
   await button(a,'Unlock vault').waitFor();
   while(!await result.filter({hasText:'131.00'}).isVisible()){
     if(Date.now()-locked>60000) throw Error('Edit before lock did not arrive');
-    await button(b,'Check price').click();await b.waitForTimeout(500);
+    await b.waitForTimeout(100);
   }
   mark('t_lock_edit_seen');
   const lockMs=Date.now()-locked;
@@ -197,6 +197,7 @@ async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase}){
   console.table(steps);console.table(times);console.table(summary);console.table(matrix);
   await writeFile('test-results/sharing-steps-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(evidence,null,2));
   console.log('sharing-evidence '+JSON.stringify(evidence));
+  if(summary.spaced.maxMs>15000) throw Error('An edit took longer than 15 s to reach the open screen');
   if(summary.join.approveToDataMs>10000) throw Error('Data took longer than 10 s after Approve');
   if(summary.spaced.maxMs>15000) throw Error('An edit took longer than 15 s to reach the other person');
 }
