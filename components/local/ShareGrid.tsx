@@ -6,8 +6,9 @@ import { useEffect, useMemo, useState } from "react";
 import type { VaultClient } from "@/lib/vault/client";
 import type { Results } from "@/lib/vault/protocol";
 import type { Grid } from "@/lib/relay/protocol";
-import { ALL_PACKS, COST_PACKS, RECOMMENDED, VAULT_ROLES, costRole, packsFor, publisherRole, type AnyPack, type RoleId } from "@/lib/sharing/catalog";
+import { ALL_PACKS, RECOMMENDED, VAULT_ROLES, packsFor, publisherRole, type AnyPack, type RoleId } from "@/lib/sharing/catalog";
 import { ROLE_LABEL } from "@/lib/roles/access";
+import { BUILT_PACKS, packLocked } from "@/lib/roles/matrix";
 import { Button, Card, Field, Notice } from "@/components/ui/ui";
 import { msg, say, t, type MessageKey } from "@/lib/i18n";
 import { WaitingNotice } from "./WaitingNotice";
@@ -16,9 +17,8 @@ import styles from "./vault.module.css";
 const codeCheck = (g: Grid) => !(g.autoJoin === true && !g.requireCode);
 
 const PACK_NAME: Record<AnyPack, MessageKey> = { items: "share.pack.items", customers: "share.pack.customers", book: "share.pack.book", contracts: "share.pack.contracts", guards: "share.pack.guards", cost: "share.pack.cost", cost_floors: "share.pack.cost_floors", supplier: "share.pack.supplier", rules: "share.pack.rules", competitors: "share.pack.competitors", documents: "share.pack.documents", results: "share.pack.results" };
-/** Packs a release has built (S1); the rest are shown but cannot be changed yet. */
-const BUILT: readonly AnyPack[] = ["items", "customers", "book", "contracts", "guards", "cost", "cost_floors"];
-const locked = (role: RoleId, pack: AnyPack) => !costRole(role) && COST_PACKS.includes(pack);
+/** Packs this release can send; the rest are shown but cannot be changed yet. */
+const BUILT = BUILT_PACKS, locked = packLocked;
 const fixed = (role: RoleId) => publisherRole(role, false);
 const order = (packs: AnyPack[]) => ALL_PACKS.filter(p => packs.includes(p));
 type State = Results["shareGrid"];
