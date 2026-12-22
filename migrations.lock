@@ -7,9 +7,9 @@
   "hashUpdateDate": "2026-10-25",
   "hashUpdateReason": "Windows CRLF versus CI LF caused different raw-byte hashes; normalized hash matches the CI content hash.",
   "sqlContentUnchangedSinceBaselineRun": true,
-  "lockUpdateDate": "2026-12-16",
-  "lockUpdateReason": "Stress test F10 pack compaction migration (public.relay_pack_compact, publisher-only removal of a pack's versions older than a kept snapshot of the latest epoch) promoted from pending to locked after RebateHQ CI #493 (run 49626133792) passed on d52ffd7 with the three new pgTAP checks (167 fresh, twice), CI #494 (run 49630377378) on main at 49bea6f, and Restore Drill #31 (run 49749737877, local target, started at the owner's request on 16 Dec 2026) on main at 0803bbf: 1..170 restore-mode checks twice, application and per-tenant row counts and the sentinel matching the source. Hash unchanged.",
-  "appliedThrough": "20261216120000_stress_f10_pack_compaction.sql",
+  "lockUpdateDate": "2026-12-22",
+  "lockUpdateReason": "Sharing programme PR 1.2 member labels and PR 1.5 waiting devices promoted from pending to locked after the full CI run 51034004009 passed on 9266cf3 (PR #187) with 176 fresh pgTAP checks twice, CI run 51039621723 on main at 836f200, and the user-run Restore Drill #32 (run 51057508080, local target) on main at 836f200: 1..179 restore-mode checks twice, application and per-tenant row counts (15 tenant tables) and the sentinel matching the source. Hashes unchanged.",
+  "appliedThrough": "20261223120000_waiting_devices.sql",
   "appliedMigrations": {
     "202610240001_phase1_foundation.sql": "8faa57997119f29b3921b0e15b4b9e964edbc7fa2ecd8b52fbe32392be38c3bb",
     "202610250001_revoke_platform_public_privileges.sql": "d4b48072fac75e3d5a6683fe4b13e00042c9feb5a6a65a9e5576e44ecb9214a2",
@@ -31,7 +31,9 @@
     "20261128120000_review_r2_deleted_workspaces.sql": "8a796b84cecfa8f7c4d42e4c2272ea67cfd65b2cf1becbc6a232aba2fce6685f",
     "20261129120000_review_r2_relay_quotas.sql": "ea6f6724301c54fb0571f9fd80e59898430dd17292343f306571cadd012dc970",
     "20261130120000_r3_tenant_purge.sql": "4878d9d5f6aa162c3502d3569a51099ab61719fc1f7ac818eff565764ac72371",
-    "20261216120000_stress_f10_pack_compaction.sql": "4f12131ce0f667bc00ed1610c96a33471a819be8db4ae1e697045c6ff940a54f"
+    "20261216120000_stress_f10_pack_compaction.sql": "4f12131ce0f667bc00ed1610c96a33471a819be8db4ae1e697045c6ff940a54f",
+    "20261222120000_member_labels.sql": "0a3dba8661006aaf7bc23dbd4488853c6113472e1bde6c1b9d522c30251e1b69",
+    "20261223120000_waiting_devices.sql": "e86c47757d6881f4165f3ae49bdcbf6be053f44db0457f54347d4b7a2af4dffa"
   },
   "appliedOrder": [
     "202610240001_phase1_foundation.sql",
@@ -54,16 +56,12 @@
     "20261128120000_review_r2_deleted_workspaces.sql",
     "20261129120000_review_r2_relay_quotas.sql",
     "20261130120000_r3_tenant_purge.sql",
-    "20261216120000_stress_f10_pack_compaction.sql"
-  ],
-  "pendingOrder": [
+    "20261216120000_stress_f10_pack_compaction.sql",
     "20261222120000_member_labels.sql",
     "20261223120000_waiting_devices.sql"
   ],
-  "pendingMigrations": {
-    "20261222120000_member_labels.sql": "0a3dba8661006aaf7bc23dbd4488853c6113472e1bde6c1b9d522c30251e1b69",
-    "20261223120000_waiting_devices.sql": "e86c47757d6881f4165f3ae49bdcbf6be053f44db0457f54347d4b7a2af4dffa"
-  },
+  "pendingOrder": [],
+  "pendingMigrations": {},
   "appliedMigrationEvidence": {
     "202610250001_revoke_platform_public_privileges.sql": {
       "date": "2026-10-26",
@@ -184,6 +182,18 @@
       "commit": "0803bbf",
       "ciRun": "https://github.com/Adityapawar5105/rebatehq/actions/runs/49626133792",
       "restoreRun": "https://github.com/Adityapawar5105/rebatehq/actions/runs/49749737877"
+    },
+    "20261222120000_member_labels.sql": {
+      "date": "2026-12-22",
+      "commit": "836f200",
+      "ciRun": "https://github.com/Adityapawar5105/rebatehq/actions/runs/51039621723",
+      "restoreRun": "https://github.com/Adityapawar5105/rebatehq/actions/runs/51057508080"
+    },
+    "20261223120000_waiting_devices.sql": {
+      "date": "2026-12-22",
+      "commit": "836f200",
+      "ciRun": "https://github.com/Adityapawar5105/rebatehq/actions/runs/51039621723",
+      "restoreRun": "https://github.com/Adityapawar5105/rebatehq/actions/runs/51057508080"
     }
   }
 }

@@ -164,17 +164,20 @@ Two checks were rewritten for tables that remain:
 - **Storage:** the chunks of removed versions stay in `relay-packs`, unreadable because the read rule needs the version row. `scripts/purge-compacted-pack-chunks.ts` (operator, dry run by default, `CONFIRM_CHUNK_PURGE=YES` with `--apply`) deletes them through the Storage API.
 - **Before the migration is applied** (on a database that does not have it, such as a fresh local stack before `supabase db reset`), the relay answers a compaction with "nothing removed" and the app keeps working as before.
 
-## Sharing programme PR 1.2 member labels (pending)
+## Sharing programme PR 1.2 member labels (locked 22 December 2026)
 
-`20261222120000_member_labels.sql` is **pending**: 21 applied, 2 pending (the second is PR 1.5 below). It locks after CI passes on it and a user-run Restore Drill.
+`20261222120000_member_labels.sql` is **locked**, together with the PR 1.5 migration below: 23 applied, 0 pending.
+- **CI:** the full run on `9266cf3` (PR #187) and [the run on `main`](https://github.com/Adityapawar5105/rebatehq/actions/runs/51039621723) at `836f200` passed with 176 fresh pgTAP checks, twice.
+- **Restore Drill:** the user-run [Restore Drill #32](https://github.com/Adityapawar5105/rebatehq/actions/runs/51057508080) (local target) passed on `836f200` with `1..179` restore-mode checks twice; application and per-tenant row counts (15 tenant tables) and the restore sentinel matched the source.
+- **Staging and production:** not applied yet; each waits for the owner's OK.
 - **What it adds:** `invite.rebatehq_role` and `membership.rebatehq_role_hint` (a role name, six values, never Owner) and `membership.display_name` (trimmed, 1 to 120 characters, for PR 1.5, in the same migration so one Restore Drill covers both). `accept_tenant_invite` is replaced with the 5B body plus the label. New `public.set_own_display_name(uuid, text)`: SECURITY DEFINER with `search_path = public, pg_temp`, EXECUTE for `rebatehq_app` only, writes the caller's own active row.
 - **No table or policy changes.** A member reads only their own membership row, an Owner reads the workspace's, and only an Owner updates one, so a label is readable and changeable by the same people as the workspace access beside it.
 - **pgTAP:** five checks in `supabase/tests/member_labels.sql` (pinned definers and closed ACL; refused values; a member's own row and name only; the Owner's reads and changes, own workspace only; the label copied on acceptance, new and existing row). Plans: **172** fresh, **175** restore.
 - **Before it is applied** the app works without the columns (`lib/member-labels.ts` asks first): invitations store no role, the inviting browser remembers it as before, and people join as Sales Reps. Once it is applied everywhere, the browser memory in `lib/invite-roles.ts` can be removed.
 
-## Sharing programme PR 1.5 waiting devices (pending)
+## Sharing programme PR 1.5 waiting devices (locked 22 December 2026)
 
-`20261223120000_waiting_devices.sql` is **pending**. It locks together with the one above after CI and one user-run Restore Drill.
+`20261223120000_waiting_devices.sql` is **locked** on the evidence of the section above.
 - **What it changes:** the insert policy of `relay_device_key` accepts the caller's own device while it is `pending`, and `relay_check_insert` treats that device like an approved one, so the workspace lock, the receive time and every quota apply. The function is the one from `20261129120000` with that single condition changed. Epochs, events and packs still need an approved device, and `relay_directory` still lists approved devices only.
 - **What it adds:** `public.workspace_owner_names(uuid)` (a member reads the names of their own workspace's Owners) and `public.waiting_device_notice(uuid, uuid)` (who to email when the caller's own device has just started to wait; at most one answer a day for each person). `public.forget_unused_device_keys(uuid, uuid)` deletes the sharing keys of a removed person's computers that no signed team list names (Owner only, never for an active member, under the workspace lock), so that declining someone frees their seat. All three are SECURITY DEFINER with `search_path = public, pg_temp`, EXECUTE for `rebatehq_app` only.
 - **pgTAP:** four checks in `supabase/tests/waiting_devices.sql`. Plans: **176** fresh, **179** restore.
