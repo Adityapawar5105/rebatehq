@@ -178,7 +178,11 @@ try {
   assert.equal(audited.rows[0].n, 1, 'The removal was not audited');
   for(const mode of ['directory','sync']) assert.equal(await sharingStatus(mode),401,'Removed colleague retained '+mode+' access');
   checks.sharingRevocation = { directoryDenied:true,syncDenied:true,keyboardCancel:true };
-  checks.memberRemoved = { suspended: true, activeDevices: 0, seatReleased: removed.rows[0].seats === 0, apiAfter: 401, audited: true };
+  // PR 2.1: Restore access sends an invitation; the person stays removed until they accept it.
+  await memberRow.locator('select').selectOption('rep'); await memberRow.getByTestId('users-restore').click(); await ownerPage.getByTestId('users-message').filter({ hasText: 'once they accept it' }).waitFor();
+  const again = await db.query("SELECT m.status,(SELECT count(*)::int FROM public.invite i WHERE i.tenant_id=m.tenant_id AND i.email=m.email AND i.accepted_at IS NULL AND i.revoked_at IS NULL) AS open FROM public.membership m WHERE m.tenant_id=$1::uuid AND m.email=$2", [owner.tenantId, invitee]);
+  assert.deepEqual(again.rows[0], { status: 'suspended', open: 1 }, 'Restore access did not send one invitation, or gave access back without being asked');
+  checks.memberRemoved = { suspended: true, invitedAgain: true, activeDevices: 0, seatReleased: removed.rows[0].seats === 0, apiAfter: 401, audited: true };
 
   // 8. Stress test plan F2: the Owner cancels a pending invitation; its row goes and the invitation is revoked.
   const second = `invite-gate-cancel-${randomUUID()}@example.test`;

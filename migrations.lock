@@ -64,7 +64,7 @@
     "20261224120000_one_workspace.sql"
   ],
   "pendingMigrations": {
-    "20261224120000_one_workspace.sql": "c53925a4d2f008120cf4a28dbfcbea6bed8e5c7079c34ccda7f46359db9140ff"
+    "20261224120000_one_workspace.sql": "6bd4545a915993cda6622fee275bd01e3841b9f5c41e1ad68f2c3156254dff16"
   },
   "appliedMigrationEvidence": {
     "202610250001_revoke_platform_public_privileges.sql": {
