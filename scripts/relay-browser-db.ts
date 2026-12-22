@@ -2,7 +2,8 @@
 // with PGlite transport interception. Authenticated CI uses real HTTP/Supabase.
 import {testDatabase} from '../tests/helpers/database';
 import {relayFixture,asRelay} from '../tests/helpers/relay-fixtures';
-import {relayPost,relayDirectory,relayPage,relayPackPage} from '../lib/relay/store';
+import {removeMember} from '../lib/team-admin';
+import {relayDeviceState,relayWaiting,relayPost,relayDirectory,relayPage,relayPackPage} from '../lib/relay/store';
 export async function localRelayDatabase(storageUrl:string){
  const db=await testDatabase(),fixture=await relayFixture(db),objects=new Map<string,Uint8Array>();
  const allowed=async(userId:string,name:string,write:boolean)=>{await db.exec('BEGIN');try{await db.query("SELECT set_config('request.jwt.claim.sub',$1,true)",[userId]);await db.exec('SET LOCAL ROLE authenticated');return (await db.query('SELECT rebatehq_storage.relay_storage_allowed($1,$2) AS ok',[name,write])).rows[0].ok===true;}finally{await db.exec('ROLLBACK');}};
@@ -15,8 +16,15 @@ export async function localRelayDatabase(storageUrl:string){
    if(method==='POST'){if(!await allowed(actor.userId,path,true)||objects.has(path))return {status:403,body:null};objects.set(path,new Uint8Array(body!));return {status:200,body:null};}
    if(!await allowed(actor.userId,path,false)||!objects.has(path))return {status:400,body:null};return {status:200,body:objects.get(path)!};
   }),
+  /** PR 1.5: the Owner's answer and the person's own name, as their routes run them: the same statements under the same row-level security. */
+  setDevice:(actor:typeof fixture.actors[0]['actor'],id:string,status:string)=>serial(()=>asRelay(db,actor,async()=>(await db.query('UPDATE licence_device SET status=$3::text WHERE tenant_id=$1::uuid AND id=$2::uuid',[actor.tenantId,id,status])).affectedRows??0)),
+  removeMember:(actor:typeof fixture.actors[0]['actor'],userId:string)=>serial(()=>asRelay(db,actor,()=>removeMember(db,{tenantId:actor.tenantId,userId:actor.userId,actorId:actor.userId} as never,userId))),
+  /** Whether the person still belongs to the workspace, as every API route asks first (401 when not). */
+  member:async(userId:string)=>((await serial(()=>db.query("SELECT 1 FROM public.membership WHERE user_id=$1::uuid AND status='active'",[userId]))) as {rows:unknown[]}).rows.length===1,
+  setName:(actor:typeof fixture.actors[0]['actor'],name:string)=>serial(()=>asRelay(db,actor,async()=>{await db.query('SELECT public.set_own_display_name($1::uuid,$2::text)',[actor.tenantId,name]);})),
   handle:(actor:typeof fixture.actors[0]['actor'],method:string,url:string,body:unknown)=>serial(()=>asRelay<unknown>(db,actor,()=>{
    const u=new URL(url);if(u.searchParams.get('mode')==='token')return Promise.resolve({url:storageUrl,apikey:'local-harness',token:'local-'+actor.userId,expiresAt:new Date(Date.now()+3600_000).toISOString()});
+   const mode=u.searchParams.get('mode');if(method==='GET'&&mode==='device')return relayDeviceState(db,actor);if(method==='GET'&&mode==='waiting')return relayWaiting(db,actor);
    return method==='POST'?relayPost(db,actor,body):u.searchParams.get('mode')==='directory'?relayDirectory(db,actor,u.searchParams.get('hints')==='1'):u.searchParams.get('mode')==='packs'?relayPackPage(db,actor,u.searchParams.get('pack')??'',u.searchParams.get('after')??'0'):relayPage(db,actor,u.searchParams.get('after')??'0',u.searchParams.get('epochAfter')??'0');
   })),
  };

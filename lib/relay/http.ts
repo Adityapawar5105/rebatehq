@@ -1,10 +1,17 @@
 // Imported only by the vault worker. Plain business commands never reach fetch.
 import {z} from 'zod';
-import {PostSchema,DirectorySchema,PageSchema,PackPageSchema,RelayError,RELAY_LIMITS,type Post,type Directory,type Page,type PackPage} from './protocol';
+import {DeviceStateSchema,WaitingSchema,PostSchema,DirectorySchema,PageSchema,PackPageSchema,RelayError,RELAY_LIMITS,type Post,type Directory,type Page,type PackPage} from './protocol';
 import { msg } from "../i18n/core";
 /** Team sharing S3: where encrypted pack chunks are stored (Supabase Storage, checked by relay_storage_allowed). */
 export type ChunkStore={put(path:string,bytes:Uint8Array):Promise<void>;get(path:string):Promise<Uint8Array>};
-export type RelayTransport={directory(hints?:boolean):Promise<Directory>;page(after:string,epochAfter:string):Promise<Page>;post(value:Post):Promise<void>;packPage?(pack:string,after:string):Promise<PackPage>;chunks?:ChunkStore;
+export type RelayTransport={
+ /** PR 1.5: this device's own approval state, and (for an Owner) the devices waiting. */
+ deviceState?():Promise<z.infer<typeof DeviceStateSchema>>;waiting?():Promise<z.infer<typeof WaitingSchema>>;
+ /** PR 1.5: an Owner's Approve and Decline, on the same routes as Account › Licence and Account › Users. */
+ setDevice?(id:string,status:'active'|'revoked'):Promise<void>;removeMember?(userId:string):Promise<void>;
+ /** PR 1.5: the name this person's team sees, stored beside their membership. */
+ setName?(name:string):Promise<void>;
+ directory(hints?:boolean):Promise<Directory>;page(after:string,epochAfter:string):Promise<Page>;post(value:Post):Promise<void>;packPage?(pack:string,after:string):Promise<PackPage>;chunks?:ChunkStore;
  /** Team sharing S4: the person's own short-lived session token, for the Realtime doorbell (never a service key). */
  token?():Promise<z.infer<typeof TokenSchema>>};
 const TokenSchema=z.object({url:z.string().url(),apikey:z.string().min(1).max(400),token:z.string().min(1).max(8000),expiresAt:z.string()}).strict();
@@ -23,11 +30,25 @@ export function relayHttp(deviceId:string,signal:AbortSignal):RelayTransport{
   finally{reader.releaseLock();}
   const bytes=new Uint8Array(total);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length;}
   let parsed:unknown;try{parsed=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{throw new RelayError('NETWORK',msg("relay.http.sharingReturnedAnInvalid"));}
+  if(response.status===401&&query?.mode==='device')throw new RelayError('ENDED',msg("relay.http.sharingRequiresAnApproved"));
   if(!response.ok){const code=String((parsed as {code?:string}).code??'NETWORK');throw new RelayError(code,messages[code]??(response.status===404?msg("relay.http.workspaceSharingIsNot"):msg("relay.http.sharingIsUnavailableYour")));}
   return parsed;
  }
+ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+ // The server's own refusal ("Licence limit reached") says more than a general message, so it is what the Owner sees.
+ const manage=async(path:string,method:'POST'|'DELETE',body?:unknown)=>{let r:Response;
+  try{r=await fetch(path,{method,credentials:'same-origin',cache:'no-store',redirect:'error',headers:{Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.any([signal,AbortSignal.timeout(15_000)])});}
+  catch{throw new RelayError('NETWORK',msg("relay.http.sharingCouldNotReach"));}
+  if(r.ok)return;const said=(await r.json().catch(()=>null) as {error?:unknown}|null)?.error;
+  throw new RelayError(r.status>=500||r.status===429?'NETWORK':'REFUSED',typeof said==='string'&&said.length<=2000?said:msg("relay.http.sharingIsUnavailableYour"));};
  return {
+  async setDevice(id,status){if(!uuid.test(id))throw new RelayError('VERIFY',msg("devices.gone"));await manage('/api/licence/devices','POST',{id,status});},
+  async removeMember(userId){if(!uuid.test(userId))throw new RelayError('VERIFY',msg("devices.gone"));await manage('/api/users/'+userId,'DELETE');},
+  async setName(name){await manage('/api/profile','POST',{name});},
   async directory(hints=false){return DirectorySchema.parse(await request({mode:'directory',...(hints?{hints:'1'}:{})}));},
+  // PR 1.5: the server no longer knows this person here (declined, removed, or signed out): an answer, not a network problem to retry.
+  async deviceState(){try{return DeviceStateSchema.parse(await request({mode:'device'}));}catch(e){if(e instanceof RelayError&&e.code==='ENDED')return {device:'ended' as const,registered:false,included:false,owner:null};throw e;}},
+  async waiting(){return WaitingSchema.parse(await request({mode:'waiting'}));},
   async packPage(pack,after){if(!/^[a-z_]{1,20}$/.test(pack)||!/^(0|[1-9][0-9]{0,8})$/.test(after))throw new RelayError('VERIFY',msg("relay.http.invalidLocalSharingCursor"));return PackPageSchema.parse(await request({mode:'packs',pack,after,times:'1'}));},
   async page(after,epochAfter){if(!/^(0|[1-9][0-9]{0,8})$/.test(after)||!/^(0|[1-9][0-9]{0,5})$/.test(epochAfter))throw new RelayError('VERIFY',msg("relay.http.invalidLocalSharingCursor"));return PageSchema.parse(await request({mode:'sync',after,epochAfter}));},
   chunks:storageChunks(()=>request({mode:'token'}).then(v=>TokenSchema.parse(v)),signal),

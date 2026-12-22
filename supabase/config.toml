@@ -1,14 +1,17 @@
 project_id = "rebatehq-local"
 
+# Below 32768 on purpose (22 Dec 2026): Linux gives ports 32768 to 60999 to ordinary outgoing connections, so the usual
+# 5432x ports were sometimes already taken on a CI runner (CI #334 and PR #187). tests/local-ports.test.js keeps them here.
 [api]
 enabled = true
-port = 54321
+port = 25321
 schemas = ["public", "graphql_public"]
 extra_search_path = ["public", "extensions"]
 max_rows = 1000
 
 [db]
-port = 54322
+port = 25322
+shadow_port = 25320
 major_version = 17
 health_timeout = "2m"
 
@@ -34,3 +37,11 @@ otp_expiry = 3600
 [auth.rate_limit]
 email_sent = 8
 
+[studio]
+port = 25323
+
+[local_smtp]
+port = 25324
+
+[analytics]
+port = 25327

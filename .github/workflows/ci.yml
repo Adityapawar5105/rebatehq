@@ -90,11 +90,13 @@ jobs:
         # retry now stops cleanly, prunes leftover networks and restarts Docker before starting again (two retries).
         # CI #334 (1 Dec 2026): another process on the runner held the database port 54322 ("address already in use"),
         # which no Docker restart frees. Before each attempt a taken local Supabase port is reported and freed.
+        # PR #187 (22 Dec 2026): port 54324 was held by an outgoing connection, which that check cannot see or free. The local
+        # ports now sit below the range Linux gives to outgoing connections (supabase/config.toml).
         shell: bash
         run: |
           start() { pnpm exec supabase start -x studio,edge-runtime,imgproxy,logflare,vector; }
           free_ports() {
-            for port in 54320 54321 54322 54323 54324 54327; do
+            for port in 25320 25321 25322 25323 25324 25327; do
               held=$(sudo ss -Hltnp "sport = :$port" || true)
               [ -z "$held" ] && continue
               echo "::warning::Port $port is already in use on this runner; freeing it: $held"
@@ -297,11 +299,13 @@ jobs:
         # retry now stops cleanly, prunes leftover networks and restarts Docker before starting again (two retries).
         # CI #334 (1 Dec 2026): another process on the runner held the database port 54322 ("address already in use"),
         # which no Docker restart frees. Before each attempt a taken local Supabase port is reported and freed.
+        # PR #187 (22 Dec 2026): port 54324 was held by an outgoing connection, which that check cannot see or free. The local
+        # ports now sit below the range Linux gives to outgoing connections (supabase/config.toml).
         shell: bash
         run: |
           start() { pnpm exec supabase start -x studio,edge-runtime,imgproxy,logflare,vector; }
           free_ports() {
-            for port in 54320 54321 54322 54323 54324 54327; do
+            for port in 25320 25321 25322 25323 25324 25327; do
               held=$(sudo ss -Hltnp "sport = :$port" || true)
               [ -z "$held" ] && continue
               echo "::warning::Port $port is already in use on this runner; freeing it: $held"
@@ -383,6 +387,9 @@ jobs:
           let ready=false;for(let i=0;i<60;i++){try{if((await fetch('http://127.0.0.1:3001/lab/vault')).ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,1000))}if(!ready)throw Error('Lab app did not start for Firefox');
           JS
           pnpm test:vault --browser=firefox
+          # PR 1.5: an invited person from an empty vault to the team's prices, with one Approve; then with the code check on.
+          node scripts/test-invite-flow.mjs --browser=firefox
+          node scripts/test-invite-flow.mjs --browser=firefox --code-check
       - name: Required Firefox navigation gate on the real account pages (PR 1.1)
         # The vault stays unlocked between Settings and the Users, Licence, Workspace and Audit pages. The lab has no
         # sign-in, so this starts the same build once more without the lab, on the address the local Auth stack redirects to.

@@ -72,9 +72,17 @@ export class VaultLicence {
     return this.clockOff ? 'clock' : licenceTimeProblem(this.claims,this.now(),this.offline) || 'expired';
   }
   reason() { const code = this.code(); return !code ? '' : code === 'readonly' ? readonlyText(this.claims?.reason) : PROBLEM_TEXT[code](); }
-  assert() { if (!this.writable) throw new VaultError('LICENCE',this.reason() || msg("licence.yourLicenceIsUnavailable")); }
-  guard(action:Action) { if(ACTIONS[action].mode==="write")this.assert(); }
-  view() { return {writable:this.writable,tier:this.tier,offline:this.offline,until:this.claims ? String((this.offline?this.claims.offlineUntil:this.claims.expires)*1000) : null,reason:this.reason(),problem:this.code()}; }
+  /**
+   * PR 1.5: the server signed that this computer only waits for an Owner's approval; everything else about the licence is in order.
+   * Such a computer may set up its own empty vault and register its key (`whileWaiting`), and nothing else: every other write
+   * still asks for a writable licence. An unsigned, refused, expired or offline answer is never "waiting".
+   */
+  get awaiting() { return !!this.claims && !this.offline && !this.clockOff && this.claims.state === 'readonly' && licenceReasonCode(this.claims.reason) === 'devicePending' && !licenceTimeProblem(this.claims, this.now(), false); }
+  private settingUp = false;
+  async whileWaiting<T>(work: () => Promise<T>): Promise<T> { this.settingUp = this.awaiting; try { return await work(); } finally { this.settingUp = false; } }
+  assert() { if (this.settingUp && this.awaiting) return; if (!this.writable) throw new VaultError('LICENCE',this.reason() || msg("licence.yourLicenceIsUnavailable")); }
+  guard(action:Action) { if((action==="create"||action==="deviceWait")&&this.awaiting)return; if(ACTIONS[action].mode==="write")this.assert(); }
+  view() { return {writable:this.writable,tier:this.tier,offline:this.offline,until:this.claims ? String((this.offline?this.claims.offlineUntil:this.claims.expires)*1000) : null,reason:this.reason(),problem:this.code(),awaiting:this.awaiting}; }
 }
 
 export function capacitySql(tier:Tier){if(!["starter","professional","scale"].includes(tier))throw new VaultError("LICENCE",msg("licence.unsupportedLicensedTier"));return "UPDATE vault_meta SET tier='"+tier+"' WHERE id=1";}

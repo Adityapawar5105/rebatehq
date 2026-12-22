@@ -16,5 +16,6 @@ export async function loadDatabaseTestSql() {
   const sharingS4=await readFile(new URL('../supabase/tests/sharing_s4.sql',import.meta.url),'utf8');
   const sharingCompact=await readFile(new URL('../supabase/tests/sharing_compact.sql',import.meta.url),'utf8');
   const memberLabels=await readFile(new URL('../supabase/tests/member_labels.sql',import.meta.url),'utf8');
-  return template.replace(marker, () => allowlist).replace('-- INCLUDE CHUNK 5B CHECKS',()=>chunk5b).replace('-- INCLUDE CHUNK 7A CHECKS',()=>chunk7a).replace('-- INCLUDE CHUNK 8D CHECKS',()=>chunk8d).replace('-- INCLUDE SHARING S2 CHECKS',()=>sharingS2).replace('-- INCLUDE SHARING S3 CHECKS',()=>sharingS3).replace('-- INCLUDE SHARING S4 CHECKS',()=>sharingS4).replace('-- INCLUDE SHARING COMPACT CHECKS',()=>sharingCompact).replace('-- INCLUDE MEMBER LABEL CHECKS',()=>memberLabels);
+  const waitingDevices=await readFile(new URL('../supabase/tests/waiting_devices.sql',import.meta.url),'utf8');
+  return template.replace(marker, () => allowlist).replace('-- INCLUDE CHUNK 5B CHECKS',()=>chunk5b).replace('-- INCLUDE CHUNK 7A CHECKS',()=>chunk7a).replace('-- INCLUDE CHUNK 8D CHECKS',()=>chunk8d).replace('-- INCLUDE SHARING S2 CHECKS',()=>sharingS2).replace('-- INCLUDE SHARING S3 CHECKS',()=>sharingS3).replace('-- INCLUDE SHARING S4 CHECKS',()=>sharingS4).replace('-- INCLUDE SHARING COMPACT CHECKS',()=>sharingCompact).replace('-- INCLUDE MEMBER LABEL CHECKS',()=>memberLabels).replace('-- INCLUDE WAITING DEVICE CHECKS',()=>waitingDevices);
 }

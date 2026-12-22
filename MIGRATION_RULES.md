@@ -166,8 +166,16 @@ Two checks were rewritten for tables that remain:
 
 ## Sharing programme PR 1.2 member labels (pending)
 
-`20261222120000_member_labels.sql` is **pending**: 21 applied, 1 pending. It locks after CI passes on it and a user-run Restore Drill.
+`20261222120000_member_labels.sql` is **pending**: 21 applied, 2 pending (the second is PR 1.5 below). It locks after CI passes on it and a user-run Restore Drill.
 - **What it adds:** `invite.rebatehq_role` and `membership.rebatehq_role_hint` (a role name, six values, never Owner) and `membership.display_name` (trimmed, 1 to 120 characters, for PR 1.5, in the same migration so one Restore Drill covers both). `accept_tenant_invite` is replaced with the 5B body plus the label. New `public.set_own_display_name(uuid, text)`: SECURITY DEFINER with `search_path = public, pg_temp`, EXECUTE for `rebatehq_app` only, writes the caller's own active row.
 - **No table or policy changes.** A member reads only their own membership row, an Owner reads the workspace's, and only an Owner updates one, so a label is readable and changeable by the same people as the workspace access beside it.
 - **pgTAP:** five checks in `supabase/tests/member_labels.sql` (pinned definers and closed ACL; refused values; a member's own row and name only; the Owner's reads and changes, own workspace only; the label copied on acceptance, new and existing row). Plans: **172** fresh, **175** restore.
 - **Before it is applied** the app works without the columns (`lib/member-labels.ts` asks first): invitations store no role, the inviting browser remembers it as before, and people join as Sales Reps. Once it is applied everywhere, the browser memory in `lib/invite-roles.ts` can be removed.
+
+## Sharing programme PR 1.5 waiting devices (pending)
+
+`20261223120000_waiting_devices.sql` is **pending**. It locks together with the one above after CI and one user-run Restore Drill.
+- **What it changes:** the insert policy of `relay_device_key` accepts the caller's own device while it is `pending`, and `relay_check_insert` treats that device like an approved one, so the workspace lock, the receive time and every quota apply. The function is the one from `20261129120000` with that single condition changed. Epochs, events and packs still need an approved device, and `relay_directory` still lists approved devices only.
+- **What it adds:** `public.workspace_owner_names(uuid)` (a member reads the names of their own workspace's Owners) and `public.waiting_device_notice(uuid, uuid)` (who to email when the caller's own device has just started to wait; at most one answer a day for each person). `public.forget_unused_device_keys(uuid, uuid)` deletes the sharing keys of a removed person's computers that no signed team list names (Owner only, never for an active member, under the workspace lock), so that declining someone frees their seat. All three are SECURITY DEFINER with `search_path = public, pg_temp`, EXECUTE for `rebatehq_app` only.
+- **pgTAP:** four checks in `supabase/tests/waiting_devices.sql`. Plans: **176** fresh, **179** restore.
+- **Before it is applied** the app works (`tests/device-approve-window.test.ts` runs it without this migration and without both): a waiting computer registers its key right after the approval; with the device code check on, the Owner approves on Home and then types the code in Settings › Sharing; no Owner name is shown, no email is sent, and a declined person who set up a vault keeps their seat.

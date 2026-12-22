@@ -44,7 +44,8 @@ await new Promise(r => server.listen(Number(receiver.port), receiver.hostname, r
 async function until(test, message, ms = 60000) { const end = Date.now() + ms; for (;;) { const v = await test(); if (v) return v; if (Date.now() > end) throw new Error(message); await new Promise(r => setTimeout(r, 500)); } }
 async function createVault(page, owner) {
   await page.getByLabel('Vault passphrase').fill(passphrase); await page.getByLabel('Type the passphrase again').fill(passphrase);
-  await page.getByLabel('Pricing Owner (name)').fill(owner); await page.getByRole('button', { name: 'Create encrypted vault', exact: true }).click();
+  // PR 1.5: an invited person gives their own name; only a workspace's first vault names a Pricing Owner.
+  await page.getByLabel(/^(Pricing Owner \(name\)|Your name)$/).fill(owner); await page.getByRole('button', { name: 'Create encrypted vault', exact: true }).click();
   await page.getByRole('button', { name: 'Lock vault', exact: true }).waitFor({ timeout: 120000 });
 }
 const tone = page => page.getByTestId('licence-status').getAttribute('data-tone');
@@ -102,12 +103,25 @@ try {
   assert.equal(device.status, 'pending', 'A second device was approved without the Owner');
   checks.devicePending = { status: 'pending' };
 
-  // 5. The Owner approves it in Settings › Licence, seats and devices.
-  await ownerPage.goto(new URL('/account/licence', base).href);
-  await ownerPage.locator('button:not([disabled])', { hasText: 'Approve device' }).first().click();
+  // 5. PR 1.5: the colleague sets up their vault while they wait, and the Owners get one email that somebody waits.
+  await createVault(inviteePage, 'Invite gate colleague'); probe?.mark("t_b_vault_ready");
+  await inviteePage.getByTestId('waiting-status').filter({ hasText: 'to approve this computer' }).waitFor();
+  await until(async () => (await db.query('SELECT 1 FROM public.relay_device_key WHERE id=$1::uuid', [device.id])).rowCount === 1, 'The waiting device did not register its key');
+  const notice = await until(() => outbox.find(m => /is waiting to join RebateHQ$/.test(m.subject)), 'No email said that somebody waits', 20000);
+  assert.ok(notice.html.includes('/home') && !notice.to.includes(invitee)); assert.equal(outbox.filter(m => m.subject === notice.subject).length, new Set(outbox.filter(m => m.subject === notice.subject).map(m => m.to[0])).size, 'An Owner got the notice twice');
+  checks.setUpWhileWaiting = { vault: true, keyRegistered: true, ownerTold: true };
+  // The Licence page sends the Owner to Home, where one Approve lets the person in with the role on their invitation.
+  if (!probe) { await ownerPage.goto(new URL('/account/licence', base).href); await ownerPage.getByTestId('approve-on-home').waitFor(); }
+  await ownerPage.goto(new URL('/home', base).href); await ownerPage.getByLabel('Vault passphrase').fill(passphrase); await ownerPage.getByRole('button', { name: 'Unlock vault', exact: true }).click(); await ownerPage.getByRole('button', { name: 'Lock vault', exact: true }).waitFor({ timeout: 120000 });
+  const card = ownerPage.getByTestId('needs-you-row'); await card.filter({ hasText: 'Invite gate colleague' }).waitFor({ timeout: 60000 });
+  assert.equal(await card.getByTestId('needs-you-role').inputValue(), 'sales_rep', 'The card does not show the role on the invitation');
+  probe?.mark("t_approve_clicked");
+  await card.getByTestId('needs-you-approve').click();
   await until(async () => (await db.query('SELECT status FROM public.licence_device WHERE id=$1::uuid', [device.id])).rows[0]?.status === 'active', 'Approving did not activate the device');
   probe?.mark("t_device_approved");
   checks.deviceApproved = { byOwner: true };
+  await ownerPage.getByTestId('needs-you-status').filter({ hasText: 'is approved' }).waitFor({ timeout: 60000 });
+  if (!probe) await ownerPage.goto(new URL('/account/licence', base).href); else return await probe.run({ ownerPage, inviteePage, db, owner, device, passphrase });
   // Pre-pilot audit (5 Dec 2026): the seat picker lists members by email with their role and seat state, not a user ID.
   const seatOption = ownerPage.getByTestId('seat-member').locator('option', { hasText: invitee });
   assert.equal(await seatOption.count(), 1, 'The seat picker does not list the colleague by email');
@@ -119,13 +133,10 @@ try {
   assert.match(await seatOption.textContent() ?? '', /Rep · Has a seat/, 'The seat picker does not show the role and seat state');
   checks.seatPicker = { byEmail: true, roleAndSeat: true };
 
-  // 6. The colleague's vault now opens with an active licence.
-  await inviteePage.reload(); await createVault(inviteePage, 'Invite gate colleague');
+  // 6. The colleague's screen lets them in by itself, with an active licence.
+  await inviteePage.getByTestId('waiting').waitFor({ state: 'detached', timeout: 90000 });
   await until(async () => (await tone(inviteePage)) === 'ok', 'The colleague\'s licence did not turn active after approval');
-  probe?.mark("t_b_vault_ready");
   checks.inviteeLicensed = { tone: 'ok' };
-
-  if (probe) return await probe.run({ ownerPage, inviteePage, db, owner, device, passphrase });
 
   // 7. Stress test plan F2 (15 Dec 2026): the Owner removes the colleague in Account › Users and invitations, after a
   //    confirm step. Their membership is suspended, no device of theirs stays active, and their own session can no longer
@@ -190,7 +201,7 @@ try {
   checks.invitationCancelled = { rowGone: true, revoked: true };
 
   const count = Object.keys(checks).length;
-  assert.equal(count, 10, 'The invite gate ran fewer checks than planned');
+  assert.equal(count, 11, 'The number of invite gate checks changed: a step was skipped, or one was added and this count was not updated');
   await writeFile(`test-results/invite-gate-${channel}.json`, JSON.stringify({ date: new Date().toISOString(), browser: browser.version(), checks }, null, 2));
   console.log(`Invite gate: ${count} checks passed (${channel}, real authenticated local Supabase).`);
 } finally {

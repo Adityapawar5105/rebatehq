@@ -12,8 +12,8 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 1.1 Settings never ask for the passphrase; idle lock setting | [PR #183](https://github.com/Adityapawar5105/rebatehq/pull/183) | `f9b9b9d` | CI #609, Sharing baseline #8, both Vercel: passed | `22f4358` (a merge commit, not a squash; same content as the checked head) | CI #610, smoke #124, both Vercel: passed | Verified |
 | 1.2 Invite carries the role; one confirm for role changes | [PR #184](https://github.com/Adityapawar5105/rebatehq/pull/184) | `d7e2b97` | CI, Sharing baseline, both Vercel: passed. Sharing baseline #9 on the first head failed: the test looked for a page Admin / IT may not open | `d595ebe` (squash) | CI #613, Sharing baseline #11, smoke #125, both Vercel: passed | Verified |
 | 1.3 Preview every role; role matrix from code | [PR #185](https://github.com/Adityapawar5105/rebatehq/pull/185) | `f125c8d` | CI, Sharing baseline #12, both Vercel: passed | `e4255b9` (squash) | CI, smoke, both Vercel: passed | Verified |
-| 1.4 Edits send on their own; no Publish buttons | `claude/1-4-auto-send` | | | | | In progress |
-| 1.5 Invite, vault, Approve, data, end to end | | | | | | |
+| 1.4 Edits send on their own; no Publish buttons | [PR #186](https://github.com/Adityapawar5105/rebatehq/pull/186) | `7c42a70` | CI, two-account test, both Vercel: passed | `defaa33` (squash) | CI, two-account test, smoke, both Vercel: passed | Verified |
+| 1.5 Invite, vault, Approve, data, end to end | `claude/1-5-invite-flow` | | | | | In progress |
 | 2.1 One account per email, one workspace per account | | | | | | |
 | 2.2 Sign-in code; sign out of all devices | | | | | | |
 | 2.3 Recovery code at vault set-up | | | | | | |
@@ -31,6 +31,8 @@ This file is the resume point: **start from the first row that is not Verified.*
 |---|---|---|---|---|---|---|---|
 | 2026-12-21 UTC | 12dbf9b | 55 logged join operations including 26 polling navigations; human counts pending | 64.037 s | 358.809 s automatic, with recheck | Yes | Rep matched, four stale, one blocked | Owner unlocked again |
 | 2026-12-22 | d7e2b97 | Not counted | 61 s after the vault was ready | 358.808 s automatic; 31.108 s with Publish now, with recheck | Yes (removed in 1.4) | 6 of 6, each in 1.7 to 9.4 s after one confirm | None in Settings (PR 1.1) |
+| 2026-12-22 | 7c42a70 | Not counted | 60 s after the vault was ready | 7.383 s median, 7.387 s max; straight after another edit 14.449 s max; edit then lock 2.374 s | No | 6 of 6, each in 1.7 to 7.4 s after one confirm | None in Settings (PR 1.1) |
+| 2026-12-22 | 20b754a | 5 / 5 / 0 | 6.445 s from the click on Approve to a readable shared price | 7.158 s median, 7.176 s max; straight after another edit 13.961 s max; edit then lock 2.401 s | No | 6 of 6, each in 1.7 to 8.5 s after one confirm | None in Settings (PR 1.1) |
 
 ## Defaults in use until the owner decides
 
@@ -79,3 +81,13 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 - **Still calling `relayRotate` from the screen until PR 1.5:** starting sharing, and letting in a new device when the Owner checks device codes. Without the second one, workspaces with the code check could not add anyone.
 - **Old open tabs:** a tab opened before this version shows a request for a fresh copy as one operation it could not read, until it is reloaded.
 - Local timing: 500 small updates to a 100,000-row price book apply in about a quarter of a second.
+
+## PR 1.5 notes
+
+- **Measured locally** (22 December 2026, real screens and worker on the production SQL in PGlite, no sign-in or email): 5 actions for the Owner (invite form 4, Approve 1) and 5 for the new person (link, name, passphrase twice, create; the handoff allows 6 with the recovery-code step of PR 2.3); data on the new screen 5.2 to 6.7 s after Approve in Chrome and Firefox (final version).
+- **Interrupted at every step:** the tests stop the app before and after each server call. This found one real fault: a start of sharing that was cut off would have left the Owner unable to approve anyone.
+- **"Your data is here" waits for the data.** Keys arrive a second or two before the data; the first version said it too early.
+- **Deviations from the handoff:** (1) only Owners can approve, because only an Owner may sign a new person into the team list; (2) with the code check on, the full code is typed on both sides instead of comparing six characters on the card, so that check is not weaker than before; (3) Account › Licence keeps its Approve button for an Owner's own new computer, for Starter and while sharing is off.
+- **A review before the push found four gaps the tests could not see:** with the code check on and the migration not yet applied nobody could be approved; a declined person kept their seat and their screen kept waiting; approving before the person set up their vault was untested; and the 10-second measurement had become easier than the handoff's (it now runs from the click on Approve until a shared price is readable).
+- **CI on `01d4d51`:** every job passed except the Firefox one, whose local mail service could not take port 54324 in three attempts, so no test ran. Nothing was listening on the port, which leaves an outgoing connection of the runner: Linux gives those ports 32768 to 60999. The local Supabase ports moved below that range (25320 to 25327); `tests/local-ports.test.js` keeps them there.
+- **A gap of PR 1.2 closed here:** a role confirmed for someone who was on the server's list but not yet in the signed team list was dropped as already done.

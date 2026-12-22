@@ -175,6 +175,10 @@ async function run(service: VaultService, request: Request, hooks: Hooks): Promi
     case "lock": return service.lock();
     case "touch": return service.touch();
     case "shareFlush": return service.flushSoon();
+    case "deviceWait": return service.deviceWait(hooks.signal());
+    case "deviceList": return service.deviceList(hooks.signal());
+    case "deviceApprove": return service.deviceApprove(request.data, hooks.signal());
+    case "deviceDecline": return service.deviceDecline(request.data, hooks.signal());
     case "status": return service.status();
     case "save": return service.save();
     case "verify": return service.verify();

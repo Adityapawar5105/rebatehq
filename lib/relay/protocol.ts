@@ -91,6 +91,13 @@ export const PackPageSchema=z.object({versions:z.array(PackVersionSchema).max(RE
  received:z.record(z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),date).refine(r=>Object.keys(r).length<=RELAY_LIMITS.page).optional(),now:date.optional()}).strict();
 export type PackPage = z.infer<typeof PackPageSchema>;
 export type Page = {epochs:Epoch[];events:RelayEvent[];latestEpoch:string;head:{sequence:string;hash:string}};
+/** PR 1.5: what a device that is waiting for approval may ask about itself. `owner` is a name to show, never a key. */
+export const DeviceStateSchema=z.object({device:z.enum(['none','pending','active','revoked','ended']),registered:z.boolean(),included:z.boolean(),owner:z.string().max(320).nullable()}).strict();
+export type DeviceState=z.infer<typeof DeviceStateSchema>;
+/** PR 1.5: the devices waiting in a workspace, for an Owner. `key` is null until that device has registered its sharing key.
+ *  `keysFirst` is false on a server without migration 20261223120000, where a computer can register its key only once it is approved. */
+export const WaitingSchema=z.object({keysFirst:z.boolean(),waiting:z.array(z.object({deviceId:uuid,userId:uuid,email:z.string().max(320),name:z.string().max(120).nullable(),access:RelayRole,hint:z.enum(INVITE_ROLES).nullable(),since:date,known:z.boolean(),key:DeviceSchema.nullable()}).strict()).max(200)}).strict();
+export type WaitingDevice=z.infer<typeof WaitingSchema>['waiting'][number];
 export const DirectorySchema=z.object({devices:z.array(DeviceSchema.extend({role:RelayRole,label:z.string().max(320).optional(),hint:z.enum(INVITE_ROLES).optional()}).strict()).max(RELAY_LIMITS.devices),latest:EpochSchema.nullable(),head:z.object({sequence:counter,hash}).strict()}).strict();
 export const PageSchema=z.object({epochs:z.array(EpochSchema).max(8),events:z.array(EventSchema).max(RELAY_LIMITS.page),latestEpoch:counter,head:z.object({sequence:counter,hash}).strict()}).strict();
 export { RelayError, fail, levelsFor } from "./approval-levels";

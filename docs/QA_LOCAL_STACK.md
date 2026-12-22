@@ -13,7 +13,7 @@ there was no Docker there either. Treat the first run as a check of this page, a
 - Windows 11 with **Docker Desktop** (WSL 2 backend) running, or any machine with Docker or Podman.
 - Node.js 24.22.1 and pnpm 10, as the repository pins them.
 - A WSL 2 shell (Ubuntu) is the easiest place to run the commands below: CI runs them in bash.
-- Several GB of free memory for the stack, and the local Supabase ports (54320 to 54327) free.
+- Several GB of free memory for the stack, and the local Supabase ports (25320 to 25327) free.
 
 ## 1. Start the stack and apply the migrations
 

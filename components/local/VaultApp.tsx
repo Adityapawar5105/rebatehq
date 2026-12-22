@@ -58,6 +58,7 @@ import { GlossaryCard } from "./Glossary";
 import { recoveryIntent } from "@/lib/recovery-intent";
 import { PassphraseCard, StartAgain, Recover } from "./Recovery";
 import { waitingDevices } from "@/lib/licence-devices";
+import { NeedsYou, Waiting } from "./TeamAccess";
 import { openAtTop, scrollToHeading } from "./scroll";
 import { Badge } from "@/components/ui/ui";
 import { tierName } from "./labels";
@@ -82,6 +83,8 @@ const PAGE_DESC: Record<string, MessageKey> = {
 const SECTION_ICON: Record<Section, IconName> = { Home: "home", "Data Hub": "database", Margin: "chart", Pricing: "tag", Quotes: "quote", "Rebates & Contracts": "coins", Vendors: "inbox", Reports: "report", Settings: "settings" };
 export const sectionHash = (s: Section) => s === "Rebates & Contracts" ? "rebates" : s.toLowerCase().replace(" ", "-");
 const NAV_KEY = "rebatehq.nav";
+/** Switches that only the lab page reads, for the local browser gates (the relay and the invite flow have no sign-in there). */
+const labFlag = (name: "relayAuto" | "invited") => { try { return localStorage.getItem("rebatehq.lab." + name) === "1"; } catch { return false; } };
 export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = false, demo = false, relayEnabled = false, account = [], team = null, workspaceRole = null }: { verifiedUntil?: number; scope: Scope; email: string; workspace: string; lab?: boolean; /** The open Playground (blueprint item 44): sample data in memory, no sign-in, nothing saved. */ demo?: boolean; relayEnabled?: boolean; account?: AccountLink[]; /** Members and invitations for Team and roles (null in the lab). */ team?: TeamDirectory | null; /** The server membership role, to recognise an invited colleague (review R2). */ workspaceRole?: string | null }) {
   useLocale(); // re-render every screen when the language changes
   const client = useRef<VaultClient | null>(null);
@@ -96,7 +99,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
   useOfflineWorker(!demo); // 8C-2: offline copy of the app shell (production builds only; never in the Playground)
   // Status and error text are kept as message references, so a language switch re-renders them.
   useEffect(() => { setWorkspaceCurrency(status?.state === "unlocked" ? status.currency : "USD"); }, [status?.state, status?.currency]);
-  const invited = !lab && relayEnabled && !!workspaceRole && workspaceRole !== "owner";
+  const relayOn = relayEnabled || (lab && labFlag("relayAuto")), invited = lab ? labFlag("invited") : relayEnabled && !!workspaceRole && workspaceRole !== "owner";
   useEffect(() => { if (invited && status && !status.exists) setOwnerName(name => name || email.split("@")[0]); }, [invited, status?.exists, email]);
   // Review R1: a new vault starts at the licensed capacity, so a Scale customer who leaves the field alone gets Scale.
   const licensedTier = status?.licence?.tier;
@@ -180,21 +183,25 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
   // Simple sharing, part 2b (15 Dec 2026): with sharing on, the worker sets up this device's key, joins and, on an Owner's
   // device, publishes new keys by itself. Nothing reaches the relay while sharing is off; the lab turns this on only for the
   // relay gate (a lab-only flag in this browser's storage).
-  const autoSharing = sharing && (relayEnabled || (lab && (() => { try { return localStorage.getItem("rebatehq.lab.relayAuto") === "1"; } catch { return false; } })()));
+  const autoSharing = sharing && relayOn;
+  // PR 1.5: this computer waits for an Owner. The card stays until the team's data is there, also after the approval itself.
+  const awaiting = !!status?.licence?.awaiting, [joining, setJoining] = useState(false), skipped = useRef(false);
+  useEffect(() => { if (unlocked && awaiting && relayOn && status?.licence?.tier !== "starter") setJoining(true); if (!unlocked) setJoining(false); }, [unlocked, awaiting, relayOn, status?.licence?.tier]);
   const [syncWarning, setSyncWarning] = useState(false);
   useEffect(() => {
     const c = client.current;
     let active = true;
     setSyncWarning(false);
-    if (!unlocked || !autoSharing || !c) return;
+    if (!unlocked || !autoSharing || awaiting || !c) return;
     const check = () => void c.call("relayAuto", {}).then(view => {
-      if (active) setSyncWarning(view.sync.status === "conflict");
+      if (active) { setSyncWarning(view.sync.status === "conflict"); if (!view.joined && invited && !skipped.current && status?.sample === "empty") setJoining(true); }
     }).catch(() => { if (active) setSyncWarning(true); });
     check();
     window.addEventListener("online", check);
     return () => { active = false; window.removeEventListener("online", check); };
-  }, [unlocked, autoSharing]);
-  const visible = (access?.sections ?? [...sections]).filter(s => s !== "Settings" || settingsAdmin || sharing), shown: Section = visible.includes(section) ? section : "Home";
+  }, [unlocked, autoSharing, awaiting]);
+  const approvesHere = autoSharing && (lab ? !invited : workspaceRole === "owner") && caps.includes("roles") && !!status?.licence?.writable;
+  const visible = joining && status?.sample === "empty" ? ["Home" as Section] : (access?.sections ?? [...sections]).filter(s => s !== "Settings" || settingsAdmin || sharing), shown: Section = visible.includes(section) ? section : "Home";
   const primary = unlocked ? primarySection(caps) : null;
   const navItems = sections.filter(item => !unlocked || visible.includes(item)).sort((a, b) => (a === "Home" ? -2 : a === primary ? -1 : 0) - (b === "Home" ? -2 : b === primary ? -1 : 0));
   // Sub-pages per section (23 Nov 2026): the same role and tier rules as each view; Settings also lists the account pages.
@@ -233,7 +240,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
   ];
   // Pre-pilot plan 4: a read-only line names its cause (data-problem, and the reason text) and offers "Check again".
   const recheck = () => void operation(async () => { const next = await client.current!.recheckLicence(); setStatus(next); if (next.licence?.writable) setMessage(msg("shell.licenceRestored")); });
-  const licenceLine = !demo && status?.licence && <p role="status" data-testid="licence-status" className={sh.licence} data-tone={status.licence.writable ? "ok" : "bad"} data-problem={status.licence.problem || undefined}>
+  const licenceLine = awaiting && relayOn ? null : !demo && status?.licence && <p role="status" data-testid="licence-status" className={sh.licence} data-tone={status.licence.writable ? "ok" : "bad"} data-problem={status.licence.problem || undefined}>
     <Icon name={status.licence.writable ? "shield" : "alert"} size={15}/>
     <span>{status.licence.writable?(t("shell.licensed", { tier: tierName(status.licence.tier) })+(status.licence.offline?t("shell.offlineGrace"):'')):t("shell.readOnly", { reason: say(status.licence.reason) })}{t("common.listSeparator")}<AppLink href="/account/licence">{t("shell.licenceLink")}</AppLink></span>
     {!status.licence.writable && client.current && <Button size="sm" variant="ghost" data-testid="licence-recheck" disabled={busy} onClick={recheck}>{t("shell.licenceRecheck")}</Button>}
@@ -272,7 +279,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
             </dl>
           </details>
           {licenceLine}
-          {waiting > 0 && <AppLink href="/account/licence" data-testid="devices-waiting"><Badge tone="warn" icon="key">{t("shell.devicesWaiting", { count: waiting })}</Badge></AppLink>}
+          {waiting > 0 && <AppLink href={approvesHere ? "#home" : "/account/licence"} data-testid="devices-waiting"><Badge tone="warn" icon="key">{t("shell.devicesWaiting", { count: waiting })}</Badge></AppLink>}
         </div>}
         <div className={sh.tools}>
           {/* UI audit I08 and S06: Lock vault keeps one fixed place in the top bar; theme and language are in Settings, and the
@@ -289,7 +296,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
       <main id="local-content" className={sh.content} tabIndex={-1}><SharedLockProvider value={access?.shared}>
         {unlocked && shown === "Home" && <PageHeader eyebrow={<span translate="no">{workspace}</span>} title={demo ? t(ownFile ? "own.home.title" : "demo.home.title") : homeInfo?.name ? t("home.welcome", { name: homeInfo.name }) : t("home.welcomeBack")}
           description={demo ? <span data-testid="role-banner">{ownFile ? t("own.home.role") : access?.viewAs ? t("demo.home.preview", { role: say(access.roleLabel) }) : t("demo.home.role")}</span> : homeInfo && <span data-testid="role-banner">{t("home.yourRole", { roleLabel: homeInfo.role })}{t("common.listSeparator")}{homeInfo.owner ? t("home.pricingOwnerTheyApprove", { pricingOwner: homeInfo.owner }) : t("home.noPricingOwnerIs")}</span>}
-          actions={<div className={hs.headerActions}><CreateNew items={[
+          actions={joining ? undefined : <div className={hs.headerActions}><CreateNew items={[
             ...(caps.includes("quote") && visible.includes("Quotes") && status?.licence?.tier !== "starter" ? [{ href: "#quotes-new", label: t("home.create.quote"), icon: "quote" as const }] : []),
             ...(caps.includes("data") && visible.includes("Data Hub") && !demo ? [{ href: "#data-hub", label: t("home.create.import"), icon: "upload" as const }] : []),
             ...(caps.includes("pricing") && visible.includes("Pricing") ? [{ href: "#pricing-rules", label: t("home.create.rule"), icon: "tag" as const }] : []),
@@ -326,14 +333,14 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
               <Button disabled={busy} variant="ghost" data-testid="exit-recovery" onClick={endRecovery}>{t("recover.exitRecovery")}</Button>
             </> : <>
             <h2 id="auth-heading">{t(status.exists ? "shell.unlockHeading" : "shell.createHeading")}</h2>
-            {status.exists ? <p className={sh.authNote}>{t("shell.passphraseNote")}</p> : <><OnboardingSteps/><p>{t("recover.emptyProfile")}</p></>}
+            {status.exists ? <p className={sh.authNote}>{t("shell.passphraseNote")}</p> : invited ? <Notice data-testid="invited-note">{t("shell.invitedNote")}</Notice> : <><OnboardingSteps/><p>{t("recover.emptyProfile")}</p></>}
             <form onSubmit={event => { event.preventDefault(); if (!status.exists && repeat !== passphrase) return; const secret = passphrase; setPassphrase(""); setRepeat(""); void operation(async () => { const result = status.exists ? await client.current!.call("unlock", { passphrase: secret }) : await client.current!.call("create", { passphrase: secret, tier, ownerName }); setStatus(result); setMessage(msg("shell.vaultReady")); window.dispatchEvent(new CustomEvent("vault-ready")); }); }}>
+              {!status.exists && invited && <Field label={t("shell.yourName")} hint={t("shell.ownerHelpInvited")}><input required maxLength={160} value={ownerName} onChange={event => setOwnerName(event.target.value)} disabled={busy}/></Field>}
               <Field label={t("shell.passphrase")} hint={status.exists ? undefined : t("shell.passphraseHint")}><PassphraseInput showLabel={t("common.showPassphrase")} minLength={12} maxLength={256} required autoComplete={status.exists ? "current-password" : "new-password"} value={passphrase} onChange={event => setPassphrase(event.target.value)} disabled={busy}/></Field>
               {/* Recovery requires prior enrollment. Confirm the initial passphrase twice. */}
               {!status.exists && <Field label={t("shell.passphraseRepeat")} hint={repeat && repeat !== passphrase ? <span role="alert">{t("shell.passphraseMismatch")}</span> : undefined}><PassphraseInput showLabel={t("common.showPassphrase")} minLength={12} maxLength={256} required autoComplete="new-password" value={repeat} onChange={event => setRepeat(event.target.value)} disabled={busy}/></Field>}
-              {!status.exists && invited && <Notice data-testid="invited-note">{t("shell.invitedNote")}</Notice>}
-              {!status.exists && <Field label={t("shell.ownerName")} hint={t(invited ? "shell.ownerHelpInvited" : "shell.ownerHelp")}><input required maxLength={160} value={ownerName} onChange={event => setOwnerName(event.target.value)} disabled={busy}/></Field>}
-              {!status.exists && <Field label={t("shell.capacity")} hint={t("shell.capacityHint")}><select value={tier} onChange={event => setTier(event.target.value as Tier)} disabled={busy}><option value="starter">{t("shell.tier.starter")}</option><option value="professional" disabled={status.licence?.tier==='starter'}>{t("shell.tier.professional")}</option><option value="scale" disabled={status.licence?.tier!=='scale'}>{t("shell.tier.scale")}</option></select></Field>}
+              {!status.exists && !invited && <Field label={t("shell.ownerName")} hint={t("shell.ownerHelp")}><input required maxLength={160} value={ownerName} onChange={event => setOwnerName(event.target.value)} disabled={busy}/></Field>}
+              {!status.exists && !invited && <Field label={t("shell.capacity")} hint={t("shell.capacityHint")}><select value={tier} onChange={event => setTier(event.target.value as Tier)} disabled={busy}><option value="starter">{t("shell.tier.starter")}</option><option value="professional" disabled={status.licence?.tier==='starter'}>{t("shell.tier.professional")}</option><option value="scale" disabled={status.licence?.tier!=='scale'}>{t("shell.tier.scale")}</option></select></Field>}
               <Button type="submit" variant="primary" size="lg" block icon={status.exists ? "key" : "shield"} disabled={busy || (!status.exists && (!ownerName.trim() || repeat !== passphrase))}>{busy ? t("shell.openingButton") : t(status.exists ? "shell.unlockButton" : "shell.createButton")}</Button>
             </form>
             </>}
@@ -347,7 +354,9 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
             setStatus(restored);
             setMessage(msg("drill.done",{lines:fmt.int(restored.lines),products:fmt.int(restored.products),customers:fmt.int(restored.customers)}));
           }}/><Recover backup guided={guided} verifiedUntil={lab ? Number.MAX_SAFE_INTEGER : verifiedUntil} client={client.current} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/></div>}
-        </div> : <>
+        </div> : joining && client.current && status.sample === "empty" ? <Waiting client={client.current} onApproved={async () => setStatus(await client.current!.recheckLicence())}
+          onReady={async code => { const view = await client.current!.call(code ? "relayJoin" : "relayAuto", code ? { fingerprint: code } : {}) as import("@/lib/vault/protocol").Results["relayAuto"]; return view.joined ? "joined" : view.requireCode ? "code" : "wait"; }}
+          onDone={async arrived => { skipped.current = !arrived; setStatus(await client.current!.call("status", {})); setJoining(false); setMessage(msg(arrived ? "devices.ready" : "devices.readyLater")); }}/> : <>
           <div className={sh.notices}>
             {autoSharing && syncWarning && <Notice tone="warn" role="status" actions={<Button size="sm" disabled={busy} onClick={() => void operation(async () => {
               const view = await client.current!.call("relaySync", {});
@@ -366,6 +375,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
           </div>
           {/* 11 Dec 2026 QA: the tour panel stays on every page, so Next can lead from page to page. */}
           {demo && !ownFile && !access?.viewAs && <DemoTour/>}
+          {shown === "Home" && client.current && approvesHere && <NeedsYou client={client.current} onChange={async () => setStatus(await client.current!.call("status", {}))}/>}
           {shown === "Home" && client.current && <HomeView sample={status.sample} supplierExample={visible.includes("Rebates & Contracts") && sectionPages("Rebates & Contracts", navCtx).some(p => p.hash === "rebates-claims")} client={client.current} userId={scope.userId} version={`${status.lines}|${status.generation}|${access?.role}`} busy={busy} operation={operation} refresh={async () => setStatus(await client.current!.call("status", {}))} onHome={onHome}
             afterWork={!demo && caps.includes('collaborate') && status.licence?.tier !== 'starter' ? <RelayOnboarding client={client.current} userId={scope.userId} tenantId={scope.tenantId} relayEnabled={relayEnabled}/> : null}/>}
           {shown === "Home" && client.current && caps.includes("cost") && status.licence?.tier !== "starter" && <AgentsInbox client={client.current} version={`${status.lines}|${status.generation}`} canPrice={caps.includes("pricing")} busy={busy} operation={operation}/>}
