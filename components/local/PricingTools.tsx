@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from 'react';
+import {useLiveReload} from './useLiveReload';
 import type {VaultClient} from '@/lib/vault/client';
 import type {Results} from '@/lib/vault/protocol';
 import type {Preview} from '@/lib/pricing/rules';
@@ -14,10 +15,11 @@ const LANDED_STATUS={applied:'pc2.applied',different:'pc2.different',missing:'pc
 export function ScopeText({value}:{value:{customer:string|null;tier:string;quantity:string;from:string|null;to:string|null;kind:string}}){return <span>{t('pc2.scopeSummary',{kind:value.kind==='list'?t('pc2.listPrice'):t('pc2.matrixPrice'),customer:value.customer||t('ops.all'),tier:value.tier||t('ops.all'),quantity:fmt.decimal(value.quantity),from:value.from?fmt.date(value.from):t('common.notApplicable'),to:value.to?fmt.date(value.to):t('common.notApplicable')})}</span>;}
 const errorText=(e:unknown)=>e instanceof Error?say(e.message):t('common.operationFailed');
 function Feedback({error,note}:{error:string;note?:string}){return <>{error&&<Notice tone="warn" role="alert">{error}</Notice>}{note&&<Notice tone="ok" role="status">{note}</Notice>}</>;}
-export function PriceGrid({client,onReview}:{client:VaultClient;onReview:(p:Preview)=>void}){
+export function PriceGrid({client,version,onReview}:{client:VaultClient;version:string;onReview:(p:Preview)=>void}){
  const [view,setView]=useState<Results['priceGrid']|null>(null),[search,setSearch]=useState(''),[edits,setEdits]=useState<Record<string,string>>({}),[revision,setRevision]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[gq,setGq]=useState<GridQuery>({});
- async function load(offset=0,grid=gq){setBusy(true);setError('');try{const r=await client.call('priceGrid',{offset,search,grid});setView(r);if(!Object.keys(edits).length)setRevision(r.revision);}catch(e){setError(errorText(e));}finally{setBusy(false);}}
+ async function load(offset=0,grid=gq,quiet=false){if(!quiet){setBusy(true);setError('');}try{const r=await client.call('priceGrid',{offset,search,grid});setView(r);if(!Object.keys(edits).length)setRevision(r.revision);}catch(e){if(!quiet)setError(errorText(e));}finally{if(!quiet)setBusy(false);}}
  useEffect(()=>{void load();},[client]);
+ useLiveReload(version,busy,()=>void load(view?.offset??0,gq,true));
  const update=(key:string,price:string)=>setEdits(v=>({...v,[key]:price}));
  return <Card title={t('pc2.grid')} description={t('pc2.gridHelp')} data-testid="price-grid" aria-busy={busy}>
  <form onSubmit={e=>{e.preventDefault();void load();}}><Field label={t('pc2.search')}><input value={search} maxLength={160} onChange={e=>setSearch(e.target.value)} disabled={busy}/></Field><Button type="submit" disabled={busy}>{t('pc2.load')}</Button></form><Feedback error={error}/>

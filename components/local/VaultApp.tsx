@@ -7,6 +7,7 @@ import { IdleLock } from './IdleLock';
 import { VaultClient } from "@/lib/vault/client";
 import { ACTIVITY, acquireVaultClient, releaseVaultClient } from "@/lib/vault/shared-client";
 import { SignOut } from "@/components/SignOut";
+import { LiveUpdate } from "./LiveUpdate";
 import { AppLink } from "@/components/ui/AppLink";
 import type { Scope, StorageStatus, Tier, VaultStatus } from "@/lib/vault/protocol";
 import { fmt, msg, say, t, useLocale, setWorkspaceCurrency, type MessageKey } from "@/lib/i18n";
@@ -369,6 +370,8 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
               const view = await client.current!.call("relaySync", {});
               setSyncWarning(view.sync.status !== "synced");
             })}>{t("ops.retry")}</Button>}>{t("ops.sync")}</Notice>}
+            {/* PR 3.1: a colleague's change that arrives while this page is open. */}
+            {autoSharing && client.current && <LiveUpdate client={client.current} version={`${status.lines}|${status.generation}`}/>}
             {access?.viewAs && <Notice tone="warn" role="status" data-testid="preview-banner" actions={<Button size="sm" disabled={busy} onClick={() => void operation(async () => { await client.current!.call("rolePreview", { role: null }); setStatus(await client.current!.call("status", {})); })}>{t("shell.returnView")}</Button>}>{t("shell.previewBanner", { role: say(access.roleLabel) })}</Notice>}
             {demo && <DemoBar own={ownFile} viewAs={access?.viewAs ?? null} busy={busy} onView={role => void operation(async () => { await client.current!.call("rolePreview", { role }); setStatus(await client.current!.call("status", {})); })}/>}
             {status.dirty && !demo && <Notice tone="bad" actions={<Button size="sm" onClick={() => void operation(async () => { setStatus(await client.current!.call("save", {})); setMessage(msg("shell.saved")); })}>{t("shell.retrySave")}</Button>}>{t("shell.unsaved")}</Notice>}
@@ -407,8 +410,8 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
           </>}
           {shown === "Margin" && client.current && <MarginView client={client.current} status={status} busy={busy} operation={operation} setMessage={setMessage} onStatus={setStatus}/>}
           {shown === "Pricing" && client.current && page === "pricing-simulator" && (status.licence?.tier === "scale" ? <Simulator client={client.current} version={`${status.lines}|${status.generation}`} operation={operation}/> : <Card title={t("sim.heading")}><Notice data-testid="sim-scale-required">{t("sim.needScale")}</Notice></Card>)}
-          {shown === "Pricing" && client.current && page !== "pricing-simulator" && <PricingView tier={status.licence?.tier??'starter'} client={client.current} userId={scope.userId} caps={caps} busy={busy} operation={operation} refresh={async()=>setStatus(await client.current!.call("status",{}))}/>}
-          {shown === "Quotes" && client.current && <QuotesView client={client.current} userId={scope.userId} caps={caps} tier={status.licence?.tier} busy={busy} operation={operation} relayEnabled={relayEnabled || lab} example={demo && !ownFile ? { productId: "P-00001", customerId: "C-0001" } : undefined}/>}
+          {shown === "Pricing" && client.current && page !== "pricing-simulator" && <PricingView version={`${status.lines}|${status.generation}`} tier={status.licence?.tier??'starter'} client={client.current} userId={scope.userId} caps={caps} busy={busy} operation={operation} refresh={async()=>setStatus(await client.current!.call("status",{}))}/>}
+          {shown === "Quotes" && client.current && <QuotesView version={`${status.lines}|${status.generation}`} client={client.current} userId={scope.userId} caps={caps} tier={status.licence?.tier} busy={busy} operation={operation} relayEnabled={relayEnabled || lab} example={demo && !ownFile ? { productId: "P-00001", customerId: "C-0001" } : undefined}/>}
           {shown === "Vendors" && client.current && <VendorsView client={client.current} tier={status.licence?.tier} version={`${status.lines}|${status.generation}`} canImport={caps.includes("data")} canSimulate={caps.includes("pricing")} canPrice={caps.includes("pricing")} busy={busy} operation={operation}/>}
           {shown === "Rebates & Contracts" && client.current && <RebatesView demo={demo} client={client.current} caps={caps} tier={status.licence?.tier} busy={busy} version={status.generation} operation={operation} refresh={async()=>setStatus(await client.current!.call("status",{}))}/>}
           {shown === "Reports" && client.current && <ReportsView page={page} client={client.current} caps={caps} tier={status.licence?.tier} busy={busy} version={`${status.lines}|${status.generation}`} operation={operation} refresh={async()=>setStatus(await client.current!.call("status",{}))}/>}

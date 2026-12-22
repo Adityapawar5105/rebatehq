@@ -128,6 +128,7 @@ try{
   await shut(rep);const start=await versions(rep);assert.ok(start.book>0&&start.guards>0,'The rep has no book prices or guardrails before the live update');const before=start.guards;
   // S4b and simple sharing, part 2a (15 Dec 2026): a real change (one guardrail) goes out by itself, since PR 1.4 (22 Dec
   // 2026) five seconds after the last edit and with no button anywhere: only that pack is published, and the rep fetches only its chunk.
+  if(await rep.getByTestId('live-dismiss').count())await rep.getByTestId('live-dismiss').click(); // a later copy while joining
   await shut(owner);await owner.evaluate(()=>{location.hash='#pricing';});
   for(const [label,value] of Object.entries({'Customer tier':'TS4B','Product category':'Valves','Start price':'120.00','Target price':'100.00','Floor price':'80.00'}))await owner.getByLabel(label,{exact:true}).fill(value);
   await owner.getByRole('button',{name:'Save guardrails',exact:true}).click();await owner.getByRole('status').filter({hasText:'Guardrails saved.'}).waitFor();
@@ -136,6 +137,10 @@ try{
   assert.ok(storageRequests.slice(seen).some(x=>!x.read&&x.page===0),'The guardrail change was not sent by itself within a minute');
   const t0=Date.now();let after=before,now=start;while(after<=before&&Date.now()-t0<180000){await rep.waitForTimeout(3000);const text=await rep.getByTestId('shared-banner').innerText().catch(()=>'');now={book:Number((/Book prices, version (\d+)/.exec(text)||[])[1]||0),guards:Number((/Guardrails, version (\d+)/.exec(text)||[])[1]||0)};after=now.guards;}
   assert.ok(after>before,'The rep did not receive the new publish without pressing Sync');const took=Date.now()-t0;
+  // PR 3.1: the open Pricing page shows the new floor by itself, and says who changed what. Cost is not named to a rep.
+  await rep.locator('#local-content li').filter({hasText:'TS4B'}).filter({hasText:'80.00'}).waitFor({timeout:15000});
+  const notice=await rep.getByTestId('live-update').innerText();assert.match(notice,/Guardrails updated by .+ (just now|at )/);assert.ok(!/cost/i.test(notice),'The notice names cost to a rep');
+  await rep.getByTestId('live-dismiss').click();assert.equal(await rep.getByTestId('live-update').getAttribute('data-shown'),'no');checks.openScreensFollow=true;
   assert.equal(now.book,start.book,'A guardrail change published the book prices again');
   const fetched=storageRequests.slice(seen);
   assert.deepEqual([...new Set(fetched.filter(x=>!x.read).map(x=>x.pack))],['guards'],'The automatic publish sent packs that did not change');
@@ -231,7 +236,7 @@ try{
  // An injected leak must trip the same scanner, including binary and base64.
  for(const value of [{ciphertext:Buffer.from(marker)}, {content:Buffer.from(marker).toString('base64')}])assert.throws(()=>assertNoRelayPlaintext(value,markers),/Private fixture content/);checks.scannerNegativeControls=true;
  for(let i=0;i<inspections.length;i++)await inspections[i];assert.deepEqual(failures,[]);checks.requestsHeadersBodiesConsole=true;
- assert.equal(Object.keys(checks).length,20,'Relay privacy check count changed; update the gate record');
+ assert.equal(Object.keys(checks).length,21,'Relay privacy check count changed; update the gate record');
  console.log('Relay browser/privacy gate: '+Object.keys(checks).length+' checks passed ('+channel+', '+(auth?'real authenticated local Supabase':'local PGlite transport; auth unverified')+').');
  await writeFile('test-results/vault-relay-'+channel+(auth?'-auth':'')+'.json',JSON.stringify(result,null,2)+'\n');
 }catch(e){

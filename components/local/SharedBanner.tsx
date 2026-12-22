@@ -4,12 +4,14 @@
 // A relay copy is stale when this device has not synced for a week, not when the publisher had nothing new to send.
 import { useEffect, useState } from "react";
 import type { VaultClient } from "@/lib/vault/client";
+import type { Results } from "@/lib/vault/protocol";
+import { WhatChanged } from "./LiveUpdate";
 import { fmt, t, type MessageKey } from "@/lib/i18n";
 import { Notice } from "@/components/ui/ui";
 import { STALE_DAYS, daysSince } from "@/lib/sharing/stale";
 
 type Book = { pack: string; version: string; publisher: string; receivedAt: string; via: string };
-type State = { books: Book[]; receiving: boolean; lastSyncedAt: string | null; awaited: { pack: string; name: string }[] };
+type State = { changes: Results["shareState"]["changes"]; books: Book[]; receiving: boolean; lastSyncedAt: string | null; awaited: { pack: string; name: string }[] };
 
 export function SharedBanner({ client, packs, version }: { client: VaultClient; packs: readonly string[]; version: string }) {
   const [state, setState] = useState<State | null>(null);
@@ -21,10 +23,10 @@ export function SharedBanner({ client, packs, version }: { client: VaultClient; 
   if (!books.length) return again ? <Notice tone="warn" data-testid="shared-banner">{again}</Notice> : null;
   const names = [...new Set(books.map(b => b.publisher))].join(", "), newest = books.reduce((m, b) => b.receivedAt > m ? b.receivedAt : m, books[0].receivedAt);
   const age = daysSince(state.lastSyncedAt), stale = !!state.lastSyncedAt && age > STALE_DAYS;
-  return <Notice tone={stale ? "warn" : "info"} title={t("share.banner.title", { name: names })} data-testid="shared-banner"
-    actions={<a href="#settings-grid">{t("share.banner.changes")}</a>}>
+  return <Notice tone={stale ? "warn" : "info"} title={t("share.banner.title", { name: names })} data-testid="shared-banner">
     <p>{books.map(b => t("share.banner.pack", { pack: t(`share.pack.${b.pack}` as MessageKey), version: b.version })).join(" · ")} · {t("share.banner.received", { date: fmt.date(newest) })}</p>
     <p>{t("share.banner.body")}</p>
+    <WhatChanged changes={state.changes} packs={books.map(b => b.pack)}/>
     {again}
     {stale && <p data-testid="shared-banner-stale">{t("share.banner.stale", { count: age })}</p>}
   </Notice>;

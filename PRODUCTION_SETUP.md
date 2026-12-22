@@ -65,7 +65,7 @@ Done by Claude Code at the owner's "Yes, switch now". Secrets went from the oper
 
 ## Sign-in email template (applied 22 Dec 2026, with a 6-digit code)
 
-**Applied on 22 Dec 2026 to `rebatehq-production` and `rebatehq-staging`, with the owner's OK, just before PR 2.2 was merged:** both templates, the subject, and a code length of 6 (it was 8). Read back after saving. Token verifications were already 30 per 5 minutes, and both Site URLs were right. The first real email is still to be checked by the owner.
+**Applied on 22 Dec 2026 to `rebatehq-production` and `rebatehq-staging`, with the owner's OK, just before PR 2.2 was merged:** both templates, the subject, and a code length of 6 (it was 8). Read back after saving. Token verifications were already 30 per 5 minutes, and both Site URLs were right. The owner received a real production email the same day and signed in with its code.
 
 Until then production used Supabase's default sign-in email. Its PKCE link works only in the browser that asked for it, so a link opened on a phone or another computer fails, and the login page says so. The app already accepts the device-independent `token_hash` link (`app/auth/callback/route.ts`): a GET only shows `/auth/callback`'s confirm page, and only its same-origin POST signs in, so mail scanners cannot use up the link. Since the pre-pilot phase 4 change, the callback also reads an invitation from the link's `next` value, so an invitation opened on another device still joins the workspace.
 
