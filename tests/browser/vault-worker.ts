@@ -97,7 +97,7 @@ async function integrity() {
   const service = new VaultService(() => { void service.lock().then(() => { idle = true; }); }, 150, undefined, false);
   await service.init(scope); await service.create(secret, "starter");
   await new Promise(resolve => setTimeout(resolve, 400)); assert(idle && (await service.status()).state === "locked", "Auto-lock failed");
-  (service as unknown as { idleMs: number }).idleMs = 10000;
+  (service as unknown as { fixedIdleMs: number }).fixedIdleMs = 10000;
   await service.unlock(secret);
   let injected = false;
   // QA 30 Nov 2026: the copy's INSERTs run as pending queries (`send`), so the failure is injected there.

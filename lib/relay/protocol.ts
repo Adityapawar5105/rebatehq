@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ALL_PACKS, VAULT_ROLES } from "../sharing/catalog";
+import { IDLE_CHOICES } from "../vault/idle";
 export const RELAY_LIMITS = { messageBytes: 16_384, totalBytes: 16_777_216, events: 10_000, devices: 60, epochs: 256, page: 25, responseBytes: 3_145_728 } as const;
 export const ZERO_HASH = '0'.repeat(64);
 const uuid = z.string().uuid().transform(s => s.toLowerCase());
@@ -33,7 +34,10 @@ export const GridSchema = z.object({v:z.literal('1'),namedOwner:uuid.nullable(),
  // 2b shipped, and the ones signed by its default) keeps the device code check; only an Owner's explicit choice, signed in
  // the grid as autoJoin, lets approved devices join and receive keys by themselves. New builds always sign one of the two,
  // and sign requireCode (which part 2b builds understand) rather than nothing when the check is on.
- autoJoin:z.literal(true).optional()}).strict().refine(g=>!(g.requireCode&&g.autoJoin),{message:'requireCode and autoJoin together'});
+ autoJoin:z.literal(true).optional(),
+ // PR 1.1 (22 Dec 2026): the Owner's idle lock time, present only when it is not the default. Signed like the rest of the grid,
+ // so the server can neither lengthen nor remove it. A build from before this field refuses such a grid until it is reloaded.
+ idleMinutes:z.union(IDLE_CHOICES.map(n=>z.literal(n))).optional()}).strict().refine(g=>!(g.requireCode&&g.autoJoin),{message:'requireCode and autoJoin together'});
 export type Grid = z.infer<typeof GridSchema>;
 /** Stress test plan F3: whether a signed grid lets approved devices join without a code. Only an explicit autoJoin does. */
 export const autoJoinOn = (g: Grid | null | undefined) => !!g && g.autoJoin === true && !g.requireCode;

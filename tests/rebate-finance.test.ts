@@ -172,7 +172,7 @@ test("v26 upgrade keeps every v25 payment as a payment and adds no table", async
     c.query("INSERT INTO claim_payments VALUES('p','a',DATE '2026-11-01',400,'REM-1','transfer','acct','t',NULL,NULL)");
     c.query(upgradeSql(25));
     assert.deepEqual(rows(c, "SELECT kind,reason,void_reason FROM claim_payments"), [{ kind: "payment", reason: null, void_reason: null }]);
-    assert.equal(SCHEMA_VERSION, 26); assert.equal(TABLES.length, 69);
+    assert.equal(SCHEMA_VERSION, 27); assert.equal(TABLES.length, 70);
   } finally { c.close(); }
 });
 test("pre-pilot audit: write-offs are never a duplicate remittance, and the Review Pack uses the same balance", async () => {

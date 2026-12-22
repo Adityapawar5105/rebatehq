@@ -93,6 +93,8 @@ export const ACTIONS: Record<Action, { cap: Cap | null; mode: Mode }> = {
   gridTotals:r("view"),
   rebateProgress:r("rebates"),rebateState:r("cost"),rebateRows:r("cost"),rebateSave:w("rebateManage"),rebateDelete:w("rebateManage"),rebateRecalculate:w("rebateManage"),
   currencySet:w("roles"),
+  // PR 1.1: the idle lock time. "roles" opens Team and roles; the worker also requires the Owner role itself.
+  idleSet:w("roles"),
   competitorList:r("cost"),
   homeMonitor:r("cost"),
   competitorAdd:w("pricing"),

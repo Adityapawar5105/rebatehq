@@ -106,6 +106,7 @@ async function run(service: VaultService, request: Request, hooks: Hooks): Promi
     case "rebateDelete":return service.rebateDelete(request.data.id);
     case "rebateRecalculate":return service.rebateRecalculate();
     case "currencySet": return service.currencySet(request.data.currency);
+    case "idleSet": return service.idleSet(request.data.minutes);
     case "homeMonitor": return service.homeMonitor(request.data.thresholdBp);
     case "competitorList": return service.competitorList(request.data.product,request.data.customer);
     case "competitorAdd": return service.competitorAdd(request.data.input);

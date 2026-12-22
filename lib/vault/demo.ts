@@ -40,7 +40,7 @@ export function demoOriginAllowed(origin: string, allowed: readonly string[] = p
  */
 export const DEMO_BLOCKED: ReadonlySet<Action> = new Set<Action>([
   // A saved vault: never created, opened, reset or re-keyed in the Playground.
-  "init", "create", "unlock", "vaultReset", "passphraseChange", "capacityUpgrade", "licenceSet",
+  "init", "create", "unlock", "vaultReset", "passphraseChange", "capacityUpgrade", "licenceSet", "idleSet",
   // Backups and restores.
   "backupStatus", "backupConfigure", "backupNow", "backupExport", "backupSaved", "backupRestore", "backupReplace",
   // The import folder and its scheduled pickup.
