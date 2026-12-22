@@ -64,7 +64,20 @@ async function priceCheck(b){
 }
 const names=['Items (no cost)','Customers and tiers','Book prices','Customer contract prices','Guardrails','Item cost and cost basis','Floors based on cost'];
 const defaults={sales_rep:'1111100',sales_manager:'1111111',accountant:'1111010',pricing_manager:'1111111',pricing_owner:'1111111',admin:'1010000'};
-async function roles(a,b) {
+const packs=['items','customers','book','contracts','guards','cost','cost_floors'];
+// Admin / IT cannot open Settings › Sharing (tests/roles.test.ts), so what they hold cannot be read there. For that role: the role
+// on their own Home, the Sharing page gone from their screen, and the keys the newest signed list gives their device.
+async function adminHolds(b,db,device) {
+  await go(b,'B','home');
+  await b.waitForTimeout(1500);
+  if(!(await b.getByTestId('role-banner').innerText()).includes('Admin / IT')) return 'not yet';
+  await go(b,'B','settings-sharing');
+  await b.waitForTimeout(800);
+  if(await b.getByTestId('relay-panel').count() || await b.getByTestId('settings-tab-sharing').count()) throw Error('Admin sees sharing');
+  const held=(await db.query('SELECT pack FROM public.relay_pack_wrap WHERE recipient_device=$1 AND epoch_id=(SELECT id FROM public.relay_epoch WHERE tenant_id=$2 ORDER BY epoch_number DESC LIMIT 1)',[device.id,device.tenantId])).rows.map(r=>r.pack);
+  return names.filter((n,i)=>held.includes(packs[i])).join(', ');
+}
+async function roles(a,b,db,device) {
   // PR 1.2: one confirm by the Owner changes the role on the other person's screen. Nobody publishes anything.
   for(const [role,bits] of Object.entries(defaults)){
     stage=role;
@@ -79,6 +92,7 @@ async function roles(a,b) {
     const right=()=>names.every((n,i)=>held.includes(n)===(bits[i]==='1'));
     do {
       if(Date.now()-saved>60000) break;
+      if(role==='admin'){held=await adminHolds(b,db,device);continue;}
       await go(b,'B','home');
       await sharing(b,'B');
       await b.waitForTimeout(1500);
@@ -160,7 +174,7 @@ async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase}){
     await go(a,'A','home');
     await a.getByTestId('after-import').waitFor({state:'detached'});
   }
-  await roles(a,b);
+  await roles(a,b,db,{id:device.id,tenantId:owner.tenantId});
   for(const verify of scans) await verify(db,owner.tenantId);
   const summary={};
   for(const mode of ['auto','manual']){
@@ -179,6 +193,8 @@ try {
   },async seed(a){await load(a,'120.00');stage='invite'}});
 } catch (error) {
   const location=String(error.stack).match(/test-(?:two-account-sharing|invite-browser)\.mjs:\d+:\d+/)?.[0];
-  console.error('Sharing gate stopped',stage,location,steps.slice(-3));
+  // Our own short messages are safe to print; a browser error may quote the page, so only its kind is.
+  const reason=error.constructor===Error&&/^[\w /'-]{1,60}$/.test(error.message)?error.message:error.name;
+  console.error('Sharing gate stopped',stage,location,reason,steps.slice(-3));
   process.exitCode=1;
 }
