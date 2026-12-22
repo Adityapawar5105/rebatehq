@@ -161,7 +161,11 @@ try{
   const newer=async(than,ms,what)=>{const from=Date.now();for(;;){const v=(await versions(rep)).guards;if(v>than)return v;if(Date.now()-from>ms)throw Error(what);await rep.waitForTimeout(2000);}};
   await guard('81.00');await owner.getByRole('button',{name:'Lock vault',exact:true}).click();await owner.getByRole('button',{name:'Unlock vault',exact:true}).waitFor();
   const locked=await newer(after,180000,'An edit made just before locking did not reach the rep');assert.ok(await owner.getByRole('button',{name:'Unlock vault',exact:true}).isVisible(),'The Owner vault opened by itself');checks.lockSendsLastEdit=true;
+  // PR 3.4: with the Owner's vault locked nobody sends, and the rep's page says who the last update came from and when new ones arrive.
+  if(!auth)local.skipAhead(180000);await rep.evaluate(()=>{location.hash='#pricing';});const closed=rep.getByTestId('shared-banner-closed');await closed.waitFor({timeout:360000});
+  assert.match(await closed.innerText(),/^Last update from .+: .+\. New changes arrive when .+ opens RebateHQ\.$/);
   await owner.getByLabel('Vault passphrase').fill(secret);await owner.getByRole('button',{name:'Unlock vault',exact:true}).click();await owner.getByRole('button',{name:'Lock vault',exact:true}).waitFor();
+  await closed.waitFor({state:'detached',timeout:240000});checks.senderClosed=true;
   // PR 1.4: a copy that arrives damaged is not used; the rep's device asks for a fresh one and gets it, and nobody presses anything.
   {const storageIds=new Set(storageRequests.filter(x=>x.read&&x.page===2).map(x=>x.id));let bad=null,hits=0;await contexts[2].route('**/storage/v1/object/authenticated/relay-packs/*/guards/**',async r=>{if(r.request().method()!=='GET')return r.fallback();const id=r.request().url().split('/').at(-2);
     if(!bad&&!storageIds.has(id))bad=id;if(id!==bad)return r.fallback();hits++;const res=auth?await r.fetch():null,body=auth?await res.body():Buffer.from((await local.storage(actors[2],'GET',new URL(r.request().url()).pathname.replace(/^.*relay-packs\//,''),null)).body);const x=Buffer.from(body);x[x.length-1]^=1;
@@ -253,7 +257,7 @@ try{
  // An injected leak must trip the same scanner, including binary and base64.
  for(const value of [{ciphertext:Buffer.from(marker)}, {content:Buffer.from(marker).toString('base64')}])assert.throws(()=>assertNoRelayPlaintext(value,markers),/Private fixture content/);checks.scannerNegativeControls=true;
  for(let i=0;i<inspections.length;i++)await inspections[i];assert.deepEqual(failures,[]);checks.requestsHeadersBodiesConsole=true;
- assert.equal(Object.keys(checks).length,23,'Relay privacy check count changed; update the gate record');
+ assert.equal(Object.keys(checks).length,24,'Relay privacy check count changed; update the gate record');
  console.log('Relay browser/privacy gate: '+Object.keys(checks).length+' checks passed ('+channel+', '+(auth?'real authenticated local Supabase':'local PGlite transport; auth unverified')+').');
  await writeFile('test-results/vault-relay-'+channel+(auth?'-auth':'')+'.json',JSON.stringify(result,null,2)+'\n');
 }catch(e){

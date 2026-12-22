@@ -92,6 +92,8 @@ export const PackPageSchema=z.object({versions:z.array(PackVersionSchema).max(RE
 export type PackPage = z.infer<typeof PackPageSchema>;
 export type Page = {epochs:Epoch[];events:RelayEvent[];latestEpoch:string;head:{sequence:string;hash:string}};
 /** PR 1.5: what a device that is waiting for approval may ask about itself. `owner` is a name to show, never a key. */
+/** PR 3.4: whether a computer that sends the team's data is open; null when the server cannot tell. */
+export const SenderSchema=z.object({open:z.boolean().nullable()}).strict();
 export const DeviceStateSchema=z.object({device:z.enum(['none','pending','active','revoked','ended']),registered:z.boolean(),included:z.boolean(),owner:z.string().max(320).nullable()}).strict();
 export type DeviceState=z.infer<typeof DeviceStateSchema>;
 /** PR 1.5: the devices waiting in a workspace, for an Owner. `key` is null until that device has registered its sharing key.

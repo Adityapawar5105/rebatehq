@@ -303,6 +303,7 @@ Together they change the following.
   - they need an email sender on the domain, which the product owner sets up;
   - until then they stay off.
 - **Who's viewing**: off by default, because it tells the server who is online.
+  - **23 Dec 2026 (PR 3.4):** still not built. The team is told only when nobody who sends the data has RebateHQ open: one yes per workspace that runs out in under three minutes, naming nobody (`lib/sender-open.ts`).
 
 **As built in S5a (26 Nov 2026), with no server change.**
 - **Transport.** Threads and tasks are relay events of a new content kind. The body is sealed again under the pack key of the object it is about, and is bound to the event, thread, pack and sender. The outer object kind is always `price_change` and the object id is random, so the server learns neither the target nor the topic.

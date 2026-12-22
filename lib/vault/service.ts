@@ -253,6 +253,8 @@ export class VaultService {
   private editedAt = 0;
   /** When this vault, once open, first looked for changes: one that was already waiting then says nothing about speed. */
   private followingSince = 0;
+  static readonly SENDER_ASK_MS = 50_000;
+  private senderAsked: { at: number; open: boolean | null } = { at: 0, open: null };
   private publishHook: ((at: number) => void) | null = null;
   /** The worker passes how to run a send at a given time. */
   onPublishDue(hook: (at: number) => void) { this.publishHook = hook; }
@@ -361,6 +363,8 @@ export class VaultService {
       if (owner && session.isPublisher() && await this.renewKeys(session, view)) published = true;
       // Last, and never in the way: a fresh copy that cannot be sent must not hold up a role change or a removal.
       if (session.isPublisher() && await this.answerResends(session).catch(() => false)) published = true;
+      // PR 3.4: the team can see that new changes will arrive. A miss is made up a minute later.
+      if (session.isPublisher()) await session.server.sender?.(true).catch(() => undefined);
       this.relayListen(session);
       return published || before !== await seen() || ((await this.relayStateRead()).head?.sequence ?? "0") !== head;
     } catch { if (owner && state.gridChanges?.length) this.changesWait = "offline"; return false; }
@@ -426,6 +430,18 @@ export class VaultService {
       if(identity){pending=!!state!.pending||!!state!.pendingEpoch;lastSyncedAt=typeof state!.lastSyncedAt==='string'?state!.lastSyncedAt:null;}}catch{identity=false;}
     // S4: the doorbell's state (joined channels, rings), for the sync status and for diagnosing a socket that never joins.
     return {identity,pending,lastSyncedAt,live:this.bell?.door.state()??null};
+  }
+  /** PR 3.4: who the last shared change came from and when it was sent, while nobody who sends has RebateHQ open. Null when someone does, when this vault does not receive, and when it is not known. */
+  async senderState():Promise<{name:string;at:string}|null>{
+    if(!(await this.receivingPacks()))return null;
+    const cost=(await this.access()).caps.includes('cost'),last=(await this.requireEngine().conn.query("SELECT pack,publisher_name,published_at FROM shared_books WHERE via='relay' ORDER BY published_at DESC")).toArray()
+      .find(r=>sharing.PACK_IDS.includes(String(r.pack) as sharing.PackId)&&(cost||!sharing.PACKS[String(r.pack) as sharing.PackId].cost));
+    if(!last)return null;
+    if(Date.now()-this.senderAsked.at>=VaultService.SENDER_ASK_MS){
+      this.senderAsked={at:Date.now(),open:null};
+      try{this.senderAsked.open=(await (await this.relaySession(new AbortController().signal)).server.sender!(false)).open;}catch{/* offline, or no licence: not known */}
+    }
+    return this.senderAsked.open===false?{name:String(last.publisher_name),at:String(last.published_at)}:null;
   }
   /** PR 3.3: how sharing is doing on this device: live or checking every minute, the last change received and from whom, and how long changes take. Local reads only. */
   async shareHealth(){
@@ -2373,7 +2389,7 @@ export class VaultService {
   }
   private async dispose() {
     if (this.timer) clearTimeout(this.timer); this.timer = null; this.stopBell(); this.lastBackground = 0;
-    this.publishDueAt = 0; this.unsentSince = 0; this.editedAt = 0; this.followingSince = 0; this.republishAt = 0; this.oneSave = false; this.resendDone.clear();
+    this.publishDueAt = 0; this.unsentSince = 0; this.editedAt = 0; this.followingSince = 0; this.senderAsked = { at: 0, open: null }; this.republishAt = 0; this.oneSave = false; this.resendDone.clear();
     if (this.warmTimer) clearTimeout(this.warmTimer); this.warmTimer = null; this.warmDone?.resolve(false); this.warmDone = null;
     const engine = this.engine; this.engine = null; this.key = null; this.packLast=null; this.agentsOpened = false; this.studio.clear(); this.leakCache = null; this.accessCache = null; this.viewAs = null;
     if (engine) await closeMemory(engine).catch(() => undefined);

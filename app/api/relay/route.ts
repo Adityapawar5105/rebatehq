@@ -2,7 +2,8 @@ import {getAppContext,databaseContext} from '@/lib/context';
 import {withDatabase} from '@/lib/db';
 import {readJsonLimited,crossSiteFetch} from '@/lib/request';
 import {errorResponse,HttpError} from '@/lib/authz';
-import {relayDeviceState,relayWaiting,relayDirectory,relayPage,relayPackPage,relayPost,type RelayActor} from '@/lib/relay/store';
+import {authorizeSender,relayDeviceState,relayWaiting,relayDirectory,relayPage,relayPackPage,relayPost,type RelayActor} from '@/lib/relay/store';
+import {senderOpen} from '@/lib/sender-open';
 import {RelayError,PostSchema} from '@/lib/relay/protocol';
 import { msg } from "../../../lib/i18n/core";
 import {createSupabaseServerClient} from '@/lib/supabase/server';
@@ -28,10 +29,10 @@ export async function GET(request:Request){try{
  const ctx=await getAppContext(request.headers);if(!ctx)throw new HttpError(401,msg("api.relay.signInToYour2"));
  if(!(await rateLimit(request,'relay-read',READS_PER_MINUTE,60_000,{subject:ctx.userId,memoryFallback:true})).ok)return limited();
  const u=new URL(request.url),deviceId=u.searchParams.get('device')??'',mode=u.searchParams.get('mode');
- if(!uuid.test(deviceId)||!['directory','sync','packs','token','device','waiting'].includes(mode??'')||[...u.searchParams.keys()].some(k=>!['device','mode','after','epochAfter','pack','times','hints'].includes(k))||(u.searchParams.has('hints')&&(mode!=='directory'||u.searchParams.get('hints')!=='1'))||(u.searchParams.has('times')&&(mode!=='packs'||u.searchParams.get('times')!=='1'))||[...u.searchParams.keys()].some(k=>u.searchParams.getAll(k).length!==1))throw new HttpError(400,msg("api.relay.invalidSharingRequest"));
+ if(!uuid.test(deviceId)||!['directory','sync','packs','token','device','waiting','sender'].includes(mode??'')||[...u.searchParams.keys()].some(k=>!['device','mode','after','epochAfter','pack','times','hints','open'].includes(k))||(u.searchParams.has('open')&&(mode!=='sender'||u.searchParams.get('open')!=='1'))||(u.searchParams.has('hints')&&(mode!=='directory'||u.searchParams.get('hints')!=='1'))||(u.searchParams.has('times')&&(mode!=='packs'||u.searchParams.get('times')!=='1'))||[...u.searchParams.keys()].some(k=>u.searchParams.getAll(k).length!==1))throw new HttpError(400,msg("api.relay.invalidSharingRequest"));
  const actor:RelayActor={tenantId:ctx.tenantId,userId:ctx.userId,deviceId},after=u.searchParams.get('after')??'0',epochAfter=u.searchParams.get('epochAfter')??'0',pack=u.searchParams.get('pack')??'';
  // Team sharing S2: the lifetime limits grew (sequence below 10^9, epochs up to 100,000); packs page by version.
- if(!/^(0|[1-9][0-9]{0,8})$/.test(after)||!/^(0|[1-9][0-9]{0,5})$/.test(epochAfter)||BigInt(epochAfter)>BigInt(100000)||(mode==='packs')!==u.searchParams.has('pack')||(['token','device','waiting'].includes(mode!)&&[...u.searchParams.keys()].some(k=>k!=='device'&&k!=='mode')))throw new HttpError(400,msg("api.relay.invalidSharingCursor"));
+ if(!/^(0|[1-9][0-9]{0,8})$/.test(after)||!/^(0|[1-9][0-9]{0,5})$/.test(epochAfter)||BigInt(epochAfter)>BigInt(100000)||(mode==='packs')!==u.searchParams.has('pack')||(['token','device','waiting','sender'].includes(mode!)&&[...u.searchParams.keys()].some(k=>k!=='device'&&k!=='mode'&&k!=='open')))throw new HttpError(400,msg("api.relay.invalidSharingCursor"));
  // Team sharing S3: Storage checks the person's own token against the relay_storage_allowed rule; the token is short-lived,
  // goes only to this person's worker and is never stored.
  // The session token goes only to this site's own worker fetch, never to a cross-site request (overnight sweep, 12 Dec 2026).
@@ -39,6 +40,9 @@ export async function GET(request:Request){try{
  if(mode==='token'){const {data}=await (await createSupabaseServerClient()).auth.getSession();const s=data.session;
   if(!s||s.user.id!==ctx.userId)throw new HttpError(401,msg("api.relay.signInToYour2"));
   return json({url:process.env.NEXT_PUBLIC_SUPABASE_URL,apikey:process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,token:s.access_token,expiresAt:new Date((s.expires_at??0)*1000).toISOString()});}
+ // PR 3.4: an approved computer says that it sends and is open, or asks whether any such computer is. Nothing reaches the database (lib/sender-open.ts).
+ if(mode==='sender'){if(crossSiteFetch(request.headers))throw new HttpError(403,msg("api.relay.invalidSharingRequest"));
+  const here=u.searchParams.get('open')==='1';await withDatabase(databaseContext(ctx,request.headers),db=>authorizeSender(db,actor,here));return json(await senderOpen(ctx.tenantId,here));}
  return json(await withDatabase(databaseContext(ctx,request.headers),async db=>mode==='device'?await relayDeviceState(db,actor):mode==='waiting'?await relayWaiting(db,actor):mode==='directory'?await relayDirectory(db,actor,u.searchParams.get('hints')==='1'):mode==='packs'?await relayPackPage(db,actor,pack,after,u.searchParams.get('times')==='1'):await relayPage(db,actor,after,epochAfter)));
  }catch(e){return failure(e);}}
 export async function POST(request:Request){try{

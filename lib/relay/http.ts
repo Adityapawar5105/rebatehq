@@ -1,12 +1,12 @@
 // Imported only by the vault worker. Plain business commands never reach fetch.
 import {z} from 'zod';
-import {DeviceStateSchema,WaitingSchema,PostSchema,DirectorySchema,PageSchema,PackPageSchema,RelayError,RELAY_LIMITS,type Post,type Directory,type Page,type PackPage} from './protocol';
+import {DeviceStateSchema,SenderSchema,WaitingSchema,PostSchema,DirectorySchema,PageSchema,PackPageSchema,RelayError,RELAY_LIMITS,type Post,type Directory,type Page,type PackPage} from './protocol';
 import { msg } from "../i18n/core";
 /** Team sharing S3: where encrypted pack chunks are stored (Supabase Storage, checked by relay_storage_allowed). */
 export type ChunkStore={put(path:string,bytes:Uint8Array):Promise<void>;get(path:string):Promise<Uint8Array>};
 export type RelayTransport={
  /** PR 1.5: this device's own approval state, and (for an Owner) the devices waiting. */
- deviceState?():Promise<z.infer<typeof DeviceStateSchema>>;waiting?():Promise<z.infer<typeof WaitingSchema>>;
+ deviceState?():Promise<z.infer<typeof DeviceStateSchema>>;waiting?():Promise<z.infer<typeof WaitingSchema>>;/** PR 3.4: says that this computer sends and is open (here), or asks whether one is. */sender?(here:boolean):Promise<z.infer<typeof SenderSchema>>;
  /** PR 1.5: an Owner's Approve and Decline, on the same routes as Account › Licence and Account › Users. */
  setDevice?(id:string,status:'active'|'revoked'):Promise<void>;removeMember?(userId:string):Promise<void>;
  /** PR 1.5: the name this person's team sees, stored beside their membership. */
@@ -48,6 +48,7 @@ export function relayHttp(deviceId:string,signal:AbortSignal):RelayTransport{
   async directory(hints=false){return DirectorySchema.parse(await request({mode:'directory',...(hints?{hints:'1'}:{})}));},
   // PR 1.5: the server no longer knows this person here (declined, removed, or signed out): an answer, not a network problem to retry.
   async deviceState(){try{return DeviceStateSchema.parse(await request({mode:'device'}));}catch(e){if(e instanceof RelayError&&e.code==='ENDED')return {device:'ended' as const,registered:false,included:false,owner:null};throw e;}},
+  async sender(here){return SenderSchema.parse(await request({mode:'sender',...(here?{open:'1'}:{})}));},
   async waiting(){return WaitingSchema.parse(await request({mode:'waiting'}));},
   async packPage(pack,after){if(!/^[a-z_]{1,20}$/.test(pack)||!/^(0|[1-9][0-9]{0,8})$/.test(after))throw new RelayError('VERIFY',msg("relay.http.invalidLocalSharingCursor"));return PackPageSchema.parse(await request({mode:'packs',pack,after,times:'1'}));},
   async page(after,epochAfter){if(!/^(0|[1-9][0-9]{0,8})$/.test(after)||!/^(0|[1-9][0-9]{0,5})$/.test(epochAfter))throw new RelayError('VERIFY',msg("relay.http.invalidLocalSharingCursor"));return PageSchema.parse(await request({mode:'sync',after,epochAfter}));},

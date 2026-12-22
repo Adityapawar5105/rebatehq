@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import type { VaultClient } from "@/lib/vault/client";
 import type { Results } from "@/lib/vault/protocol";
 import { WhatChanged } from "./LiveUpdate";
+import { usePoll } from "./TeamAccess";
 import { fmt, t, type MessageKey } from "@/lib/i18n";
 import { Notice } from "@/components/ui/ui";
 import { STALE_DAYS, daysSince } from "@/lib/sharing/stale";
@@ -16,6 +17,9 @@ type State = { changes: Results["shareState"]["changes"]; books: Book[]; receivi
 export function SharedBanner({ client, packs, version }: { client: VaultClient; packs: readonly string[]; version: string }) {
   const [state, setState] = useState<State | null>(null);
   useEffect(() => { let on = true; void client.call("shareState", {}).then(s => { if (on) setState(s); }).catch(() => { if (on) setState(null); }); return () => { on = false; }; }, [client, version]);
+  // PR 3.4: when nobody who sends the data has RebateHQ open, the page says when new changes will come.
+  const [closed, setClosed] = useState<Results["senderState"]>(null);
+  usePoll(async () => { try { setClosed(await client.call("senderState", {})); } catch { setClosed(null); } }, 60_000, !!state?.receiving);
   if (!state?.receiving) return null;
   const books = state.books.filter(b => b.via === "relay" && packs.includes(b.pack));
   // PR 1.4: a copy that failed its checks is asked for again by itself; the page says who it is coming from.
@@ -27,6 +31,7 @@ export function SharedBanner({ client, packs, version }: { client: VaultClient; 
     <p>{books.map(b => t("share.banner.pack", { pack: t(`share.pack.${b.pack}` as MessageKey), version: b.version })).join(" · ")} · {t("share.banner.received", { date: fmt.date(newest) })}</p>
     <p>{t("share.banner.body")}</p>
     <WhatChanged changes={state.changes} packs={books.map(b => b.pack)}/>
+    {closed && <p data-testid="shared-banner-closed">{t("share.banner.closed", { name: closed.name, date: fmt.dateTime(closed.at) })}</p>}
     {again}
     {stale && <p data-testid="shared-banner-stale">{t("share.banner.stale", { count: age })}</p>}
   </Notice>;

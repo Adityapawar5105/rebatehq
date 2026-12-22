@@ -72,6 +72,14 @@ export async function waitingReady(db:RelayDb){return ready||=!!(await db.query(
 export const forgetWaitingReady=()=>{ready=false;};
 /** PR 1.5: the devices waiting for approval, for an Owner on an approved device. The public key is included so that the Owner's own
  *  device works out the code to compare and later wraps keys for exactly that key. */
+/** PR 3.4: who may ask whether a sending computer is open (any member on an approved computer), and who may say that theirs is: a person the
+ *  newest signed team list lets send, on a computer in it. The rule is the one for publishing a pack (relay_check_insert). */
+export async function authorizeSender(db:RelayDb,actor:RelayActor,here:boolean){
+ await authorizeRelay(db,actor);if(!here)return;
+ const sends=await db.query(`SELECT 1 FROM (SELECT format,grid,device_ids FROM public.relay_epoch WHERE tenant_id=$1::uuid ORDER BY epoch_number DESC LIMIT 1) e
+  WHERE e.format=2 AND $3::uuid=ANY(e.device_ids) AND (COALESCE(e.grid->>'namedOwner'=$2::text,false) OR EXISTS(SELECT 1 FROM jsonb_array_elements(e.grid->'people') p WHERE p->>'userId'=$2::text AND p->>'role' IN ('owner','pricing_owner')))`,[actor.tenantId,actor.userId,actor.deviceId]);
+ if(!sends.rowCount)throw new RelayError('ACCESS',msg("relay.store.sharingRequiresAnActive"));
+}
 export async function relayWaiting(db:RelayDb,actor:RelayActor):Promise<{keysFirst:boolean;waiting:WaitingDevice[]}>{
  await authorizeRelay(db,actor);
  const owner=await db.query("SELECT 1 FROM public.membership WHERE tenant_id=$1::uuid AND user_id=$2::uuid AND status='active' AND role='owner'",[actor.tenantId,actor.userId]);
