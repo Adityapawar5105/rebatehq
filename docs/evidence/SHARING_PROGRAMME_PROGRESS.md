@@ -13,8 +13,8 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 1.2 Invite carries the role; one confirm for role changes | [PR #184](https://github.com/Adityapawar5105/rebatehq/pull/184) | `d7e2b97` | CI, Sharing baseline, both Vercel: passed. Sharing baseline #9 on the first head failed: the test looked for a page Admin / IT may not open | `d595ebe` (squash) | CI #613, Sharing baseline #11, smoke #125, both Vercel: passed | Verified |
 | 1.3 Preview every role; role matrix from code | [PR #185](https://github.com/Adityapawar5105/rebatehq/pull/185) | `f125c8d` | CI, Sharing baseline #12, both Vercel: passed | `e4255b9` (squash) | CI, smoke, both Vercel: passed | Verified |
 | 1.4 Edits send on their own; no Publish buttons | [PR #186](https://github.com/Adityapawar5105/rebatehq/pull/186) | `7c42a70` | CI, two-account test, both Vercel: passed | `defaa33` (squash) | CI, two-account test, smoke, both Vercel: passed | Verified |
-| 1.5 Invite, vault, Approve, data, end to end | `claude/1-5-invite-flow` | | | | | In progress |
-| 2.1 One account per email, one workspace per account | | | | | | |
+| 1.5 Invite, vault, Approve, data, end to end | [PR #187](https://github.com/Adityapawar5105/rebatehq/pull/187) | `9266cf3` | CI, two-account test, both Vercel: passed (two earlier heads failed on a test count and on a runner port) | `836f200` (squash) | CI, two-account test, smoke, both Vercel: passed | Verified; both migrations of Phase 1 locked after Restore Drill #32 |
+| 2.1 One account per email, one workspace per account | `claude/2-1-one-account` | | | | | In progress |
 | 2.2 Sign-in code; sign out of all devices | | | | | | |
 | 2.3 Recovery code at vault set-up | | | | | | |
 | 2.4 Workspace recovery and passkey unlock (optional) | | | | | | Deferred: needs owner decisions D1 and D4 (defaults: off) |
@@ -33,6 +33,7 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 2026-12-22 | d7e2b97 | Not counted | 61 s after the vault was ready | 358.808 s automatic; 31.108 s with Publish now, with recheck | Yes (removed in 1.4) | 6 of 6, each in 1.7 to 9.4 s after one confirm | None in Settings (PR 1.1) |
 | 2026-12-22 | 7c42a70 | Not counted | 60 s after the vault was ready | 7.383 s median, 7.387 s max; straight after another edit 14.449 s max; edit then lock 2.374 s | No | 6 of 6, each in 1.7 to 7.4 s after one confirm | None in Settings (PR 1.1) |
 | 2026-12-22 | 20b754a | 5 / 5 / 0 | 6.445 s from the click on Approve to a readable shared price | 7.158 s median, 7.176 s max; straight after another edit 13.961 s max; edit then lock 2.401 s | No | 6 of 6, each in 1.7 to 8.5 s after one confirm | None in Settings (PR 1.1) |
+| 2026-12-22 | 9266cf3 (end of Phase 1, `sharing-phase1-2026-12-22.json`) | 5 / 5 / 0 | 6.947 s from the click on Approve to a readable shared price | 7.131 s median, 7.144 s max; straight after another edit 13.945 s max; edit then lock 2.363 s | No | 6 of 6, each in 1.7 to 8.5 s after one confirm | None in Settings (PR 1.1) |
 
 ## Defaults in use until the owner decides
 

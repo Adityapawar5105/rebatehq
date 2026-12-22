@@ -1,0 +1,149 @@
+{
+  "source": "Workflow \"Sharing baseline\" on PR #187 head 9266cf3, two local accounts, real local Supabase, Chromium. Copied from the run log; the click-by-click step list is reduced to counts.",
+  "stepsByStage": {
+    "A setup": 10,
+    "A invite": 9,
+    "B invite": 9,
+    "B join": 4
+  },
+  "times": {
+    "t_invite_sent": 1797935447562,
+    "t_link_received": 1797935447562,
+    "t_b_signed_in": 1797935448222,
+    "t_b_vault_ready": 1797935451944,
+    "t_approve_clicked": 1797935455752,
+    "t_device_approved": 1797935457303,
+    "t_b_let_in": 1797935462423,
+    "t_b_first_pack": 1797935462699,
+    "t_lock_edit_seen": 1797935678760
+  },
+  "summary": {
+    "spaced": {
+      "medianMs": 7131,
+      "maxMs": 7144
+    },
+    "backToBack": {
+      "medianMs": 13922,
+      "maxMs": 13945
+    },
+    "lock": {
+      "ms": 2363
+    },
+    "join": {
+      "approveToDataMs": 6947,
+      "approveToLetInMs": 6671
+    }
+  },
+  "spaced": [
+    {
+      "t_edit_saved": 1797935479890,
+      "t_published_observed": 1797935484926,
+      "t_b_screen_shows": 1797935487034,
+      "ms": 7144
+    },
+    {
+      "t_edit_saved": 1797935504074,
+      "t_published_observed": 1797935509108,
+      "t_b_screen_shows": 1797935511202,
+      "ms": 7128
+    },
+    {
+      "t_edit_saved": 1797935528254,
+      "t_published_observed": 1797935533287,
+      "t_b_screen_shows": 1797935535395,
+      "ms": 7141
+    },
+    {
+      "t_edit_saved": 1797935552449,
+      "t_published_observed": 1797935557485,
+      "t_b_screen_shows": 1797935559562,
+      "ms": 7113
+    },
+    {
+      "t_edit_saved": 1797935576596,
+      "t_published_observed": 1797935581631,
+      "t_b_screen_shows": 1797935583727,
+      "ms": 7131
+    }
+  ],
+  "backToBack": [
+    {
+      "t_edit_saved": 1797935584919,
+      "t_published_observed": 1797935596749,
+      "t_b_screen_shows": 1797935598829,
+      "ms": 13910
+    },
+    {
+      "t_edit_saved": 1797935600019,
+      "t_published_observed": 1797935611852,
+      "t_b_screen_shows": 1797935613964,
+      "ms": 13945
+    },
+    {
+      "t_edit_saved": 1797935615167,
+      "t_published_observed": 1797935626995,
+      "t_b_screen_shows": 1797935629112,
+      "ms": 13945
+    },
+    {
+      "t_edit_saved": 1797935630333,
+      "t_published_observed": 1797935642162,
+      "t_b_screen_shows": 1797935644243,
+      "ms": 13910
+    },
+    {
+      "t_edit_saved": 1797935645437,
+      "t_published_observed": 1797935657264,
+      "t_b_screen_shows": 1797935659359,
+      "ms": 13922
+    }
+  ],
+  "roles": [
+    {
+      "role": "sales_rep",
+      "appliedMs": 1699,
+      "packsAsExpected": 7,
+      "packsWrong": 0
+    },
+    {
+      "role": "sales_manager",
+      "appliedMs": 8490,
+      "packsAsExpected": 7,
+      "packsWrong": 0
+    },
+    {
+      "role": "accountant",
+      "appliedMs": 7494,
+      "packsAsExpected": 7,
+      "packsWrong": 0
+    },
+    {
+      "role": "pricing_manager",
+      "appliedMs": 7482,
+      "packsAsExpected": 7,
+      "packsWrong": 0
+    },
+    {
+      "role": "pricing_owner",
+      "appliedMs": 1694,
+      "packsAsExpected": 7,
+      "packsWrong": 0
+    },
+    {
+      "role": "admin",
+      "appliedMs": 8337,
+      "packsAsExpected": 7,
+      "packsWrong": 0
+    }
+  ],
+  "packs": [
+    "Items (no cost)",
+    "Customers and tiers",
+    "Book prices",
+    "Customer contract prices",
+    "Guardrails",
+    "Item cost and cost basis",
+    "Floors based on cost"
+  ],
+  "note": "The menu columns of this run are left out: the test looked for a link named \"Vendors\", but the menu says \"Vendors & inventory\", so that cell was always false. The test now compares the menu with the role."
+}

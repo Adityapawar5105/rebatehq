@@ -11,6 +11,8 @@ const markers = [raw, ...await Promise.all(['item-master','customer-list','vendo
 assert.ok(markers.length >= 3);
 const steps=[], times={}, measurements=[], matrix=[], scans=[];
 const mark = key => times[key]=Date.now();
+const COST=['pricing_owner','pricing_manager','sales_manager','accountant'];
+const MENU={Margin:COST,'Data Hub':['pricing_owner','pricing_manager'],'Vendors & inventory':COST};
 let stage='setup', last;
 const record=(actor,action,label)=>{
   if(last && actor!==last) steps.push({actor,action:'switch device',label:actor,t:Date.now(),stage});
@@ -104,7 +106,11 @@ async function roles(a,b,db,device) {
       cells[n]=actual===(bits[i]==='1')?'pass':actual?'unexpected':'missing';
       if(i>=5 && actual && bits[i]==='0') throw Error('Restricted pack');
     }
-    for(const n of ['Margin','Data Hub','Vendors']) cells[n]=await b.getByRole('link',{name:n,exact:true}).first().isVisible();
+    // The menu follows the role (tests/role-matrix.test.ts holds the same expectation for the enforced rules).
+    for(const [n,roles] of Object.entries(MENU)){
+      cells[n]=await b.getByRole('link',{name:n,exact:true}).first().isVisible();
+      if(cells[n]!==roles.includes(role)) throw Error('Menu does not match the role');
+    }
     for(const section of ['quotes-check','quotes-new','margin','rebates']){
       await go(b,'B',section);
       if(section==='quotes-check' && await b.getByTestId('check-sku').isVisible()) await priceCheck(b);
