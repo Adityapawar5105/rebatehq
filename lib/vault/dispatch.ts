@@ -26,6 +26,7 @@ async function run(service: VaultService, request: Request, hooks: Hooks): Promi
   service.demoGuard(request.action); // Open Playground: refused before any role check or query (lib/vault/demo.ts)
   await service.guard(ACTION_CAP[request.action], request.action);
   service.licenceGuard(request.action);
+  await service.behindGuard(request.action);
   await service.sharedGuard(request.action, (request as { data?: unknown }).data);
   const { progress } = hooks;
   switch (request.action) {
@@ -244,6 +245,7 @@ async function run(service: VaultService, request: Request, hooks: Hooks): Promi
     case "brandingSet": return service.brandingSet(request.data.input);
     case "priceList": return service.priceList(request.data.customerId, request.data.format);
     case "priceMailing": return service.priceMailing(request.data.runId);
+    case "cloudCheck": return service.cloudCheck(hooks.signal());
     case "cloudLook": return service.cloudLook(hooks.signal());
     case "cloudFetch": return service.cloudFetch(hooks.signal(), progress);
     case "cloudOpen": { const d = request.data, result = await service.cloudOpen("code" in d ? { code: d.code, next: d.next } : { passphrase: d.passphrase }, progress); hooks.unlocked?.(); return result; }

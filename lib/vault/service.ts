@@ -48,6 +48,8 @@ import { openMemory, bootMemory, attachSnapshot, snapshotBytes, closeMemory, mak
 import { VaultStorage } from "./storage";
 import { CloudSaver } from "../vault-sync/saver";
 import { EMPTY_RECORD, recordFile } from "../vault-sync/record";
+import { checkBehind, type Newer } from "../vault-sync/behind";
+import { isOwnChange } from "../vault-sync/own";
 import { syncHttp } from "../vault-sync/http";
 import type { SyncTransport } from "../vault-sync/upload";
 import { classifySaveError, publishWithRetry, type SaveFailure } from "./save-errors";
@@ -191,6 +193,15 @@ export class VaultService {
     if (recovered) await this.cloud()?.turn(true, head.sequence);
     return status;
   }
+  /** PR 4.5: the newer copy this computer's vault has to take before it takes changes again. Read from the record each time: another tab may have noted it. */
+  async cloudBehind(): Promise<Newer | null> { if (this.demo || !this.storage) return null; const r = await recordFile(this.storage.directory, this.storage.scope).read(); return r.on ? r.behind : null; }
+  /** Asks whether another computer saved a newer copy. It needs no key, so the locked screen asks too. Nothing is asked unless this person keeps a copy. */
+  async cloudCheck(signal: AbortSignal): Promise<{ behind: { savedAt: string } | null }> {
+    const { directory, scope } = this.storage, ask = !this.demo && !!this.licence.claims && !this.cloud()?.busy();
+    const newer = ask ? await checkBehind({ head: async () => this.cloudTransport(signal).head() }, recordFile(directory, scope)) : await this.cloudBehind(); return { behind: newer && { savedAt: newer.savedAt } };
+  }
+  /** One computer writes at a time: the person's own changes wait until this vault is the newest one. What the team sends still arrives. */
+  async behindGuard(action: Action) { if (this.engine && isOwnChange(action) && await this.cloudBehind()) throw new VaultError("BEHIND", msg("cloud.behind")); }
   /** A vault is here now, however it came: a download that was never opened would only take room. */
   private async dropDownload() {
     if (this.demo) return; this.fetched = null;
@@ -1632,7 +1643,7 @@ export class VaultService {
       // seat would write data its publisher shares. A refusal leaves the files staged for review.
       const shared = added && c.auto && this.licence.writable ? await this.sharedGuard("studioCommit").then(() => false, () => true) : false;
       let reason: PickupResult["reason"] = !added ? undefined : !c.auto ? "manual" :
-        !this.licence.writable ? "readonly" : shared ? "shared" : undefined;
+        await this.cloudBehind() ? "behind" : !this.licence.writable ? "readonly" : shared ? "shared" : undefined;
       if (added && !reason) {
         const planned = await this.studioPlan(new AbortController().signal, () => undefined);
         reason = reviewReason(planned.report, planned.files.map(f => f.role));

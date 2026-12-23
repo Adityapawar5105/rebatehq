@@ -46,7 +46,7 @@ export async function upload(snapshot: Snapshot, d: UploadDeps): Promise<UploadR
     await again(() => t.tidy());
   };
   const newestOf = (h: VaultHead) => h.copies.find(c => c.sequence === h.sequence) ?? null;
-  const agree = (version: string, sequence: number, p: { snapshot: string; generation: string }) => record.update(r => ({ ...r, agreed: { version, sequence }, sent: { snapshot: p.snapshot, generation: p.generation }, pending: null }));
+  const agree = (version: string, sequence: number, p: { snapshot: string; generation: string }) => record.update(r => ({ ...r, agreed: { version, sequence }, sent: { snapshot: p.snapshot, generation: p.generation }, pending: null, behind: null }));
 
   /** What the server has now, against what this computer knows. */
   const look = async (): Promise<{ head: VaultHead; known: CloudRecord }> => {

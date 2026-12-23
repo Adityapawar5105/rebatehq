@@ -76,6 +76,9 @@ export class CloudSaver {
           if (result.state === "sent" && unsent(await this.d.record.read())) next = Math.max(now + QUIET_MS, this.free);
         } else if (result.state === "gone") next = now + QUIET_MS; // another tab saves, and sends when it is quiet
         else if (result.state === "later") next = now + RETRY_MS[Math.min(this.failures++, RETRY_MS.length - 1)];
+        // PR 4.5: from now on this vault takes no change of the person's until it has the newer copy. Off or deleted, there is none to wait for.
+        else if (result.state === "behind") { const { version, sequence, savedAt } = result.newest; await this.d.record.update(x => x.agreed?.version === version ? x : { ...x, behind: { version, sequence, savedAt } }); }
+        else if (result.state === "off" || result.state === "deleted") await this.d.record.update(x => x.behind ? { ...x, behind: null } : x);
         // behind, deleted, off, signin, full: only the person can change that. Their next change asks again.
       });
       if (!mine) next = this.now() + RETRY_MS[0];

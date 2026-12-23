@@ -173,7 +173,7 @@ export type Commands = {
   backupSaved: Record<string, never>;
   backupRestore: { file:Blob; passphrase:string };
   /** PR 4.4: a computer without a vault: is there a cloud copy, fetch it, open it. */
-  cloudLook: Record<string, never>; cloudFetch: Record<string, never>; cloudOpen: { passphrase: string } | { code: string; next: string };
+  cloudCheck: Record<string, never>; cloudLook: Record<string, never>; cloudFetch: Record<string, never>; cloudOpen: { passphrase: string } | { code: string; next: string };
   backupReplace: { file:Blob; passphrase:string; generation:string };
   init: { scope: Scope };
   /** Open Playground: start the in-memory demo vault with the sample data (allow-listed origins only). */
@@ -338,7 +338,7 @@ export type Results = {
   backupExport: Awaited<ReturnType<VaultService['backupExport']>>;
   backupSaved: Awaited<ReturnType<VaultService['backupSaved']>>;
   backupRestore: Awaited<ReturnType<VaultService['backupRestore']>>;
-  cloudLook: CloudLook; cloudFetch: CloudFetched; cloudOpen: VaultStatus;
+  cloudCheck: { behind: { savedAt: string } | null }; cloudLook: CloudLook; cloudFetch: CloudFetched; cloudOpen: VaultStatus;
   backupReplace: Awaited<ReturnType<VaultService['backupReplace']>>;
   init: VaultStatus; demoStart: VaultStatus; create: VaultStatus; unlock: VaultStatus; lock: VaultStatus; status: VaultStatus;
   touch: { ok: boolean }; shareFlush: { ok: boolean };

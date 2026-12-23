@@ -14,9 +14,11 @@ const RecordSchema = z.object({ v: z.literal(1),
   /** An upload that is not finished: `done` pieces were seen to arrive, from the first on. */
   pending: z.object({ version: z.uuid(), expected: sequence, snapshot, generation, bytes: z.number().int().min(1), done: z.number().int().min(0) }).strict().nullable(),
   /** PR 4.4: a copy that is being fetched to this computer: `done` slices of it are on disk. */
-  fetching: z.object({ version: z.uuid(), done: z.number().int().min(0) }).strict().nullable().default(null) }).strict();
+  fetching: z.object({ version: z.uuid(), done: z.number().int().min(0) }).strict().nullable().default(null),
+  /** PR 4.5: another computer saved a newer copy than this vault agrees with. Kept here, so that a restart without a connection still knows it. */
+  behind: z.object({ version: z.uuid(), sequence, savedAt: z.string().max(40) }).strict().nullable().default(null) }).strict();
 export type CloudRecord = z.infer<typeof RecordSchema>;
-export const EMPTY_RECORD: CloudRecord = { v: 1, on: false, agreed: null, sent: null, edit: null, pending: null, fetching: null };
+export const EMPTY_RECORD: CloudRecord = { v: 1, on: false, agreed: null, sent: null, edit: null, pending: null, fetching: null, behind: null };
 export const unsent = (r: CloudRecord) => r.edit !== null && (r.sent === null || BigInt(r.edit) > BigInt(r.sent.generation));
 export type RecordStore = { read(): Promise<CloudRecord>; update(change: (r: CloudRecord) => CloudRecord): Promise<CloudRecord> };
 
