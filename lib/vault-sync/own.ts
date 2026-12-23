@@ -8,6 +8,7 @@ import type { Action } from "../vault/protocol";
 export const NOT_OWN: Readonly<Partial<Record<Action, string>>> = {
   relayView: "reads and stores what the team sent", relaySync: "stores what the team sent", relayAuto: "joins and syncs by itself", relayRetry: "sends again", relayDiscard: "this computer's waiting list",
   relayRegister: "this computer's own sharing key", relayJoin: "this computer's own sharing key", quoteRelaySync: "a decision that arrived", quoteRelayInbox: "requests that arrived",
+  cloudOpen: "opens the copy that is there; with a recovery code the service sends the vault itself",
   deviceWait: "this computer waits for approval",
 };
 export const isOwnChange = (action: Action) => ACTIONS[action]?.mode === "write" && !(action in NOT_OWN);

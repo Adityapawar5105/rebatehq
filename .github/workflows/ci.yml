@@ -176,6 +176,28 @@ jobs:
         timeout-minutes: 25
         shell: bash
         run: bash scripts/ci-install-browser.sh chromium
+      - name: Build the app for the browser gates
+        timeout-minutes: 10
+        env:
+          RELAY_ENABLED: "true"
+          BENCHMARKS_ENABLED: "true"
+        run: pnpm build
+      - name: A second computer opens the cloud copy, signed in (PR 4.4)
+        # A second browser of the same person signs in, is approved on the Licence page, opens the vault from the cloud copy and is let into the team.
+        # Before the long gate below: it takes a minute or two, and a failure shows early.
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          set -euo pipefail
+          VAULT_SYNC_ENABLED=true RELAY_ENABLED=true pnpm start --hostname 0.0.0.0 --port 3000 > "$RUNNER_TEMP/cloud-copy-app.log" 2>&1 &
+          app_pid=$!
+          # The next step starts its own server on this port, so this one has to be gone (CI #289).
+          stop() { kill "$app_pid" 2>/dev/null || :; fuser -k 3000/tcp 2>/dev/null || :; for i in $(seq 1 30); do curl -s -o /dev/null --max-time 2 http://localhost:3000/login || break; sleep 1; done; }
+          trap stop EXIT
+          node --input-type=module <<'JS'
+          let ready=false;for(let i=0;i<60;i++){try{if((await fetch('http://localhost:3000/login')).ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,1000))}if(!ready)throw Error('App did not start for the cloud copy test');
+          JS
+          node scripts/test-cloud-copy-auth.mjs
       - name: Required authenticated local-vault privacy gate
         timeout-minutes: 30
         env:
@@ -184,7 +206,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          pnpm build
           # Only this pass has the vault copy routes on; the later ones show the app with them off.
           VAULT_SYNC_ENABLED=true pnpm start --hostname 0.0.0.0 --port 3000 > "$RUNNER_TEMP/vault-app.log" 2>&1 &
           app_pid=$!
@@ -401,6 +422,8 @@ jobs:
           # PR 1.5: an invited person from an empty vault to the team's prices, with one Approve; then with the code check on.
           node scripts/test-invite-flow.mjs --browser=firefox
           node scripts/test-invite-flow.mjs --browser=firefox --code-check
+          # PR 4.4: a second browser opens the person's cloud copy; a third one with the recovery code.
+          node scripts/test-cloud-copy.mjs --browser=firefox
       - name: Required Firefox navigation gate on the real account pages (PR 1.1)
         # The vault stays unlocked between Settings and the Users, Licence, Workspace and Audit pages. The lab has no
         # sign-in, so this starts the same build once more without the lab, on the address the local Auth stack redirects to.

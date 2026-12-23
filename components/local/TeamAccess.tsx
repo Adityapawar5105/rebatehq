@@ -43,11 +43,13 @@ const NEXT = { sent: "devices.approved", setup: "devices.approvedSetup", code: "
 function WaitingRow({ row, list, client, setWorking, onDone }: { row: Row; list: List; client: VaultClient; setWorking: (v: boolean) => void; onDone: (next: List, note: string, approved: string) => Promise<void> }) {
   const [role, setRole] = useState<InviteRole | "">(row.hint ?? ""), [busy, setBusy] = useState<"" | "approve" | "decline">(""), [error, setError] = useState(""), [typed, setTyped] = useState(""), [sure, setSure] = useState(false);
   const id = useId(), name = row.name || row.email, elsewhere = list.state === "elsewhere";
+  // PR 4.4: another computer of a colleague that has no vault yet: approve it now, compare its code when the vault is there.
+  const later = list.codeLater || ((row.known || row.returning) && !row.codeReady), typesCode = list.requireCode && !later;
   async function run(what: "approve" | "decline") {
     setBusy(what); setWorking(true); setError("");
     try {
       if (what === "approve") {
-        const next = await client.call("deviceApprove", { deviceId: row.deviceId, userId: row.userId, role: row.known ? null : role || null, code: list.codeLater ? null : list.requireCode ? typed : row.code });
+        const next = await client.call("deviceApprove", { deviceId: row.deviceId, userId: row.userId, role: row.known ? null : role || null, code: later ? null : list.requireCode ? typed : row.code });
         await onDone(next, msg(NEXT[next.next], { name }), name);
       } else await onDone(await client.call("deviceDecline", { deviceId: row.deviceId, userId: row.userId }), msg("devices.declined", { name }), "");
     } catch (e) { setError(said(e)); }
@@ -57,14 +59,14 @@ function WaitingRow({ row, list, client, setWorking, onDone }: { row: Row; list:
     <p id={id}><strong translate="no">{name}</strong>{" "}<Badge tone="info">{t(row.known ? "devices.newComputer" : "devices.newPerson")}</Badge>{row.name && <><br/><span className={styles.muted} translate="no">{row.email}</span></>}<br/><span className={styles.small}>{t("devices.since", { date: fmt.dateTime(row.since) })}</span></p>
     {!row.known && <Field label={t("devices.role")} hint={row.hint ? t("devices.roleInvited") : t("devices.rolePick")}>
       <select data-testid="needs-you-role" value={role} disabled={!!busy} onChange={e => setRole(e.target.value as InviteRole)}><option value="">{t("devices.choose")}</option>{INVITE_ROLES.map(r => <option key={r} value={r}>{say(ROLE_LABEL[r])}</option>)}</select></Field>}
-    {list.codeLater && <p className={styles.small} data-testid="needs-you-code-later">{t("devices.codeLater", { name })}</p>}
-    {list.requireCode && !list.codeLater && <>{row.codeReady ? <Field label={t("devices.compared")} hint={t("devices.compare", { name })}><input data-testid="needs-you-code" autoComplete="off" spellCheck={false} disabled={!!busy} value={typed} onChange={e => setTyped(e.target.value)}/></Field> : <p>{t("devices.codeComing", { name })}</p>}</>}
+    {list.requireCode && later && <p className={styles.small} data-testid="needs-you-code-later">{t("devices.codeLater", { name })}</p>}
+    {typesCode && <>{row.codeReady ? <Field label={t("devices.compared")} hint={t("devices.compare", { name })}><input data-testid="needs-you-code" autoComplete="off" spellCheck={false} disabled={!!busy} value={typed} onChange={e => setTyped(e.target.value)}/></Field> : <p>{t("devices.codeComing", { name })}</p>}</>}
     {list.state === "start" && <p className={styles.small} data-testid="needs-you-starts">{t("devices.starts")}</p>}
     {elsewhere && <Notice tone="warn">{t("devices.elsewhere")}</Notice>}
     {error && <Notice tone="bad" role="alert" data-testid="needs-you-error">{say(error)}</Notice>}
     {sure ? <Notice tone="warn" role="alert" data-testid="needs-you-decline-confirm" actions={<><Button size="sm" disabled={!!busy} onClick={() => void run("decline")} data-testid="needs-you-decline-yes">{t("devices.decline")}</Button><Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setSure(false)}>{t("people.dialog.cancel")}</Button></>}>{t(row.known ? "devices.declineComputer" : "devices.declinePerson", { name })}</Notice>
       : <div className={styles.row}>
-        <Button variant="primary" data-testid="needs-you-approve" disabled={!!busy || elsewhere || (!row.known && !role) || (list.requireCode && !list.codeLater && (!row.codeReady || !typed.trim()))} onClick={() => void run("approve")}>{t(busy === "approve" ? "devices.approving" : error ? "devices.retry" : "devices.approve")}</Button>
+        <Button variant="primary" data-testid="needs-you-approve" disabled={!!busy || elsewhere || (!row.known && !role) || (typesCode && (!row.codeReady || !typed.trim()))} onClick={() => void run("approve")}>{t(busy === "approve" ? "devices.approving" : error ? "devices.retry" : "devices.approve")}</Button>
         <Button variant="ghost" data-testid="needs-you-decline" disabled={!!busy} onClick={() => setSure(true)}>{t("devices.decline")}</Button></div>}
   </div>;
 }

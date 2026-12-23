@@ -28,8 +28,9 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 4.1 Vault copies: tables, bucket and rules (nothing uses them yet) | [PR #199](https://github.com/Adityapawar5105/rebatehq/pull/199) | `620983b` | CI #652, two-account test #46, both Vercel: passed | `6ebca67` (squash) | CI #653, smoke #140, both Vercel, production health: passed | Verified; its migration was changed by PR 4.2 and locked after that (Restore Drill #35) |
 | 4.2 Routes for vault copies (off) | [PR #200](https://github.com/Adityapawar5105/rebatehq/pull/200) | `ac47650` | CI #656, two-account test #48, both Vercel: passed (two earlier heads were replaced: `93b034d` trusted a named computer, `92a10d2` had a wrong import in a new CI script) | `ba1ece4` (squash) | CI #657, smoke #141, both Vercel, staging and production health: passed | Verified; migration `20261226120000` locked after Restore Drill #35, applied to staging and production on 24 Dec 2026 |
 | 4.3 The worker sends the vault by itself (off) | [PR #201](https://github.com/Adityapawar5105/rebatehq/pull/201) | `59815a3` | CI #658, two-account test #49, both Vercel: passed; security review: nothing found | `4548f3b` (squash) | CI #659, smoke #142, both Vercel, staging and production health: passed | Verified |
-| 4.4a An Owner's backup works as a recovery kit on a new computer (found while preparing 4.4) | `claude/recovery-kit-works` | | | | | In progress |
-| 4.4 to 4.9 Whole-vault sync to a person's own devices | | | | | | |
+| 4.4a An Owner's backup works as a recovery kit on a new computer (found while preparing 4.4) | [PR #202](https://github.com/Adityapawar5105/rebatehq/pull/202) | `cf017d3` | CI #660, two-account test #50, both Vercel: passed; security review: nothing found | `6853b6c` (squash) | CI #661, smoke #143, both Vercel, staging and production health: passed | Verified |
+| 4.4 A new computer opens the person's cloud copy (off) | `claude/4-4-open-on-new-computer` | | | | | In progress |
+| 4.5 to 4.9 Whole-vault sync to a person's own devices | | | | | | |
 | 5.1 to 5.4 Team and sharing page; who sees what | | | | | | |
 | 6.1 to 6.4 Results, supplier terms, documents, Close month | | | | | | |
 | 7.1 to 7.4 Professional reports and exports log | | | | | | |
@@ -162,10 +163,23 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 - **What the old computer had waiting** (a send, a key publication, confirmed role changes, approved codes) stays with it (`movedRelay`).
 - **The lost computer was removed first** (the natural reaction): keys made in between are for neither computer, and the new one stopped at them for good, also for people who are not Owners. It now checks the chain through them and starts again from the newest keys once those are for it (`startAgain`). Approval requests shared before that are not on this computer any more; prices come from the newest full copy.
 - **It happens by itself:** the background check sets a moved vault up for this computer and sends its key again when the first try failed. An edit that was unsent in the backup loses against a later one (`tests/recovery-kit-vault.test.ts`, on real vault services).
-- **Not run:** the restore in a second real browser against the real app. It belongs to the browser test of PR 4.4, which takes the same way.
+- **In a real browser:** the signed-in test of PR 4.4 (`scripts/test-cloud-copy-auth.mjs`) opens an Owner's vault on a second computer and waits until that computer is in the team's newest keys, with nobody pressing anything.
 - **Still open:** when the lost computer is removed in Licence before the new one was let in, and no other Owner's computer is in the team, nobody can sign any more. The screen now says in which order to do it; undoing it needs a change on the server.
 
-## PR 4.4 design (24 December 2026, not built yet)
+## PR 4.4 notes (24 December 2026)
+
+- **CI #662 failed in the sharing gate, rightly:** its server has cloud copies on, so each browser without a vault asked `GET /api/vault-sync/head`, which that gate did not allow (the vault gate did). No private content was in it. Reproduced locally by switching cloud copies on in the gate; it now allows exactly that request, once per person and only before the vault exists, names a refused request, and checks early. The signed-in second-computer test comes after that gate and did not run in CI #662.
+- **CI #663:** that gate passed; the signed-in test ran for the first time and stopped at "no copy was saved". The server was right: once a team shares, copies need the Owner's yes in the signed team list, which the app can only give from PR 4.6 on. The test now shows that rule (allowed before sharing, refused after), sets the yes in its own local database and takes it back before the second computer reads the list. It also moved before the long gate, so that a failure shows early.
+
+Built as designed below: `lib/vault-sync/download.ts` (the download), `part.ts` (the file on disk), the worker commands `cloudLook`, `cloudFetch` and `cloudOpen`, and `components/local/CloudCopy.tsx` on the locked screen.
+
+- **Where it differs from the handoff:** the offer says "saved 14:02 on another computer", not "from Adi's laptop", because the server keeps no name for a computer. A name needs a column, and a person to type it.
+- **The recovery code** needs a sign-in from the last minutes, as it does for a backup file.
+- **An old approval:** a computer approved before cloud copies cannot prove which one it is (PR 4.2). The screen says to sign in again and, under a fresh sign-in, offers to ask for approval as a new computer.
+- **With the code check on**, a colleague's other computer can be approved before it has a vault, also when their lost computer was removed first (the server knows that one of theirs held the team's keys). It gets no team keys by that: they wait for its code.
+- **Tests:** `tests/vault-sync-download.test.ts`, two cases in `tests/device-approve-refusals.test.ts`, the `cloud` check of the vault gate, and `scripts/test-cloud-copy.mjs` (a second, a third and a fourth browser).
+
+## PR 4.4 design (24 December 2026)
 
 - **Only where the server has it on.** The home page passes `VAULT_SYNC_ENABLED` as it passes `relayEnabled`. Off: no request and no new words on the screen.
 - **Three worker commands that run while the vault is locked.** `cloudLook` (is there a copy, how large, when saved, from which computer; or: sign in again, not reachable), `cloudFetch` (the download; it can be cancelled and takes no passphrase) and `cloudOpen` (a passphrase, or a recovery code with a new passphrase). None returns the server's half of the key. All only while no vault exists here. `cloudOpen` is not an own change (`NOT_OWN`); with a recovery code the vault is sent afterwards.

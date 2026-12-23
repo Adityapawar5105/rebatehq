@@ -86,12 +86,13 @@ export async function relayWaiting(db:RelayDb,actor:RelayActor):Promise<{keysFir
  if(!owner.rowCount)throw new RelayError('ACCESS',msg("relay.store.sharingRequiresAnActive"));
  const labels=await labelsReady(db);
  const rows=(await db.query(`SELECT d.id,d.user_id,d.created_at,m.email,m.role,${labels?'m.display_name,m.rebatehq_role_hint':'NULL::text AS display_name,NULL::text AS rebatehq_role_hint'},
-  EXISTS(SELECT 1 FROM public.licence_device o WHERE o.tenant_id=d.tenant_id AND o.user_id=d.user_id AND o.status='active') AS known,k.agreement_public,k.signing_public,k.possession_proof,k.signed_at
+  EXISTS(SELECT 1 FROM public.licence_device o WHERE o.tenant_id=d.tenant_id AND o.user_id=d.user_id AND o.status='active') AS known,
+  EXISTS(SELECT 1 FROM public.licence_device o JOIN public.relay_key_wrap w ON w.tenant_id=o.tenant_id AND w.recipient_device=o.id WHERE o.tenant_id=d.tenant_id AND o.user_id=d.user_id AND o.id<>d.id) AS returning_person,k.agreement_public,k.signing_public,k.possession_proof,k.signed_at
   FROM public.licence_device d JOIN public.membership m ON m.tenant_id=d.tenant_id AND m.user_id=d.user_id AND m.status='active'
   JOIN public.licence_seat s ON s.tenant_id=d.tenant_id AND s.user_id=d.user_id
   LEFT JOIN public.relay_device_key k ON k.tenant_id=d.tenant_id AND k.id=d.id AND k.user_id=d.user_id
   WHERE d.tenant_id=$1::uuid AND d.status='pending' ORDER BY d.created_at,d.id LIMIT 200`,[actor.tenantId])).rows;
- return {keysFirst:await waitingReady(db),waiting:rows.map(r=>({deviceId:r.id,userId:r.user_id,email:r.email??'',name:r.display_name,access:r.role,hint:isInviteRole(r.rebatehq_role_hint)?r.rebatehq_role_hint:null,since:iso(r.created_at),known:r.known,
+ return {keysFirst:await waitingReady(db),waiting:rows.map(r=>({deviceId:r.id,userId:r.user_id,email:r.email??'',name:r.display_name,access:r.role,hint:isInviteRole(r.rebatehq_role_hint)?r.rebatehq_role_hint:null,since:iso(r.created_at),known:r.known,...(!r.known&&!r.agreement_public&&r.returning_person?{returning:true as const}:{}),
   key:r.agreement_public?deviceFrom({...r,user_id:r.user_id},actor.tenantId):null}))};
 }
 export async function relayPage(db:RelayDb,actor:RelayActor,after:string,epochAfter:string):Promise<Page>{
