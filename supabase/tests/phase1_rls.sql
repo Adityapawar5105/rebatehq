@@ -1,6 +1,6 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
-SELECT extensions.plan(180 + CASE WHEN current_setting('app.restore_test_mode',true)='true' THEN 3 ELSE 0 END);
+SELECT extensions.plan(186 + CASE WHEN current_setting('app.restore_test_mode',true)='true' THEN 3 ELSE 0 END);
 SELECT set_config('app.phase1_migration_owner',current_user,true);
 -- INCLUDE FUNCTION ACL ALLOWLIST
 
@@ -41,7 +41,7 @@ ORDER BY c.oid;
 DO $$ DECLARE t text; n integer; v_sentinel jsonb; v_expected_hash text; v_actual_hash text;
   v_count_match boolean:=true; v_sentinel_present boolean:=false; v_detail text:=''; BEGIN
   SELECT count(*) INTO n FROM pg_temp.phase1_rls_tables;
-  IF n<15 THEN RAISE EXCEPTION 'Expected at least 15 application tenant tables after team sharing S2; found %',n; END IF;
+  IF n<18 THEN RAISE EXCEPTION 'Expected at least 18 application tenant tables after PR 4.1; found %',n; END IF;
   IF current_setting('app.restore_test_mode',true)='true' THEN
     v_expected_hash:=current_setting('app.restore_sentinel_content_hash');
     -- 8R: the sentinel is a licence location (same hash as scripts/verify-restore-equivalence.mjs).
@@ -89,8 +89,8 @@ DO $$ DECLARE t text; n integer; v_sentinel jsonb; v_expected_hash text; v_actua
 END $$;
 
 -- 8R: 4 foundation tables keep fixtures here (wave-1 and wave-2 tables were dropped). The licence, relay and
--- benchmark-consent tables are tested in chunk5b_control.sql, chunk7a_relay.sql and chunk8d_bench.sql.
-DELETE FROM pg_temp.phase1_rls_tables WHERE table_name IN ('workspace_licence','licence_seat','licence_location','licence_device','relay_device_key','relay_epoch','relay_key_wrap','relay_event','relay_pack_wrap','relay_pack_version','bench_consent');
+-- benchmark-consent tables are tested in chunk5b_control.sql, chunk7a_relay.sql and chunk8d_bench.sql, the vault copy tables in vault_sync.sql.
+DELETE FROM pg_temp.phase1_rls_tables WHERE table_name IN ('workspace_licence','licence_seat','licence_location','licence_device','relay_device_key','relay_epoch','relay_key_wrap','relay_event','relay_pack_wrap','relay_pack_version','bench_consent','vault_sync_version','vault_sync_head','vault_sync_share');
 -- Suite-owned auth users and tenants are inserted before dependent rows.
 INSERT INTO auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,created_at,updated_at)
 VALUES
@@ -577,13 +577,16 @@ DO $$ DECLARE t text; n integer; expected_count integer; v_bad text:='';
   v_state text; v_msg text; BEGIN
   IF current_setting('app.restore_test_mode',true)='true' THEN
     SELECT count(*) INTO expected_count FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r';
-    IF expected_count<15 THEN RAISE EXCEPTION 'Restore isolation check expected at least 15 tenant tables; found %',expected_count; END IF;
+    IF expected_count<18 THEN RAISE EXCEPTION 'Restore isolation check expected at least 18 tenant tables; found %',expected_count; END IF;
     FOR t IN SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' LOOP
       BEGIN
         EXECUTE format('SELECT count(*) FROM public.%I WHERE tenant_id=$1',t)
           INTO n USING current_setting('app.restore_sentinel_tenant_id')::uuid;
         IF n<>0 THEN v_bad:=concat_ws(', ',v_bad,t||' ('||n||' restored tenant rows visible)'); END IF;
-      EXCEPTION WHEN OTHERS THEN
+      EXCEPTION WHEN insufficient_privilege THEN
+        -- PR 4.1: no role may read this one at all, which is what is wanted; for any other table a missing privilege is a fault.
+        IF t<>'vault_sync_share' THEN v_bad:=concat_ws(', ',v_bad,t||' (42501: '||SQLERRM||')'); END IF;
+      WHEN OTHERS THEN
         GET STACKED DIAGNOSTICS v_state=RETURNED_SQLSTATE,v_msg=MESSAGE_TEXT;
         v_bad:=concat_ws(', ',v_bad,t||' ('||v_state||': '||v_msg||')');
       END;
@@ -1078,7 +1081,7 @@ DO $$ DECLARE t text; n integer; checked integer:=0; BEGIN
   EXECUTE format('SELECT count(*) FROM public.%I',t) INTO n;
   IF n<>0 THEN RAISE EXCEPTION '%: unauthenticated context exposed % rows',t,n; END IF;
  END LOOP;
- IF checked<15 THEN RAISE EXCEPTION 'No-context loop expected at least 15 readable tenant tables, checked %',checked; END IF;
+ IF checked<17 THEN RAISE EXCEPTION 'No-context loop expected at least 17 readable tenant tables, checked %',checked; END IF;
  PERFORM set_config('app.phase1_no_context_tables',checked::text,true);
 END $$;
 RESET ROLE;
@@ -1121,5 +1124,6 @@ SELECT extensions.ok(current_setting('app.phase1_manager_invite')='true','Only o
 -- INCLUDE MEMBER LABEL CHECKS
 -- INCLUDE WAITING DEVICE CHECKS
 -- INCLUDE ONE WORKSPACE CHECKS
+-- INCLUDE VAULT SYNC CHECKS
 SELECT * FROM extensions.finish();
 ROLLBACK;

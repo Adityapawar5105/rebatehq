@@ -30,7 +30,7 @@ test("the restricted-role pgTAP checks capture results and run assertions after 
 });
 
 test("RLS fixtures prove tenant-positive paths, exact RLS write failures, and TRUNCATE protection", () => {
-  assert.match(sql, /extensions\.plan\(180 \+ CASE WHEN current_setting\('app\.restore_test_mode',true\)='true' THEN 3 ELSE 0 END\)/, "Fresh runs plan 180 checks (S2: 10 pack-table checks; S3: 3 Storage checks; S4: doorbell checks; review R2: 1 deleted-workspace check, then 4 quota checks; review R3: 4 purge checks; stress test F10: 3 compaction checks; PR 1.2: 5 member label checks; PR 1.5: 4 waiting device checks; PR 2.1: 4 one-workspace checks); restored-data runs add three restore-only checks.");
+  assert.match(sql, /extensions\.plan\(186 \+ CASE WHEN current_setting\('app\.restore_test_mode',true\)='true' THEN 3 ELSE 0 END\)/, "Fresh runs plan 186 checks (S2: 10 pack-table checks; S3: 3 Storage checks; S4: doorbell checks; review R2: 1 deleted-workspace check, then 4 quota checks; review R3: 4 purge checks; stress test F10: 3 compaction checks; PR 1.2: 5 member label checks; PR 1.5: 4 waiting device checks; PR 2.1: 4 one-workspace checks); restored-data runs add three restore-only checks.");
   assert.match(sql, /phase1_tenant_a_fixtures/, "Every application table must have a Tenant A fixture row.");
   assert.match(sql, /CREATE TEMP TABLE phase1_rls_fixture_keys/, "Fixture rows must be enumerated explicitly by table and generated primary key.");
   assert.match(sql, /replace\('__PHASE1_INVITE_A_ID__','-',''\)/, "Fixture invite tokens must be unique to generated fixture IDs.");
@@ -85,8 +85,8 @@ test("RLS fixtures prove tenant-positive paths, exact RLS write failures, and TR
   assert.match(sql, /app\.phase1_anon_function_exec_result/);
   assert.match(sql, /app\.phase1_authenticated_function_exec_result/);
   assert.match(sql, /has_function_privilege\(current_user,p\.oid,'EXECUTE'\)/);
-  assert.match(runner, /expectedFixturePlan = 180/);
-  assert.match(runner, /restoreFixturePlan = 183/);
+  assert.match(runner, /expectedFixturePlan = 186/);
+  assert.match(runner, /restoreFixturePlan = 189/);
   assert.match(runner, /planned !== expectedPlan/);
   assert.match(runner, /all \$\{expectedPlan\} checks passing/);
   assert.match(runner, /materializeFixtureIds/);
@@ -130,7 +130,7 @@ test("database repeatability command runs the suite twice and proves no tenant r
   assert.match(repeatability, /await runDatabaseSuite\(\)[\s\S]*?const afterSecond = await snapshotTenantRows\(pool\)/);
   assert.match(repeatability, /assertTenantRowCountsEqual\(before, afterSecond/);
   assert.match(repeatability, /GROUP BY c\.relname\s+ORDER BY c\.relname/, "Tenant tables must be uniquely and deterministically sorted by name.");
-  assert.match(repeatability, /tables\.rows\.length >= 15/);
+  assert.match(repeatability, /tables\.rows\.length >= 18/);
   assert.match(rowCountHelpers, /public\.\$\{tableName\}/, "Count mismatch errors must identify the public table.");
 });
 

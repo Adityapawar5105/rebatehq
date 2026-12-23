@@ -24,7 +24,9 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 3.3 Sharing status and timings | [PR #195](https://github.com/Adityapawar5105/rebatehq/pull/195) | `cd5808a` | CI, two-account test, both Vercel: passed | `c28e005` (squash) | CI (one job re-run, see PR 3.4 notes), two-account test, smoke, both Vercel, production health: passed | Verified |
 | 3.4 When nobody who sends has RebateHQ open | [PR #196](https://github.com/Adityapawar5105/rebatehq/pull/196) | `47137aa` | CI, two-account test, both Vercel: passed (three earlier heads failed, see PR 3.4 notes) | `5ead31f` (squash) | CI #644, smoke #137, both Vercel, production health: passed | Verified |
 | 3.5 Two price editors never overwrite each other (owner's request, 23 Dec 2026; not in the handoff) | [PR #197](https://github.com/Adityapawar5105/rebatehq/pull/197) | `07a91e1` | CI, two-account test with a third person, both Vercel: passed (three earlier heads failed, see PR 3.5 notes) | `810d9e2` (squash) | CI #649, two-account test #44, smoke #138, both Vercel, production health: passed | Verified |
-| 4.1 to 4.9 Whole-vault sync to a person's own devices | | | | | | |
+| End of Phase 3: measured; a sender syncs once for a whole send | [PR #198](https://github.com/Adityapawar5105/rebatehq/pull/198) | `92efb99` | CI, two-account test #45, both Vercel: passed | `a300592` (squash) | CI #651, smoke #139, both Vercel, production health: passed | Verified |
+| 4.1 Vault copies: tables, bucket and rules (nothing uses them yet) | `claude/4-1-vault-sync-db` | | | | | In progress |
+| 4.2 to 4.9 Whole-vault sync to a person's own devices | | | | | | |
 | 5.1 to 5.4 Team and sharing page; who sees what | | | | | | |
 | 6.1 to 6.4 Results, supplier terms, documents, Close month | | | | | | |
 | 7.1 to 7.4 Professional reports and exports log | | | | | | |
@@ -50,7 +52,7 @@ D1 workspace recovery off. D2 code check off, a second device still needs one Ap
 
 | What | Blocks |
 |---|---|
-| Approval to apply each new Supabase migration to staging and production, after its Restore Drill (now: none waiting; the next one is PR 4.1's) | Work that reads the new tables |
+| Approval to apply each new Supabase migration to staging and production, after its Restore Drill (next: PR 4.1's, `20261226120000_vault_sync.sql`) | Work that reads the new tables |
 | A schedule for `scripts/purge-compacted-pack-chunks.ts` (PR 1.4 makes about ten times more versions) | Nothing yet; Storage grows until it runs |
 
 ## PR 1.1 notes
@@ -131,3 +133,12 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 - **Room under the read limit.** The relay gate on GitHub reached 218 of the 240 reads a minute for the Owner on PR 3.5's head. A sender synced again before each list it sent. It now syncs once for the whole send; the server refuses a version under old keys, and then the round is repeated (`tests/sharing-sender-reads.test.ts`).
 - **Handoff section 6:** R8 (role changes) and R11 (speed of a price change) are done. R5 (approving a computer) is done but for the page of its own in PR 5.1. R10 (passphrase in Settings) is done, with the one remaining case in the PR 1.1 notes. R13 is done for the recovery code; the second computer is Phase 4.
 - **Not verified:** two real people on two real computers in production (handoff section 5.2).
+
+## PR 4.1 notes
+
+- **Built from the live-sync plan's PR 2.1** (the owner's file of 23 December 2026), checked against current `main`. The app does not use any of it yet, and it changes nothing for people.
+- **Differences from the plan, and why.** (1) A copy's pieces are under the id of the upload, not its sequence number. A piece is never overwritten, so an upload that broke off could otherwise never be repeated, and two computers could mix their pieces in one copy. (2) An upload is reserved first; without that nobody can put a byte in the bucket. (3) A copy counts only when Storage has every announced piece with its size. (4) The server's key half has generations: a computer that is removed, or goes with a released seat, never learns the half of a later copy. The plan had one half for good. (5) The Owner's yes is read from the signed team list (`vaultCopies`), so the server cannot switch copies on by itself; a workspace that never started sharing allows only its Owner.
+- **Found by the reviews before the push (23 December 2026), each fixed.** A person removed while saving could have made the Owner's "Remove" fail, or left a key half behind. A computer that was removed but still signed in could have deleted the person's whole cloud copy. A seat that is released deletes its computers instead of revoking them, which did not give a new key half (seen in a failing test first).
+- **Not run locally:** requests at the same moment and the real Storage service need Docker, which this computer does not have. Both run in the database CI job (`scripts/test-vault-sync-race.ts`, `scripts/test-vault-sync-storage.ts`).
+- **For PR 4.3:** a piece that is "already there" is a failed upload, never a finished one: a computer that is signed in but not approved could have put it there. Start a new upload.
+- **For PR 4.6:** a member without a seat has no approved computer, so they cannot delete their cloud copy themselves. It goes when they leave the workspace or the workspace is deleted.

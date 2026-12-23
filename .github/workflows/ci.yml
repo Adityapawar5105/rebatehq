@@ -156,6 +156,9 @@ jobs:
       - name: One workspace per account under concurrency (PR 2.1)
         timeout-minutes: 5
         run: pnpm exec tsx scripts/test-one-workspace.ts
+      - name: Vault copies saved from two computers at once (PR 4.1)
+        timeout-minutes: 5
+        run: pnpm exec tsx scripts/test-vault-sync-race.ts
       - name: Export real local Auth configuration for the required privacy gate
         shell: bash
         run: |
@@ -166,6 +169,9 @@ jobs:
           const values={NEXT_PUBLIC_SUPABASE_URL:entries.API_URL,NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:entries.PUBLISHABLE_KEY||entries.ANON_KEY,VAULT_MAIL_URL:entries.MAILPIT_URL||entries.INBUCKET_URL,VAULT_TEST_URL:'http://localhost:3000',APP_BASE_URL:'http://localhost:3000'};
           for(const [key,value] of Object.entries(values)){if(!value)throw Error('Missing local-stack setting '+key);if(key.includes('KEY'))console.log('::add-mask::'+value);fs.appendFileSync(process.env.GITHUB_ENV,key+'='+value+'\n');}
           JS
+      - name: Vault copies through the real Storage service, signed in (PR 4.1)
+        timeout-minutes: 5
+        run: node --import tsx scripts/test-vault-sync-storage.ts
       - name: Install Playwright Chromium and its system packages (bounded, retried)
         timeout-minutes: 25
         shell: bash

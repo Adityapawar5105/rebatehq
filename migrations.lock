@@ -62,8 +62,12 @@
     "20261223120000_waiting_devices.sql",
     "20261224120000_one_workspace.sql"
   ],
-  "pendingOrder": [],
-  "pendingMigrations": {},
+  "pendingOrder": [
+    "20261226120000_vault_sync.sql"
+  ],
+  "pendingMigrations": {
+    "20261226120000_vault_sync.sql": "50d9becff3cac7070c5fb8baea03924892cfbe1606cf38fabb387f66be8d9c00"
+  },
   "appliedMigrationEvidence": {
     "202610250001_revoke_platform_public_privileges.sql": {
       "date": "2026-10-26",

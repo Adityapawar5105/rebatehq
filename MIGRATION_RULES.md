@@ -196,3 +196,14 @@ Two checks were rewritten for tables that remain:
 - **No table, policy or grant changes.**
 - **pgTAP:** four checks in `supabase/tests/one_workspace.sql`. Plans: **180** fresh, **183** restore. Requests at the same moment need several connections: `scripts/test-one-workspace.ts`, in the database CI job.
 - **Before it is applied** the app works: "Create workspace" checks first, without the guarantee, and a removed person who still holds a seat cannot be invited again yet (they are told to wait).
+
+## Sharing programme PR 4.1 vault copies (pending, 23 December 2026)
+
+`20261226120000_vault_sync.sql` is **pending**: 24 applied, 1 pending. It is locked after its CI run and a Restore Drill, and applied to staging and production only on the owner's word. No app code uses it yet.
+- **New tenant tables:** `vault_sync_version` (one row for each upload or saved copy: size, order, a hash, which key half), `vault_sync_head` (the newest copy) and `vault_sync_share` (the server's half of the key). They take the public tenant tables to **18**. Forced RLS; the app role may only read a person's own versions and head; no role may touch the share. All three are in the audit function's list of tables logged by id only.
+- **New functions** (SECURITY DEFINER, `search_path = public, pg_temp`), EXECUTE for `rebatehq_app` only: `vault_sync_ready`, `vault_sync_begin`, `vault_sync_advance`, `vault_sync_share_for`, `vault_sync_drop`, `vault_sync_tidy`. For their owner only: `vault_sync_lock`, `vault_sync_new_share` and the trigger functions `vault_sync_device_lost` and `vault_sync_member_left`. For `authenticated` only: `rebatehq_storage.vault_sync_allowed`.
+- **New triggers on existing tables:** on `licence_device` (a computer that was approved is revoked or deleted: a new key half) and on `membership` (a person is no longer active: their share, head and versions are deleted).
+- **Changed functions:** `audit_row_change` and `rebatehq_private.purge_deleted_tenant`, each only by the three new tables in its list.
+- **Storage:** the private `vault-sync` bucket (1,048,604 bytes for each piece, octet-stream only) and three policies on `storage.objects` (read, insert, delete; none for update). No GRANT or REVOKE on the managed `storage` schema. `scripts/restore-storage-objects.sql` puts them back after a restore.
+- **pgTAP:** six checks in `supabase/tests/vault_sync.sql`. Plans: **186** fresh, **189** restore. The database CI job also runs `scripts/test-vault-sync-race.ts` and, through the real Storage service, `scripts/test-vault-sync-storage.ts`.
+- **Clean-up:** a person's own computer deletes the pieces of replaced copies. `scripts/purge-vault-sync-chunks.ts` (operator, dry run by default, `CONFIRM_VAULT_COPY_PURGE=YES` with `--apply`) deletes what no computer can: the pieces of people who left and of copies replaced more than a week ago. `scripts/purge-deleted-tenants.ts` covers both buckets.

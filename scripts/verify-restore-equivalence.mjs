@@ -49,7 +49,11 @@ export const controlEvidenceSql=`
  (SELECT md5(COALESCE(string_agg(jsonb_build_object('id',id,'tenant',tenant_id,'name',name,'erp',erp_profile,'created_at',${utc('created_at')})::text,'|' ORDER BY tenant_id,id),''))
   FROM public.licence_location) AS locations,
  (SELECT md5(COALESCE(string_agg(jsonb_build_object('id',id,'tenant',tenant_id,'user',user_id,'status',status,'created_at',${utc('created_at')})::text,'|' ORDER BY tenant_id,id),''))
-  FROM public.licence_device) AS devices`;
+  FROM public.licence_device) AS devices,
+ -- PR 4.1: the server's share is compared by hash only, never printed.
+ (SELECT md5(COALESCE(string_agg((to_jsonb(v)-'started_at'-'saved_at')::text||${utc('started_at')}||COALESCE(${utc('saved_at')},''),'|' ORDER BY id),'')) FROM public.vault_sync_version v) AS vault_copies,
+ (SELECT md5(COALESCE(string_agg((to_jsonb(h)-'updated_at')::text||${utc('updated_at')},'|' ORDER BY tenant_id,user_id),'')) FROM public.vault_sync_head h) AS vault_heads,
+ (SELECT md5(COALESCE(string_agg(tenant_id::text||user_id::text||generation||encode(share,'hex')||${utc('created_at')},'|' ORDER BY tenant_id,user_id,generation),'')) FROM public.vault_sync_share) AS vault_shares`;
 // UTC rendering plus all columns preserves ciphertext, signatures, keys and metadata.
 export const relayEvidenceSql=`SELECT 'relay_device_key'::text AS table_name,md5(COALESCE(string_agg(((to_jsonb(t)-'signed_at'-'received_at')||jsonb_build_object('signed_at_utc',to_char((to_jsonb(t)->>'signed_at')::timestamptz AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),'received_at_utc',to_char(t.received_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')))::text,'|' ORDER BY tenant_id,id),'')) AS content_hash FROM public.relay_device_key t
  UNION ALL SELECT 'relay_epoch',md5(COALESCE(string_agg(((to_jsonb(t)-'signed_at'-'received_at')||jsonb_build_object('signed_at_utc',to_char((to_jsonb(t)->>'signed_at')::timestamptz AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),'received_at_utc',to_char(t.received_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')))::text,'|' ORDER BY tenant_id,id),'')) FROM public.relay_epoch t
@@ -337,8 +341,8 @@ async function snapshot(pool, applicationTableNames, authUserIds) {
   const authUserCount = authUserIds.length
     ? Number((await pool.query("SELECT count(*)::int AS count FROM auth.users WHERE id=ANY($1::uuid[])", [authUserIds])).rows[0].count)
     : 0;
-  assert.ok(Object.keys(tenantRowCounts).length >= 15,
-    `Restore equivalence found only ${Object.keys(tenantRowCounts).length} tenant tables; expected at least 15 after team sharing S2.`);
+  assert.ok(Object.keys(tenantRowCounts).length >= 18,
+    `Restore equivalence found only ${Object.keys(tenantRowCounts).length} tenant tables; expected at least 18 after PR 4.1.`);
   assert.equal(authUserCount, authUserIds.length, "A referenced auth.users ID is missing from the source or restored target.");
   const sentinelResult = await pool.query(`
     SELECT l.tenant_id::text,l.id::text,md5(jsonb_build_object(
@@ -378,8 +382,8 @@ async function main() {
   if (!databaseUrl) throw new Error(`${mode === "--snapshot" ? "RESTORE_TEST_SOURCE_DATABASE_URL" : "RESTORE_TEST_TARGET_DATABASE_URL"} is required.`);
   const inventory = JSON.parse(readFileSync(inventoryPath, "utf8"));
   assert.deepEqual(inventory.applicationSchemas, [...APPLICATION_SCHEMAS], "Restore equivalence only accepts the reviewed public application schema allowlist.");
-  assert.ok(Array.isArray(inventory.schemaTables) && inventory.schemaTables.filter(t=>t.schema==='public').length >= 15,
-    `Dump inventory contains ${inventory.schemaTables?.length ?? 0} application tables; expected at least 15 after team sharing S2.`);
+  assert.ok(Array.isArray(inventory.schemaTables) && inventory.schemaTables.filter(t=>t.schema==='public').length >= 18,
+    `Dump inventory contains ${inventory.schemaTables?.length ?? 0} application tables; expected at least 18 after PR 4.1.`);
   const applicationTableNames = inventory.schemaTables.filter(t=>t.schema==='public').map(item => {
     assert.equal(item.schema, "public", `Unexpected non-application table ${item.schema}.${item.table}.`);
     return item.table;
