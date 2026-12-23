@@ -2,7 +2,7 @@ import {admin,DirectorySchema,PageSchema,RelayError,ShareInputSchema,ZERO_HASH,l
 import {ALL_PACKS,packsFor} from '../sharing/catalog';
 import {PACK_IDS} from '../sharing/packs';
 import {generateIdentity,verifyDevice,fingerprint,newEpoch,verifyEpoch,unwrapEpoch,unwrapPacks,encryptEvent,verifyEvent,decryptEvent,encryptPackVersion,verifyPackVersion,decryptPackVersion,gridPublisher,gridPerson,base64,unbase64,type Identity} from './crypto';
-import {PackPageSchema,autoJoinOn,type PackVersion} from './protocol';
+import {PackHeadsSchema,PackPageSchema,autoJoinOn,type PackVersion} from './protocol';
 import {sealPack,openPack,openDelta} from '../sharing/publish';
 import type {DeltaData} from '../sharing/delta';
 import type {PackData,PackId} from '../sharing/packs';
@@ -249,7 +249,9 @@ export class RelaySession{
    this.compact();
    if(this.state.head.sequence===page.head.sequence&&this.last()!.epoch.number===page.latestEpoch){if(this.state.head.hash!==page.head.hash)fail();this.state.lastSyncedAt=new Date().toISOString();
     if(this.syncKey()!==before||!savedAt||Date.now()-Date.parse(savedAt)>=QUIET_SAVE_MS)await this.persist('inbox_synced');
-    await this.loadDirectory();return this.view();}
+    // PR 3.4: the list read at the start still belongs to the newest keys unless this sync brought newer ones; reading it twice was most of a busy Owner's reads.
+    if(directory.latest?.hash!==this.last()!.epoch.hash)await this.loadDirectory();
+    return this.view();}
    if(!page.events.length&&!page.epochs.length)fail(msg("relay.err.theRelayOmittedPart"));
   }
   // Review R2: a long catch-up keeps what it verified and continues at the next sync, instead of starting over.
@@ -381,6 +383,13 @@ export class RelaySession{
  /** Forget where this pack's walk stopped, so the next receive starts again from its newest snapshot (S4b recovery). */
  /** The newest version of each pack the server listed in this session, whether or not this device could use it (PR 1.4). */
  readonly packSeen:Record<string,string>={};
+ /** PR 3.4: the newest version of each pack on the server ('0': none), in one read; null when the server cannot say. A pack this vault has walked
+  *  to that version has nothing new, so its page is not asked for: a sync made one read for every pack before, and a busy minute went over the limit. */
+ async packHeadsNow():Promise<{version(pack:PackId):string;walked(pack:PackId):boolean}|null>{
+  if(!this.transport.packHeads)return null;
+  this.signal.throwIfAborted();const {heads}=PackHeadsSchema.parse(await this.transport.packHeads()),version=(p:PackId)=>heads[p]?.version??'0';
+  return {version,walked:p=>version(p)===(this.state.packHeads?.[p]?.version??'0')};
+ }
  /**
   * PR 1.4: ask the publisher for a full copy of a pack whose newest version failed its checks here. The signed log is the memory: one
   * request for each version, and at most one an hour for each pack, so a copy that fails again cannot start a loop. An item still

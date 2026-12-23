@@ -90,6 +90,9 @@ export type Directory = {devices:DirectoryDevice[];latest:Epoch|null;head:{seque
 export const PackPageSchema=z.object({versions:z.array(PackVersionSchema).max(RELAY_LIMITS.page),head:z.object({version:counter,hash}).strict(),
  received:z.record(z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),date).refine(r=>Object.keys(r).length<=RELAY_LIMITS.page).optional(),now:date.optional()}).strict();
 export type PackPage = z.infer<typeof PackPageSchema>;
+/** PR 3.4: the newest version of every pack this device may read, in one read; a pack that is not named has none it may see. */
+export const PackHeadsSchema=z.object({heads:z.record(z.string().regex(/^[a-z_]{1,20}$/),z.object({version:counter,hash}).strict()).refine(r=>Object.keys(r).length<=20),now:date}).strict();
+export type PackHeads = z.infer<typeof PackHeadsSchema>;
 export type Page = {epochs:Epoch[];events:RelayEvent[];latestEpoch:string;head:{sequence:string;hash:string}};
 /** PR 1.5: what a device that is waiting for approval may ask about itself. `owner` is a name to show, never a key. */
 /** PR 3.4: whether a computer that sends the team's data is open; null when the server cannot tell. */

@@ -639,6 +639,8 @@ export class VaultService {
     // network problem or a limit, which the next sync settles.
     this.followingSince||=Date.now();
     const failed:sharing.PackId[]=[];let unreachable:unknown=null,overCapacity=false;const cost=(await this.access()).caps.includes('cost');
+    // PR 3.4: one read says which packs have news. When it cannot be had, nothing is asked for one by one: the next sync tries again.
+    let news:Awaited<ReturnType<RelaySession['packHeadsNow']>>=null,blind=false;try{news=await session.packHeadsNow();}catch(error){if(error instanceof DOMException&&error.name==='AbortError')throw error;unreachable=error;blind=true;}
     for(const p of sharing.PACK_IDS){
       if(sharing.PACKS[p].cost&&(!cost||!session.heldPacks().includes(p))){
         // PR 1.2: a seat that no longer receives a cost pack (its role was lowered, or the Owner stopped sending it) deletes
@@ -650,6 +652,7 @@ export class VaultService {
       if(!session.heldPacks().includes(p))continue;
       // Review R2: a pack refused for capacity is not downloaded and applied again on every tick; retry after an hour.
       if((this.capacityRefused.get(p)??0)>Date.now()-3_600_000){overCapacity=true;continue;}
+      if(blind||news?.walked(p))continue;
       let got:Awaited<ReturnType<VaultService['receivePack']>>;
       // S4: a version whose chunks are still uploading (the doorbell can ring first) is not ready yet, not a failure.
       try{got=await this.receivePack(session,p);}catch(error){if(error instanceof DOMException&&error.name==='AbortError')throw error;if(error instanceof RelayError&&['NETWORK','LIMIT','NOT_READY','ROTATE','CONFLICT'].includes(error.code)){if(error.code!=='NOT_READY')unreachable=error;}else failed.push(p);continue;}

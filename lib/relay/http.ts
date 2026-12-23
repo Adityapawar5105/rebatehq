@@ -1,6 +1,6 @@
 // Imported only by the vault worker. Plain business commands never reach fetch.
 import {z} from 'zod';
-import {DeviceStateSchema,SenderSchema,WaitingSchema,PostSchema,DirectorySchema,PageSchema,PackPageSchema,RelayError,RELAY_LIMITS,type Post,type Directory,type Page,type PackPage} from './protocol';
+import {DeviceStateSchema,SenderSchema,WaitingSchema,PostSchema,DirectorySchema,PageSchema,PackPageSchema,PackHeadsSchema,RelayError,RELAY_LIMITS,type Post,type Directory,type Page,type PackPage,type PackHeads} from './protocol';
 import { msg } from "../i18n/core";
 /** Team sharing S3: where encrypted pack chunks are stored (Supabase Storage, checked by relay_storage_allowed). */
 export type ChunkStore={put(path:string,bytes:Uint8Array):Promise<void>;get(path:string):Promise<Uint8Array>};
@@ -11,7 +11,7 @@ export type RelayTransport={
  setDevice?(id:string,status:'active'|'revoked'):Promise<void>;removeMember?(userId:string):Promise<void>;
  /** PR 1.5: the name this person's team sees, stored beside their membership. */
  setName?(name:string):Promise<void>;
- directory(hints?:boolean):Promise<Directory>;page(after:string,epochAfter:string):Promise<Page>;post(value:Post):Promise<void>;packPage?(pack:string,after:string):Promise<PackPage>;chunks?:ChunkStore;
+ directory(hints?:boolean):Promise<Directory>;page(after:string,epochAfter:string):Promise<Page>;post(value:Post):Promise<void>;packPage?(pack:string,after:string):Promise<PackPage>;packHeads?():Promise<PackHeads>;chunks?:ChunkStore;
  /** Team sharing S4: the person's own short-lived session token, for the Realtime doorbell (never a service key). */
  token?():Promise<z.infer<typeof TokenSchema>>};
 const TokenSchema=z.object({url:z.string().url(),apikey:z.string().min(1).max(400),token:z.string().min(1).max(8000),expiresAt:z.string()}).strict();
@@ -51,6 +51,7 @@ export function relayHttp(deviceId:string,signal:AbortSignal):RelayTransport{
   async sender(here){return SenderSchema.parse(await request({mode:'sender',...(here?{open:'1'}:{})}));},
   async waiting(){return WaitingSchema.parse(await request({mode:'waiting'}));},
   async packPage(pack,after){if(!/^[a-z_]{1,20}$/.test(pack)||!/^(0|[1-9][0-9]{0,8})$/.test(after))throw new RelayError('VERIFY',msg("relay.http.invalidLocalSharingCursor"));return PackPageSchema.parse(await request({mode:'packs',pack,after,times:'1'}));},
+  async packHeads(){return PackHeadsSchema.parse(await request({mode:'heads'}));},
   async page(after,epochAfter){if(!/^(0|[1-9][0-9]{0,8})$/.test(after)||!/^(0|[1-9][0-9]{0,5})$/.test(epochAfter))throw new RelayError('VERIFY',msg("relay.http.invalidLocalSharingCursor"));return PageSchema.parse(await request({mode:'sync',after,epochAfter}));},
   chunks:storageChunks(()=>request({mode:'token'}).then(v=>TokenSchema.parse(v)),signal),
   token:()=>request({mode:'token'}).then(v=>TokenSchema.parse(v)),

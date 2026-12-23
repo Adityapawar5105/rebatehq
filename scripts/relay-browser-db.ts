@@ -4,7 +4,7 @@ import {testDatabase} from '../tests/helpers/database';
 import {relayFixture,asRelay} from '../tests/helpers/relay-fixtures';
 import {removeMember} from '../lib/team-admin';
 import {senderOpen} from '../lib/sender-open';
-import {authorizeSender,relayDeviceState,relayWaiting,relayPost,relayDirectory,relayPage,relayPackPage} from '../lib/relay/store';
+import {authorizeSender,relayDeviceState,relayWaiting,relayPost,relayDirectory,relayPage,relayPackPage,relayPackHeads} from '../lib/relay/store';
 export async function localRelayDatabase(storageUrl:string){
  const db=await testDatabase(),fixture=await relayFixture(db),objects=new Map<string,Uint8Array>();
  const allowed=async(userId:string,name:string,write:boolean)=>{await db.exec('BEGIN');try{await db.query("SELECT set_config('request.jwt.claim.sub',$1,true)",[userId]);await db.exec('SET LOCAL ROLE authenticated');return (await db.query('SELECT rebatehq_storage.relay_storage_allowed($1,$2) AS ok',[name,write])).rows[0].ok===true;}finally{await db.exec('ROLLBACK');}};
@@ -28,7 +28,7 @@ export async function localRelayDatabase(storageUrl:string){
   setName:(actor:typeof fixture.actors[0]['actor'],name:string)=>serial(()=>asRelay(db,actor,async()=>{await db.query('SELECT public.set_own_display_name($1::uuid,$2::text)',[actor.tenantId,name]);})),
   handle:(actor:typeof fixture.actors[0]['actor'],method:string,url:string,body:unknown)=>serial(()=>asRelay<unknown>(db,actor,()=>{
    const u=new URL(url);if(u.searchParams.get('mode')==='token')return Promise.resolve({url:storageUrl,apikey:'local-harness',token:'local-'+actor.userId,expiresAt:new Date(Date.now()+3600_000).toISOString()});
-   const mode=u.searchParams.get('mode');if(method==='GET'&&mode==='device')return relayDeviceState(db,actor);if(method==='GET'&&mode==='waiting')return relayWaiting(db,actor);
+   const mode=u.searchParams.get('mode');if(method==='GET'&&mode==='device')return relayDeviceState(db,actor);if(method==='GET'&&mode==='waiting')return relayWaiting(db,actor);if(method==='GET'&&mode==='heads')return relayPackHeads(db,actor);
    if(method==='GET'&&mode==='sender'){const here=u.searchParams.get('open')==='1';return authorizeSender(db,actor,here).then(()=>senderOpen(actor.tenantId,here,Date.now()+ahead));}
    return method==='POST'?relayPost(db,actor,body):u.searchParams.get('mode')==='directory'?relayDirectory(db,actor,u.searchParams.get('hints')==='1'):u.searchParams.get('mode')==='packs'?relayPackPage(db,actor,u.searchParams.get('pack')??'',u.searchParams.get('after')??'0'):relayPage(db,actor,u.searchParams.get('after')??'0',u.searchParams.get('epochAfter')??'0');
   })),

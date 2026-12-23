@@ -17,8 +17,8 @@ const markers=[marker,marker+'-reason',amount,'987654321098','9,876,543,210.98',
 const checks={},failures=[],inspections=[],contexts=[],pages=[],actors=[],storageRequests=[],relayCalls=[];
 /** The most reads one person made in any 60 seconds (the server allows 240), and the requests that were refused. */
 function relayTraffic(){
- for(const person of new Set(relayCalls.map(c=>c.person))){const all=relayCalls.filter(c=>c.person===person),reads=all.filter(c=>c.kind!=='write').map(c=>c.at);let most=0;for(let a=0,b=0;b<reads.length;b++){while(reads[b]-reads[a]>60000)a++;most=Math.max(most,b-a+1);}
-  console.log('Relay traffic, person '+person+': '+reads.length+' reads, at most '+most+' in a minute; refused: '+JSON.stringify(all.filter(c=>c.status>=400).slice(-12).map(c=>[c.kind,c.status,c.code??'none',new Date(c.at).toISOString().slice(11,19)])));}
+ for(const person of new Set(relayCalls.map(c=>c.person))){const all=relayCalls.filter(c=>c.person===person),calls=all.filter(c=>c.kind!=='write'),reads=calls.map(c=>c.at);let most=0,from=0;for(let a=0,b=0;b<reads.length;b++){while(reads[b]-reads[a]>60000)a++;if(b-a+1>most){most=b-a+1;from=a;}}const kinds={};for(const c of calls.slice(from,from+most))kinds[c.kind]=(kinds[c.kind]??0)+1;
+  console.log('Relay traffic, person '+person+': '+reads.length+' reads, at most '+most+' in a minute '+JSON.stringify(kinds)+'; refused: '+JSON.stringify(all.filter(c=>c.status>=400).slice(-12).map(c=>[c.kind,c.status,c.code??'none',new Date(c.at).toISOString().slice(11,19)])));}
 }const storageUrl=process.env.NEXT_PUBLIC_SUPABASE_URL||'http://127.0.0.1:54321';let active=false,local=null,db=null;
 const browser=await chromium.launch({...(channel==='chromium'?{}:{channel}),headless:true});
 const result={date:new Date().toISOString(),auth,channel,browser:browser.version(),checks,webSocketFrames:0};
@@ -267,6 +267,8 @@ try{
  for(let i=0;i<inspections.length;i++)await inspections[i];assert.deepEqual(failures,[]);checks.requestsHeadersBodiesConsole=true;
  assert.equal(Object.keys(checks).length,24,'Relay privacy check count changed; update the gate record');
  relayTraffic();
+ // 23 Dec 2026: two CI runs failed because the Owner went over the read limit (245 of 240 in a minute). A refusal can also pass unseen, so any one fails the gate.
+ assert.deepEqual(relayCalls.filter(c=>c.status===429).map(c=>[c.person,c.kind]),[],'The server refused a request: too many in a minute');
  console.log('Relay browser/privacy gate: '+Object.keys(checks).length+' checks passed ('+channel+', '+(auth?'real authenticated local Supabase':'local PGlite transport; auth unverified')+').');
  await writeFile('test-results/vault-relay-'+channel+(auth?'-auth':'')+'.json',JSON.stringify(result,null,2)+'\n');
 }catch(e){
