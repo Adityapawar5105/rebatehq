@@ -3887,6 +3887,7 @@ export const es: Catalog = {
   "share.banner.title": "Compartido por {name}",
   "share.banner.pack": "{pack}, versión {version}",
   "share.banner.received": "recibido el {date}",
+  "share.banner.closed": "Última actualización de {name}: {date}. Los cambios nuevos llegan cuando {name} abre RebateHQ.",
   "share.banner.body": "Estos datos vienen de la persona indicada arriba y aquí son de solo lectura. Sus cambios llegan solos. Sus propias notas se quedan en este dispositivo.",
   "share.banner.stale": {"one":"Este dispositivo se sincronizó por última vez hace {count} día. Abra Configuración › Uso compartido y sincronice para obtener lo último.","other":"Este dispositivo se sincronizó por última vez hace {count} días. Abra Configuración › Uso compartido y sincronice para obtener lo último."},
   "share.readOnlyHint": "{name} comparte estos datos, así que son de solo lectura en este dispositivo.",

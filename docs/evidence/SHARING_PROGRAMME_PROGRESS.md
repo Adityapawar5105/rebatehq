@@ -20,8 +20,9 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 2.4 Workspace recovery and passkey unlock (optional) | | | | | | Deferred: needs owner decisions D1 and D4 (defaults: off) |
 | 3.1 Open screens update in place | [PR #192](https://github.com/Adityapawar5105/rebatehq/pull/192) | `4a1e0fe` | CI, two-account test, both Vercel: passed | `5f682cf` (squash) | CI, two-account test, smoke, both Vercel, production health: passed | Verified |
 | 3.2 Open quote safety when prices change | [PR #193](https://github.com/Adityapawar5105/rebatehq/pull/193) | `c454269` | CI, two-account test, both Vercel: passed | `2bf16bc` (squash) | CI, smoke, both Vercel, production health: passed | Verified |
-| 3.2b A rep's good price needs no approval (owner's decision, 22 Dec 2026) | [PR #194](https://github.com/Adityapawar5105/rebatehq/pull/194) | `a084186` | CI, two-account test, both Vercel: passed | `933d2cb` (squash) | Running | Merged |
-| 3.3 Sharing status and update times | `claude/3-3-sync-health` | | | | | In progress |
+| 3.2b A rep's good price needs no approval (owner's decision, 22 Dec 2026) | [PR #194](https://github.com/Adityapawar5105/rebatehq/pull/194) | `a084186` | CI, two-account test, both Vercel: passed | `933d2cb` (squash) | CI, smoke, both Vercel, production health: passed | Verified |
+| 3.3 Sharing status and timings | [PR #195](https://github.com/Adityapawar5105/rebatehq/pull/195) | `cd5808a` | CI, two-account test, both Vercel: passed | `c28e005` (squash) | CI (one job re-run, see PR 3.4 notes), two-account test, smoke, both Vercel, production health: passed | Verified |
+| 3.4 When nobody who sends has RebateHQ open | `claude/3-4-sender-offline` | | | | | In progress |
 | 4.1 to 4.9 Whole-vault sync to a person's own devices | | | | | | |
 | 5.1 to 5.4 Team and sharing page; who sees what | | | | | | |
 | 6.1 to 6.4 Results, supplier terms, documents, Close month | | | | | | |
@@ -95,3 +96,9 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 - **A review before the push found four gaps the tests could not see:** with the code check on and the migration not yet applied nobody could be approved; a declined person kept their seat and their screen kept waiting; approving before the person set up their vault was untested; and the 10-second measurement had become easier than the handoff's (it now runs from the click on Approve until a shared price is readable).
 - **CI on `01d4d51`:** every job passed except the Firefox one, whose local mail service could not take port 54324 in three attempts, so no test ran. Nothing was listening on the port, which leaves an outgoing connection of the runner: Linux gives those ports 32768 to 60999. The local Supabase ports moved below that range (25320 to 25327); `tests/local-ports.test.js` keeps them there.
 - **A gap of PR 1.2 closed here:** a role confirmed for someone who was on the server's list but not yet in the signed team list was dropped as already done.
+
+## PR 3.4 notes
+
+- **Why the relay gate failed once on `main` after PR 3.3 ("Sharing is unavailable"), and again here:** the Owner made 245 reads in a minute and the server allows 240. The report this PR added to the gate showed it (CI, 23 December 2026). Every sync read the member list twice and asked for each of up to seven data lists separately. The member list is now read again only when the sync brought new keys, and one read (`mode=heads`) says which data lists have news. The limit is unchanged, and the gate now fails on any refused request.
+- **A change could arrive up to ten minutes late.** A version is announced before its data is uploaded. A device that looked too early found nothing and, with the doorbell open, did not look again until its slow check. It now looks again after 2 seconds, then 4, 8 and so on up to a minute.
+- **The first CI run here failed on something else:** on a quote, suggestions that loaded after a line was added pushed Submit 129 px down, so a click did nothing. The fault was there before; Submit no longer moves, and the vault gate checks it.

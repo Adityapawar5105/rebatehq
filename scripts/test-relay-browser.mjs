@@ -14,7 +14,12 @@ const marker='RELAY-PRIVATE-'+randomUUID(),amount='9876543210.98',secret='relay-
 // Simple sharing (15 Dec 2026): approvals go through real quotes. The exception reason stays on the rep's device, and the
 // quote total (203 x 49.87) is shared only encrypted; neither may reach the server or a log in plain text.
 const markers=[marker,marker+'-reason',amount,'987654321098','9,876,543,210.98','10123.61','1012361','10,123.61','5000.00','500000',secret];
-const checks={},failures=[],inspections=[],contexts=[],pages=[],actors=[],storageRequests=[];const storageUrl=process.env.NEXT_PUBLIC_SUPABASE_URL||'http://127.0.0.1:54321';let active=false,local=null,db=null;
+const checks={},failures=[],inspections=[],contexts=[],pages=[],actors=[],storageRequests=[],relayCalls=[];
+/** The most reads one person made in any 60 seconds (the server allows 240), and the requests that were refused. */
+function relayTraffic(){
+ for(const person of new Set(relayCalls.map(c=>c.person))){const all=relayCalls.filter(c=>c.person===person),calls=all.filter(c=>c.kind!=='write'),reads=calls.map(c=>c.at);let most=0,from=0;for(let a=0,b=0;b<reads.length;b++){while(reads[b]-reads[a]>60000)a++;if(b-a+1>most){most=b-a+1;from=a;}}const kinds={};for(const c of calls.slice(from,from+most))kinds[c.kind]=(kinds[c.kind]??0)+1;
+  console.log('Relay traffic, person '+person+': '+reads.length+' reads, at most '+most+' in a minute '+JSON.stringify(kinds)+'; refused: '+JSON.stringify(all.filter(c=>c.status>=400).slice(-12).map(c=>[c.kind,c.status,c.code??'none',new Date(c.at).toISOString().slice(11,19)])));}
+}const storageUrl=process.env.NEXT_PUBLIC_SUPABASE_URL||'http://127.0.0.1:54321';let active=false,local=null,db=null;
 const browser=await chromium.launch({...(channel==='chromium'?{}:{channel}),headless:true});
 const result={date:new Date().toISOString(),auth,channel,browser:browser.version(),checks,webSocketFrames:0};
 // Next.js keeps a hidden route announcer (role alert) that reads out the page title after an in-app navigation, such as the
@@ -43,6 +48,9 @@ try{
  for(let i=0;i<3;i++){
   // Service workers are blocked: Playwright routes (identity, licence, relay seams) do not see requests a service worker answers.
   const context=await browser.newContext({viewport:{width:1365,height:900},serviceWorkers:"block"});contexts.push(context);
+  // Main CI, 23 Dec 2026: "Sharing is unavailable" once, with nothing to say why. Which sharing requests were refused and how many there were, for
+  // each person: the mode, the status and our own code only.
+  const person=contexts.length-1;context.on('response',r=>{const u=new URL(r.url());if(u.pathname!=='/api/relay')return;const q=r.request(),kind=q.method()==='GET'?u.searchParams.get('mode'):'write',entry={person,at:Date.now(),kind,status:r.status()};relayCalls.push(entry);if(r.status()>=400)void r.json().then(b=>{entry.code=/^[A-Z_]{1,20}$/.test(b?.code??'')?b.code:'none';},()=>undefined);});
   context.on('request',r=>{inspections.push(r.allHeaders().then(headers=>{assertNoRelayPlaintext([r.url(),headers,r.postDataBuffer()??''],markers,'request');const u=new URL(r.url());const chunk=/^\/storage\/v1\/object\/(authenticated\/)?relay-packs\/[0-9a-f-]{36}\/([a-z_]+)\/([0-9a-f-]{36})\/\d{1,3}$/.exec(u.pathname);if(chunk){storageRequests.push({page:i,pack:chunk[2],read:!!chunk[1],id:chunk[3]});}if(active&&!chunk){assert.equal(u.origin,new URL(base).origin,'Unexpected external request');if(u.pathname.startsWith('/api/'))assert.ok(u.pathname==='/api/licence'&&r.method()==='GET'||u.pathname==='/api/licence/devices'&&r.method()==='GET'&&!u.search&&!r.postData()||u.pathname==='/api/relay'&&['GET','POST'].includes(r.method())||roleChange(u,r),'Unexpected API in relay flow');}}).catch(()=>failures.push('Private content or unapproved request reached the network')));});
   context.on('console',m=>{inspections.push(Promise.all(m.args().map(a=>a.jsonValue())).then(args=>assertNoRelayPlaintext([m.text(),args],markers,'console')).catch(()=>failures.push('Private fixture content appeared in console output')));});
   const page=await context.newPage();pages.push(page);page.setDefaultTimeout(45000);page.on('pageerror',()=>failures.push('Unhandled relay page error'));
@@ -158,10 +166,14 @@ try{
   // PR 1.4: an edit followed at once by Lock vault still reaches the team, while the Owner's vault stays locked.
   const guard=async(floor,tier='TS4B')=>{await owner.evaluate(()=>{location.hash='#home';});await owner.evaluate(()=>{location.hash='#pricing';});for(const [label,value] of Object.entries({'Customer tier':tier,'Product category':'Valves','Start price':'120.00','Target price':'100.00','Floor price':floor}))await owner.getByLabel(label,{exact:true}).fill(value);
    await owner.getByRole('button',{name:'Save guardrails',exact:true}).click();await owner.getByRole('status').filter({hasText:'Guardrails saved.'}).waitFor();};
-  const newer=async(than,ms,what)=>{const from=Date.now();for(;;){const v=(await versions(rep)).guards;if(v>than)return v;if(Date.now()-from>ms)throw Error(what);await rep.waitForTimeout(2000);}};
+  const newer=async(than,ms,what,page=rep)=>{const from=Date.now();for(;;){const v=(await versions(page)).guards;if(v>than)return v;if(Date.now()-from>ms)throw Error(what);await page.waitForTimeout(2000);}};
   await guard('81.00');await owner.getByRole('button',{name:'Lock vault',exact:true}).click();await owner.getByRole('button',{name:'Unlock vault',exact:true}).waitFor();
   const locked=await newer(after,180000,'An edit made just before locking did not reach the rep');assert.ok(await owner.getByRole('button',{name:'Unlock vault',exact:true}).isVisible(),'The Owner vault opened by itself');checks.lockSendsLastEdit=true;
+  // PR 3.4: with the Owner's vault locked nobody sends, and the rep's page says who the last update came from and when new ones arrive.
+  if(!auth)local.skipAhead(180000);await rep.evaluate(()=>{location.hash='#pricing';});const closed=rep.getByTestId('shared-banner-closed');await closed.waitFor({timeout:360000});
+  assert.match(await closed.innerText(),/^Last update from .+: .+\. New changes arrive when .+ opens RebateHQ\.$/);
   await owner.getByLabel('Vault passphrase').fill(secret);await owner.getByRole('button',{name:'Unlock vault',exact:true}).click();await owner.getByRole('button',{name:'Lock vault',exact:true}).waitFor();
+  await closed.waitFor({state:'detached',timeout:240000});checks.senderClosed=true;
   // PR 1.4: a copy that arrives damaged is not used; the rep's device asks for a fresh one and gets it, and nobody presses anything.
   {const storageIds=new Set(storageRequests.filter(x=>x.read&&x.page===2).map(x=>x.id));let bad=null,hits=0;await contexts[2].route('**/storage/v1/object/authenticated/relay-packs/*/guards/**',async r=>{if(r.request().method()!=='GET')return r.fallback();const id=r.request().url().split('/').at(-2);
     if(!bad&&!storageIds.has(id))bad=id;if(id!==bad)return r.fallback();hits++;const res=auth?await r.fetch():null,body=auth?await res.body():Buffer.from((await local.storage(actors[2],'GET',new URL(r.request().url()).pathname.replace(/^.*relay-packs\//,''),null)).body);const x=Buffer.from(body);x[x.length-1]^=1;
@@ -177,13 +189,16 @@ try{
   assert.equal(await rep.getByTestId('quote-changes').count(),0,'A new quote already says that prices changed');
   // PR 3.2b: the item has a cost on the Owner's side, so the book price needs no approval, though the rep's computer holds no cost.
   await rep.locator('[data-testid="quote"] tr[data-zone="green"]').waitFor();await rep.getByTestId('price-1').fill('95.00');await rep.getByTestId('quote-unsaved').waitFor();
-  await guard('97.00','T08');await rep.getByTestId('quote-changes').waitFor({timeout:180000});
+  const managerHad=(await versions(manager)).guards;await guard('97.00','T08');await rep.getByTestId('quote-changes').waitFor({timeout:180000});
   const said=await rep.getByTestId('quote-changes').innerText();assert.match(said,/P-00001: The target or floor price changed\./);assert.ok(!/cost/i.test(said),'The notice names cost to a rep');
   assert.equal(await rep.getByTestId('price-1').inputValue(),'95.00','The typed price was replaced');assert.ok(await rep.getByTestId('quote-submit').isDisabled(),'The quote can be sent before the rep has answered');
   assert.equal(await rep.getByTestId('quote-update-lines').count(),0,'There is no new book price to take');await rep.screenshot({path:'test-results/relay-open-quote.png',fullPage:true});
   await rep.getByTestId('quote-keep-prices').click();await rep.getByTestId('quote-changes').waitFor({state:'detached'});assert.equal(await rep.getByTestId('price-1').inputValue(),'95.00');
   await rep.locator('[data-testid="quote"] tr[data-zone="red"]').getByText('Red: below floor',{exact:true}).waitFor();await rep.getByTestId('exception-reason').waitFor();await noAlert(rep,'The open quote');
   await guard('80.00','T08');checks.openQuoteAsks=true;
+  // The approvals below quote against 80.00 on every device. A change that lands while someone submits is refused, as it should be (CI, 23 Dec 2026), so
+  // it is waited for first; that also times a second receiver.
+  const lowered=Date.now();await newer(managerHad+1,auth?45000:180000,'The manager did not receive the lowered floor',manager);console.log('The lowered floor reached the manager in '+Math.round((Date.now()-lowered)/1000)+' s.');
   // PR 3.3: Settings › Sharing says how changes arrive, which came last and from whom, and the worker has timed them (numbers only).
   await reopen(rep);await rep.getByTestId('share-health').waitFor();assert.ok((auth?['live','checking']:['checking']).includes(await rep.getByTestId('share-health').getAttribute('data-mode')));
   const last=await rep.getByTestId('share-health-last').innerText();assert.match(last,/^Last update received: Guardrails, .+ from .+/);assert.ok(!/cost/i.test(last),'The status names cost to a rep');checks.shareHealth=true;
@@ -253,10 +268,14 @@ try{
  // An injected leak must trip the same scanner, including binary and base64.
  for(const value of [{ciphertext:Buffer.from(marker)}, {content:Buffer.from(marker).toString('base64')}])assert.throws(()=>assertNoRelayPlaintext(value,markers),/Private fixture content/);checks.scannerNegativeControls=true;
  for(let i=0;i<inspections.length;i++)await inspections[i];assert.deepEqual(failures,[]);checks.requestsHeadersBodiesConsole=true;
- assert.equal(Object.keys(checks).length,23,'Relay privacy check count changed; update the gate record');
+ assert.equal(Object.keys(checks).length,24,'Relay privacy check count changed; update the gate record');
+ relayTraffic();
+ // 23 Dec 2026: two CI runs failed because the Owner went over the read limit (245 of 240 in a minute). A refusal can also pass unseen, so any one fails the gate.
+ assert.deepEqual(relayCalls.filter(c=>c.status===429).map(c=>[c.person,c.kind]),[],'The server refused a request: too many in a minute');
  console.log('Relay browser/privacy gate: '+Object.keys(checks).length+' checks passed ('+channel+', '+(auth?'real authenticated local Supabase':'local PGlite transport; auth unverified')+').');
  await writeFile('test-results/vault-relay-'+channel+(auth?'-auth':'')+'.json',JSON.stringify(result,null,2)+'\n');
 }catch(e){
+ relayTraffic();
  for(let i=0;i<pages.length;i++)try{await pages[i].screenshot({path:'test-results/vault-relay-'+channel+'-'+i+'-failure.png',fullPage:true});const alerts=await pages[i].getByRole('alert').filter({hasText:/\S/}).allInnerTexts();console.error('Relay page '+i+' alerts: '+markers.reduce((v,m)=>v.replaceAll(m,'[private]'),JSON.stringify(alerts)));const panel=await pages[i].evaluate(()=>{const d=document.querySelector('[data-testid="relay-panel"]');return d?{hash:location.hash,busy:d.getAttribute('aria-busy'),codes:d.querySelectorAll('[data-testid="relay-device-code"]').length,buttons:[...d.querySelectorAll('button')].map(b=>b.textContent?.trim()).slice(0,20)}:{hash:location.hash,panel:false};});console.error('Relay page '+i+' panel: '+markers.reduce((v,m)=>v.replaceAll(m,'[private]'),JSON.stringify(panel)));}catch{}
  throw e;
 }finally{for(const c of contexts)await c.close();await browser.close();if(local)await local.close();else await db?.end();}

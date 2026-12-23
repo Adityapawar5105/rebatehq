@@ -40,6 +40,7 @@ async function run(service: VaultService, request: Request, hooks: Hooks): Promi
     case "simOptions":return service.simOptions();
     case "relayLocal":return service.relayLocal();
     case "shareHealth":return service.shareHealth();
+    case "senderState":return service.senderState();
     case "shareState":return service.shareState();
     case "shareCounts":return service.shareCounts();
     case "shareExport":return service.shareExport(request.data.packs,request.data.role,request.data.name);

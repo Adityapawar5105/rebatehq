@@ -16,7 +16,7 @@ type List = Results["deviceList"];
 type Row = List["waiting"][number];
 const said = (e: unknown) => e instanceof Error && e.message ? e.message : msg("relay.sharingCouldNotFinish");
 /** Calls `work` now and then every `ms`, only while the page is visible, and never twice at once. */
-function usePoll(work: () => Promise<void>, ms: number, on: boolean) {
+export function usePoll(work: () => Promise<void>, ms: number, on: boolean) {
   const latest = useRef(work); latest.current = work;
   useEffect(() => {
     if (!on) return; let busy = false, stopped = false;

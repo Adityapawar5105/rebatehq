@@ -203,6 +203,7 @@ The vault takes each person's role from this table instead of setting it separat
 - **No signed download links.** Downloads go directly to the authenticated Storage endpoint.
 - **S4b (25 Nov 2026): deltas.** After the first publish only packs that changed are sent, as whole rows changed plus keys removed. Each delta carries the digest of the full pack after it, and the receiver rebuilds the pack and checks that digest before applying it exactly as a snapshot. A snapshot is sent after a rotation, with no earlier publish, after a week or 50 deltas, when more than a quarter of the pack changed, or when another publisher went in between. A Publish now with nothing changed sends a fresh full copy (recovery). A receiver whose base is missing or does not match starts again from the newest snapshot. Local vault v25 adds `shared_pack_rows` and `shared_published`; there is no migration. Deltas save bandwidth and Storage only. **Compaction is not built.** See `docs/evidence/SHARING_S4B_VERIFICATION.md`.
 - **22 Dec 2026 (PR 1.4):** edits go out within seconds, a snapshot after 500 deltas instead of 50, and there is no Publish now. A device whose copy fails its checks asks for a full copy itself.
+- **23 Dec 2026 (PR 3.4): one read says which packs have news** (`mode=heads`, under the same row-level security as the packs themselves). Before, every sync asked for each pack, and a busy sender went over the 240 reads a minute the server allows.
 - **S4a (25 Nov 2026).** The Realtime signal (step 6) and the 60-second poll (step 7) are built. The trigger rings `pack:<tenant>:<pack>` with the version number only; holders join with their own token; the poll stays the path that guarantees delivery. See `docs/evidence/SHARING_S4A_VERIFICATION.md`.
 
 See `docs/evidence/SHARING_S3_VERIFICATION.md`.
@@ -303,6 +304,7 @@ Together they change the following.
   - they need an email sender on the domain, which the product owner sets up;
   - until then they stay off.
 - **Who's viewing**: off by default, because it tells the server who is online.
+  - **23 Dec 2026 (PR 3.4):** still not built. The team is told only when nobody who sends the data has RebateHQ open: one yes per workspace that runs out in under three minutes, naming nobody (`lib/sender-open.ts`).
 
 **As built in S5a (26 Nov 2026), with no server change.**
 - **Transport.** Threads and tasks are relay events of a new content kind. The body is sealed again under the pack key of the object it is about, and is bound to the event, thread, pack and sender. The outer object kind is always `price_change` and the object id is random, so the server learns neither the target nor the topic.

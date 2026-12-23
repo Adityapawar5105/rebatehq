@@ -151,11 +151,13 @@ export function QuotesView({ client, version, userId, caps, tier, busy, operatio
   useEffect(() => { setValidity(quote?.validUntil ?? ""); }, [quote?.id, quote?.validUntil]);
   // 8A: guidance and cross-sell for the open quote, refreshed whenever its lines change.
   const [guide, setGuide] = useState<Results["quoteGuidance"] | null>(null), [cross, setCross] = useState<Results["quoteCrossSell"] | null>(null);
+  /** The lines the suggestions on screen belong to: until these are the quote's, a line without one is still loading. */
+  const [guided, setGuided] = useState("");
   const quoteKey = quote ? `${quote.id}|${quote.updatedAt}|${quote.lines.map(l => l.productId + ":" + l.unitCents).join(",")}` : "";
   useEffect(() => {
     if (!quote || !quote.lines.length) { setGuide(null); setCross(null); return; }
     let on = true;
-    void Promise.all([client.call("quoteGuidance", { id: quote.id }), client.call("quoteCrossSell", { id: quote.id })]).then(([g, x]) => { if (on) { setGuide(g); setCross(x); } }).catch(() => { if (on) { setGuide(null); setCross(null); } });
+    void Promise.all([client.call("quoteGuidance", { id: quote.id }), client.call("quoteCrossSell", { id: quote.id })]).then(([g, x]) => { if (on) { setGuide(g); setCross(x); setGuided(quoteKey); } }).catch(() => { if (on) { setGuide(null); setCross(null); setGuided(quoteKey); } });
     return () => { on = false; };
   }, [client, quoteKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const [recent, setRecent] = useState<QuoteSummary | null>(null);
@@ -340,11 +342,13 @@ export function QuotesView({ client, version, userId, caps, tier, busy, operatio
         { id: "zone", name: t("quotes.zone"), value: l => t(zoneKey(l.guard, lineBelowFloor(l))), cell: l => <Zone guard={l.guard} floor={lineBelowFloor(l)}/> },
         { id: "suggested", name: t("guidance.column"), type: "money", value: l => guide?.lines.find(g => g.lineNo === l.lineNo)?.suggestedCents ?? null, cell: l => {
           const g = guide?.lines.find(x => x.lineNo === l.lineNo), i = quote.lines.indexOf(l);
-          if (!g) return "";
+          // While it loads, the row keeps the height it will have, so nothing below it moves.
+          const room = editable && <Button size="sm" disabled tabIndex={-1} aria-hidden="true" style={{ visibility: "hidden" }}>{t("guidance.use")}</Button>;
+          if (!g) return guided === quoteKey ? "" : <div className={styles.wrap} aria-hidden="true" style={{ visibility: "hidden" }}><strong>0</strong><br/><span className={styles.muted}>0</span><details><summary>0</summary></details>{room}</div>;
           return <div className={styles.wrap} data-testid={`guidance-${l.lineNo}`} data-suggested={g.suggestedCents ?? ""} data-basis={g.basis}>
             {g.suggestedCents === null ? t("guidance.basis.none") : <><strong>{money(g.suggestedCents)}</strong><br/><span className={styles.muted}>{t(BASIS[g.basis])}</span></>}
             <details><summary>{t("guidance.why")}</summary><ul className={styles.small}>{g.reasons.map((r, n) => <li key={n}>{reasonText(r)}</li>)}</ul></details>
-            {editable && g.suggestedCents !== null && g.suggestedCents !== String(l.unitCents) && <Button size="sm" disabled={busy || undecided} aria-label={t("guidance.useFor", { sku: l.productId })} data-testid={`guidance-use-${l.lineNo}`}
+            {g.suggestedCents === null || g.suggestedCents === String(l.unitCents) ? room : editable && <Button size="sm" disabled={busy || undecided} aria-label={t("guidance.useFor", { sku: l.productId })} data-testid={`guidance-use-${l.lineNo}`}
               onClick={() => void lineError.run(async () => { await save(lines.map((x, j) => j === i ? { ...x, price: centsToText(g.suggestedCents!) } : x)); })}>{t("guidance.use")}</Button>}
           </div>;
         } },
@@ -353,19 +357,6 @@ export function QuotesView({ client, version, userId, caps, tier, busy, operatio
         ...(editable ? [{ id: "actions", name: t("quotes.actions"), cell: (l: QuoteView["lines"][number]) => <Button size="sm" variant="ghost" disabled={busy} onClick={() => void lineError.run(() => remove(quote.lines.indexOf(l)))}>{t("quotes.remove")}</Button> }] : []),
       ]}/>
       {quote.lines.length > 0 && <p className={styles.small}>{t("guidance.note")}</p>}
-      {quote.lines.length > 0 && cross && <section aria-labelledby="cross-heading" data-testid="cross-sell">
-        <h3 id="cross-heading">{t("cross.heading")}</h3><p className={styles.small}>{t("cross.help")}</p>
-        {!cross.suggestions.length ? <p className={styles.muted} data-testid="cross-sell-empty">{t("cross.none")}</p> :
-        <DataGrid label={t("cross.heading")} testId="cross-sell-grid" rows={cross.suggestions} rowKey={x => x.productId} columns={[
-          { id: "item", name: t("cross.item"), value: x => x.productId, cell: x => <span className={styles.wrap}><span translate="no">{x.productId}</span>{x.description ? <><br/><span className={styles.muted}>{x.description}</span></> : null}</span> },
-          { id: "basedOn", name: t("cross.basedOn"), value: x => x.basedOn, cell: x => <span translate="no">{x.basedOn}</span> },
-          { id: "together", name: t("cross.together"), type: "int", num: true, value: x => x.together },
-          { id: "confidence", name: t("cross.confidence"), type: "percent", num: true, value: x => x.confidence, cell: x => fmt.percent(x.confidence) },
-          { id: "lift", name: t("cross.lift"), type: "decimal", num: true, value: x => x.lift, cell: x => fmt.decimal(x.lift) },
-          ...(editable ? [{ id: "add", name: t("quotes.actions"), cell: (x: Results["quoteCrossSell"]["suggestions"][number]) => <Button size="sm" disabled={busy || undecided} aria-label={t("cross.addFor", { sku: x.productId })} data-testid={`cross-add-${x.productId}`}
-            onClick={() => void lineError.run(async () => { await save([...lines, { productId: x.productId, quantity: "1", price: "" }]); })}>{t("cross.add")}</Button> }] : []),
-        ]}/>}
-      </section>}
       {editable && <>
         {dirty && <p className={styles.muted} role="status" data-testid="quote-unsaved">{t("quotes.unsaved")}</p>}
         <Button disabled={busy || undecided || !lines.length} onClick={() => void lineError.run(async () => { await save(lines); })}>{t("quotes.reprice")}</Button>
@@ -380,6 +371,21 @@ export function QuotesView({ client, version, userId, caps, tier, busy, operatio
         <Button variant="primary" disabled={busy || undecided || !lines.length || (!dirty && quote.needsApproval && !reason.trim())} data-testid="quote-submit" onClick={() => void submitError.run(submit)}>{t(quote.needsApproval ? "quotes.requestException" : "quotes.submit")}</Button>
         {submitError.node}
       </>}
+      {/* Below the buttons (23 Dec 2026): it loads a moment after a line is added, and above them it pushed Submit away from under the pointer,
+          so that a click in that moment did nothing. */}
+      {quote.lines.length > 0 && cross && <section aria-labelledby="cross-heading" data-testid="cross-sell">
+        <h3 id="cross-heading">{t("cross.heading")}</h3><p className={styles.small}>{t("cross.help")}</p>
+        {!cross.suggestions.length ? <p className={styles.muted} data-testid="cross-sell-empty">{t("cross.none")}</p> :
+        <DataGrid label={t("cross.heading")} testId="cross-sell-grid" rows={cross.suggestions} rowKey={x => x.productId} columns={[
+          { id: "item", name: t("cross.item"), value: x => x.productId, cell: x => <span className={styles.wrap}><span translate="no">{x.productId}</span>{x.description ? <><br/><span className={styles.muted}>{x.description}</span></> : null}</span> },
+          { id: "basedOn", name: t("cross.basedOn"), value: x => x.basedOn, cell: x => <span translate="no">{x.basedOn}</span> },
+          { id: "together", name: t("cross.together"), type: "int", num: true, value: x => x.together },
+          { id: "confidence", name: t("cross.confidence"), type: "percent", num: true, value: x => x.confidence, cell: x => fmt.percent(x.confidence) },
+          { id: "lift", name: t("cross.lift"), type: "decimal", num: true, value: x => x.lift, cell: x => fmt.decimal(x.lift) },
+          ...(editable ? [{ id: "add", name: t("quotes.actions"), cell: (x: Results["quoteCrossSell"]["suggestions"][number]) => <Button size="sm" disabled={busy || undecided} aria-label={t("cross.addFor", { sku: x.productId })} data-testid={`cross-add-${x.productId}`}
+            onClick={() => void lineError.run(async () => { await save([...lines, { productId: x.productId, quantity: "1", price: "" }]); })}>{t("cross.add")}</Button> }] : []),
+        ]}/>}
+      </section>}
       {quote.exceptionReason && <p><strong>{t("quotes.reasonLabel")}</strong> {quote.exceptionReason}</p>}
       {quote.decidedAt && <p>{t("quotes.decided", { status: t(STATUS[quote.status]), date: fmt.date(quote.decidedAt.slice(0, 10)) })}{quote.decisionNote && <span> {quote.decisionNote}</span>}</p>}
       {next.includes("withdraw") && <div className={styles.row}>

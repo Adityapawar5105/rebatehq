@@ -3,7 +3,7 @@
 import { testDatabase } from "./database";
 import { relayFixture, asRelay } from "./relay-fixtures";
 import { duckdbConnection, rows as q } from "./duckdb-node";
-import { relayPost, relayPage, relayPackPage, relayDirectory } from "../../lib/relay/store";
+import { relayPost, relayPage, relayPackPage, relayPackHeads, relayDirectory } from "../../lib/relay/store";
 import { RelaySession, emptyRelay, type RelayState } from "../../lib/relay/session";
 import { RelayError, type Grid } from "../../lib/relay/protocol";
 import { RECOMMENDED, type RoleId } from "../../lib/sharing/catalog";
@@ -33,7 +33,7 @@ export async function workspace(roles: [RoleId, RoleId, RoleId]) {
     c.query(`INSERT INTO role_assignments VALUES('${actor.userId}','Person ${i}','${roles[i]}','x','2026-01-01')`);
     const session = (signal = new AbortController().signal) => {
       const call = <T>(work: () => Promise<T>) => { signal.throwIfAborted(); if (net.down) throw new RelayError("NETWORK", "offline"); return asRelay(db, actor, work); };
-      return new RelaySession(actor, stored(c), { directory: h => call(() => relayDirectory(db, actor, h)), page: (a, e) => call(() => relayPage(db, actor, a, e)), packPage: (p, a) => call(() => relayPackPage(db, actor, p, a)), post: async v => { await call(() => relayPost(db, actor, v)); },
+      return new RelaySession(actor, stored(c), { directory: h => call(() => relayDirectory(db, actor, h)), page: (a, e) => call(() => relayPage(db, actor, a, e)), packHeads: () => call(() => relayPackHeads(db, actor)), packPage: (p, a) => call(() => relayPackPage(db, actor, p, a)), post: async v => { await call(() => relayPost(db, actor, v)); },
         chunks: { async put(path, bytes) { await call(async () => { objects.set(path, new Uint8Array(bytes)); puts.push(path.split("/")[1]); }); }, async get(path) { return call(async () => { const b = objects.get(path); if (!b) throw new RelayError("ACCESS", "missing"); return b; }); } } }, s.relaySaver(), signal);
     };
     s.relaySession = async (signal: AbortSignal) => session(signal);

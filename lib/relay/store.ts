@@ -1,7 +1,7 @@
 // Server boundary: public verification and opaque records only. No workspace or
 // private device key is accepted here; business content is never decrypted.
 import type { PoolClient } from 'pg';
-import { PostSchema,RelayError,RELAY_LIMITS,ZERO_HASH,type Device,type DirectoryDevice,type Epoch,type RelayEvent,type Directory,type Page,type Post,type PackVersion,type PackPage,type DeviceState,type WaitingDevice } from './protocol';
+import { PostSchema,RelayError,RELAY_LIMITS,ZERO_HASH,type Device,type DirectoryDevice,type Epoch,type RelayEvent,type Directory,type Page,type Post,type PackVersion,type PackPage,type PackHeads,type DeviceState,type WaitingDevice } from './protocol';
 import { base64,unbase64,verifyDevice,verifyEpoch,verifyEvent,verifyPackVersion,fingerprint,epochBody,deviceBody } from './crypto';
 import { ALL_PACKS } from '../sharing/catalog';
 import { msg } from "../i18n/core";
@@ -72,6 +72,14 @@ export async function waitingReady(db:RelayDb){return ready||=!!(await db.query(
 export const forgetWaitingReady=()=>{ready=false;};
 /** PR 1.5: the devices waiting for approval, for an Owner on an approved device. The public key is included so that the Owner's own
  *  device works out the code to compare and later wraps keys for exactly that key. */
+/** PR 3.4: who may ask whether a sending computer is open (any member on an approved computer), and who may say that theirs is: a person the
+ *  newest signed team list lets send, on a computer in it. The rule is the one for publishing a pack (relay_check_insert). */
+export async function authorizeSender(db:RelayDb,actor:RelayActor,here:boolean){
+ await authorizeRelay(db,actor);if(!here)return;
+ const sends=await db.query(`SELECT 1 FROM (SELECT format,grid,device_ids FROM public.relay_epoch WHERE tenant_id=$1::uuid ORDER BY epoch_number DESC LIMIT 1) e
+  WHERE e.format=2 AND $3::uuid=ANY(e.device_ids) AND (COALESCE(e.grid->>'namedOwner'=$2::text,false) OR EXISTS(SELECT 1 FROM jsonb_array_elements(e.grid->'people') p WHERE p->>'userId'=$2::text AND p->>'role' IN ('owner','pricing_owner')))`,[actor.tenantId,actor.userId,actor.deviceId]);
+ if(!sends.rowCount)throw new RelayError('ACCESS',msg("relay.store.sharingRequiresAnActive"));
+}
 export async function relayWaiting(db:RelayDb,actor:RelayActor):Promise<{keysFirst:boolean;waiting:WaitingDevice[]}>{
  await authorizeRelay(db,actor);
  const owner=await db.query("SELECT 1 FROM public.membership WHERE tenant_id=$1::uuid AND user_id=$2::uuid AND status='active' AND role='owner'",[actor.tenantId,actor.userId]);
@@ -135,6 +143,12 @@ export async function relayPost(db:RelayDb,actor:RelayActor,input:unknown):Promi
 // holds that pack's key in the latest epoch, so a device without a cost pack never receives its rows or head.
 function packFrom(r:Row):PackVersion{return {v:'1',id:r.id,tenantId:r.tenant_id,epochId:r.epoch_id,pack:r.pack,version:String(r.version),previousHash:hex(r.previous_hash),kind:r.kind,baseVersion:String(r.base_version),senderUser:r.sender_user,senderDevice:r.sender_device,createdAt:iso(r.signed_at),iv:encoded(r.iv),ciphertext:encoded(r.ciphertext),signature:encoded(r.signature),hash:hex(r.content_hash)};}
 async function packHead(db:RelayDb,tenant:string,pack:string){const r=await db.query('SELECT version::text AS head_version,content_hash FROM public.relay_pack_version WHERE tenant_id=$1::uuid AND pack=$2::text ORDER BY version DESC LIMIT 1',[tenant,pack]);return r.rows.length?{version:r.rows[0].head_version,hash:hex(r.rows[0].content_hash)}:{version:'0',hash:ZERO_HASH};}
+/** PR 3.4: every sync asks which packs have something new, once for all of them. The same row-level security as a page: only packs whose key this device holds. */
+export async function relayPackHeads(db:RelayDb,actor:RelayActor):Promise<PackHeads>{
+ await authorizeRelay(db,actor);await lockRelay(db,actor.tenantId);
+ const r=await db.query('SELECT p.pack,h.head_version,h.content_hash FROM unnest($2::text[]) AS p(pack) CROSS JOIN LATERAL (SELECT v.version::text AS head_version,v.content_hash FROM public.relay_pack_version v WHERE v.tenant_id=$1::uuid AND v.pack=p.pack ORDER BY v.version DESC LIMIT 1) h',[actor.tenantId,[...ALL_PACKS]]);
+ return {heads:Object.fromEntries(r.rows.map(x=>[String(x.pack),{version:String(x.head_version),hash:hex(x.content_hash)}])),now:new Date().toISOString()};
+}
 export async function relayPackPage(db:RelayDb,actor:RelayActor,pack:string,after:string,times=false):Promise<PackPage>{
  if(!(ALL_PACKS as readonly string[]).includes(pack)||!/^(0|[1-9][0-9]{0,8})$/.test(after))throw new RelayError('REQUEST',msg("relay.store.theSharingRequestHas"));
  await authorizeRelay(db,actor);await lockRelay(db,actor.tenantId);

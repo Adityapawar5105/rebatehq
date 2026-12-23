@@ -9,7 +9,7 @@ import { sealPack, openDelta, openPack } from "../lib/sharing/publish";
 import { PACKS, type PackData } from "../lib/sharing/packs";
 import { testDatabase } from "./helpers/database";
 import { relayFixture, asRelay } from "./helpers/relay-fixtures";
-import { relayPost, relayPage, relayPackPage, relayDirectory } from "../lib/relay/store";
+import { relayPost, relayPage, relayPackPage, authorizeSender, relayDirectory } from "../lib/relay/store";
 import { RelaySession, emptyRelay } from "../lib/relay/session";
 import type { Grid } from "../lib/relay/protocol";
 import { RECOMMENDED } from "../lib/sharing/catalog";
@@ -315,4 +315,17 @@ test("simple sharing, part 2a: every governed write passes through dispatch's au
   const dispatch = readFileSync("lib/vault/dispatch.ts", "utf8"), service = readFileSync("lib/vault/service.ts", "utf8");
   assert.match(dispatch, /const result = await run\(service, request, hooks\);\s*\/\/[^\n]*\n\s*if \(GOVERNED\[request\.action\]\) await service\.sharedChanged\(\);/);
   assert.match(service, /await this\.studioCommit\(false, \(\) => undefined\); imported = true; await this\.sharedChanged\(\);/);
+});
+
+test("PR 3.4: only a person the signed team list lets send, on a computer in it, may say that a sender is open; every member may ask", async () => {
+  const db = await testDatabase();
+  try {
+    const { owner, manager, rep, client, roles } = await sharing(db), as = (p: typeof owner, here: boolean, device = p.actor.deviceId) => asRelay(db, p.actor, () => authorizeSender(db, { ...p.actor, deviceId: device }, here));
+    await as(owner, true); for (const p of [owner, manager, rep]) await as(p, false);
+    const refused = (e: any) => e.code === "ACCESS"; for (const p of [manager, rep]) await assert.rejects(as(p, true), refused);
+    await assert.rejects(as(owner, true, crypto.randomUUID()), refused, "a computer nobody approved"); await assert.rejects(as(owner, true, rep.actor.deviceId), refused, "someone else's computer");
+    const v = await client(owner).view(), renew = (r: Record<string, string>) => client(owner).rotate(v.devices.map(d => ({ deviceId: d.deviceId, fingerprint: d.fingerprint })), (_users, prev) => ({ ...prev!, people: prev!.people.map(p => ({ ...p, role: (r[p.userId] ?? p.role) as typeof p.role })) }));
+    await renew({ ...roles, [manager.actor.userId]: "pricing_owner" }); await as(manager, true);
+    await renew(roles); await assert.rejects(as(manager, true), refused, "the newest list counts, not an older one");
+  } finally { await db.close?.(); }
 });

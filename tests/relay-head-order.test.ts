@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { testDatabase } from "./helpers/database";
 import { relayFixture, asRelay } from "./helpers/relay-fixtures";
-import { relayPost, relayPage, relayPackPage, relayDirectory, relayHead } from "../lib/relay/store";
+import { relayPost, relayPage, relayPackPage, relayPackHeads, relayDirectory, relayHead } from "../lib/relay/store";
 import { RelaySession, emptyRelay, type RelayState } from "../lib/relay/session";
 import type { Grid, Post } from "../lib/relay/protocol";
 import { RECOMMENDED } from "../lib/sharing/catalog";
@@ -38,5 +38,13 @@ test("relay heads sort as numbers: syncs work past 9 events and publishing works
     for (let i = 1; i <= 11; i++) assert.equal((await client(owner).packPublish("book", book(String(10000 + i)))).version, String(i));
     const got = (await client(rep).packReceive("book"))!;
     assert.equal(got.version, "11"); assert.deepEqual(got.steps.at(-1)!.data, book("10011"));
+    // PR 3.4: the newest versions in one read, as numbers, and only of the packs this device may read.
+    const cost = (c: string) => PACKS.cost.parts.map((p, part) => ({ part, columns: p.columns.map(x => x.name), rows: part ? [] : [["P1", c]] }));
+    await client(owner).packPublish("cost", cost("4321"));
+    const heads = (who: typeof owner) => asRelay(db, who.actor, () => relayPackHeads(db, who.actor)), mine = await heads(owner), theirs = await heads(rep);
+    assert.deepEqual([mine.heads.book.version, mine.heads.cost.version], ["11", "1"]); assert.equal(theirs.heads.book.hash, mine.heads.book.hash);
+    assert.deepEqual(Object.keys(theirs.heads), ["book"], "a device without cost does not learn that a cost list was sent");
+    await db.query("UPDATE public.licence_device SET status='revoked' WHERE tenant_id=$1::uuid AND id=$2::uuid", [tenantId, rep.actor.deviceId]);
+    await assert.rejects(heads(rep), (e: any) => e.code === "ACCESS" || e.code === "DEVICE");
   } finally { await db.close(); }
 });

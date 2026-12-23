@@ -260,6 +260,7 @@ const REVIEWED: Record<string, string> = {
   shareImport: "team sharing S1: applies a sales copy; returns shareState; scanned in tests/sharing.test.ts",
   deviceWait: "PR 1.5: this computer's own approval state, its own code and an Owner's name; no business data",
   shareFlush: "PR 1.4: the page is being hidden; asks a waiting send to go now and returns only ok",
+  senderState: "PR 3.4: the name of who sent the last shared change (never a cost pack for a role without cost) and when; tests/sender-open.test.ts",
   shareHealth: "PR 3.3: live or checking, who the last shared change came from and which packs (cost packs hidden from a role without cost), and times; tests/share-health.test.ts",
   relayLocal: "v2.6 gap 2: a yes/no for this device's local relay identity, plus (8.4) whether a send is waiting and the last sync time; read from the vault; no cost, no network",
   gridTotals: "7V-3a: totals of numbers the caller already holds; returns only sums, counts, minimum and maximum of them",

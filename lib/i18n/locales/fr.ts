@@ -3887,6 +3887,7 @@ export const fr: Catalog = {
   "share.banner.title": "Partagé par {name}",
   "share.banner.pack": "{pack}, version {version}",
   "share.banner.received": "reçu le {date}",
+  "share.banner.closed": "Dernière mise à jour de {name} : {date}. Les nouveaux changements arrivent quand {name} ouvre RebateHQ.",
   "share.banner.body": "Ces données viennent de la personne indiquée ci-dessus et sont en lecture seule ici. Ses modifications arrivent toutes seules. Vos propres notes restent sur cet appareil.",
   "share.banner.stale": {"one":"Cet appareil s’est synchronisé il y a {count} jour. Ouvrez Paramètres › Partage et synchronisez pour obtenir la dernière version.","other":"Cet appareil s’est synchronisé il y a {count} jours. Ouvrez Paramètres › Partage et synchronisez pour obtenir la dernière version."},
   "share.readOnlyHint": "{name} partage ces données : elles sont en lecture seule sur cet appareil.",

@@ -3723,6 +3723,7 @@ const share = {
   "share.banner.title": "Shared by {name}",
   "share.banner.pack": "{pack}, version {version}",
   "share.banner.received": "received {date}",
+  "share.banner.closed": "Last update from {name}: {date}. New changes arrive when {name} opens RebateHQ.",
   "share.banner.body": "This data comes from the person named above and is read-only here. Their changes arrive by themselves. Your own notes stay on this device.",
   "share.banner.stale": {"one":"This device last synced {count} day ago. Open Settings › Sharing and sync to get the latest.","other":"This device last synced {count} days ago. Open Settings › Sharing and sync to get the latest."},
   "share.grid.sendsNote": "Changes to prices, items, customers and guardrails reach the team by themselves within about 15 seconds, while RebateHQ is open here. If you close it straight after an edit, that edit goes out when you next open it.",
