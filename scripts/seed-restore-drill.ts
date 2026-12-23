@@ -19,6 +19,10 @@ export async function seedRestoreData(db:DB){
  await db.query("INSERT INTO public.licence_location(id,tenant_id,name,erp_profile) VALUES($1::uuid,$2::uuid,$3::text,'generic')",[location,tenant,name]);
  await db.query("INSERT INTO public.licence_device(id,tenant_id,user_id) VALUES($1::uuid,$2::uuid,$3::uuid)",[device,tenant,owner]);
  const relay=await seedRestoreRelay(db,tenant,owner,device);
+ // PR 4.1: a saved vault copy with its share, so a restore compares those tables too. No bytes are in Storage, as after a real restore.
+ const copy=(await db.query("INSERT INTO public.vault_sync_version(tenant_id,user_id,device_id,generation,state,sequence,chunks,bytes,manifest_hash,saved_at) VALUES($1::uuid,$2::uuid,$3::uuid,1,'saved',1,1,100,decode(repeat('5a',32),'hex'),now()) RETURNING id",[tenant,owner,device])).rows[0].id;
+ await db.query("INSERT INTO public.vault_sync_head(tenant_id,user_id,sequence,version_id) VALUES($1::uuid,$2::uuid,1,$3::uuid)",[tenant,owner,copy]);
+ await db.query("INSERT INTO public.vault_sync_share(tenant_id,user_id,generation,share) VALUES($1::uuid,$2::uuid,1,extensions.gen_random_bytes(32))",[tenant,owner]);
  return {tenant,location,owner,relay};
 }
 async function main(){

@@ -50,7 +50,7 @@ test("S3 Storage rule: holders read their packs, only the signing publisher writ
     assert.equal(await allowed(owner.actor.userId, path("book", book.id), false), false);
     // The policies exist, read and insert only, on the private bucket; nothing can update or delete a chunk.
     const policies = (await db.query("SELECT policyname,cmd FROM pg_policies WHERE schemaname='storage' AND tablename='objects' ORDER BY policyname")).rows;
-    assert.deepEqual(policies.map((p: any) => [p.policyname, p.cmd]), [["relay_packs_read", "SELECT"], ["relay_packs_write", "INSERT"]]);
+    assert.deepEqual(policies.map((p: any) => [p.policyname, p.cmd]), [["relay_packs_read", "SELECT"], ["relay_packs_write", "INSERT"], ["vault_sync_delete", "DELETE"], ["vault_sync_read", "SELECT"], ["vault_sync_write", "INSERT"]]);
     assert.deepEqual((await db.query("SELECT public,file_size_limit::text AS l FROM storage.buckets WHERE id='relay-packs'")).rows, [{ public: false, l: "524400" }]);
   } finally { await db.close(); }
 });
