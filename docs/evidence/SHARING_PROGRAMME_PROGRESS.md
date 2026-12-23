@@ -169,6 +169,7 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 ## PR 4.4 notes (24 December 2026)
 
 - **CI #662 failed in the sharing gate, rightly:** its server has cloud copies on, so each browser without a vault asked `GET /api/vault-sync/head`, which that gate did not allow (the vault gate did). No private content was in it. Reproduced locally by switching cloud copies on in the gate; it now allows exactly that request, once per person and only before the vault exists, names a refused request, and checks early. The signed-in second-computer test comes after that gate and did not run in CI #662.
+- **CI #663:** that gate passed; the signed-in test ran for the first time and stopped at "no copy was saved". The server was right: once a team shares, copies need the Owner's yes in the signed team list, which the app can only give from PR 4.6 on. The test now shows that rule (allowed before sharing, refused after), sets the yes in its own local database and takes it back before the second computer reads the list. It also moved before the long gate, so that a failure shows early.
 
 Built as designed below: `lib/vault-sync/download.ts` (the download), `part.ts` (the file on disk), the worker commands `cloudLook`, `cloudFetch` and `cloudOpen`, and `components/local/CloudCopy.tsx` on the locked screen.
 
