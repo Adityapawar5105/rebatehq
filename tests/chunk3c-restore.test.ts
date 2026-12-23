@@ -34,7 +34,7 @@ test("Restore inventory hashes the licence rows and the location sentinel; colum
   await db.query("BEGIN");const rows=await seedRestoreData(db);await db.query("COMMIT");
   assert.equal((await db.query("SELECT name FROM public.licence_location WHERE id=$1",[rows.location])).rows[0].name,"RESTORE-SENTINEL");
   const tableNames=(await db.query("SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename")).rows.map((r:any)=>r.tablename);
-  assert.equal(tableNames.length,18); // 8R drops the 12 wave-2 tables; team sharing S2 adds two pack tables, PR 4.1 three for vault copies
+  assert.equal(tableNames.length,20); // 8R drops the 12 wave-2 tables; team sharing S2 adds two pack tables, PR 4.1 five for vault copies
   const columns=(await db.query(applicationColumnsSql,[tableNames])).rows;
   assert.equal(assertApplicationColumnsEqual(columns,structuredClone(columns)),true);
   assert.throws(()=>assertApplicationColumnsEqual(columns,columns.filter((c:any)=>c.column_name!=="erp_profile")),/licence_location.erp_profile/);

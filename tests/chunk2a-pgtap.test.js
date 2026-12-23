@@ -29,6 +29,7 @@ test("full pgTAP SQL executes in PGlite with assertion stubs and planned checks 
       CREATE ROLE anon;
       CREATE ROLE authenticated;
       CREATE ROLE service_role BYPASSRLS;
+      CREATE TABLE auth.sessions(id uuid PRIMARY KEY,user_id uuid NOT NULL,created_at timestamptz,updated_at timestamptz);
       CREATE TABLE auth.users (
         id uuid PRIMARY KEY, aud text, role text, email text UNIQUE, encrypted_password text,
         email_confirmed_at timestamptz, created_at timestamptz, updated_at timestamptz

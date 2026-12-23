@@ -6,7 +6,7 @@ import {authorizeSender,relayDeviceState,relayWaiting,relayDirectory,relayPage,r
 import {senderOpen} from '@/lib/sender-open';
 import {RelayError,PostSchema,knowsFormat} from '@/lib/relay/protocol';
 import { msg } from "../../../lib/i18n/core";
-import {createSupabaseServerClient} from '@/lib/supabase/server';
+import {storageToken} from '@/lib/supabase/storage-token';
 import {rateLimit} from '@/lib/rate-limit';
 // Review R2 (flaw 3.3): every relay read takes the workspace lock, so one person looping requests could stall a
 // workspace; these limits are far above a device's 60-second sync, its doorbell rings and its pack pages.
@@ -40,9 +40,7 @@ export async function GET(request:Request){try{
  // goes only to this person's worker and is never stored.
  // The session token goes only to this site's own worker fetch, never to a cross-site request (overnight sweep, 12 Dec 2026).
  if(mode==='token'&&crossSiteFetch(request.headers))throw new HttpError(403,msg("api.relay.invalidSharingRequest"));
- if(mode==='token'){const {data}=await (await createSupabaseServerClient()).auth.getSession();const s=data.session;
-  if(!s||s.user.id!==ctx.userId)throw new HttpError(401,msg("api.relay.signInToYour2"));
-  return json({url:process.env.NEXT_PUBLIC_SUPABASE_URL,apikey:process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,token:s.access_token,expiresAt:new Date((s.expires_at??0)*1000).toISOString()});}
+ if(mode==='token'){const token=await storageToken(ctx.userId);if(!token)throw new HttpError(401,msg("api.relay.signInToYour2"));return json(token);}
  // PR 3.4: an approved computer says that it sends and is open, or asks whether any such computer is. Nothing reaches the database (lib/sender-open.ts).
  if(mode==='sender'){if(crossSiteFetch(request.headers))throw new HttpError(403,msg("api.relay.invalidSharingRequest"));
   const here=u.searchParams.get('open')==='1';await withDatabase(databaseContext(ctx,request.headers),db=>authorizeSender(db,actor,here));return json(await senderOpen(ctx.tenantId,here));}

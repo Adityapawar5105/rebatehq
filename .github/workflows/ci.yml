@@ -185,13 +185,15 @@ jobs:
         run: |
           set -euo pipefail
           pnpm build
-          pnpm start --hostname 0.0.0.0 --port 3000 > "$RUNNER_TEMP/vault-app.log" 2>&1 &
+          # Only this pass has the vault copy routes on; the later ones show the app with them off.
+          VAULT_SYNC_ENABLED=true pnpm start --hostname 0.0.0.0 --port 3000 > "$RUNNER_TEMP/vault-app.log" 2>&1 &
           app_pid=$!
           trap 'kill "$app_pid" 2>/dev/null || :' EXIT
           node --input-type=module <<'JS'
           let ready=false;for(let i=0;i<60;i++){try{if((await fetch('http://localhost:3000/login')).ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,1000))}if(!ready)throw Error('App did not start for the privacy gate');
           JS
           TEST_PUBLIC_ROOT=1 TEST_LOGIN_LINK=1 node scripts/test-public-walkthrough.mjs --browser=chromium
+          node scripts/test-vault-sync-routes.mjs
           pnpm test:vault:privacy --browser=chromium
           node scripts/test-settings-navigation.mjs --auth --browser=chromium
           node scripts/test-relay-browser.mjs --auth --browser=chromium

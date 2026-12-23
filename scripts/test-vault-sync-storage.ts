@@ -6,13 +6,14 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
 import { setRequestIdentity } from "../lib/request-identity";
+import { bindDevice, newSecret } from "../lib/vault-sync/device";
 import { BUCKET, KEPT_COPIES, PIECE_BYTES, PIECE_STORED, piecePath, piecesOf } from "../lib/vault-sync/limits";
 import { createPrivacyWorkspace, emailCode, localDatabaseUrl, localUrl, seedPrivacyLicence } from "./vault-test-auth.mjs";
 
 const need = (name: string) => { const v = process.env[name]; assert.ok(v, `${name} is required`); return v; };
 const base = localUrl(need("NEXT_PUBLIC_SUPABASE_URL"), "Supabase"), mail = localUrl(need("VAULT_MAIL_URL"), "Mail"), key = need("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY");
 for (const name of ["APP_DATABASE_URL", "SEED_DATABASE_URL"]) localDatabaseUrl(need(name), name);
-type Person = { user: string; token: string; tenant: string; device: string };
+type Person = { user: string; token: string; tenant: string; device: string; session: string };
 const SIZE = piecesOf(PIECE_BYTES + 5);
 
 async function main() {
@@ -23,16 +24,20 @@ async function main() {
     const email = `vault-copy-${randomUUID()}@example.test`, device = randomUUID(); await json("/auth/v1/otp", { email, create_user: true });
     const session = await json("/auth/v1/verify", { type: "email", email, token: await emailCode(mail, email, base) }); assert.ok(session.access_token && session.user?.id, "no session");
     const id = tenant ?? await createPrivacyWorkspace(app, session.user.id); await seedPrivacyLicence(admin, id, session.user.id, email, { deviceId: device, ...(tenant ? { tenantId: tenant, role: "owner" } : {}) });
-    return { user: session.user.id, token: session.access_token, tenant: id, device };
+    // The session's own id, as the server and Storage read it from the signed token.
+    const p: Person = { user: session.user.id, token: session.access_token, tenant: id, device, session: JSON.parse(Buffer.from(session.access_token.split(".")[1], "base64url").toString()).session_id };
+    assert.equal(await tie(p, newSecret()), true, "the sign-in is tied to its computer"); return p;
   };
+  const identity = async (p: Person) => { await app.query("SET LOCAL ROLE rebatehq_app"); await app.query("SELECT set_config('request.jwt.claim.sub',$1::text,true),set_config('request.jwt.claims',$2::text,true)", [p.user, JSON.stringify({ sub: p.user, role: "authenticated" })]); await setRequestIdentity(app, p.user, p.user); };
   const sql = async (p: Person, text: string, args: unknown[]) => {
     await app.query("BEGIN");
-    try { await app.query("SET LOCAL ROLE rebatehq_app"); await app.query("SELECT set_config('request.jwt.claim.sub',$1::text,true),set_config('request.jwt.claims',$2::text,true)", [p.user, JSON.stringify({ sub: p.user, role: "authenticated" })]); await setRequestIdentity(app, p.user, p.user); const v = (await app.query(text, args)).rows[0].v; await app.query("COMMIT"); return v; }
+    try { await identity(p); const v = (await app.query(text, args)).rows[0].v; await app.query("COMMIT"); return v; }
     catch (e) { await app.query("ROLLBACK"); throw e; }
   };
-  const begin = (p: Person, expected: number) => sql(p, "SELECT public.vault_sync_begin($1::uuid,$2::uuid,$3::bigint,$4::int,$5::bigint) AS v", [p.tenant, p.device, expected, SIZE.chunks, SIZE.stored]) as Promise<string>;
-  const advance = async (p: Person, upload: string, expected: number) => Number(await sql(p, "SELECT public.vault_sync_advance($1::uuid,$2::uuid,$3::uuid,$4::bigint,$5::bytea) AS v", [p.tenant, p.device, upload, expected, randomBytes(32)]));
-  const tidy = async (p: Person) => Number(await sql(p, "SELECT public.vault_sync_tidy($1::uuid) AS v", [p.tenant]));
+  const tie = async (p: Person, secret: string) => { await app.query("BEGIN"); try { await identity(p); const ok = await bindDevice(app as never, { tenantId: p.tenant, userId: p.user, deviceId: p.device, sessionId: p.session }, secret); await app.query("COMMIT"); return ok; } catch (e) { await app.query("ROLLBACK"); throw e; } };
+  const begin = (p: Person, expected: number) => sql(p, "SELECT public.vault_sync_begin($1::uuid,$2::uuid,$3::uuid,$4::bigint,$5::int,$6::bigint) AS v", [p.tenant, p.device, p.session, expected, SIZE.chunks, SIZE.stored]) as Promise<string>;
+  const advance = async (p: Person, upload: string, expected: number) => Number(await sql(p, "SELECT public.vault_sync_advance($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::bigint,$6::bytea) AS v", [p.tenant, p.device, p.session, upload, expected, randomBytes(32)]));
+  const tidy = async (p: Person) => Number(await sql(p, "SELECT public.vault_sync_tidy($1::uuid,$2::uuid,$3::uuid) AS v", [p.tenant, p.device, p.session]));
   const call = (p: Person | null, method: string, path: string, body?: BodyInit, extra: Record<string, string> = {}) => fetch(new URL("/storage/v1/object/" + path, base), { method, body, headers: { apikey: key, ...(p ? { authorization: "Bearer " + p.token } : {}), ...extra }, signal: AbortSignal.timeout(30_000) });
   const put = async (p: Person, name: string, bytes: Uint8Array<ArrayBuffer>, extra: Record<string, string> = {}) => { const r = await call(p, "POST", `${BUCKET}/${name}`, new Blob([bytes]), { "content-type": "application/octet-stream", ...extra }); await r.arrayBuffer(); return r.ok; };
   const get = async (p: Person | null, name: string) => { const r = await call(p, "GET", `${p ? "authenticated" : "public"}/${BUCKET}/${name}`), b = Buffer.from(await r.arrayBuffer()); return r.ok ? b : null; };
@@ -59,6 +64,13 @@ async function main() {
     assert.equal(await tidy(me), 1, "the pieces of the first copy are still there"); assert.equal(await remove(colleague, mine), 0); assert.equal(await stored(first), pieces.length);
     assert.equal(await remove(me, mine), pieces.length); assert.equal(await stored(first), 0); assert.equal(await tidy(me), 0);
     process.stdout.write("PASS a replaced copy is deleted by its owner's computer, and only that one.\n");
+
+    // The same person with the same valid token: only the computer changed. Storage serves neither a sign-in that is tied to no computer nor one of a removed computer.
+    const open = await begin(me, 4), kept = (await sql(me, "SELECT version_id::text AS v FROM public.vault_sync_head", [])) as string, newest = names(me, kept); assert.ok(await get(me, newest[0]));
+    const row = (await admin.query("DELETE FROM vault_sync_session WHERE session_id=$1 RETURNING tenant_id,session_id,user_id,device_id", [me.session])).rows[0]; assert.ok(row); assert.equal(await get(me, newest[0]), null, "a sign-in without a computer reads"); assert.equal(await put(me, names(me, open)[0], pieces[0]), false, "and writes");
+    await admin.query("INSERT INTO vault_sync_session(tenant_id,session_id,user_id,device_id) VALUES($1,$2,$3,$4)", [row.tenant_id, row.session_id, row.user_id, row.device_id]); assert.ok(await get(me, newest[0]));
+    await admin.query("UPDATE licence_device SET status='revoked' WHERE id=$1", [me.device]); assert.equal(await get(me, newest[0]), null, "a removed computer reads"); assert.equal(await put(me, names(me, open)[0], pieces[0]), false, "and writes"); assert.equal(await stored(kept), pieces.length);
+    process.stdout.write("PASS the same token gets nothing once its computer is removed or it is tied to none.\n");
   } finally { await app.end(); await admin.end(); }
 }
 main().catch(error => { process.stderr.write(`FAIL: ${error instanceof Error ? error.message : String(error)}\n`); process.exitCode = 1; });

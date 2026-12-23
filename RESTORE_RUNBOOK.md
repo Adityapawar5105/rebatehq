@@ -2,11 +2,11 @@
 
 > **Current state (26 Nov 2026, review R1).** The record below grew chunk by chunk; where it disagrees, these numbers are current:
 > - **Migrations (23 Dec 2026):** 24 applied and locked, 1 pending (`20261226120000_vault_sync.sql`, PR 4.1). See `migrations.lock` and MIGRATION_RULES.md.
-> - **Tables:** 18 public control-plane (tenant) tables with PR 4.1. Every restore check requires at least 18.
+> - **Tables:** 20 public control-plane (tenant) tables with PR 4.1 and 4.2. Every restore check requires at least 20.
 > - **pgTAP plan:** 186 checks on a fresh database, 189 in restore mode, with PR 4.1. History: 164 checks on a fresh database, 167 in restore mode (`supabase/tests/phase1_rls.sql`), since the R3 purge migration `20261130120000_r3_tenant_purge.sql` (four new checks in `supabase/tests/sharing_s4.sql`). It was locked after the user-run Restore Drill #30 passed with `1..167` twice. Before it, 160 and 163 applied (Restore Drill #29), and before that 156 and 159 (Restore Drill #28).
 > - **Dump scope:** `public`, `rebatehq_private` and `rebatehq_storage` (`scripts/restore-dump-scope.mjs`). The `relay-packs` and `vault-sync` buckets and their policies are re-applied with `scripts/restore-storage-objects.sql` (step 7a). Storage objects themselves are not restored: after a restore, a sender's next change or full copy brings the team's data back, and a person's vault copy has rows without its pieces until their computer saves a new one. Their vault itself is on that computer.
 > - **Hashes compared:** licence, relay (including `relay_pack_wrap` and `relay_pack_version`) benchmark and vault copy hashes (`scripts/verify-restore-equivalence.mjs`; the server's key half is compared by hash and never printed).
-> - **Restore Drills passed:** #16, #19 to #21, #23 to #25 and #27 to #30, all against a local target. A restore into a hosted Supabase project has never run.
+> - **Restore Drills passed:** #16, #19 to #21, #23 to #25 and #27 to #34, all against a local target. A restore into a hosted Supabase project has never run.
 > - Older inventories below (38 tables, `quote_share_link`, `approval_rule`, `plan_feature`, "public minimum 24") describe dropped tables and are history.
 
 ## Verification status and scope
