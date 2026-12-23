@@ -166,7 +166,7 @@ try{
   // PR 1.4: an edit followed at once by Lock vault still reaches the team, while the Owner's vault stays locked.
   const guard=async(floor,tier='TS4B')=>{await owner.evaluate(()=>{location.hash='#home';});await owner.evaluate(()=>{location.hash='#pricing';});for(const [label,value] of Object.entries({'Customer tier':tier,'Product category':'Valves','Start price':'120.00','Target price':'100.00','Floor price':floor}))await owner.getByLabel(label,{exact:true}).fill(value);
    await owner.getByRole('button',{name:'Save guardrails',exact:true}).click();await owner.getByRole('status').filter({hasText:'Guardrails saved.'}).waitFor();};
-  const newer=async(than,ms,what)=>{const from=Date.now();for(;;){const v=(await versions(rep)).guards;if(v>than)return v;if(Date.now()-from>ms)throw Error(what);await rep.waitForTimeout(2000);}};
+  const newer=async(than,ms,what,page=rep)=>{const from=Date.now();for(;;){const v=(await versions(page)).guards;if(v>than)return v;if(Date.now()-from>ms)throw Error(what);await page.waitForTimeout(2000);}};
   await guard('81.00');await owner.getByRole('button',{name:'Lock vault',exact:true}).click();await owner.getByRole('button',{name:'Unlock vault',exact:true}).waitFor();
   const locked=await newer(after,180000,'An edit made just before locking did not reach the rep');assert.ok(await owner.getByRole('button',{name:'Unlock vault',exact:true}).isVisible(),'The Owner vault opened by itself');checks.lockSendsLastEdit=true;
   // PR 3.4: with the Owner's vault locked nobody sends, and the rep's page says who the last update came from and when new ones arrive.
@@ -189,13 +189,16 @@ try{
   assert.equal(await rep.getByTestId('quote-changes').count(),0,'A new quote already says that prices changed');
   // PR 3.2b: the item has a cost on the Owner's side, so the book price needs no approval, though the rep's computer holds no cost.
   await rep.locator('[data-testid="quote"] tr[data-zone="green"]').waitFor();await rep.getByTestId('price-1').fill('95.00');await rep.getByTestId('quote-unsaved').waitFor();
-  await guard('97.00','T08');await rep.getByTestId('quote-changes').waitFor({timeout:180000});
+  const managerHad=(await versions(manager)).guards;await guard('97.00','T08');await rep.getByTestId('quote-changes').waitFor({timeout:180000});
   const said=await rep.getByTestId('quote-changes').innerText();assert.match(said,/P-00001: The target or floor price changed\./);assert.ok(!/cost/i.test(said),'The notice names cost to a rep');
   assert.equal(await rep.getByTestId('price-1').inputValue(),'95.00','The typed price was replaced');assert.ok(await rep.getByTestId('quote-submit').isDisabled(),'The quote can be sent before the rep has answered');
   assert.equal(await rep.getByTestId('quote-update-lines').count(),0,'There is no new book price to take');await rep.screenshot({path:'test-results/relay-open-quote.png',fullPage:true});
   await rep.getByTestId('quote-keep-prices').click();await rep.getByTestId('quote-changes').waitFor({state:'detached'});assert.equal(await rep.getByTestId('price-1').inputValue(),'95.00');
   await rep.locator('[data-testid="quote"] tr[data-zone="red"]').getByText('Red: below floor',{exact:true}).waitFor();await rep.getByTestId('exception-reason').waitFor();await noAlert(rep,'The open quote');
   await guard('80.00','T08');checks.openQuoteAsks=true;
+  // The approvals below quote against 80.00 on every device. A change that lands while someone submits is refused, as it should be (CI, 23 Dec 2026), so
+  // it is waited for first; that also times a second receiver.
+  const lowered=Date.now();await newer(managerHad+1,auth?45000:180000,'The manager did not receive the lowered floor',manager);console.log('The lowered floor reached the manager in '+Math.round((Date.now()-lowered)/1000)+' s.');
   // PR 3.3: Settings › Sharing says how changes arrive, which came last and from whom, and the worker has timed them (numbers only).
   await reopen(rep);await rep.getByTestId('share-health').waitFor();assert.ok((auth?['live','checking']:['checking']).includes(await rep.getByTestId('share-health').getAttribute('data-mode')));
   const last=await rep.getByTestId('share-health-last').innerText();assert.match(last,/^Last update received: Guardrails, .+ from .+/);assert.ok(!/cost/i.test(last),'The status names cost to a rep');checks.shareHealth=true;

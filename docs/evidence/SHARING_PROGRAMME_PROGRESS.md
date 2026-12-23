@@ -100,4 +100,5 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 ## PR 3.4 notes
 
 - **Why the relay gate failed once on `main` after PR 3.3 ("Sharing is unavailable"), and again here:** the Owner made 245 reads in a minute and the server allows 240. The report this PR added to the gate showed it (CI, 23 December 2026). Every sync read the member list twice and asked for each of up to seven data lists separately. The member list is now read again only when the sync brought new keys, and one read (`mode=heads`) says which data lists have news. The limit is unchanged, and the gate now fails on any refused request.
+- **A change could arrive up to ten minutes late.** A version is announced before its data is uploaded. A device that looked too early found nothing and, with the doorbell open, did not look again until its slow check. It now looks again after 2 seconds, then 4, 8 and so on up to a minute.
 - **The first CI run here failed on something else:** on a quote, suggestions that loaded after a line was added pushed Submit 129 px down, so a click did nothing. The fault was there before; Submit no longer moves, and the vault gate checks it.

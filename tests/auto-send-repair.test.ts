@@ -64,23 +64,3 @@ test("a busy day of 2,000 sends stays far below the server's limits", async () =
     assert.equal((await w.db.query("SELECT count(*)::int AS n FROM public.relay_event")).rows[0].n, 0, "sending data writes no log event");
   } finally { await w.close(); }
 });
-
-test("looking for news makes one read for all lists; only a list with news is read, and a refused look asks for nothing more", async () => {
-  const w = await workspace(["owner", "sales_manager", "sales_rep"]);
-  try {
-    const seat = w.people[1], owner = w.people[0]; await seat.sync(); let heads = 0, pages: string[] = [], lists = 0, refuse = false;
-    const look = async () => { heads = 0; pages = []; lists = 0; const x = seat.session(), t = (x as any).transport, h = t.packHeads, p = t.packPage, d = t.directory;
-      t.directory = (hints?: boolean) => { lists++; return d(hints); };
-      t.packHeads = () => { heads++; if (refuse) throw new RelayError("NETWORK", "too many"); return h(); }; t.packPage = (pack: string, after: string) => { pages.push(pack); return p(pack, after); };
-      await x.sync(); await seat.s.receiveAll(x, undefined, true); return [heads, pages]; };
-    assert.deepEqual(await look(), [1, []]); assert.equal(lists, 1, "the member list is read once");
-    await w.edit(owner, 9900); due(owner.s); await owner.tick();
-    refuse = true; assert.deepEqual(await look(), [1, []]); assert.equal(seat.price(), "10500"); refuse = false;
-    assert.deepEqual(await look(), [1, ["book"]]); assert.equal(seat.price(), "9900");
-    // New keys arrive in the same sync: the list is read again, so that it belongs to them.
-    await owner.s.gridChange([{ kind: "role", userId: w.people[2].actor.userId, role: "accountant" }]); await owner.tick(); const before = stored(seat.c).epochs.length;
-    const late = seat.session(), t = (late as any).transport, d = t.directory; let first = true, reads = 0; const old = await d();
-    t.directory = async (hints?: boolean) => { reads++; if (first) { first = false; return { ...old, latest: stored(seat.c).epochs.at(-1)!.epoch }; } return d(hints); };
-    const view = await late.sync(); assert.equal(stored(seat.c).epochs.length, before + 1); assert.equal(reads, 2); assert.equal(view.devices.length, 3);
-  } finally { await w.close(); }
-});

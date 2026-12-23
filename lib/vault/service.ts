@@ -322,6 +322,17 @@ export class VaultService {
   private ringHook: (() => void) | null = null;
   /** The worker passes how to queue an immediate sync when the doorbell rings. */
   onRelayRing(hook: () => void) { this.ringHook = hook; }
+  private lookTimer: ReturnType<typeof setTimeout> | null = null;
+  private lookTries = 0;
+  /**
+   * PR 3.4: a version is announced before its data is uploaded, so a device that answers the doorbell at once can find the data missing. It
+   * looks again after 2 seconds, then 4, 8 and so on up to a minute: with the doorbell open its own check comes only every ten minutes.
+   */
+  private lookAgain(early: boolean) {
+    if (this.lookTimer) clearTimeout(this.lookTimer); this.lookTimer = null;
+    if (!early || !this.ringHook) { this.lookTries = 0; return; }
+    this.lookTimer = setTimeout(() => { this.lookTimer = null; this.ringHook?.(); }, Math.min(60_000, 2_000 * 2 ** this.lookTries)); this.lookTries++;
+  }
   private stopBell() { this.bell?.door.stop(); this.bell = null; this.bellToken = null; }
   /** Returns true when the sync applied newer shared data or changed what the inbox shows, so the page refreshes. */
   async relayBackground(ring = false): Promise<boolean> {
@@ -638,7 +649,7 @@ export class VaultService {
     // PR 1.4: the device then asks for a fresh copy by itself. Only a copy that arrived and is unusable counts as failed, not a
     // network problem or a limit, which the next sync settles.
     this.followingSince||=Date.now();
-    const failed:sharing.PackId[]=[];let unreachable:unknown=null,overCapacity=false;const cost=(await this.access()).caps.includes('cost');
+    const failed:sharing.PackId[]=[];let unreachable:unknown=null,overCapacity=false,early=false;const cost=(await this.access()).caps.includes('cost');
     // PR 3.4: one read says which packs have news. When it cannot be had, nothing is asked for one by one: the next sync tries again.
     let news:Awaited<ReturnType<RelaySession['packHeadsNow']>>=null,blind=false;try{news=await session.packHeadsNow();}catch(error){if(error instanceof DOMException&&error.name==='AbortError')throw error;unreachable=error;blind=true;}
     for(const p of sharing.PACK_IDS){
@@ -655,7 +666,7 @@ export class VaultService {
       if(blind||news?.walked(p))continue;
       let got:Awaited<ReturnType<VaultService['receivePack']>>;
       // S4: a version whose chunks are still uploading (the doorbell can ring first) is not ready yet, not a failure.
-      try{got=await this.receivePack(session,p);}catch(error){if(error instanceof DOMException&&error.name==='AbortError')throw error;if(error instanceof RelayError&&['NETWORK','LIMIT','NOT_READY','ROTATE','CONFLICT'].includes(error.code)){if(error.code!=='NOT_READY')unreachable=error;}else failed.push(p);continue;}
+      try{got=await this.receivePack(session,p);}catch(error){if(error instanceof DOMException&&error.name==='AbortError')throw error;if(error instanceof RelayError&&['NETWORK','LIMIT','NOT_READY','ROTATE','CONFLICT'].includes(error.code)){if(error.code!=='NOT_READY')unreachable=error;else early=true;}else failed.push(p);continue;}
       if(!got)continue;
       const full=delta.toData(p,got.rows),g=got.got;
       try{await this.applyShared('share.received',{actor:this.identity.userId,pack:p,version:g.version,from:g.sender},[{pack:p,data:full,version:g.version,publisherId:g.sender,publisherName:labels.get(g.sender)??g.sender,publishedAt:g.createdAt,hash:await packHash(full),rows:got.rows}],'relay',null);}
@@ -664,7 +675,7 @@ export class VaultService {
       if(g.waitingSince!==null&&g.waitingSince>=this.followingSince)this.appliedTimes.add(Date.now()-g.waitingSince);
       await session.packMarkApplied(p,g.version,g.head);
     }
-    this.accessCache=null;
+    this.accessCache=null;this.lookAgain(early);
     if(overCapacity&&!quiet)throw new VaultError('LICENCE',msg('share.overCapacity',{tier:msg(`tier.${this.tier}` as import("../i18n/core").MessageKey)}));
     for(const p of failed)await session.requestResend(p);
     if(failed.length&&!quiet)throw new VaultError('SHARE',msg('share.receiveFailed',{name:await this.publisherName(failed[0],session.grid(),labels)}));
@@ -2391,7 +2402,7 @@ export class VaultService {
     return saved;
   }
   private async dispose() {
-    if (this.timer) clearTimeout(this.timer); this.timer = null; this.stopBell(); this.lastBackground = 0;
+    if (this.timer) clearTimeout(this.timer); this.timer = null; this.stopBell(); this.lastBackground = 0; this.lookAgain(false);
     this.publishDueAt = 0; this.unsentSince = 0; this.editedAt = 0; this.followingSince = 0; this.senderAsked = { at: 0, open: null }; this.republishAt = 0; this.oneSave = false; this.resendDone.clear();
     if (this.warmTimer) clearTimeout(this.warmTimer); this.warmTimer = null; this.warmDone?.resolve(false); this.warmDone = null;
     const engine = this.engine; this.engine = null; this.key = null; this.packLast=null; this.agentsOpened = false; this.studio.clear(); this.leakCache = null; this.accessCache = null; this.viewAs = null;
