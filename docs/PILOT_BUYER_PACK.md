@@ -142,7 +142,7 @@ Use the wording in `docs/MARKETING_SITE_BRIEF.md`. The privacy gate runs in CI o
 |---|---|---|
 | A price change was wrong | Use the audited price roll back, approve it, export again, and import the corrected file into the ERP. Keep each exported file and its log; the landed check compares the ERP's next extract with what was exported | Pricing Owner and the customer's ERP operator |
 | A bad import or edit in the vault | Restore an encrypted backup (Settings › Encrypted backup and restore; a safety copy is downloaded first and REPLACE is typed) | The vault's user |
-| A shared pack was wrong | Roll back the price and choose Publish now | Pricing Owner or Owner |
+| A shared price was wrong | Settings › Sharing › Change history: choose Restore on the change. It goes to the team by itself | Owner or Pricing Owner |
 | Sharing must stop | The operator sets `RELAY_ENABLED` to false and redeploys | Operator, with the owner's approval |
 | A release breaks the app | **Not documented or rehearsed.** The likely path is redeploying the previous production build. Vault schema changes are forward-only, so an older build may not open a vault a newer one has saved: check before rolling back across a vault schema change | Operator, with the owner's approval |
 
@@ -181,7 +181,7 @@ Use fictional data until step B3. Durations are not given: the owner should time
 - [ ] Choose a backup folder (Chrome and Edge) and download one encrypted backup to a place off this computer.
 - [ ] Load the Playground and walk the Leak Report and a supplier claim on fictional data.
 - [ ] Invite each colleague with their role; approve each new computer on Home, under Needs you.
-- [ ] If sharing will be used: choose who receives what (Settings › Team and roles), confirm Sales Reps receive no cost, publish keys.
+- [ ] If sharing will be used: choose who receives what (Settings › Team and roles), confirm Sales Reps receive no cost. Changes reach your team in about 10 seconds while the person who made them has RebateHQ open; nobody presses Publish.
 
 ### B3. Week 1: first real data
 
@@ -196,7 +196,7 @@ Use fictional data until step B3. Durations are not given: the owner should time
 | Role | Cover |
 |---|---|
 | Owner | Devices waiting, seats, removing a member, Disable workspace, backup and recovery code, Review Pack |
-| Pricing Owner / Pricing Manager | Import Studio and Fix Later, guardrails, rules, preview, approval, export, landed check, price roll back, Publish now |
+| Pricing Owner / Pricing Manager | Import Studio and Fix Later, guardrails, rules, preview, approval, export, landed check, price roll back, Change history and Restore |
 | Sales Manager | Approval inbox, discount and win/loss reports |
 | Sales Rep | Price Check, Quote Desk, sending a quote for approval; what the red and amber marks mean |
 | Accountant | Supplier claims, recording payments and write-offs, statement reconciliation, finance export, rebate progress |

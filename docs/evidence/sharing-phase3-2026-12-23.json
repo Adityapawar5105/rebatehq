@@ -1,0 +1,206 @@
+{
+  "source": "Workflow \"Sharing baseline\" run 51319739268 on PR #197 head 07a91e1: an Owner, a colleague and a Pricing Owner who joins later, real local Supabase, Chromium, synthetic data. Copied from the run log; the click-by-click step list is reduced to counts.",
+  "stepsByStage": {
+    "A setup": 12,
+    "A invite": 8,
+    "B invite": 10,
+    "B join": 3,
+    "A spaced": 25,
+    "A backToBack": 25,
+    "A lock": 7,
+    "A two editors": 19,
+    "B two editors": 6,
+    "C two editors": 20
+  },
+  "times": {
+    "t_invite_sent": 1798025100277,
+    "t_link_received": 1798025100277,
+    "t_b_signed_in": 1798025100835,
+    "t_b_vault_ready": 1798025104003,
+    "t_approve_clicked": 1798025106948,
+    "t_device_approved": 1798025108481,
+    "t_b_let_in": 1798025111462,
+    "t_b_first_pack": 1798025111858,
+    "t_lock_edit_seen": 1798025325826
+  },
+  "measurements": [
+    {
+      "mode": "spaced",
+      "t_published_observed": 1798025133989,
+      "t_edit_saved": 1798025128953,
+      "t_b_screen_shows": 1798025135744
+    },
+    {
+      "mode": "spaced",
+      "t_published_observed": 1798025157892,
+      "t_edit_saved": 1798025152858,
+      "t_b_screen_shows": 1798025159740
+    },
+    {
+      "mode": "spaced",
+      "t_published_observed": 1798025181600,
+      "t_edit_saved": 1798025176816,
+      "t_b_screen_shows": 1798025183555
+    },
+    {
+      "mode": "spaced",
+      "t_published_observed": 1798025205401,
+      "t_edit_saved": 1798025200618,
+      "t_b_screen_shows": 1798025207347
+    },
+    {
+      "mode": "spaced",
+      "t_published_observed": 1798025229164,
+      "t_edit_saved": 1798025224382,
+      "t_b_screen_shows": 1798025231132
+    },
+    {
+      "mode": "backToBack",
+      "t_published_observed": 1798025244383,
+      "t_edit_saved": 1798025232301,
+      "t_b_screen_shows": 1798025246231
+    },
+    {
+      "mode": "backToBack",
+      "t_published_observed": 1798025259480,
+      "t_edit_saved": 1798025247400,
+      "t_b_screen_shows": 1798025261326
+    },
+    {
+      "mode": "backToBack",
+      "t_published_observed": 1798025274567,
+      "t_edit_saved": 1798025261988,
+      "t_b_screen_shows": 1798025276414
+    },
+    {
+      "mode": "backToBack",
+      "t_published_observed": 1798025289687,
+      "t_edit_saved": 1798025277611,
+      "t_b_screen_shows": 1798025291529
+    },
+    {
+      "mode": "backToBack",
+      "t_published_observed": 1798025305020,
+      "t_edit_saved": 1798025292188,
+      "t_b_screen_shows": 1798025306655
+    }
+  ],
+  "summary": {
+    "spaced": {
+      "medianMs": 6750,
+      "maxMs": 6882
+    },
+    "backToBack": {
+      "medianMs": 13930,
+      "maxMs": 14467
+    },
+    "lock": {
+      "ms": 2153
+    },
+    "secondEditor": {
+      "editToOtherScreenMs": 7313
+    },
+    "join": {
+      "approveToDataMs": 4910,
+      "approveToLetInMs": 4514
+    }
+  },
+  "matrix": [
+    {
+      "role": "sales_rep",
+      "saved": 1798025373337,
+      "observed": 1798025380180,
+      "appliedMs": 6843,
+      "Items (no cost)": "pass",
+      "Customers and tiers": "pass",
+      "Book prices": "pass",
+      "Customer contract prices": "pass",
+      "Guardrails": "pass",
+      "Item cost and cost basis": "pass",
+      "Floors based on cost": "pass",
+      "Margin": false,
+      "Data Hub": false,
+      "Vendors & inventory": false
+    },
+    {
+      "role": "sales_manager",
+      "saved": 1798025384165,
+      "observed": 1798025391462,
+      "appliedMs": 7297,
+      "Items (no cost)": "pass",
+      "Customers and tiers": "pass",
+      "Book prices": "pass",
+      "Customer contract prices": "pass",
+      "Guardrails": "pass",
+      "Item cost and cost basis": "pass",
+      "Floors based on cost": "pass",
+      "Margin": true,
+      "Data Hub": false,
+      "Vendors & inventory": true
+    },
+    {
+      "role": "accountant",
+      "saved": 1798025395964,
+      "observed": 1798025402767,
+      "appliedMs": 6803,
+      "Items (no cost)": "pass",
+      "Customers and tiers": "pass",
+      "Book prices": "pass",
+      "Customer contract prices": "pass",
+      "Guardrails": "pass",
+      "Item cost and cost basis": "pass",
+      "Floors based on cost": "pass",
+      "Margin": true,
+      "Data Hub": false,
+      "Vendors & inventory": true
+    },
+    {
+      "role": "pricing_manager",
+      "saved": 1798025406832,
+      "observed": 1798025413723,
+      "appliedMs": 6891,
+      "Items (no cost)": "pass",
+      "Customers and tiers": "pass",
+      "Book prices": "pass",
+      "Customer contract prices": "pass",
+      "Guardrails": "pass",
+      "Item cost and cost basis": "pass",
+      "Floors based on cost": "pass",
+      "Margin": true,
+      "Data Hub": true,
+      "Vendors & inventory": true
+    },
+    {
+      "role": "pricing_owner",
+      "saved": 1798025418249,
+      "observed": 1798025419937,
+      "appliedMs": 1688,
+      "Items (no cost)": "pass",
+      "Customers and tiers": "pass",
+      "Book prices": "pass",
+      "Customer contract prices": "pass",
+      "Guardrails": "pass",
+      "Item cost and cost basis": "pass",
+      "Floors based on cost": "pass",
+      "Margin": true,
+      "Data Hub": true,
+      "Vendors & inventory": true
+    },
+    {
+      "role": "admin",
+      "saved": 1798025423883,
+      "observed": 1798025430706,
+      "appliedMs": 6823,
+      "Items (no cost)": "pass",
+      "Customers and tiers": "pass",
+      "Book prices": "pass",
+      "Customer contract prices": "pass",
+      "Guardrails": "pass",
+      "Item cost and cost basis": "pass",
+      "Floors based on cost": "pass",
+      "Margin": false,
+      "Data Hub": false,
+      "Vendors & inventory": false
+    }
+  ]
+}
