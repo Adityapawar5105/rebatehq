@@ -47,7 +47,7 @@ import { folderPermission, paused, backupConfig, storeBackupConfig, writeBackup 
 import { openMemory, bootMemory, attachSnapshot, snapshotBytes, closeMemory, makeWritable, readyToWrite, startWarmup, type Engine } from "./engine";
 import { VaultStorage } from "./storage";
 import { CloudSaver } from "../vault-sync/saver";
-import { recordFile } from "../vault-sync/record";
+import { EMPTY_RECORD, recordFile } from "../vault-sync/record";
 import { syncHttp } from "../vault-sync/http";
 import type { SyncTransport } from "../vault-sync/upload";
 import { classifySaveError, publishWithRetry, type SaveFailure } from "./save-errors";
@@ -74,7 +74,11 @@ import { health } from "../studio/health";
 import { PLAYGROUND_PREFIX, SAMPLE_COUNTS_SQL, generatePlayground, playgroundRebateFile, sampleState } from "../studio/playground";
 import { REMOVE_PLAYGROUND_CLAIMS_SQL, loadPlaygroundClaims, playgroundPurchasesFile } from "../studio/playground-supplier";
 import { DEFAULT_IDLE_MINUTES, idleField, isIdleMinutes, readIdle, type IdleMinutes } from "./idle";
-import { WARM_QUIET_MS, WARM_LATEST_MS, LOCK_WARNING_MS, LEASE_WAIT_MS, VaultError, vaultPhase, type LeaksView, type Scope, type Tier, type VaultStatus } from "./protocol";
+import { download, newestOf, vaultBytes } from "../vault-sync/download";
+import { openPart, partFile, removePart } from "../vault-sync/part";
+import { PIECE_BYTES } from "../vault-sync/limits";
+import { SyncError } from "../vault-sync/upload";
+import { WARM_QUIET_MS, WARM_LATEST_MS, LOCK_WARNING_MS, LEASE_WAIT_MS, VaultError, vaultPhase, type CloudFetched, type CloudLook, type LeaksView, type Scope, type Tier, type VaultStatus } from "./protocol";
 import { RECON_PREVIEW, REBUILD_SQL, differencesChanged, effectiveRebuildSql, findDifferences, reconSummary, recordSql } from "../margin/aggregate";
 import { drill, math, waterfall, whale, type Dim, type Filters, type Metric } from "../margin/views";
 import { findLeaks, leakRows, scopeTotals, type LeakResult, type LeakWatch } from "../margin/leaks";
@@ -150,6 +154,47 @@ export class VaultService {
         let started = false; const run = () => { started = true; quiet(); return work(); };
         try { return await navigator.locks.request(lock, { signal: AbortSignal.timeout(45_000) }, run); } catch (e) { if (started) throw e; return run(); }
       } });
+  }
+  /** PR 4.4: a cloud copy that is complete on this computer's disk and not opened yet. */
+  private fetched: { version: string; sequence: number; bytes: number } | null = null;
+  /** Only a computer that has no vault for this workspace looks for a copy, and only with a licence it could keep one under. */
+  private async cloudWanted() { return !this.demo && !this.engine && !!this.storage && !!this.licence.claims && this.licence.writable && this.licence.tier !== "starter" && !await this.storage.exists(); }
+  async cloudLook(signal: AbortSignal): Promise<CloudLook> {
+    if (!await this.cloudWanted()) return { state: "none" };
+    try { const head = await this.cloudTransport(signal).head(), copy = head.ready ? newestOf(head) : null, bytes = copy && vaultBytes(copy); return copy && bytes ? { state: "copy", bytes, savedAt: copy.savedAt } : { state: "none" }; }
+    catch (e) { if (!(e instanceof SyncError)) throw e; return { state: e.code === "SIGNIN" ? "signin" : e.code === "NETWORK" || e.code === "LIMIT" ? "later" : "none" }; }
+  }
+  /** Brings the newest copy to this computer's disk. It asks for no passphrase, so none waits in memory during a long download, and a wrong one later fetches nothing again. */
+  async cloudFetch(signal: AbortSignal, progress?: Progress): Promise<CloudFetched> {
+    this.fetched = null; if (!await this.cloudWanted()) return { state: "none" };
+    await this.lease(); let part: Awaited<ReturnType<typeof openPart>> | null = null;
+    try {
+      if (!await this.cloudWanted()) return { state: "none" };
+      const { directory, scope } = this.storage, record = recordFile(directory, scope), look = await this.cloudLook(signal); if (look.state !== "copy") return look;
+      // The copy and the vault that is made from it are on disk together for a moment. What an earlier try left there is part of it.
+      const estimate = await navigator.storage.estimate().catch(() => null); part = await openPart(directory); const held = (await record.read()).fetching?.done ?? 0;
+      if (estimate?.quota && estimate.quota - (estimate.usage ?? 0) < 2 * look.bytes - held * PIECE_BYTES) return { state: "full" };
+      const r = await download({ transport: this.cloudTransport(signal), record, part, scope, tenantId: this.identity.tenantId, userId: this.identity.userId, signal, progress: (n, of) => progress?.(msg("cloud.fetching"), String(n), String(of), "cloud") });
+      if (r.state !== "ready") return { state: r.state === "off" ? "none" : r.state };
+      this.fetched = { version: r.copy.version, sequence: r.copy.sequence, bytes: r.bytes }; return { state: "ready" };
+    } finally { part?.close(); this.releaseLease?.(); this.releaseLease = null; }
+  }
+  /** Opens the fetched copy as a backup file is opened, with the passphrase or the recovery code. */
+  async cloudOpen(key: { passphrase: string } | { code: string; next: string }, progress?: Progress): Promise<VaultStatus> {
+    const got = this.fetched, { directory, scope } = this.storage, file = got && await partFile(directory, got.bytes).catch(() => null);
+    if (!got || !file || !await this.cloudWanted()) { this.fetched = null; throw new VaultError("BACKUP", msg("cloud.fetchAgain")); }
+    const status = "code" in key ? await this.recoverVault(key.code, key.next, file, progress, "cloud") : await this.backupRestore(file, key.passphrase, undefined, progress, "cloud");
+    // Only now, with the vault saved here: noted earlier, a crash could let an empty vault made next go over the copy.
+    const head = this.storage.activeHead!, recovered = "code" in key; this.fetched = null;
+    await recordFile(directory, scope).update(() => ({ ...EMPTY_RECORD, on: true, agreed: { version: got.version, sequence: got.sequence }, sent: recovered ? null : { snapshot: head.current, generation: head.sequence } }));
+    // Nobody knew the old passphrase any more: the vault under the new one takes the copy's place at once.
+    if (recovered) await this.cloud()?.turn(true, head.sequence);
+    return status;
+  }
+  /** A vault is here now, however it came: a download that was never opened would only take room. */
+  private async dropDownload() {
+    if (this.demo) return; this.fetched = null;
+    try { await removePart(this.storage.directory); const r = recordFile(this.storage.directory, this.storage.scope); if ((await r.read()).fetching) await r.update(x => ({ ...x, fetching: null })); } catch { /* the next unlock tries again */ }
   }
   /** Work after which an earlier saved vault must not become the newest cloud copy: no tab uploads before it is done. */
   private withoutUpload<T>(work: () => Promise<T>): Promise<T> { const c = this.cloud(); return c ? c.without(work) : work(); }
@@ -1043,7 +1088,7 @@ export class VaultService {
     return { state: joined ? "ready" as const : signed || latest ? "elsewhere" as const : "start" as const, requireCode, ownCode: own ? await fingerprint(own.device) : null,
       // Only on a server where a waiting computer cannot register its key yet: the code is then typed after the approval.
       codeLater: requireCode && !keysFirst,
-      waiting: (await this.waitingCodes(list)).map(({ w, code }) => ({ codeReady: code !== null, code: requireCode ? null : code, deviceId: w.deviceId, userId: w.userId, email: w.email, name: w.name, access: w.access, hint: w.hint, since: w.since, known: w.known })) };
+      waiting: (await this.waitingCodes(list)).map(({ w, code }) => ({ codeReady: code !== null, code: requireCode ? null : code, deviceId: w.deviceId, userId: w.userId, email: w.email, name: w.name, access: w.access, hint: w.hint, since: w.since, known: w.known, returning: !!w.returning })) };
   }
   private waitingCodes(list: readonly WaitingDevice[]) { return Promise.all(list.map(async w => ({ w, code: w.key ? await fingerprint(await verifyDevice(w.key)) : null }))); }
   /**
@@ -1057,7 +1102,10 @@ export class VaultService {
     const session = await this.relaySession(signal), before = await this.deviceList(signal), row = before.waiting.find(w => w.deviceId === input.deviceId);
     const actual = row ? (await this.waitingCodes((await session.server.waiting!()).waiting.filter(w => w.deviceId === row.deviceId)))[0]?.code ?? null : null;
     // Typed with spaces, dashes or capitals, it is still the same code.
-    const given = typeof input.code === "string" ? input.code.replace(/[\s-]/g, "").toLowerCase() : null;
+    // PR 4.4: another computer of someone who already works here, or whose lost computer was removed, without a vault yet. It has no code to
+    // compare, and it needs the approval to get the vault. It gets no key of the team by that: once its vault is open it registers one, which waits for its code like any other.
+    const early = before.requireCode && !before.codeLater && !!(row?.known || row?.returning) && !actual;
+    const given = !early && typeof input.code === "string" ? input.code.replace(/[\s-]/g, "").toLowerCase() : null;
     if (before.state === "elsewhere") throw refuse("devices.elsewhere");
     if (!row) {
       // Approved already, by this command before it was interrupted or by another Owner: finish what is left and say so.
@@ -1065,7 +1113,7 @@ export class VaultService {
       if (!listed) throw refuse("devices.gone");
     } else {
       if (row.userId !== input.userId) throw refuse("devices.changed");
-      if (before.requireCode && !before.codeLater ? !actual || given !== actual : given && given !== actual) throw refuse(before.requireCode ? "devices.codeFirst" : "devices.changed");
+      if (before.requireCode && !before.codeLater && !early ? !actual || given !== actual : given && given !== actual) throw refuse(before.requireCode ? "devices.codeFirst" : "devices.changed");
       if (!row.known && !input.role) throw refuse("devices.pickRole");
       if (input.role && roleConflict(input.role, false, row.access)) throw refuse("devices.access");
       if (before.state === "start") {
@@ -1086,7 +1134,7 @@ export class VaultService {
     this.relayOn = true; this.autoRotateAt = 0;
     const fresh = await this.relaySession(signal), sent = await this.renewKeys(fresh, await fresh.sync());
     // What the Owner is told next: the data is on its way; the person still sets up their vault; a code is still to be typed; or offline.
-    const next = sent ? "sent" as const : before.codeLater ? "code" as const : !(await fresh.server.directory()).devices.some(d => d.deviceId === input.deviceId) ? "setup" as const : "offline" as const;
+    const next = early ? "code" as const : sent ? "sent" as const : before.codeLater ? "code" as const : !(await fresh.server.directory()).devices.some(d => d.deviceId === input.deviceId) ? "setup" as const : "offline" as const;
     return { next, ...await this.deviceList(signal) };
   }
   private waitTried = 0;
@@ -1352,7 +1400,7 @@ export class VaultService {
       await this.engine.conn.query("COMMIT");
       await this.migrate(); this.dirty = true; await this.save(); this.verifyRotation = undefined;
       if (owner !== undefined) await this.setupOwner(owner);
-      this.touch(); return this.status();
+      await this.dropDownload(); this.touch(); return this.status();
     } catch (error) { await this.dispose(); if (error instanceof VaultError && error.code === "SAVE") throw new VaultError("SAVE", msg("vault.initialVaultSetupCould")); throw error; }
     finally { this.verifyRotation = undefined; }
   }
@@ -1423,7 +1471,7 @@ export class VaultService {
       const audit = await verifyAudit(this.engine); if (!audit.valid) throw new VaultError("AUDIT", msg("vault.theVaultAuditChain")); lap("audit");
       this.recovered = chosen.recovered; this.lastSaved = chosen.savedAt;
       await this.migrate(); if (this.dirty) await this.save(); lap("migrate"); this.unlockTimings = times;
-      this.cloudOpened(); // PR 4.3: a change that did not reach the cloud copy before
+      await this.dropDownload(); this.cloudOpened(); // PR 4.3: a change that did not reach the cloud copy before
       if (this.autoWarm) { let resolve: (copied: boolean) => void = () => undefined; this.warmDone = { promise: new Promise<boolean>(r => { resolve = r; }), resolve }; this.warmLatest = Date.now() + WARM_LATEST_MS; this.scheduleWarm(); }
       this.touch(); return this.status();
     } catch (error) {
@@ -1447,11 +1495,11 @@ export class VaultService {
    * under a key from the new one, and every older snapshot on this device is removed, so the old passphrase opens nothing
    * here. Backups already downloaded keep the passphrase they were made with.
    */
-  async recoverVault(code: string, next: string, file?: Blob, progress?: Progress) {
+  async recoverVault(code: string, next: string, file?: Blob, progress?: Progress, from: "file" | "cloud" = "file") {
     if (this.engine || this.demo || !/^[0-9A-F]{40}$/.test(code) || code === next)
       throw new VaultError("PASSPHRASE", msg("recovery.invalid"));
     const fresh = await deriveKey(next);
-    if (file) return this.backupRestore(file, code, { fresh, next }, progress);
+    if (file) return this.backupRestore(file, code, { fresh, next }, progress, from);
     await this.unlock(code, undefined, true);
     try { return await this.withoutUpload(async () => {
       this.key = fresh;
@@ -2565,7 +2613,7 @@ export class VaultService {
     const moved=movedRelay(await this.relayStateRead(),this.licence.claims?.device??'');
     if(moved)await this.requireEngine().conn.query(`UPDATE relay_state SET payload=${sqlText(JSON.stringify(moved))} WHERE id=1`);
   }
-  async backupRestore(file:Blob,passphrase:string,recovery?: { fresh: Key; next: string },progress?:Progress){
+  async backupRestore(file:Blob,passphrase:string,recovery?: { fresh: Key; next: string },progress?:Progress,from:'file'|'cloud'='file'){
     if(this.engine||await this.storage.exists())throw new VaultError('BACKUP',msg("vault.restoreIntoAnEmpty"));
     if(file.size>600*1024*1024)throw new VaultError('BACKUP',msg("vault.thisBackupExceedsThe"));
     progress?.(msg("drill.verify"),"0","4","restore");
@@ -2591,9 +2639,9 @@ export class VaultService {
       if(!(await verifyAudit(this.engine)).valid)throw new Error('audit');this.vaultTier=meta.tier as Tier;this.tier=this.licence.effective(this.vaultTier);
       progress?.(msg("drill.build"),"2","4","restore");
       await this.migrate();await makeWritable(this.engine);
-      await this.engine.conn.query('BEGIN');await this.moveSharing();await appendAudit(this.engine,'backup.restored',{});await this.engine.conn.query('COMMIT');this.dirty=true;this.generation=value.sequence;
+      await this.engine.conn.query('BEGIN');await this.moveSharing();await appendAudit(this.engine,'backup.restored',from==='cloud'?{from}:{});await this.engine.conn.query('COMMIT');this.dirty=true;this.generation=value.sequence;
       progress?.(msg("drill.save"),"3","4","restore");
-      await this.save();this.touch();return this.status();
+      await this.save();await this.dropDownload();this.touch();return this.status();
     }catch(error){
       if (!attached) {
         bytes?.fill(0);

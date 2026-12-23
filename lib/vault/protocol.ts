@@ -66,6 +66,9 @@ export type Person = { userId: string; name: string; role: RoleId; roleLabel: st
  *  draft (signed at the next key rotation), and the packs each person receives under that grid (null with no grid). */
 /** PR 1.2: `waiting` is what an Owner confirmed that is not in a signed grid yet, and why; `defaulted` the people who joined as
  *  Sales Reps because no role was chosen for them; `oldDraft` a draft an earlier version left, never sent. */
+/** `signin`: this sign-in never proved which computer it is, or it ended. `later`: the server cannot be reached now. */
+export type CloudLook = { state: "none" | "signin" | "later" } | { state: "copy"; bytes: number; savedAt: string };
+export type CloudFetched = { state: "ready" | "none" | "signin" | "later" | "stopped" | "full" | "damaged" };
 export type SharingWait = { count: number; people: string[]; reason: "sending" | "device" | "lost" | "access" | "offline" };
 export type RoleSharing = { joined: boolean; canSign: boolean; receives: Record<string, string[]> | null; waiting: SharingWait | null; oldDraft: boolean; defaulted: string[] };
 /** `canPreview` (PR 1.3): this person is an Owner underneath any preview, so they may look through another role. */
@@ -169,6 +172,8 @@ export type Commands = {
   backupExport: Record<string, never>;
   backupSaved: Record<string, never>;
   backupRestore: { file:Blob; passphrase:string };
+  /** PR 4.4: a computer without a vault: is there a cloud copy, fetch it, open it. */
+  cloudLook: Record<string, never>; cloudFetch: Record<string, never>; cloudOpen: { passphrase: string } | { code: string; next: string };
   backupReplace: { file:Blob; passphrase:string; generation:string };
   init: { scope: Scope };
   /** Open Playground: start the in-memory demo vault with the sample data (allow-listed origins only). */
@@ -333,6 +338,7 @@ export type Results = {
   backupExport: Awaited<ReturnType<VaultService['backupExport']>>;
   backupSaved: Awaited<ReturnType<VaultService['backupSaved']>>;
   backupRestore: Awaited<ReturnType<VaultService['backupRestore']>>;
+  cloudLook: CloudLook; cloudFetch: CloudFetched; cloudOpen: VaultStatus;
   backupReplace: Awaited<ReturnType<VaultService['backupReplace']>>;
   init: VaultStatus; demoStart: VaultStatus; create: VaultStatus; unlock: VaultStatus; lock: VaultStatus; status: VaultStatus;
   touch: { ok: boolean }; shareFlush: { ok: boolean };

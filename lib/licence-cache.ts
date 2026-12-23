@@ -4,6 +4,8 @@ import type { Scope } from './vault/protocol';
 import { licenceCheckCode, verifyLicence } from './licence-verify';
 const deviceKey='rebatehq-device-v1';
 export function deviceId(scope:Scope) { const scopedKey=deviceKey+':'+scope.tenantId+':'+scope.userId;let id=localStorage.getItem(scopedKey);if(!id){id=crypto.randomUUID();localStorage.setItem(scopedKey,id);}return id; }
+/** PR 4.4: this browser asks for approval as a new computer. Needed when it was approved before cloud copies: which computer a sign-in belongs to is settled when a computer registers. */
+export function forgetDevice(scope:Scope){const of=scope.tenantId+':'+scope.userId,id=localStorage.getItem(deviceKey+':'+of);localStorage.removeItem(deviceKey+':'+of);if(id)localStorage.removeItem('rebatehq-licence-v1:'+of+':'+id);}
 /**
  * What a failed licence reply means (audit B-2, 20 Nov 2026). A refusal (4xx: signed out, no seat, bad device id)
  * is a real answer and clears the saved licence. A server error, a rate limit or a timeout (5xx, 429, 408) says

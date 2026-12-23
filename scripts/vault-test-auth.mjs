@@ -112,6 +112,16 @@ export async function signInLocal(context, page, base, options = {}) {
   return {tenantId:tenant,userId:data.user.id,deviceId:options.deviceId,email};
 }
 
+/** The same person signs in on another browser, with a new email. Ends on /home. */
+export async function signInAgain(context, page, base, email) {
+  const authUrl = localUrl(process.env.NEXT_PUBLIC_SUPABASE_URL, "Supabase"), mailUrl = localUrl(process.env.VAULT_MAIL_URL, "Mail"), supabase = createServerClient(authUrl.href, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, { cookies: {
+    getAll: async () => (await context.cookies(base)).map(({ name, value }) => ({ name, value })),
+    setAll: async values => { await context.addCookies(values.map(({ name, value, options }) => ({ name, value, url: base, httpOnly: Boolean(options.httpOnly), secure: Boolean(options.secure), sameSite: "Lax" }))); } } });
+  const before = await emailLink(mailUrl, email, authUrl), request = () => supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: base + "/auth/callback", shouldCreateUser: false } });
+  let sent = await request(); if (sent.error?.status === 429) { await new Promise(r => setTimeout(r, 61_000)); sent = await request(); } assert.ok(!sent.error, "no second email");
+  await openEmailLink(page, await emailLink(mailUrl, email, authUrl, before), base); await page.waitForURL(url => url.pathname === "/home");
+}
+
 export async function createPrivacyWorkspace(db,userId){
  try{
   await db.query("BEGIN");await db.query("SET LOCAL ROLE rebatehq_app");

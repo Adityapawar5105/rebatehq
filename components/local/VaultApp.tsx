@@ -63,6 +63,7 @@ import { PassphraseCard, StartAgain, Recover, RecoveryCode, RecoveryNeeded } fro
 import { confirmsCode, newRecoveryCode } from "@/lib/recovery-code";
 import { waitingDevices } from "@/lib/licence-devices";
 import { NeedsYou, Waiting } from "./TeamAccess";
+import { CloudCopy } from "./CloudCopy";
 import { openAtTop, scrollToHeading } from "./scroll";
 import { Badge } from "@/components/ui/ui";
 import { tierName } from "./labels";
@@ -88,8 +89,8 @@ const SECTION_ICON: Record<Section, IconName> = { Home: "home", "Data Hub": "dat
 export const sectionHash = (s: Section) => s === "Rebates & Contracts" ? "rebates" : s.toLowerCase().replace(" ", "-");
 const NAV_KEY = "rebatehq.nav";
 /** Switches that only the lab page reads, for the local browser gates (the relay and the invite flow have no sign-in there). */
-const labFlag = (name: "relayAuto" | "invited") => { try { return localStorage.getItem("rebatehq.lab." + name) === "1"; } catch { return false; } };
-export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = false, demo = false, relayEnabled = false, account = [], team = null, workspaceRole = null }: { verifiedUntil?: number; scope: Scope; email: string; workspace: string; lab?: boolean; /** The open Playground (blueprint item 44): sample data in memory, no sign-in, nothing saved. */ demo?: boolean; relayEnabled?: boolean; account?: AccountLink[]; /** Members and invitations for Team and roles (null in the lab). */ team?: TeamDirectory | null; /** The server membership role, to recognise an invited colleague (review R2). */ workspaceRole?: string | null }) {
+const labFlag = (name: "relayAuto" | "invited" | "cloudCopies") => { try { return localStorage.getItem("rebatehq.lab." + name) === "1"; } catch { return false; } };
+export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = false, demo = false, relayEnabled = false, cloudCopies = false, account = [], team = null, workspaceRole = null }: { verifiedUntil?: number; scope: Scope; email: string; workspace: string; lab?: boolean; /** The open Playground (blueprint item 44): sample data in memory, no sign-in, nothing saved. */ demo?: boolean; relayEnabled?: boolean; /** PR 4.4: this server keeps cloud copies of people's own vaults (VAULT_SYNC_ENABLED). */ cloudCopies?: boolean; account?: AccountLink[]; /** Members and invitations for Team and roles (null in the lab). */ team?: TeamDirectory | null; /** The server membership role, to recognise an invited colleague (review R2). */ workspaceRole?: string | null }) {
   useLocale(); // re-render every screen when the language changes
   const client = useRef<VaultClient | null>(null);
   // Every grid totals its selected rows through the worker (DuckDB), never in the page.
@@ -103,6 +104,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
   useOfflineWorker(!demo); // 8C-2: offline copy of the app shell (production builds only; never in the Playground)
   // Status and error text are kept as message references, so a language switch re-renders them.
   useEffect(() => { setWorkspaceCurrency(status?.state === "unlocked" ? status.currency : "USD"); }, [status?.state, status?.currency]);
+  const cloudOn = !demo && (cloudCopies || (lab && labFlag("cloudCopies"))), [cloudFound, setCloudFound] = useState(false), [emptyVault, setEmptyVault] = useState(false);
   const relayOn = relayEnabled || (lab && labFlag("relayAuto")), invited = lab ? labFlag("invited") : relayEnabled && !!workspaceRole && workspaceRole !== "owner";
   useEffect(() => { if (invited && status && !status.exists) setOwnerName(name => name || email.split("@")[0]); }, [invited, status?.exists, email]);
   // Review R1: a new vault starts at the licensed capacity, so a Scale customer who leaves the field alone gets Scale.
@@ -329,17 +331,20 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
           {say(progress.stage)}. {t("drill.stay")}
           <progress aria-label={say(progress.stage)} value={Number(progress.done)} max={Number(progress.total)}/>
         </Notice>}
-        {progress && !restoring && !(demo && !status) && <div className={sh.progress}><label htmlFor="vault-progress">{demo && !unlocked ? t("demo.building") : say(progress.stage)}</label><progress id="vault-progress" value={Number(progress.done)} max={Math.max(1, Number(progress.total))}/>{!(demo && !unlocked) && progress.kind !== "save" && <Button size="sm" onClick={() => void client.current!.call("cancel", {})}>{t(progress.kind === "sim" ? "sim.cancel" : progress.kind === "check" ? "cadence.cancel" : "shell.cancelImport")}</Button>}</div>}
+        {progress && !restoring && !(demo && !status) && <div className={sh.progress}><label htmlFor="vault-progress">{demo && !unlocked ? t("demo.building") : say(progress.stage)}</label><progress id="vault-progress" value={Number(progress.done)} max={Math.max(1, Number(progress.total))}/>{!(demo && !unlocked) && progress.kind !== "save" && <Button size="sm" onClick={() => void client.current!.call("cancel", {})}>{t(progress.kind === "sim" ? "sim.cancel" : progress.kind === "check" ? "cadence.cancel" : progress.kind === "cloud" ? "cloud.cancel" : "shell.cancelImport")}</Button>}</div>}
         {dead ? <section className={ui.card} role="alert" data-testid="worker-failed"><h2>{t("shell.workerFailed.title")}</h2><p>{t("shell.workerFailed.body")}</p><Button variant="primary" onClick={() => location.reload()}>{t("shell.workerFailed.reload")}</Button></section>
           : !status ? demo ? <DemoLoading progress={progress}/> : <section className={ui.card} aria-busy="true">{t("shell.startingWorker")}</section> : !unlocked ? <div className={sh.auth}>
           <section className={`${ui.card} ${sh.authCard}`} aria-labelledby="auth-heading">
             <p className={sh.authBrand}><span className={sh.mark} aria-hidden="true">{t("shell.brandMark")}</span><span>{t("app.name")}</span></p>
             <span className={sh.authIcon}><Icon name="lock" size={24}/></span>
-            {guided && !status.exists ? <>
+            {cloudOn && !status.exists && client.current && <CloudCopy client={client.current} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage} guided={!!guided} owner={workspaceRole === "owner"} awaiting={!!status.licence?.awaiting}
+              ready={!!status.licence?.writable && status.licence.tier !== "starter"} verifiedUntil={lab ? Number.MAX_SAFE_INTEGER : verifiedUntil} onFound={found => { setCloudFound(found); if (found) setMessage(msg("cloud.prompt")); }}/>}
+            {cloudOn && !status.exists && cloudFound && !emptyVault && !guided ? <Button variant="ghost" data-testid="cloud-instead" disabled={busy} onClick={() => setEmptyVault(true)}>{t("cloud.setupInstead")}</Button> : guided && !status.exists ? <>
               <h2 id="auth-heading">{t("shell.reset.link")}</h2>
               <Notice tone="warn" data-testid="empty-recovery">{t("recover.emptyProfile")}</Notice>
               <Button disabled={busy} variant="ghost" data-testid="exit-recovery" onClick={endRecovery}>{t("recover.exitRecovery")}</Button>
             </> : <>
+            {cloudOn && !status.exists && cloudFound && <p>{t("cloud.setupInsteadBody")}</p>}
             <h2 id="auth-heading">{t(status.exists ? "shell.unlockHeading" : "shell.createHeading")}</h2>
             {status.exists ? <p className={sh.authNote}>{t("shell.passphraseNote")}</p> : invited ? <Notice data-testid="invited-note">{t("shell.invitedNote")}</Notice> : <><OnboardingSteps/><p>{t("recover.emptyProfile")}</p></>}
             <form onSubmit={event => { event.preventDefault(); if (!status.exists && (repeat !== passphrase || !confirmsCode(recovery, kept))) return; const secret = passphrase; setPassphrase(""); setRepeat(""); void operation(async () => { const result = status.exists ? await client.current!.call("unlock", { passphrase: secret }) : await client.current!.call("create", { passphrase: secret, tier, ownerName, recovery }); setStatus(result); setMessage(msg("shell.vaultReady")); window.dispatchEvent(new CustomEvent("vault-ready")); }); }}>

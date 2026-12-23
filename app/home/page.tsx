@@ -26,5 +26,5 @@ export default async function Home() {
       verifiedUntil = recoveryUntil(data?.claims, context.userId);
     } catch { /* An unavailable verification service must never prevent normal unlock. */ }
   }
-  return <VaultApp verifiedUntil={verifiedUntil} scope={{ userId: context.userId, tenantId: context.tenantId }} email={context.email} workspace={context.tenantName} relayEnabled={process.env.RELAY_ENABLED === "true"} account={account} team={team} workspaceRole={context.role}/>;
+  return <VaultApp verifiedUntil={verifiedUntil} scope={{ userId: context.userId, tenantId: context.tenantId }} email={context.email} workspace={context.tenantName} relayEnabled={process.env.RELAY_ENABLED === "true"} cloudCopies={process.env.VAULT_SYNC_ENABLED === "true"} account={account} team={team} workspaceRole={context.role}/>;
 }

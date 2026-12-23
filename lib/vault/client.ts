@@ -1,4 +1,4 @@
-import { deviceId, refreshLicence, REFRESH_MS } from "../licence-cache";
+import { deviceId, forgetDevice, refreshLicence, REFRESH_MS } from "../licence-cache";
 import type { Action, Commands, Results, Response, Scope } from "./protocol";
 import { msg } from "../i18n/core";
 /** Seconds between licence retries after a missed reply with no saved licence (pre-pilot plan 4). */
@@ -16,6 +16,8 @@ export class VaultClient {
   private wake:(()=>void)|null=null;
   /** Checks the licence again now (the shell's "Check again"). */
   recheckLicence:()=>Promise<Results["licenceSet"]>;
+  /** The next load of the page registers this browser as a new computer. Only for a browser without a vault. */
+  newDevice: () => void;
   private requests = new Map<string, { resolve(value: unknown): void; reject(error: Error): void }>();
   /** Where the page receives events and a worker failure. VaultApp rebinds these when it shows an already running client again. */
   private emit: (event: Extract<Response, { event: string }>) => void;
@@ -40,6 +42,7 @@ export class VaultClient {
       this.requests.clear(); this.fail?.();
     };
     // Open Playground (blueprint item 44): no licence request, no device id and no timers. The worker checks its own origin.
+    this.newDevice = () => forgetDevice(scope);
     if (options.demo) { this.recheckLicence = () => this.call("status", {}); this.ready = this.call("demoStart", {}); return; }
     const device=deviceId(scope);
     // Pre-pilot plan 4 (6 Dec 2026): a missed reply with nothing saved (a slow first start, a dropped connection) used to leave

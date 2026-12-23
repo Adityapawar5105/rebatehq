@@ -5,10 +5,9 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { build } from "esbuild";
 import { chromium } from "@playwright/test";
-import { createServerClient } from "@supabase/ssr";
-import { emailLink, localUrl, openEmailLink, signInLocal } from "./vault-test-auth.mjs";
+import { localUrl, signInAgain, signInLocal } from "./vault-test-auth.mjs";
 
-const base = localUrl(process.env.VAULT_TEST_URL ?? "http://localhost:3000", "App").origin, authUrl = localUrl(process.env.NEXT_PUBLIC_SUPABASE_URL, "Supabase"), mailUrl = localUrl(process.env.VAULT_MAIL_URL, "Mail"), COOKIE = "rebatehq-device";
+const base = localUrl(process.env.VAULT_TEST_URL ?? "http://localhost:3000", "App").origin, COOKIE = "rebatehq-device";
 const browser = await chromium.launch({ headless: true });
 try {
   // The worker may reach Storage and a page may not; this check runs the worker's code in a page.
@@ -35,12 +34,7 @@ try {
   assert.deepEqual(ran, ["sent", "later", 4, "sent", true, "sent", "sent", "sent", 3, 0]); process.stdout.write("PASS the worker's upload goes through the real app and Storage, resumes after a break, and replaced copies are cleaned up.\n");
   const newest = (await ask(mine, "head?device=" + device)).body.copies[0].version, key = (await ask(mine, `share?device=${device}&version=${newest}`)).body.share; assert.equal(key, share.body.share);
 
-  const theirs = await browser.newContext(), other = await theirs.newPage(), supabase = createServerClient(authUrl.href, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, { cookies: {
-    getAll: async () => (await theirs.cookies(base)).map(({ name, value }) => ({ name, value })),
-    setAll: async values => { await theirs.addCookies(values.map(({ name, value, options }) => ({ name, value, url: base, httpOnly: Boolean(options.httpOnly), secure: Boolean(options.secure), sameSite: "Lax" }))); } } });
-  const first = await emailLink(mailUrl, me.email, authUrl), request = () => supabase.auth.signInWithOtp({ email: me.email, options: { emailRedirectTo: base + "/auth/callback", shouldCreateUser: false } });
-  let sent = await request(); if (sent.error?.status === 429) { await new Promise(r => setTimeout(r, 61_000)); sent = await request(); } assert.ok(!sent.error, "no second email");
-  await openEmailLink(other, await emailLink(mailUrl, me.email, authUrl, first), base); await other.waitForURL(url => url.pathname === "/home"); assert.notEqual((await cookie(theirs))?.value, secret.value);
+  const theirs = await browser.newContext(), other = await theirs.newPage(); await signInAgain(theirs, other, base, me.email); assert.notEqual((await cookie(theirs))?.value, secret.value);
   assert.equal((await licence(theirs)).status(), 200); assert.equal((await ask(theirs, "head?device=" + device)).body.code, "SIGNIN");
   for (const [path, data] of [[`share?device=${device}&version=${newest}`], ["token?device=" + device], ["begin", { deviceId: device, expected: 0, chunks: 1, bytes: 100 }], ["drop", { deviceId: device, all: true }]]) { const r = await ask(theirs, path, data); assert.deepEqual([r.status, r.body.code], [403, "ACCESS"], path.split("?")[0]); }
   assert.equal((await ask(mine, "head?device=" + device)).body.copies[0].version, newest, "nothing was deleted"); process.stdout.write("PASS the same person on another computer gains nothing by naming the approved one.\n");
