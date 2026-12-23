@@ -197,8 +197,8 @@ try{
   await rep.locator('[data-testid="quote"] tr[data-zone="red"]').getByText('Red: below floor',{exact:true}).waitFor();await rep.getByTestId('exception-reason').waitFor();await noAlert(rep,'The open quote');
   await guard('80.00','T08');checks.openQuoteAsks=true;
   // The approvals below quote against 80.00 on every device. A change that lands while someone submits is refused, as it should be (CI, 23 Dec 2026), so
-  // it is waited for first; that also times a second receiver.
-  const lowered=Date.now();await newer(managerHad+1,auth?45000:180000,'The manager did not receive the lowered floor',manager);console.log('The lowered floor reached the manager in '+Math.round((Date.now()-lowered)/1000)+' s.');
+  // it is waited for first, on both devices; that also times a second receiver.
+  const lowered=Date.now();await newer(managerHad+1,auth?45000:180000,'The manager did not receive the lowered floor',manager);await newer(managerHad+1,auth?45000:180000,'The rep did not receive the lowered floor',rep);console.log('The lowered floor reached the manager in '+Math.round((Date.now()-lowered)/1000)+' s.');
   // PR 3.3: Settings › Sharing says how changes arrive, which came last and from whom, and the worker has timed them (numbers only).
   await reopen(rep);await rep.getByTestId('share-health').waitFor();assert.ok((auth?['live','checking']:['checking']).includes(await rep.getByTestId('share-health').getAttribute('data-mode')));
   const last=await rep.getByTestId('share-health-last').innerText();assert.match(last,/^Last update received: Guardrails, .+ from .+/);assert.ok(!/cost/i.test(last),'The status names cost to a rep');checks.shareHealth=true;
