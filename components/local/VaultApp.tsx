@@ -374,6 +374,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
           onReady={async code => { const view = await client.current!.call(code ? "relayJoin" : "relayAuto", code ? { fingerprint: code } : {}) as import("@/lib/vault/protocol").Results["relayAuto"]; return view.joined ? "joined" : view.requireCode ? "code" : "wait"; }}
           onDone={async arrived => { skipped.current = !arrived; setStatus(await client.current!.call("status", {})); setJoining(false); setMessage(msg(arrived ? "devices.ready" : "devices.readyLater")); }}/> : <>
           <div className={sh.notices}>
+            {cloudOn && client.current && <NewerCopy client={client.current} unlocked busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}
             {autoSharing && syncWarning && <Notice tone="warn" role="status" actions={<Button size="sm" disabled={busy} onClick={() => void operation(async () => {
               const view = await client.current!.call("relaySync", {});
               setSyncWarning(view.sync.status !== "synced");
@@ -403,7 +404,6 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
           {shown === "Settings" && client.current && page === "settings-sharing" && sharing && <RelayPanel client={client.current} userId={scope.userId} tenantId={scope.tenantId} relayEnabled={relayEnabled} onChange={async()=>setStatus(await client.current!.call('status',{}))}/>}
           {shown === "Settings" && client.current && page === "settings-sharing" && sharing && <ChangeHistory client={client.current} version={`${status.lines}|${status.generation}`} onChange={async () => setStatus(await client.current!.call("status", {}))}/>}
           {/* D1 (23 Nov 2026): Data Hub's sections are split over four sub-pages picked in the sidebar. */}
-          {cloudOn && client.current && <NewerCopy client={client.current} unlocked busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}
           {client.current && SHARED_SECTIONS[shown] && <SharedBanner client={client.current} packs={SHARED_SECTIONS[shown]!} version={`${status.lines}|${status.generation}`}/>}
           {shown === "Data Hub" && client.current && demo && page === "data-hub-import" && <OwnFile client={client.current} busy={busy} own={ownFile} operation={operation} onStatus={setStatus}/>}
           {shown === "Data Hub" && client.current && !(demo && page === "data-hub-import") && (page === "data-hub-import" || page === "data-hub-fix") && <ImportStudio part={page === "data-hub-fix" ? "fix" : "import"} client={client.current} status={status} caps={caps} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}

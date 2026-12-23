@@ -424,6 +424,8 @@ jobs:
           node scripts/test-invite-flow.mjs --browser=firefox --code-check
           # PR 4.4: a second browser opens the person's cloud copy; a third one with the recovery code.
           node scripts/test-cloud-copy.mjs --browser=firefox
+          # PR 4.5: two computers of one person take turns with one vault.
+          node scripts/test-cloud-turns.mjs --browser=firefox
       - name: Required Firefox navigation gate on the real account pages (PR 1.1)
         # The vault stays unlocked between Settings and the Users, Licence, Workspace and Audit pages. The lab has no
         # sign-in, so this starts the same build once more without the lab, on the address the local Auth stack redirects to.

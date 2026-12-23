@@ -7,6 +7,7 @@ import type { VaultClient } from "@/lib/vault/client";
 import type { CloudNewer, VaultStatus } from "@/lib/vault/protocol";
 import { fmt, msg, t, type MessageKey } from "@/lib/i18n";
 import { Button, Checkbox, Field, Notice, PassphraseInput } from "@/components/ui/ui";
+import ui from "@/components/ui/ui.module.css";
 import { usePoll } from "./TeamAccess";
 import { download } from "./PricingView";
 
@@ -30,10 +31,10 @@ export function NewerCopy({ client, unlocked, busy, operation, onStatus, setMess
     const s = await client.call("cloudTake", { unsent: kept, ...(n.passphrase ? { passphrase: secret } : {}) }); onStatus(s); setMessage(msg("cloud.taken")); setKept(null); setFiled(null); await look("check"); }); };
   const keep = () => { setTyped(""); void operation(async () => { setN(await client.call("cloudKeep", {})); onStatus(await client.call("status", {})); }); };
   const ready = (n.unsent === null || kept === n.unsent) && (!n.passphrase || passphrase.length >= 12);
-  return <Notice tone="warn" title={t("cloud.newerTitle")} data-testid="newer-copy" data-state={n.state}>
+  return <Notice tone="warn" title={t("cloud.newerTitle")} data-testid="newer-copy" data-state={n.state}><div className={ui.stack}>
     <p>{t("cloud.newerBody", { when })}</p>
     {n.state === "fetching" ? <><p role="status" data-testid="newer-progress">{t("cloud.progress", { percent: fmt.percent(n.total ? Math.floor(100 * n.done / n.total) : 0) })}</p><p><Button size="sm" data-testid="newer-stop" onClick={() => void look("stop")}>{t("cloud.cancel")}</Button></p></>
-      : n.state === "ready" ? <form autoComplete="off" onSubmit={e => { e.preventDefault(); if (ready) take(); }}>
+      : n.state === "ready" ? <form className={ui.stack} autoComplete="off" onSubmit={e => { e.preventDefault(); if (ready) take(); }}>
         {n.unsent !== null && <><p data-testid="newer-unsent">{t("cloud.newerUnsent")} {n.passphrase && t("cloud.newerUnsentOld")}</p>
           <p><Button type="button" size="sm" icon="download" disabled={busy} data-testid="newer-file" onClick={file}>{t("cloud.keepFile")}</Button></p>
           {filed === n.unsent && <Checkbox data-testid="newer-kept" label={t("cloud.kept")} checked={kept === n.unsent} disabled={busy} onChange={e => setKept(e.target.checked ? n.unsent : null)}/>}</>}
@@ -46,5 +47,5 @@ export function NewerCopy({ client, unlocked, busy, operation, onStatus, setMess
           <Field label={t("cloud.keepWord", { word })}><input value={typed} autoComplete="off" data-testid="newer-keep-word" onChange={e => setTyped(e.target.value)}/></Field>
           <p><Button variant="danger" disabled={busy || typed.trim().toLocaleUpperCase() !== word.toLocaleUpperCase()} data-testid="newer-keep" onClick={keep}>{t("cloud.keep")}</Button></p></details>}
       </>}
-  </Notice>;
+  </div></Notice>;
 }

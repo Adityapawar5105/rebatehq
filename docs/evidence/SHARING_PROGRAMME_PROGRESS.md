@@ -30,7 +30,8 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 4.3 The worker sends the vault by itself (off) | [PR #201](https://github.com/Adityapawar5105/rebatehq/pull/201) | `59815a3` | CI #658, two-account test #49, both Vercel: passed; security review: nothing found | `4548f3b` (squash) | CI #659, smoke #142, both Vercel, staging and production health: passed | Verified |
 | 4.4a An Owner's backup works as a recovery kit on a new computer (found while preparing 4.4) | [PR #202](https://github.com/Adityapawar5105/rebatehq/pull/202) | `cf017d3` | CI #660, two-account test #50, both Vercel: passed; security review: nothing found | `6853b6c` (squash) | CI #661, smoke #143, both Vercel, staging and production health: passed | Verified |
 | 4.4 A new computer opens the person's cloud copy (off) | [PR #203](https://github.com/Adityapawar5105/rebatehq/pull/203) | `b30b2c5` | | | | In CI |
-| 4.5 to 4.9 Whole-vault sync to a person's own devices | | | | | | |
+| 4.5 One computer writes at a time (off) | `claude/4-5-single-writer` | | | | | In progress |
+| 4.6 to 4.9 Whole-vault sync to a person's own devices | | | | | | |
 | 5.1 to 5.4 Team and sharing page; who sees what | | | | | | |
 | 6.1 to 6.4 Results, supplier terms, documents, Close month | | | | | | |
 | 7.1 to 7.4 Professional reports and exports log | | | | | | |
@@ -166,7 +167,17 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 - **In a real browser:** the signed-in test of PR 4.4 (`scripts/test-cloud-copy-auth.mjs`) opens an Owner's vault on a second computer and waits until that computer is in the team's newest keys, with nobody pressing anything.
 - **Still open:** when the lost computer is removed in Licence before the new one was let in, and no other Owner's computer is in the team, nobody can sign any more. The screen now says in which order to do it; undoing it needs a change on the server.
 
-## PR 4.5 design (24 December 2026, reviewed, not built yet)
+## PR 4.5 design (24 December 2026, reviewed; built)
+
+**Notes on what was built**
+
+- **Found by the tests, each fixed:** (1) the record is read while the download writes it; that read can fail, and "knows nothing" would have let a computer that is behind take a change. It is read again under the lock. (2) "Go on" right after "Stop" met the file still in use; a download now waits for the one before. (3) The connection was prepared for people who keep no copy.
+- **Found by the automated security review:** `cloudFile` gave everyone a backup file; it works only while a newer copy would replace changes that are in no copy, and has its own audit line.
+- **Found on the screenshots:** the message was at the bottom of Home; it is the first notice now.
+- **No page changes the vault by opening it:** 52 pages, checked in the browser test (moved here from PR 4.6).
+- **Not built:** the message does not name the computer (the server keeps no names). "Shared edits first go to the team" uses the send that a lock uses; what does not get through is in the file.
+
+**The design**
 
 **The rule:** one computer writes at a time. A computer whose agreed copy is not the newest one is behind: it opens, shows everything, and refuses the person's own changes until it has the newer copy. What the team sends may still arrive.
 
