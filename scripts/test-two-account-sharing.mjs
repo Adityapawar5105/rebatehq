@@ -43,13 +43,13 @@ async function go(p,actor,section) {
   record(actor,'navigate',section);
   await p.evaluate(hash=>{location.hash=hash},section);
 }
-async function load(p,price) {
-  await go(p,'A','data-hub-import');
+async function load(p,price,actor='A',first=price==='120.00') {
+  await go(p,actor,'data-hub-import');
   const files=[{name:'price-book.csv',mimeType:'text/csv',buffer:Buffer.from(raw.replace('111.11',price))}];
   if(price==='120.00') files.push(root+'item-master.csv',root+'customer-list.csv',root+'vendor-cost.csv');
   // Playwright requires an all-buffer payload.
   for(let i=1;i<files.length;i++) files[i]={name:files[i].split('/').pop(),mimeType:'text/csv',buffer:await readFile(files[i])};
-  const input=price==='120.00'?p.getByTestId('studio-files'):p.getByLabel('Replace price-book.csv',{exact:true});
+  const input=first?p.getByTestId('studio-files'):p.getByLabel('Replace price-book.csv',{exact:true});
   await input.setInputFiles(files);
   await button(p,'Review import').click();
   await button(p,'Confirm and import locally').click();
@@ -59,8 +59,8 @@ async function sharing(p,actor) {
   await go(p,actor,'settings-sharing');
   await p.locator('[data-testid="relay-panel"][aria-busy="false"]').waitFor({state:'attached'});
 }
-async function priceCheck(b){
-  await go(b,'B','quotes-check');
+async function priceCheck(b,actor='B'){
+  await go(b,actor,'quotes-check');
   await b.getByTestId('check-sku').fill('SHR-ITEM-001');
   await button(b,'Check price').click();
 }
@@ -84,7 +84,7 @@ async function roles(a,b,db,device) {
   for(const [role,bits] of Object.entries(defaults)){
     stage=role;
     await go(a,'A','settings-team');
-    await a.getByTestId('people-edit').click();
+    await a.locator('tr[data-person]',{hasText:'Invite gate colleague'}).getByTestId('people-edit').click();
     await a.getByTestId('people-dialog-role').selectOption(role);
     if(await a.getByTestId('people-conflict').isVisible()) throw Error('Role blocked');
     await a.getByTestId('people-dialog-save').click();
@@ -130,7 +130,26 @@ async function roles(a,b,db,device) {
     if(!right()) throw Error('Role not in force within 60 s');
   }
 }
-async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase}){
+// PR 3.5: a second person who sends prices. They join with an empty vault, see the team's prices, change one, and everybody gets it; what the
+// Owner does next does not bring the old price back.
+async function thirdPerson(a,b,joinAs,head){
+  stage='two editors';
+  const c=await joinAs('pricing_owner','Invite gate pricing owner','C'),price=(p,text)=>p.getByTestId('price-check-result').filter({hasText:text});
+  await priceCheck(c,'C');await price(c,'131.00').waitFor({timeout:60000});
+  await priceCheck(b);await price(b,'131.00').waitFor({timeout:60000});await priceCheck(a,'A');
+  await c.waitForTimeout(16000);
+  await load(c,'141.00','C',true);const saved=Date.now();
+  await price(b,'141.00').waitFor({timeout:60000});const seen=Date.now()-saved;await price(a,'141.00').waitFor({timeout:60000});
+  const before=await head();
+  await go(a,'A','settings-team');await a.locator('tr[data-person]',{hasText:'Invite gate colleague'}).getByTestId('people-edit').click();
+  await a.getByTestId('people-dialog-role').selectOption('sales_manager');await a.getByTestId('people-dialog-save').click();await a.getByTestId('people-toast').waitFor();
+  const renewed=Date.now();while(await head()<=before){if(Date.now()-renewed>90000)throw Error('The role change sent nothing');await a.waitForTimeout(250);}
+  await b.waitForTimeout(5000);
+  for(const [p,who] of [[a,'A'],[b,'B'],[c,'C']]){await priceCheck(p,who);await price(p,'141.00').waitFor({timeout:60000});}
+  await sharing(a,'A');await a.getByTestId('history-grid').getByText('Invite gate pricing owner').first().waitFor();
+  return {editToOtherScreenMs:seen};
+}
+async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase,joinAs}){
   stage='join';
   // PR 1.5: Approve on Home was the last step for both people; B's screen lets them in when the data is there.
   await b.getByTestId('waiting').waitFor({state:'detached',timeout:90000});
@@ -183,6 +202,7 @@ async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase}){
   await a.getByLabel('Vault passphrase').fill(passphrase);
   await button(a,'Unlock vault').click();
   await button(a,'Lock vault').waitFor();
+  const editors=await thirdPerson(a,b,joinAs,head);
   await roles(a,b,db,{id:device.id,tenantId:owner.tenantId});
   for(const verify of scans) await verify(db,owner.tenantId);
   const summary={};
@@ -190,7 +210,7 @@ async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase}){
     const ms=measurements.filter(x=>x.mode===mode).map(x=>x.t_b_screen_shows-x.t_edit_saved).sort((a,b)=>a-b);
     summary[mode]={medianMs:ms[2],maxMs:ms[4]};
   }
-  summary.lock={ms:lockMs};
+  summary.lock={ms:lockMs};summary.secondEditor=editors;
   // PR 1.5: from the click on Approve until the new person reads a shared price on their screen, as the handoff asks.
   summary.join={approveToDataMs:times.t_b_first_pack-times.t_approve_clicked,approveToLetInMs:times.t_b_let_in-times.t_approve_clicked};
   const evidence={steps,times,measurements,summary,matrix};
@@ -198,6 +218,7 @@ async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase}){
   await writeFile('test-results/sharing-steps-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(evidence,null,2));
   console.log('sharing-evidence '+JSON.stringify(evidence));
   if(summary.spaced.maxMs>15000) throw Error('An edit took longer than 15 s to reach the open screen');
+  if(editors.editToOtherScreenMs>15000) throw Error('A second editor took longer than 15 s');
   if(summary.join.approveToDataMs>10000) throw Error('Data took longer than 10 s after Approve');
   if(summary.spaced.maxMs>15000) throw Error('An edit took longer than 15 s to reach the other person');
 }

@@ -23,9 +23,26 @@ export const GOVERNED: Readonly<Partial<Record<Action, readonly PackId[] | "impo
   playgroundLoad: "any",                          // loads sample items, customers and prices
   demoClear: "any",                               // empties a Playground tab before the owner's own file
   demoRestore: "any",                             // F7: puts the Playground sample back after a refused own-file check
+  shareRestore: "any",                            // PR 3.5: puts an older value of shared data back
+  shareMissing: "any",                            // PR 3.5: puts missing shared rows back, or removes them for the team
   shareImport: "any",                             // an S1 hand-off file would replace relay copies
   backupReplace: "any",                           // a restored vault replaces every table, shared rows included (a publisher may; a receiving seat may not)
 };
+
+/**
+ * PR 3.5: the commands by which a person who sends the team's data edits it, and the packs each can change. Restoring a backup is not one: an
+ * old vault is not a set of new edits, and it takes the team's newest data again. Neither is a review of an import, or the open Playground.
+ * Removing a file takes its rows away, also for the team; loading credits or a rebate programme can add an item or customer by its ID.
+ */
+const EVERY: readonly PackId[] = ["items", "customers", "book", "contracts", "guards", "cost", "cost_floors"];
+const EDITS: Partial<Record<Action, readonly PackId[]>> = {
+  guardSet: ["guards", "cost_floors"], ruleApprove: ["items", "book", "contracts", "guards", "cost_floors"], costBasisSet: ["cost"],
+  // Merging two items also moves their prices and costs.
+  cleanupApply: EVERY, cleanupUndo: EVERY, cleanupMergeAll: EVERY, cleanupUndoMany: EVERY,
+  studioCommit: EVERY, fixRecheck: EVERY, playgroundLoad: EVERY, playgroundRemove: EVERY, sourceRemove: EVERY, shareImport: EVERY, shareRestore: EVERY,
+  creditsLoad: ["items", "customers"], rebateSave: ["customers"],
+};
+export const editedPacks = (action: string): readonly PackId[] | null => EDITS[action as Action] ?? null;
 
 /** Writes that never change a shared row, each with the reason. */
 export const NOT_GOVERNED: Readonly<Partial<Record<Action, string>>> = {

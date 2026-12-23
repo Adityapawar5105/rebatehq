@@ -95,6 +95,10 @@ import { msg } from "../i18n/core";
 import { businessToday } from "./today";
 import * as sharing from "../sharing/packs";
 import * as delta from "../sharing/delta";
+import * as merge from "../sharing/merge";
+import * as history from "../sharing/history";
+import { gridQuery, memoryPage } from "../grid/sql";
+import * as team from "./team-copy";
 import { Timings } from "../sharing/timing";
 import { newCode, openHandoff, packHash, sealHandoff, type Payload } from "../sharing/handoff";
 import { ROLE_IDS } from "./schema";
@@ -111,6 +115,7 @@ import { setPdfWatermark } from "../margin/pdf";
 /** Stress test S14 (17 Dec 2026): a command's `input` must be an object; anything else is refused in plain words.
  * Checked after the command's own plan and role checks, so those still answer first. */
 function inputObject(value: unknown) { if (!value || typeof value !== "object" || Array.isArray(value)) throw new VaultError("INPUT", msg("vault.badInput")); }
+type Brought = "ok" | "first" | "wait" | { over: { version: string; hash: string } };
 export class VaultService {
   /** v2.6 gap 2: whether this device already has a relay identity, read from the vault only (no network request).
    *  Roadmap 8.4: also whether a send is waiting and when the inbox last synced, so the sharing card can show its status
@@ -131,8 +136,57 @@ export class VaultService {
     // this device has not synced for a week, not when the publisher simply had nothing new to send.
     const receiving=!!(await this.receivingPacks()),relay=await this.relayStateRead(),lastSyncedAt=relay.lastSyncedAt??null;
     const awaited=receiving?(await this.awaitedPacks(relay)).filter(x=>cost||!sharing.PACKS[x.pack].cost):[];
-    return {books,changes,receiving,lastSyncedAt,awaited,tier:this.licence.tier,canExport:a.caps.includes('share')&&this.licence.tier!=='starter',
+    const missing=[...this.missing].filter(([p])=>cost||!sharing.PACKS[p].cost).map(([pack,list])=>({pack,rows:list.length}));
+    return {books,changes,receiving,lastSyncedAt,awaited,missing,replaced:await this.replacedHere(cost),tier:this.licence.tier,canExport:a.caps.includes('share')&&this.licence.tier!=='starter',
       roles:ROLE_IDS.map(role=>({role,locked:!capsFor(role,false).includes('cost')}))};
+  }
+  private async historyNames(){return new Map((await this.requireEngine().conn.query('SELECT user_id,display_name FROM role_assignments')).toArray().map(r=>[String(r.user_id),String(r.display_name)] as [string,string]).filter(([,n])=>n));}
+  /** PR 3.5: values of this person that someone replaced without having seen them. Cost only for a role that may see it. */
+  private async replacedHere(cost:boolean):Promise<history.Told[]>{
+    const e=this.requireEngine(),names=await this.historyNames(),out:history.Told[]=[];
+    for(const p of sharing.PACK_IDS)if(cost||!sharing.PACKS[p].cost)out.push(...history.told(p,[...await team.historyLines(e,p),...(await team.edits(e,p)).filter(x=>x.kind!=='kept').map(history.waitingLine)],this.identity.userId,names));
+    return out.sort((a,b)=>a.at<b.at?1:-1).slice(0,50);
+  }
+  /** The capability a person needs to put an older value of a pack back: the one for the ordinary edit it stands for. A
+   *  shared price is edited by importing a price list, which needs `data` (`approve` is for a rule run); a guardrail needs `pricing`. */
+  private static readonly RESTORE:Record<sharing.PackId,Cap>={items:'data',customers:'data',book:'data',contracts:'data',guards:'pricing',cost:'data',cost_floors:'pricing'};
+  /** Every change to the team's prices, floors, items, customers and (for a role that may see it) costs: who, when, old and new. */
+  async shareHistory(offset=0,query?:unknown){
+    const e=this.requireEngine(),caps=(await this.access()).caps,state=await this.relayStateRead(),signed=this.signedGrid(state),sends=!!signed&&gridPublisher(signed,this.identity.userId),names=await this.historyNames(),all:(history.Entry&{change:string})[]=[];
+    const packs=sharing.PACK_IDS.filter(p=>caps.includes('cost')||!sharing.PACKS[p].cost);
+    for(const p of packs)all.push(...history.entries(p,await team.historyLines(e,p),sends?(await team.edits(e,p)).filter(x=>x.kind!=='kept').slice(0,merge.HISTORY_LIMIT).map(history.waitingLine):[],names).map(x=>({...x,change:x.kind==='edit'?x.field:x.kind})));
+    all.sort((a,b)=>a.at<b.at?1:a.at>b.at?-1:a.ref<b.ref?-1:1);
+    const spec={what:'text',pack:'text',change:'text',before:'text',after:'text',who:'text',at:'date'} as const,cols=(Object.keys(spec) as (keyof typeof spec)[]).map(id=>({id,type:spec[id],value:(r:typeof all[number])=>r[id]}));
+    const page=await memoryPage(e,all,cols,spec,gridQuery(spec,query),{limit:50,offset});
+    return {...page,offset,restores:sends?packs.filter(p=>caps.includes(VaultService.RESTORE[p])):[]};
+  }
+  /** Refused unless this person may make the same change as an ordinary edit. */
+  private async mayRestore(p:sharing.PackId){
+    const caps=(await this.access()).caps;if(!caps.includes(VaultService.RESTORE[p])||(sharing.PACKS[p].cost&&!caps.includes('cost')))throw new VaultError('FORBIDDEN',msg('history.notYours'));
+    if(p==='guards'||p==='cost_floors')await this.requireOwnerNamed();
+  }
+  /** Puts an older value back, as a normal new edit by this person: checked against the same rules, noted, and sent like one. */
+  async shareRestore(input:unknown){
+    inputObject(input);const x=input as {pack?:unknown;id?:unknown;part?:unknown;key?:unknown;field?:unknown},p=x.pack as sharing.PackId,e=this.requireEngine();
+    if(!sharing.PACK_IDS.includes(p)||typeof x.field!=='string')throw new VaultError('INPUT',msg('vault.badInput'));
+    await this.mayRestore(p);
+    const lines=await team.historyLines(e,p),l=lines.find(r=>r.id===x.id&&r.part===Number(x.part)&&r.key===x.key&&r.kind!=='bulk');if(!l)throw new VaultError('SHARE',msg('history.gone'));
+    const now=(await team.own(e,p)).groups[l.part].get(l.key)?.rows??[],row=history.restored(p,l,history.replacedBy(p,l,lines,x.field)?'after':'before',x.field,now);
+    if(!row)throw new VaultError('SHARE',msg('history.gone'));
+    if(!merge.allowed(p,l.part,row))throw new VaultError('SHARE',msg('history.notAllowed'));
+    await this.write('share.restored',{actor:this.identity.userId,pack:p,edit:l.id},async w=>{await sharing.applyRows(w,p,[{part:l.part,key:l.key,after:[row]}]);await w.conn.query('UPDATE vault_meta SET pricing_revision=pricing_revision+1 WHERE id=1');});
+    return {ok:true as const};
+  }
+  /** PR 3.5 (rule 7): rows of a pack are gone here and nobody deleted them. The person puts them back, or removes them for everyone. */
+  async shareMissing(pack:unknown,choice:unknown){
+    const p=pack as sharing.PackId,list=this.missing.get(p);if(!list||(choice!=='back'&&choice!=='remove'))throw new VaultError('INPUT',msg('vault.badInput'));
+    await this.mayRestore(p);
+    const a=await team.agreed(this.requireEngine(),p,await this.relayStateRead());if(!a)throw new VaultError('SHARE',msg('share.err.damaged'));
+    const known=merge.withEdits(p,a.copy,await team.edits(this.requireEngine(),p)),who=await this.who();
+    await this.write('share.missing_'+choice,{actor:this.identity.userId,pack:p,rows:String(list.length)},async w=>{
+      if(choice==='back')await sharing.applyRows(w,p,list.map(c=>({...c,after:c.before})));else await this.storeEdits(p,team.asEdits(p,known,list,who),w);
+    });
+    this.missing.delete(p);await this.sharedChanged(false);return this.shareState();
   }
   /** Rows in each pack on this (publishing) device, for the export screen. */
   async shareCounts(){
@@ -195,7 +249,7 @@ export class VaultService {
         const r=await sharing.applyPack(e,p,x.data);changed+=r.changes.length;
         await e.conn.query(`DELETE FROM shared_books WHERE pack=${sqlText(p)};INSERT INTO shared_books VALUES(${[p,x.version,x.publisherId,x.publisherName.slice(0,160),x.publishedAt,at,via].map(v=>sqlText(v)).join(',')},${r.rows},${sqlText(x.hash)},${role===null?'NULL':sqlText(role)});DELETE FROM shared_changes WHERE pack=${sqlText(p)};`);
         for(let i=0;i<r.changes.length;i+=500)await e.conn.query(`INSERT INTO shared_changes VALUES ${r.changes.slice(i,i+500).map((c,j)=>`(${sqlText(p)},${i+j+1},${sqlText(c.key)},${c.before===null?'NULL':sqlText(c.before)},${c.after===null?'NULL':sqlText(c.after)})`).join(',')}`);
-        if(x.rows)await this.savePackRows(e,p,x.rows);
+        if(x.rows)await team.savePackRows(e,p,x.rows);
       }
       const packs=entries.map(x=>x.pack),lines=Number((await e.conn.query('SELECT count(*) AS n FROM (SELECT 1 FROM sales_lines LIMIT 1)')).toArray()[0].n);
       // Review R2 (flaw 3.9): shared items count against this vault's capacity like imported ones. Over it, the whole write
@@ -258,9 +312,123 @@ export class VaultService {
   private publishHook: ((at: number) => void) | null = null;
   /** The worker passes how to run a send at a given time. */
   onPublishDue(hook: (at: number) => void) { this.publishHook = hook; }
+  // ---- PR 3.5: several people send the team's data; the last edit wins (lib/sharing/merge.ts, lib/vault/team-copy.ts) ----
+  /** This computer's clock, and how far the server's is ahead of it once the server has answered. */
+  private clock = () => Date.now();
+  private clockAhead: number | null = null;
+  private teamTime() { return this.clock() + (this.clockAhead ?? 0); }
+  /** Times of edits typed before the server's clock was known are corrected, and none is later than now. */
+  private async learnClock(session: RelaySession) {
+    const c = session.serverClock; if (!c) return;
+    this.clockAhead = c.now + (Date.now() - c.at) - this.clock();
+    const e = this.requireEngine(), now = Math.round(this.teamTime()), off = Math.round(this.clockAhead);
+    if (Number((await e.conn.query(`SELECT count(*) AS n FROM shared_edits WHERE raw_clock OR edited_at>${now}`)).toArray()[0].n)) { await e.conn.query(`UPDATE shared_edits SET edited_at=greatest(0,least(CASE WHEN raw_clock THEN edited_at+(${off}) ELSE edited_at END,${now})),raw_clock=false WHERE raw_clock OR edited_at>${now}`); this.dirty = true; }
+  }
+  private async who(at = this.teamTime()): Promise<team.Who> {
+    const r = (await this.requireEngine().conn.query(`SELECT display_name FROM role_assignments WHERE user_id=${sqlText(this.identity.userId)}`)).toArray()[0];
+    return { user: this.identity.userId, name: r ? String(r.display_name) : "", at };
+  }
+  /** Set by the dispatcher while a command that edits shared data runs: the edit is noted in the same save that stores it. */
+  private noting: readonly sharing.PackId[] | null = null;
+  private noted = false;
+  editing(packs: readonly sharing.PackId[] | null) { this.noting = packs; if (packs) this.noted = false; }
+  /** Notes what the person just changed in the team's data, with the time, so that it can be sent and compared with what others change. */
+  private async noteEdits(packs: readonly sharing.PackId[] = sharing.PACK_IDS): Promise<number> {
+    const e = this.requireEngine(), state = await this.relayStateRead(), signed = this.signedGrid(state); let n = 0;
+    if (this.demo || !state.epochs.length || !signed || !gridPublisher(signed, this.identity.userId)) return 0;
+    if (packs.includes("book")) await sharing.importedOverShared(e);
+    for (const p of packs) {
+      const a = await team.agreed(e, p, state); if (!a) continue;
+      const { known, list } = await team.unnoted(e, p, a); if (!list.length) continue;
+      n += list.length; await this.storeEdits(p, team.asEdits(p, known, list, await this.who()));
+    }
+    if (n) this.dirty = true;
+    return n;
+  }
+  private async storeEdits(p: sharing.PackId, list: readonly merge.Edit[], e = this.requireEngine()) {
+    const keys = list.map(x => `(${x.part},${sqlText(x.key)})`);
+    for (let i = 0; i < keys.length; i += 500) await e.conn.query(`DELETE FROM shared_edits WHERE pack=${sqlText(p)} AND kind='kept' AND (part,row_key) IN (${keys.slice(i, i + 500).join(",")})`);
+    await team.saveEdits(e, list, this.clockAhead === null);
+  }
+  /**
+   * Rule 7: before a pack is received or sent, this vault must hold what the notes say. A row that is there without a note was added by a command
+   * that is not an edit of shared data (credit notes can bring a new item): it is noted now, with the time of the vault's last change. A row
+   * that is missing without a note was not deleted by anyone: the pack waits, and Home says so, until the person decides.
+   */
+  private readonly missing = new Map<sharing.PackId, merge.Change[]>();
+  private async settleOwn(p: sharing.PackId, a: team.Agreed) {
+    const e = this.requireEngine(), { known, list } = await team.unnoted(e, p, a), gone = a.merged ? list.filter(c => !c.after.length) : [], extra = list.filter(c => !gone.includes(c));
+    if (extra.length) { const last = (await e.conn.query("SELECT occurred_at FROM audit_log ORDER BY sequence DESC LIMIT 1")).toArray()[0]; await this.storeEdits(p, team.asEdits(p, known, extra, await this.who(Math.min(this.teamTime(), (Date.parse(String(last?.occurred_at)) || this.clock()) + (this.clockAhead ?? 0))))); this.dirty = true; }
+    if (gone.length) this.missing.set(p, gone); else this.missing.delete(p);
+  }
+  /** What each pack's copy is after this session looked: the newest ('ok'), none on the server yet ('first'), only broken sends of this device
+   *  since, up to that version (over), or not known or not usable, and then nothing may be sent ('wait'). */
+  private readonly brought = new WeakMap<RelaySession, Map<sharing.PackId, Brought>>();
+  /** Brings the packs a sending vault holds up to the team's newest version, with this person's own edits kept. */
+  private async bring(session: RelaySession, view: RelayView | undefined, only?: sharing.PackId) {
+    const done = this.brought.get(session) ?? new Map<sharing.PackId, Brought>(); this.brought.set(session, done);
+    const packs = sharing.PACK_IDS.filter(p => session.heldPacks().includes(p) && (!only || p === only) && !done.has(p)), failed: sharing.PackId[] = []; let unreachable: unknown = null, full = false, early = false;
+    if (!packs.length) return { done, failed, unreachable, full };
+    const stop = (error: unknown) => { if (error instanceof DOMException && error.name === "AbortError") throw error; };
+    let heads: NonNullable<Awaited<ReturnType<RelaySession["packHeadsNow"]>>>;
+    try { const news = await session.packHeadsNow(); if (!news) throw new RelayError("NETWORK", msg("relay.http.sharingIsUnavailableYour")); heads = news; } catch (error) { stop(error); for (const p of packs) done.set(p, "wait"); return { done, failed, unreachable: error, full }; }
+    await this.learnClock(session);
+    for (const p of packs) {
+      const head = heads.version(p); if (head === session.applied(p)) { done.set(p, head === "0" ? "first" : "ok"); continue; }
+      if ((this.capacityRefused.get(p) ?? 0) > Date.now() - 3_600_000) { full = true; done.set(p, "wait"); continue; }
+      done.set(p, "wait");
+      const mine = async () => { try { return await session.packOwnOnly(p); } catch (error) { stop(error); return null; } };
+      let got: Awaited<ReturnType<VaultService["receivePack"]>> = null, trouble: { error: unknown } | null = null, part = false;
+      try { got = await this.receivePack(session, p); } catch (error) { stop(error); trouble = { error }; }
+      if (!got) {
+        const own = await mine(); if (own && "over" in own) { done.set(p, own); continue; }
+        // A vault put back from a backup: this device's own sends that did arrive come in first, then it goes over the one that broke off.
+        if (own) try { got = await this.receivePack(session, p, own.upTo); part = !!got; trouble = null; } catch (error) { stop(error); trouble = { error }; }
+      }
+      if (!got) { const error = trouble?.error; if (!trouble) continue; if (error instanceof RelayError && ["NETWORK", "LIMIT", "NOT_READY", "ROTATE", "CONFLICT"].includes(error.code)) { if (error.code !== "NOT_READY") unreachable = error; else early = true; } else failed.push(p); continue; }
+      try { await this.takeIn(session, p, got, view); } catch (error) { if (error instanceof VaultError && error.code === "LICENCE") { this.capacityRefused.set(p, Date.now()); full = true; continue; } throw error; }
+      this.capacityRefused.delete(p);
+      if (session.applied(p) === head) done.set(p, "ok");
+      else if (part) { const own = await mine(); if (own && "over" in own) done.set(p, own); }
+    }
+    this.accessCache = null; if (early || unreachable || !only) this.lookAgain(early || !!unreachable);
+    return { done, failed, unreachable, full };
+  }
+  /** Rules 4 to 6: the team's newest copy goes into this vault with this person's unsent edits in it, and becomes the agreed one. */
+  private async takeIn(session: RelaySession, p: sharing.PackId, { got, rows }: NonNullable<Awaited<ReturnType<VaultService["receivePack"]>>>, view: RelayView | undefined) {
+    const e = this.requireEngine(), state = session.held(), held = await team.agreed(e, p, state);
+    if (held) await this.settleOwn(p, held);
+    const theirs = merge.open(p, rows), waiting = (await team.edits(e, p)).filter(x => !theirs.history.has(JSON.stringify([x.id, String(x.part), x.key, "0"])));
+    // A vault from before this version that meets another person's full copy cannot tell what they deleted from what they never had, so
+    // nothing of its own counts as deleted: its rows are additions, as on a computer that joins with data of its own.
+    const base = held && (held.merged || !got.foreignFull) ? held : null, before = base ? merge.withEdits(p, base.copy, waiting) : await team.own(e, p), added: merge.Edit[] = [];
+    if (!base) { const known = new Set(waiting.map(x => `${x.part} ${x.key}`)); added.push(...team.asEdits(p, theirs, merge.changes(p, theirs, before).filter(c => !c.before.length && !known.has(`${c.part} ${c.key}`) && !theirs.groups[c.part].get(c.key)?.mark), await this.who())); }
+    const next = merge.withEdits(p, theirs, [...waiting, ...added]), lost = new Set((this.missing.get(p) ?? []).map(c => `${c.part} ${c.key}`)), list = merge.changes(p, before, next);
+    const labels = new Map<string, string>((view?.devices ?? []).map((d: { userId: string; label: string }) => [d.userId, d.label])), named = (await e.conn.query("SELECT user_id,display_name FROM role_assignments")).toArray().find(r => String(r.user_id) === got.sender), name = named ? String(named.display_name) : labels.get(got.sender) ?? got.sender;
+    const floors = p === "cost_floors" ? new Map([...(await team.agreed(e, "guards", state))?.copy.groups[0] ?? []].map(([k, g]) => [k, g.rows[0]?.[4] ?? null])) : undefined;
+    await this.write("share.received", { actor: this.identity.userId, pack: p, version: got.version, from: got.sender }, async w => {
+      const shown = list.length ? await sharing.applyRows(w, p, list, floors) : [], at = new Date().toISOString();
+      await w.conn.query(`DELETE FROM shared_books WHERE pack=${sqlText(p)};INSERT INTO shared_books VALUES(${[p, got.version, got.sender, name.slice(0, 160), got.createdAt, at, "relay"].map(v => sqlText(v)).join(",")},${theirs.groups.reduce((n, g) => n + [...g.values()].reduce((m, x) => m + x.rows.length, 0), 0)},${sqlText(got.head.hash)},NULL);DELETE FROM shared_changes WHERE pack=${sqlText(p)}`);
+      for (let i = 0; i < Math.min(shown.length, sharing.CHANGE_LIMIT); i += 500) await w.conn.query(`INSERT INTO shared_changes VALUES ${shown.slice(i, i + 500).map((c, j) => `(${sqlText(p)},${i + j + 1},${sqlText(c.key)},${c.before === null ? "NULL" : sqlText(c.before)},${c.after === null ? "NULL" : sqlText(c.after)})`).join(",")}`);
+      await team.saveAgreed(w, p, { epoch: got.epoch, version: got.version, hash: got.head.hash, snapshotVersion: got.snapshot?.version ?? held?.snapshotVersion ?? got.version, snapshotAt: got.snapshot?.at ?? held?.snapshotAt ?? got.createdAt, deltas: got.steps.filter(x => x.kind === "delta").length + (got.snapshot ? 0 : held?.deltas ?? 0) }, rows, held?.rows);
+      await w.conn.query(`DELETE FROM shared_edits WHERE pack=${sqlText(p)}`); await team.saveEdits(w, [...waiting.filter(x => x.kind !== "kept"), ...added]);
+      // What still differs is no edit of this person: an item the team removed that sales lines here still use, for example.
+      const rest = merge.changes(p, next, await team.own(w, p)).filter(c => !lost.has(`${c.part} ${c.key}`));
+      await team.saveEdits(w, rest.map(c => ({ pack: p, id: crypto.randomUUID(), part: c.part, key: c.key, at: 0, seen: 0, user: "", name: "", kind: "kept" as const, before: c.before, after: c.after, bulk: false })));
+      if (list.length && (p === "items" || p === "customers")) {
+        if (p === "items") { const used = await capUsage(w, new Set(), null); if (!fitsLicenceCapacity(this.tier, used.products, BigInt(0))) throw new VaultError("LICENCE", msg("share.overCapacity", { tier: msg(`tier.${this.tier}` as import("../i18n/core").MessageKey) })); }
+        if (Number((await w.conn.query("SELECT count(*) AS n FROM (SELECT 1 FROM sales_lines LIMIT 1)")).toArray()[0].n)) await this.financialBody(w);
+      } else if (list.length) await w.conn.query("UPDATE vault_meta SET pricing_revision=pricing_revision+1 WHERE id=1");
+    });
+    if (got.waitingSince !== null && got.waitingSince >= this.followingSince) this.appliedTimes.add(Date.now() - got.waitingSince);
+    await session.packMarkApplied(p, got.version, got.head);
+    if (added.length) await this.sharedChanged(false);
+  }
   /** Called after a write that changes data a shared pack carries (dispatch, and the folder pickup's own import). */
-  async sharedChanged() {
+  async sharedChanged(note = true) {
     if (!this.engine || this.demo) return;
+    if (note && !this.noted && await this.noteEdits() && !this.oneSave) await this.save();
+    this.noted = false;
     const state = await this.relayStateRead(), signed = this.signedGrid(state);
     if (!state.epochs.length || !signed || !gridPublisher(signed, this.identity.userId)) return;
     const now = Date.now(); this.unsentSince ||= now; this.editedAt ||= now;
@@ -276,21 +444,18 @@ export class VaultService {
   }
   /**
    * PR 1.4: after an unlock, an edit that did not reach the team before the app was closed is sent, as if it had just been made. Only a
-   * difference from what this device itself last sent counts. A device that never sent a pack, or whose key is newer than its
-   * last send, has nothing unsent by that alone: otherwise a second publisher's empty or older vault would replace the team's data
-   * just by being opened. The one exception is the device that signed the newest keys: sending every pack under them is its job,
+   * difference from the team's copy this vault last agreed on counts. A vault that holds no such copy has nothing unsent by that alone:
+   * otherwise a second publisher's empty or older vault would change the team's data just by being opened. The one exception is the device that signed the newest keys: sending every pack under them is its job,
    * and it finishes that here if it was closed in between.
    */
   async findUnsent(): Promise<boolean> {
     if (!this.engine || this.demo || !this.licence.claims || !this.licence.writable || this.licence.tier === "starter" || this.publishDueAt) return false;
     const e = this.engine, state = await this.relayStateRead(), signed = this.signedGrid(state);
     if (!state.epochs.length || !signed || !gridPublisher(signed, this.identity.userId)) return false;
+    for (const p of sharing.PACK_IDS) { const a = await team.agreed(e, p, state); if (a) await this.settleOwn(p, a); }
     const newest = state.epochs.at(-1)!.epoch, sent = (await e.conn.query("SELECT pack,version,epoch FROM shared_published")).toArray();
-    if (newest.signerDevice === state.identity?.device.deviceId && Object.keys(state.epochs.at(-1)!.packs ?? {}).some(p => (sharing.PACK_IDS as readonly string[]).includes(p) && !sent.some(r => String(r.pack) === p && String(r.epoch) === newest.id))) { await this.sharedChanged(); return true; }
-    for (const r of sent) {
-      const p = String(r.pack) as sharing.PackId; if (!sharing.PACK_IDS.includes(p)) continue;
-      if ((await delta.diffPack(p, await this.packRows(e, p), delta.toRows(p, await sharing.readPack(e, p)), String(r.version))).size) { await this.sharedChanged(); return true; }
-    }
+    const owes = newest.signerDevice === state.identity?.device.deviceId && Object.keys(state.epochs.at(-1)!.packs ?? {}).some(p => (sharing.PACK_IDS as readonly string[]).includes(p) && !sent.some(r => String(r.pack) === p && String(r.epoch) === newest.id));
+    if (owes || Number((await e.conn.query("SELECT count(*) AS n FROM shared_edits WHERE kind<>'kept'")).toArray()[0].n)) { await this.sharedChanged(false); return true; }
     return false;
   }
   /**
@@ -327,6 +492,7 @@ export class VaultService {
   /**
    * PR 3.4: a version is announced before its data is uploaded, so a device that answers the doorbell at once can find the data missing. It
    * looks again after 2 seconds, then 4, 8 and so on up to a minute: with the doorbell open its own check comes only every ten minutes.
+   * PR 3.5: the same after a request that failed, so that one lost request does not cost ten minutes either.
    */
   private lookAgain(early: boolean) {
     if (this.lookTimer) clearTimeout(this.lookTimer); this.lookTimer = null;
@@ -364,7 +530,9 @@ export class VaultService {
       const session = await this.relaySession(new AbortController().signal), view = await session.sync();
       await this.mirrorGrid(session, view);
       let published = false;
-      if (!session.isPublisher()) { this.publishDueAt = 0; await this.receiveAll(session, view, true); }
+      if (!session.isPublisher()) this.publishDueAt = 0;
+      await this.receiveAll(session, view, true);
+      if (!session.isPublisher()) { /* nothing to send */ }
       else if (publishDue) {
         this.publishDueAt = 0; this.unsentSince = 0; this.lastAutoPublish = Date.now();
         published = await this.publishAll(session, false, true).then(r => r.published.length > 0, () => false);
@@ -378,7 +546,7 @@ export class VaultService {
       if (session.isPublisher()) await session.server.sender?.(true).catch(() => undefined);
       this.relayListen(session);
       return published || before !== await seen() || ((await this.relayStateRead()).head?.sequence ?? "0") !== head;
-    } catch { if (owner && state.gridChanges?.length) this.changesWait = "offline"; return false; }
+    } catch { if (owner && state.gridChanges?.length) this.changesWait = "offline"; if (this.engine) this.lookAgain(true); return false; }
     finally { this.quiet = false; }
   }
   /**
@@ -473,7 +641,7 @@ export class VaultService {
     // Team sharing S3: a key rotation by a publisher re-publishes every pack under the new keys (so nobody removed can
     // read what follows, and new holders can read it); a sync or join on a receiving seat applies newer packs.
     if(request.action==='relayRotate'&&session.isPublisher())await this.publishAll(session,true);
-    if((request.action==='relaySync'||request.action==='relayJoin'||(request.action==='relayAuto'&&(result as RelayView).joined))&&!session.isPublisher())await this.receiveAll(session,result as RelayView);
+    if((request.action==='relaySync'||request.action==='relayJoin'||(request.action==='relayAuto'&&(result as RelayView).joined)))await this.receiveAll(session,result as RelayView);
     // S4: a device that has just opened, joined, synced or rotated listens at once. Waiting for the first background
     // poll left up to two minutes in which a publish could only arrive by polling (CI runs 238 to 247 of PR #37).
     this.relayListen(session);
@@ -504,17 +672,6 @@ export class VaultService {
       await this.write('relay.'+stage,{actor:this.identity.userId},async e=>{await e.conn.query(`INSERT INTO relay_state VALUES(1,${sqlText(JSON.stringify(value))}) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload`);});
     };
   }
-  /** S4b: the rows this vault last published or applied for a pack, key Ã¢â€ â€™ row per part (see schema V25_SQL). */
-  private async packRows(e:Engine,p:sharing.PackId):Promise<delta.PackRows>{
-    const rows=sharing.PACKS[p].parts.map(()=>new Map<string,string>());
-    for(const r of (await e.conn.query(`SELECT part,row_key,row_json FROM shared_pack_rows WHERE pack=${sqlText(p)}`)).toArray())rows[Number(r.part)]?.set(String(r.row_key),String(r.row_json));
-    return rows;
-  }
-  private async savePackRows(e:Engine,p:sharing.PackId,rows:delta.PackRows){
-    await e.conn.query(`DELETE FROM shared_pack_rows WHERE pack=${sqlText(p)}`);
-    const all=rows.flatMap((m,i)=>[...m].map(([k,v])=>`(${sqlText(p)},${i},${sqlText(k)},${sqlText(v)})`));
-    for(let i=0;i<all.length;i+=500)await e.conn.query(`INSERT INTO shared_pack_rows VALUES ${all.slice(i,i+500).join(',')}`);
-  }
   /**
    * Publish the packs this device holds (a publisher only). Team sharing S4b (SHARING_DESIGN.md section 5):
    * - after a key rotation every pack goes out as a full snapshot, under the new keys. The epoch of each publish is
@@ -532,6 +689,8 @@ export class VaultService {
     try {
       const r = await this.withOneSave(() => this.publishAllOnce(session, rotated, auto, only));
       if (!only) { if (this.editedAt && r.published.length) this.sentTimes.add(Date.now() - this.editedAt); this.editedAt = 0; }
+      // A pack that had to wait keeps its edits and is tried again, as after a failed send.
+      if (r.waiting && Number((await this.requireEngine().conn.query("SELECT count(*) AS n FROM shared_edits WHERE kind<>'kept'")).toArray()[0].n) + (rotated ? 1 : 0)) { this.republishAt = Date.now() + this.republishWait; this.republishWait = Math.min(this.republishWait * 2, 3_600_000); return r; }
       this.republishAt = 0; this.republishWait = 60_000; return r;
     }
     catch (error) {
@@ -557,33 +716,54 @@ export class VaultService {
     }
     return sent;
   }
+  /**
+   * PR 3.5: what goes out is the team's copy with this person's noted edits in it, never this vault's tables. Every path that sends comes
+   * through here, so every one receives first; a pack that could not be received is left for later with its edits. A version that arrives in
+   * between makes the server's newest differ from the copy here: the send is refused, and it receives and tries again.
+   */
   private async publishAllOnce(session:RelaySession,rotated:boolean,auto=false,only?:sharing.PackId){
-    const e=this.requireEngine(),out:{pack:string;version:string;rows:string;kind:'snapshot'|'delta'}[]=[];
-    const plans=[],epoch=session.epochId()??'';
-    for(const p of sharing.PACK_IDS){
-      if(!session.heldPacks().includes(p)||(only&&p!==only))continue;
-      const full=await sharing.readPack(e,p),next=delta.toRows(p,full);
-      const row=(await e.conn.query(`SELECT epoch,version,hash,snapshot_version,snapshot_at,deltas_since FROM shared_published WHERE pack=${sqlText(p)}`)).toArray()[0];
-      const last=row?{epoch:String(row.epoch),version:String(row.version),hash:String(row.hash),snapshotVersion:String(row.snapshot_version),snapshotAt:String(row.snapshot_at),deltas:Number(row.deltas_since)}:null;
-      // A pack last published under an earlier epoch (or never) must go in full and must not be skipped.
-      const forced=rotated||!last||last.epoch!==epoch;
-      plans.push({p,full,next,last,forced,d:last&&!forced?await delta.diffPack(p,await this.packRows(e,p),next,last.version):null});
+    const e=this.requireEngine(),out:{pack:string;version:string;rows:string;kind:'snapshot'|'delta'}[]=[];let waiting=false,fresh=false;
+    for(let round=0;round<4;round++){
+      const {done}=await this.bring(session,undefined,only),state=session.held(),epoch=session.epochId()??'',signer=state.epochs.at(-1)?.epoch.signerDevice===state.identity?.device.deviceId;
+      const plans=[];waiting=false;
+      for(const p of sharing.PACK_IDS){
+        if(!session.heldPacks().includes(p)||(only&&p!==only)||out.some(x=>x.pack===p))continue;
+        const at=done.get(p);if(!at||at==='wait'){waiting=true;continue;}
+        // The first version of a pack is this vault's own data, and only from the device that signed the newest keys.
+        if(at==='first'&&!signer)continue;
+        const a=at==='first'?null:await team.agreed(e,p,state);if(!a&&at!=='first'){waiting=true;continue;}
+        if(a)await this.settleOwn(p,a);
+        if(this.missing.has(p)){waiting=true;continue;}
+        const edits=a?await team.edits(e,p):[],next=a?merge.withEdits(p,a.copy,edits):await team.own(e,p);
+        plans.push({p,a,edits,next,forced:rotated||!a||typeof at==='object'||(signer&&a.epoch!==epoch),over:typeof at==='object'?at.over:null});
+      }
+      // Whether the team has a cost for an item is worked out from the team's costs, the same way on every computer that sends.
+      const items=plans.find(x=>x.p==='items'),costs=plans.find(x=>x.p==='cost');
+      if(items&&costs)for(const [k,g] of items.next.groups[0])if(g.rows.length)items.next.groups[0].set(k,{...g,rows:g.rows.map(r=>[...r.slice(0,6),String(!!costs.next.groups[0].get(k)?.rows.length)])});
+      const ready=[];
+      for(const x of plans){const rows=merge.close(x.p,x.next,this.teamTime());ready.push({...x,rows,d:x.a?await delta.diffPack(x.p,x.a.rows,rows,x.a.version):null});}
+      fresh=!only&&ready.every(x=>!x.forced&&x.d?.size===0)&&!out.length;
+      if(auto&&fresh)return {published:out,fresh:false,waiting};
+      let again=false;
+      for(const {p,a,edits,rows,forced,over,d} of ready){
+        if(!forced&&!fresh&&d&&d.size===0)continue;
+        // How much changed is counted in the pack's own rows: the edit times and the history beside them would make every edit of a short list a full copy.
+        const own=sharing.stampsPart(p),size=d?.parts.slice(0,own).reduce((n,x)=>n+x.rows.length+x.removed.length,0)??0,total=rows.slice(0,own).reduce((n,x)=>n+x.size,0);
+        const snapshot=forced||fresh||!a||!d||a.epoch!==epoch||delta.needsSnapshot({rotated:false,last:a,size,total});
+        let r:Awaited<ReturnType<RelaySession['packPublish']>>;
+        try{r=await session.packPublish(p,delta.toData(p,rows),snapshot?undefined:{data:{kind:'delta',base:d!.base,result:d!.result,parts:d!.parts},baseHash:a!.hash},over);}
+        catch(error){if(error instanceof RelayError&&error.code==='CONFLICT'){done.delete(p);again=true;continue;}throw error;}
+        const snap=r.kind==='snapshot',at=new Date().toISOString();
+        await this.write('share.published',{actor:this.identity.userId,pack:p,version:r.version,kind:r.kind},async w=>{
+          await team.saveAgreed(w,p,{epoch:r.epoch,version:r.version,hash:r.hash,snapshotVersion:snap?r.version:a!.snapshotVersion,snapshotAt:snap?at:a!.snapshotAt,deltas:snap?0:a!.deltas+1},rows,a?.rows);
+          for(const id of new Set(edits.filter(x=>x.kind!=='kept').map(x=>x.id)))await w.conn.query(`DELETE FROM shared_edits WHERE pack=${sqlText(p)} AND id=${sqlText(id)}`);
+        });
+        out.push({pack:p,version:r.version,rows:r.rows,kind:r.kind});
+        if(snap)await this.compactPack(session,p,r.version);
+      }
+      if(!again)return {published:out,fresh,waiting};
     }
-    const fresh=plans.every(x=>!x.forced&&x.d&&x.d.size===0);
-    if(auto&&fresh)return {published:out,fresh:false};
-    for(const {p,full,next,last,forced,d} of plans){
-      if(!forced&&!fresh&&d&&d.size===0)continue;
-      const snapshot=forced||fresh||!d||delta.needsSnapshot({rotated:forced,last,size:d.size,total:d.total});
-      const r=await session.packPublish(p,full,snapshot?undefined:{data:{kind:'delta',base:d!.base,result:d!.result,parts:d!.parts},baseHash:last!.hash});
-      const snap=r.kind==='snapshot',at=new Date().toISOString();
-      await this.write('share.published',{actor:this.identity.userId,pack:p,version:r.version,kind:r.kind},async w=>{
-        await this.savePackRows(w,p,next);
-        await w.conn.query(`DELETE FROM shared_published WHERE pack=${sqlText(p)};INSERT INTO shared_published VALUES(${[p,r.epoch,r.version,r.hash,snap?r.version:last!.snapshotVersion,snap?at:last!.snapshotAt].map(v=>sqlText(v)).join(',')},${snap?0:last!.deltas+1})`);
-      });
-      out.push({pack:p,version:r.version,rows:r.rows,kind:r.kind});
-      if(snap)await this.compactPack(session,p,r.version);
-    }
-    return {published:out,fresh};
+    return {published:out,fresh,waiting:true};
   }
   /**
    * Stress test F10 (15 Dec 2026): after a snapshot, the versions before it are dropped on the server. It is housekeeping:
@@ -600,18 +780,26 @@ export class VaultService {
    * a role change) or the rebuilt rows do not match the publisher's digest, the walk starts again from the newest
    * snapshot, once.
    */
-  private async receivePack(session:RelaySession,p:sharing.PackId){
+  private async receivePack(session:RelaySession,p:sharing.PackId,upTo:string|null=null){
     const e=this.requireEngine();
     for(let attempt=0;;attempt++){
-      const got=await session.packReceive(p);if(!got)return null;
+      const got=await session.packReceive(p,upTo);if(!got)return null;
+      // PR 3.5: each version's edit times and history must be possible: nothing later than the server received it, no known line altered, and in
+      // a small copy only its signer's own lines. A refusal is final here: starting again from a full copy must not get round it.
+      const [stampPart,historyPart]=[sharing.stampsPart(p),sharing.historyPart(p)],known=new Map([...(await team.packRows(e,p))[historyPart]].map(([k,t])=>[JSON.stringify((JSON.parse(k) as unknown[]).slice(0,-1)),t]));
+      const bodies=got.steps.map(step=>step.kind==='snapshot'?step.data:step.data.parts),lines=(i:number)=>bodies[i][historyPart]?.rows??[];
+      // A full copy that directly follows the version held here can bring only its signer's new lines, like a small one: this vault saw all the others.
+      let last=(await team.agreed(e,p,session.held()))?.version??null;
+      for(const [i,step] of got.steps.entries()){const parts=bodies[i],coming=new Map(step.kind==='snapshot'?bodies.slice(i+1).flatMap((_,j)=>lines(i+1+j).map(r=>[JSON.stringify([r[0],r[1],r[2]]),JSON.stringify(r)] as const)):[]);
+        if(!merge.credible(known,parts[stampPart]?.rows??[],parts[historyPart]?.rows??[],(step.receivedAt??this.teamTime())+60_000,step.kind==='delta'||last!==null&&BigInt(step.version)===BigInt(last)+BigInt(1)?step.sender:null,step.kind==='delta'?step.data.parts[historyPart]?.removed??[]:null,coming))throw new RelayError('CONTENT',msg('share.err.damaged'));last=step.version;}
       try{
         let rows:delta.PackRows|null=null;const changes:delta.DeltaData[]=[];
         for(const step of got.steps){
           if(step.kind==='snapshot'){rows=delta.toRows(p,step.data);changes.length=0;continue;}
           if(!rows){
-            const book=(await e.conn.query(`SELECT version,via FROM shared_books WHERE pack=${sqlText(p)}`)).toArray()[0];
-            if(!book||String(book.via)!=='relay'||String(book.version)!==step.data.base)throw new RelayError('CONTENT',msg('share.err.damaged'));
-            rows=await this.packRows(e,p);
+            const base=await team.agreed(e,p,session.held());
+            if(!base||base.version!==step.data.base)throw new RelayError('CONTENT',msg('share.err.damaged'));
+            rows=base.rows;
           }
           changes.push(step.data);
         }
@@ -624,26 +812,39 @@ export class VaultService {
       }
     }
   }
-  /** PR 1.2: removes a cost pack received from the team. True when there was a received copy. A publisher's own cost has no
-   *  received copy and is never touched: it may be the only one, and a role without cost is not shown it anyway. */
+  /** PR 1.2: removes a cost pack received from the team, with its history and any edit of it that was not sent. True when there was a received copy.
+   *  PR 3.5: a person who sent the team's costs and whose role is lowered loses them too, their own rows included: they are the team's copy, which
+   *  the server keeps and every Owner's vault receives. Cost that was never part of a copy (an import before sharing) stays, and the role hides it. */
   private async clearReceivedCost(p:sharing.PackId):Promise<boolean>{
     const e=this.requireEngine(),count=async(sql:string)=>Number((await e.conn.query(sql)).toArray()[0].n);
-    const received=await count(`SELECT count(*) AS n FROM shared_books WHERE pack=${sqlText(p)} AND via='relay'`)>0;
-    if(!received&&!await count(`SELECT count(*) AS n FROM shared_pack_rows WHERE pack=${sqlText(p)}`))return false;
-    if(!received){await this.write('share.base_cleared',{actor:this.identity.userId,pack:p},async w=>{await w.conn.query(`DELETE FROM shared_pack_rows WHERE pack=${sqlText(p)}`);});return false;}
-    const kept=await this.packRows(e,p),products=kept.some(m=>m.size)?[...kept[0].keys()].map(k=>String((JSON.parse(k) as unknown[])[0])):null;
+    const sent=await count(`SELECT count(*) AS n FROM shared_published WHERE pack=${sqlText(p)} AND merged`)>0,received=sent||await count(`SELECT count(*) AS n FROM shared_books WHERE pack=${sqlText(p)} AND via='relay'`)>0;
+    const clear=`DELETE FROM shared_pack_rows WHERE pack=${sqlText(p)};DELETE FROM shared_edits WHERE pack=${sqlText(p)};DELETE FROM shared_published WHERE pack=${sqlText(p)}`;
+    if(!received&&!await count(`SELECT (SELECT count(*) FROM shared_pack_rows WHERE pack=${sqlText(p)})+(SELECT count(*) FROM shared_edits WHERE pack=${sqlText(p)}) AS n`))return false;
+    if(!received){await this.write('share.base_cleared',{actor:this.identity.userId,pack:p},async w=>{await w.conn.query(clear);});return false;}
+    const kept=await team.packRows(e,p),own=kept.slice(0,sharing.stampsPart(p)),ids=(i:number)=>[...own[i]?.keys()??[]].map(k=>String((JSON.parse(k) as unknown[])[0])),products=own.some(m=>m.size)?ids(0):null;
     await this.write('share.cost_removed',{actor:this.identity.userId,pack:p},async w=>{
-      await sharing.removeCostPack(w,p,products);
-      await w.conn.query(`DELETE FROM shared_pack_rows WHERE pack=${sqlText(p)};DELETE FROM shared_books WHERE pack=${sqlText(p)};DELETE FROM shared_changes WHERE pack=${sqlText(p)}`);
+      await sharing.removeCostPack(w,p,products,p==='cost'?ids(1):[]);
+      await w.conn.query(`${clear};DELETE FROM shared_books WHERE pack=${sqlText(p)};DELETE FROM shared_changes WHERE pack=${sqlText(p)}`);
       // Margins and totals were worked out with the removed cost: build them again, which also drops saved leak results.
       await this.financialBody(w);
     });
     return true;
   }
-  /** On a receiving seat, bring each pack this device holds up to its newest version, verified end to end. */
+  /** Bring each pack this device holds up to its newest version, verified end to end. A seat that only receives takes the team's copy as it is;
+   *  a person who also sends keeps their own unsent edits (bring). */
   private receiveAll(session:RelaySession,view:RelayView|undefined,quiet=false){return this.withOneSave(()=>this.receiveAllOnce(session,view,quiet));}
   private async receiveAllOnce(session:RelaySession,view:RelayView|undefined,quiet:boolean){
     const labels=new Map((view?.devices??[]).map((d:{userId:string;label:string})=>[d.userId,d.label]));
+    if(session.isPublisher()){
+      this.followingSince||=Date.now();const r=await this.bring(session,view);
+      if(r.full&&!quiet)throw new VaultError('LICENCE',msg('share.overCapacity',{tier:msg(`tier.${this.tier}` as import("../i18n/core").MessageKey)}));
+      for(const p of r.failed)await session.requestResend(p);
+      if(r.failed.length&&!quiet)throw new VaultError('SHARE',msg('share.receiveFailed',{name:await this.publisherName(r.failed[0],session.grid(),labels)}));
+      if(r.unreachable&&!quiet)throw r.unreachable;
+      return;
+    }
+    // Edits noted while this person could send, and not sent before their role changed, are not theirs to send any more.
+    if(Number((await this.requireEngine().conn.query('SELECT count(*) AS n FROM shared_edits')).toArray()[0].n))await this.write('share.edits_dropped',{actor:this.identity.userId},async w=>{await w.conn.query('DELETE FROM shared_edits');});
     // One pack that fails its checks (a chunk missing after a restore or a half-finished publish, or changed bytes) is
     // skipped without touching the vault; the others still apply, and the person is told to ask for a fresh publish.
     // PR 1.4: the device then asks for a fresh copy by itself. Only a copy that arrived and is unusable counts as failed, not a
@@ -675,7 +876,7 @@ export class VaultService {
       if(g.waitingSince!==null&&g.waitingSince>=this.followingSince)this.appliedTimes.add(Date.now()-g.waitingSince);
       await session.packMarkApplied(p,g.version,g.head);
     }
-    this.accessCache=null;this.lookAgain(early);
+    this.accessCache=null;this.lookAgain(early||!!unreachable);
     if(overCapacity&&!quiet)throw new VaultError('LICENCE',msg('share.overCapacity',{tier:msg(`tier.${this.tier}` as import("../i18n/core").MessageKey)}));
     for(const p of failed)await session.requestResend(p);
     if(failed.length&&!quiet)throw new VaultError('SHARE',msg('share.receiveFailed',{name:await this.publisherName(failed[0],session.grid(),labels)}));
@@ -1241,6 +1442,8 @@ export class VaultService {
     const engine = this.requireEngine();
     if (this.demo) { this.dirty = false; return this.status(); } // Open Playground: nothing is ever saved.
     if (!this.dirty) return this.status();
+    // PR 3.5: an edit of shared data is noted in the same save that stores it. If noting fails the edit is still saved; it is noted after the command.
+    if (this.noting) { const packs = this.noting; this.noting = null; this.noted = await this.noteEdits(packs).then(() => true, () => false); }
     const bytes = await snapshotBytes(engine, snapshotTimeout(this.snapshotSize));
     if (bytes.byteLength > MAX_VAULT_BYTES) {
       const size = mib(bytes.byteLength); bytes.fill(0);
@@ -2403,7 +2606,7 @@ export class VaultService {
   }
   private async dispose() {
     if (this.timer) clearTimeout(this.timer); this.timer = null; this.stopBell(); this.lastBackground = 0; this.lookAgain(false);
-    this.publishDueAt = 0; this.unsentSince = 0; this.editedAt = 0; this.followingSince = 0; this.senderAsked = { at: 0, open: null }; this.republishAt = 0; this.oneSave = false; this.resendDone.clear();
+    this.publishDueAt = 0; this.unsentSince = 0; this.editedAt = 0; this.followingSince = 0; this.senderAsked = { at: 0, open: null }; this.republishAt = 0; this.oneSave = false; this.resendDone.clear(); this.missing.clear(); this.noting = null; this.noted = false;
     if (this.warmTimer) clearTimeout(this.warmTimer); this.warmTimer = null; this.warmDone?.resolve(false); this.warmDone = null;
     const engine = this.engine; this.engine = null; this.key = null; this.packLast=null; this.agentsOpened = false; this.studio.clear(); this.leakCache = null; this.accessCache = null; this.viewAs = null;
     if (engine) await closeMemory(engine).catch(() => undefined);

@@ -1,6 +1,6 @@
 // Imported only by the vault worker. Plain business commands never reach fetch.
 import {z} from 'zod';
-import {DeviceStateSchema,SenderSchema,WaitingSchema,PostSchema,DirectorySchema,PageSchema,PackPageSchema,PackHeadsSchema,RelayError,RELAY_LIMITS,type Post,type Directory,type Page,type PackPage,type PackHeads} from './protocol';
+import {DeviceStateSchema,SenderSchema,WaitingSchema,PostSchema,DirectorySchema,PageSchema,PackPageSchema,PackHeadsSchema,RelayError,RELAY_LIMITS,SHARED_FORMAT,type Post,type Directory,type Page,type PackPage,type PackHeads} from './protocol';
 import { msg } from "../i18n/core";
 /** Team sharing S3: where encrypted pack chunks are stored (Supabase Storage, checked by relay_storage_allowed). */
 export type ChunkStore={put(path:string,bytes:Uint8Array):Promise<void>;get(path:string):Promise<Uint8Array>};
@@ -22,7 +22,7 @@ export function relayHttp(deviceId:string,signal:AbortSignal):RelayTransport{
  async function request(query:Record<string,string>|null,value?:Post){
   const path='/api/relay'+(query?'?'+new URLSearchParams({device:deviceId,...query}):'');
   let response:Response;
-  try{response=await fetch(path,{method:value?'POST':'GET',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{Accept:'application/json',...(value?{'Content-Type':'application/json'}:{})},...(value?{body:JSON.stringify(PostSchema.parse(value))}:{}),signal:AbortSignal.any([signal,AbortSignal.timeout(10_000)])});}
+  try{response=await fetch(path,{method:value?'POST':'GET',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{Accept:'application/json',...(value?{'Content-Type':'application/json'}:{})},...(value?{body:JSON.stringify(PostSchema.parse(value.action==='pack'||value.action==='epoch'?{...value,format:SHARED_FORMAT}:value))}:{}),signal:AbortSignal.any([signal,AbortSignal.timeout(10_000)])});}
   catch{throw new RelayError('NETWORK',msg("relay.http.sharingCouldNotReach"));}
   const reader=response.body?.getReader();if(!reader)throw new RelayError('NETWORK',msg("relay.http.sharingReturnedAnEmpty"));
   const chunks:Uint8Array[]=[];let total=0;
@@ -50,7 +50,7 @@ export function relayHttp(deviceId:string,signal:AbortSignal):RelayTransport{
   async deviceState(){try{return DeviceStateSchema.parse(await request({mode:'device'}));}catch(e){if(e instanceof RelayError&&e.code==='ENDED')return {device:'ended' as const,registered:false,included:false,owner:null};throw e;}},
   async sender(here){return SenderSchema.parse(await request({mode:'sender',...(here?{open:'1'}:{})}));},
   async waiting(){return WaitingSchema.parse(await request({mode:'waiting'}));},
-  async packPage(pack,after){if(!/^[a-z_]{1,20}$/.test(pack)||!/^(0|[1-9][0-9]{0,8})$/.test(after))throw new RelayError('VERIFY',msg("relay.http.invalidLocalSharingCursor"));return PackPageSchema.parse(await request({mode:'packs',pack,after,times:'1'}));},
+  async packPage(pack,after){if(!/^[a-z_]{1,20}$/.test(pack)||!/^(0|[1-9][0-9]{0,8})$/.test(after))throw new RelayError('VERIFY',msg("relay.http.invalidLocalSharingCursor"));return PackPageSchema.parse(await request({mode:'packs',pack,after,times:'1',format:SHARED_FORMAT}));},
   async packHeads(){return PackHeadsSchema.parse(await request({mode:'heads'}));},
   async page(after,epochAfter){if(!/^(0|[1-9][0-9]{0,8})$/.test(after)||!/^(0|[1-9][0-9]{0,5})$/.test(epochAfter))throw new RelayError('VERIFY',msg("relay.http.invalidLocalSharingCursor"));return PageSchema.parse(await request({mode:'sync',after,epochAfter}));},
   chunks:storageChunks(()=>request({mode:'token'}).then(v=>TokenSchema.parse(v)),signal),
@@ -71,6 +71,8 @@ function storageChunks(token:()=>Promise<z.infer<typeof TokenSchema>>,signal:Abo
   if(!r.ok){
    // Review R2 (R26): with x-upsert false, Storage refuses a path that already exists (409, or 400 with statusCode 409).
    if(!read){const text=await r.text().catch(()=>'');if(r.status===409||/"statusCode"s*:s*"409"|Duplicate/i.test(text))throw new RelayError('EXISTS',msg("relay.http.sharingIsUnavailableYour"));}
+   // PR 3.5: Storage says plainly that there is no such object (404, or 400 with statusCode 404): not a refusal and not a bad connection.
+   if(read&&(r.status===404||r.status===400&&/"statusCode"\s*:\s*"?404\b/.test(await r.text().catch(()=>''))))throw new RelayError('MISSING',msg("relay.http.sharingIsUnavailableYour"));
    throw new RelayError(r.status===403||r.status===401||r.status===400&&read?'ACCESS':'NETWORK',msg("relay.http.sharingIsUnavailableYour"));}
   return r;};
  return {

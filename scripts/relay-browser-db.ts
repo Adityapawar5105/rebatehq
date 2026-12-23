@@ -1,6 +1,7 @@
 // Local browser harness only: production UI + worker + production store/RLS,
 // with PGlite transport interception. Authenticated CI uses real HTTP/Supabase.
 import {testDatabase} from '../tests/helpers/database';
+import {knowsFormat} from '../lib/relay/protocol';
 import {relayFixture,asRelay} from '../tests/helpers/relay-fixtures';
 import {removeMember} from '../lib/team-admin';
 import {senderOpen} from '../lib/sender-open';
@@ -18,7 +19,7 @@ export async function localRelayDatabase(storageUrl:string){
   /** Team sharing S3: Supabase Storage stand-in for the local harness (the authenticated CI gate uses real Storage). */
   storage:(actor:typeof fixture.actors[0]['actor'],method:string,path:string,body:Uint8Array|null)=>serial(async()=>{
    if(method==='POST'){if(!await allowed(actor.userId,path,true)||objects.has(path))return {status:403,body:null};objects.set(path,new Uint8Array(body!));return {status:200,body:null};}
-   if(!await allowed(actor.userId,path,false)||!objects.has(path))return {status:400,body:null};return {status:200,body:objects.get(path)!};
+   if(!await allowed(actor.userId,path,false))return {status:400,body:null};if(!objects.has(path))return {status:400,body:new TextEncoder().encode('{"statusCode":"404","error":"not_found","message":"Object not found"}')};return {status:200,body:objects.get(path)!};
   }),
   /** PR 1.5: the Owner's answer and the person's own name, as their routes run them: the same statements under the same row-level security. */
   setDevice:(actor:typeof fixture.actors[0]['actor'],id:string,status:string)=>serial(()=>asRelay(db,actor,async()=>(await db.query('UPDATE licence_device SET status=$3::text WHERE tenant_id=$1::uuid AND id=$2::uuid',[actor.tenantId,id,status])).affectedRows??0)),
@@ -28,9 +29,10 @@ export async function localRelayDatabase(storageUrl:string){
   setName:(actor:typeof fixture.actors[0]['actor'],name:string)=>serial(()=>asRelay(db,actor,async()=>{await db.query('SELECT public.set_own_display_name($1::uuid,$2::text)',[actor.tenantId,name]);})),
   handle:(actor:typeof fixture.actors[0]['actor'],method:string,url:string,body:unknown)=>serial(()=>asRelay<unknown>(db,actor,()=>{
    const u=new URL(url);if(u.searchParams.get('mode')==='token')return Promise.resolve({url:storageUrl,apikey:'local-harness',token:'local-'+actor.userId,expiresAt:new Date(Date.now()+3600_000).toISOString()});
+   if(!knowsFormat(method==='POST'?body as never:null,u.searchParams))return Promise.reject(Object.assign(new Error('An older tab'),{code:'NETWORK'}));
    const mode=u.searchParams.get('mode');if(method==='GET'&&mode==='device')return relayDeviceState(db,actor);if(method==='GET'&&mode==='waiting')return relayWaiting(db,actor);if(method==='GET'&&mode==='heads')return relayPackHeads(db,actor);
    if(method==='GET'&&mode==='sender'){const here=u.searchParams.get('open')==='1';return authorizeSender(db,actor,here).then(()=>senderOpen(actor.tenantId,here,Date.now()+ahead));}
-   return method==='POST'?relayPost(db,actor,body):u.searchParams.get('mode')==='directory'?relayDirectory(db,actor,u.searchParams.get('hints')==='1'):u.searchParams.get('mode')==='packs'?relayPackPage(db,actor,u.searchParams.get('pack')??'',u.searchParams.get('after')??'0'):relayPage(db,actor,u.searchParams.get('after')??'0',u.searchParams.get('epochAfter')??'0');
+   return method==='POST'?relayPost(db,actor,body):u.searchParams.get('mode')==='directory'?relayDirectory(db,actor,u.searchParams.get('hints')==='1'):u.searchParams.get('mode')==='packs'?relayPackPage(db,actor,u.searchParams.get('pack')??'',u.searchParams.get('after')??'0',u.searchParams.get('times')==='1'):relayPage(db,actor,u.searchParams.get('after')??'0',u.searchParams.get('epochAfter')??'0');
   })),
  };
 }

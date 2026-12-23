@@ -245,6 +245,13 @@ try{
  // Reload must recover this device's keys and sharing history from encrypted OPFS.
  await owner.reload();await owner.getByLabel('Vault passphrase').fill(secret);await owner.getByRole('button',{name:'Unlock vault',exact:true}).click();await owner.getByRole('button',{name:'Lock vault',exact:true}).waitFor();await open(owner);
  assert.equal(await owner.getByTestId('relay-own-fingerprint').first().innerText(),pin,'The reloaded device has a different sharing key');await owner.getByTestId('relay-sync-status').filter({hasText:'Synced'}).waitFor();checks.reloadEncryptedKeys=true;
+ // PR 3.5: everyone can read who changed what, with the old and the new value; the Owner can put the old one back, and the rep gets it like any edit.
+ {const line=page=>page.getByTestId('history-grid').locator('tbody tr').filter({hasText:'TS4B'}).filter({hasText:'80.00'}).filter({hasText:'81.00'}).first(); // the edit from 80.00 to 81.00; the floor is 82.00 now
+  await open(rep);await line(rep).waitFor();assert.equal(await rep.getByTestId('history-restore').count(),0,'A rep can put a value back');
+  assert.ok(!/Item cost and cost basis|Floors based on cost|Vendor cost|Cost basis/i.test(await rep.getByTestId('change-history').innerText()),'The history names cost to a rep');
+  await open(owner);const row=line(owner);await row.waitFor();await owner.getByTestId('change-history').screenshot({path:'test-results/relay-change-history.png'});await row.getByTestId('history-restore').click();
+  await owner.getByTestId('history-status').filter({hasText:'is back'}).waitFor();await noAlert(owner,'Restore');
+  await rep.evaluate(()=>{location.hash='#pricing';});await rep.locator('#local-content li').filter({hasText:'TS4B'}).filter({hasText:'80.00'}).waitFor({timeout:180000});checks.changeHistory=true;}
  // Team sharing S3a: the Owner's grid screen shows the cost lock, previews a change, and what is saved
  // goes out by itself (PR 1.2): no draft and no second step.
  await owner.evaluate(()=>{location.hash='settings-grid';});await owner.getByTestId('share-grid').waitFor();
@@ -268,7 +275,7 @@ try{
  // An injected leak must trip the same scanner, including binary and base64.
  for(const value of [{ciphertext:Buffer.from(marker)}, {content:Buffer.from(marker).toString('base64')}])assert.throws(()=>assertNoRelayPlaintext(value,markers),/Private fixture content/);checks.scannerNegativeControls=true;
  for(let i=0;i<inspections.length;i++)await inspections[i];assert.deepEqual(failures,[]);checks.requestsHeadersBodiesConsole=true;
- assert.equal(Object.keys(checks).length,24,'Relay privacy check count changed; update the gate record');
+ assert.equal(Object.keys(checks).length,25,'Relay privacy check count changed; update the gate record');
  relayTraffic();
  // 23 Dec 2026: two CI runs failed because the Owner went over the read limit (245 of 240 in a minute). A refusal can also pass unseen, so any one fails the gate.
  assert.deepEqual(relayCalls.filter(c=>c.status===429).map(c=>[c.person,c.kind]),[],'The server refused a request: too many in a minute');

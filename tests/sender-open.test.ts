@@ -50,3 +50,19 @@ test("the page's line: only on a computer that receives, only when closed is cer
     const sender = as("o", false, false); assert.equal(await sender.state(), null); assert.equal(sender.asked(), 0, "a computer that sends does not ask");
   } finally { c.close(); }
 });
+
+test("PR 3.5: a tab from before the shared format is refused data and keys, both ways; everything else, and this version, goes through", async () => {
+  const { knowsFormat, SHARED_FORMAT } = await import("../lib/relay/protocol"), { relayHttp } = await import("../lib/relay/http"), Q = (x: string) => new URLSearchParams(x), post = (action: string, format?: string) => ({ action, ...(format ? { format } : {}) }) as never;
+  for (const action of ["pack", "epoch"]) { assert.equal(knowsFormat(post(action), null), false, action); assert.equal(knowsFormat(post(action, "1"), null), false); assert.equal(knowsFormat(post(action, SHARED_FORMAT), null), true); }
+  for (const action of ["register", "event", "compact"]) assert.equal(knowsFormat(post(action), null), true, action);
+  assert.equal(knowsFormat(null, Q("mode=packs&pack=book")), false); assert.equal(knowsFormat(null, Q(`mode=packs&pack=book&format=${SHARED_FORMAT}`)), true); for (const mode of ["sync", "directory", "sender", "token"]) assert.equal(knowsFormat(null, Q("mode=" + mode)), true, mode);
+  // The server asks before it does anything with the request, for reads and for writes, and the lab's transport asks the same.
+  const route = readFileSync("app/api/relay/route.ts", "utf8"), get = route.slice(route.indexOf("export async function GET"), route.indexOf("export async function POST")), write = route.slice(route.indexOf("export async function POST"));
+  for (const [src, ask] of [[get, "if(!knowsFormat(null,u.searchParams))return outdated();"], [write, "if(!knowsFormat(parsed.data,null))return outdated();"]]) { assert.ok(src.includes(ask), ask); assert.ok(src.indexOf(ask) < src.indexOf("withDatabase(")); }
+  assert.match(readFileSync("scripts/relay-browser-db.ts", "utf8"), /knowsFormat\(/);
+  // This version names the format in what it sends, and a refused tab hears "not reachable": it keeps its copy and its unsent edits.
+  const real = globalThis.fetch, seen: string[] = []; globalThis.fetch = (async (url: string) => { seen.push(String(url)); return Response.json({ code: "NETWORK", error: "x" }, { status: 409 }); }) as never;
+  try { await assert.rejects(relayHttp(crypto.randomUUID(), new AbortController().signal).packPage!("book", "0"), (e: any) => e.code === "NETWORK"); } finally { globalThis.fetch = real; }
+  assert.match(seen[0], new RegExp(`[?&]format=${SHARED_FORMAT}(&|$)`));
+  assert.match(readFileSync("lib/relay/http.ts", "utf8"), /value\.action==='pack'\|\|value\.action==='epoch'\?\{\.\.\.value,format:SHARED_FORMAT\}/);
+});

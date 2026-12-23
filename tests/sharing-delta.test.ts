@@ -9,7 +9,7 @@ import { sealPack, openDelta, openPack } from "../lib/sharing/publish";
 import { PACKS, type PackData } from "../lib/sharing/packs";
 import { testDatabase } from "./helpers/database";
 import { relayFixture, asRelay } from "./helpers/relay-fixtures";
-import { relayPost, relayPage, relayPackPage, authorizeSender, relayDirectory } from "../lib/relay/store";
+import { relayPost, relayPage, relayPackPage, relayPackHeads, authorizeSender, relayDirectory } from "../lib/relay/store";
 import { RelaySession, emptyRelay } from "../lib/relay/session";
 import type { Grid } from "../lib/relay/protocol";
 import { RECOMMENDED } from "../lib/sharing/catalog";
@@ -78,7 +78,7 @@ async function sharing(db: any) {
   const client = (p: typeof owner) => new RelaySession(p.actor, structuredClone(saved.get(p.actor.deviceId) ?? emptyRelay()), {
     directory: () => asRelay(db, p.actor, () => relayDirectory(db, p.actor)),
     page: (after, epoch) => asRelay(db, p.actor, () => relayPage(db, p.actor, after, epoch)),
-    packPage: (pack, after) => asRelay(db, p.actor, () => relayPackPage(db, p.actor, pack, after, true)),
+    packHeads: () => asRelay(db, p.actor, () => relayPackHeads(db, p.actor)), packPage: (pack, after) => asRelay(db, p.actor, () => relayPackPage(db, p.actor, pack, after, true)),
     async post(value) { await asRelay(db, p.actor, () => relayPost(db, p.actor, value)); },
     chunks: { async put(path, bytes) { objects.set(path, new Uint8Array(bytes)); }, async get(path) { const b = objects.get(path); if (!b) throw new Error("missing"); return b; } },
   }, async v => { saved.set(p.actor.deviceId, structuredClone(v)); }, new AbortController().signal);
@@ -90,7 +90,7 @@ async function sharing(db: any) {
   return { owner, manager, rep, client, saved, objects, roles };
 }
 
-test("S4b chain through relay sessions: a delta follows its base; a new device gets the snapshot and the deltas; a moved head forces a snapshot", async () => {
+test("S4b chain through relay sessions: a delta follows its base; a new device gets the snapshot and the deltas; a moved head is a conflict", async () => {
   const db = await testDatabase();
   try {
     const { owner, manager, rep, client } = await sharing(db);
@@ -111,8 +111,10 @@ test("S4b chain through relay sessions: a delta follows its base; a new device g
     // A device with nothing applied yet starts from the snapshot and replays the delta after it.
     const g3 = (await client(manager).packReceive("book"))!;
     assert.deepEqual(g3.steps.map(s => [s.kind, s.version]), [["snapshot", "1"], ["delta", "2"]]);
-    // A delta made against a version that is no longer the head (another publisher went in between) goes as a snapshot.
-    const r3 = await client(owner).packPublish("book", v2, { data: { ...d2, base: r1.version }, baseHash: r1.hash });
+    // PR 3.5: a delta made against a version that is no longer the head is refused; it no longer goes as a full copy over what came in between.
+    await assert.rejects(client(owner).packPublish("book", v2, { data: { ...d2, base: r1.version }, baseHash: r1.hash }), (e: any) => e.code === "CONFLICT");
+    await assert.rejects(client(manager).packPublish("book", v2), (e: any) => ["CONFLICT", "ACCESS"].includes(e.code), "nor a full copy from a device that holds none");
+    const r3 = await client(owner).packPublish("book", v2);
     assert.equal(r3.kind, "snapshot");
     assert.deepEqual((await client(manager).packReceive("book"))!.steps.map(s => [s.kind, s.version]), [["snapshot", "3"]], "the newest snapshot wins");
     await client(rep).packMarkApplied("book", g2.version, g2.head);
@@ -167,7 +169,7 @@ INSERT INTO price_matrix(id,product_id,category,customer_id,tier,qty_break,price
     // One price of eight changes: only the book pack goes, as a one-row delta.
     pub.query("UPDATE price_matrix SET price=10400 WHERE id='m1'");
     const second = await P.publishAll(client(owner), false);
-    assert.deepEqual(second.published.map(x => [x.pack, x.kind, x.rows]), [["book", "delta", "1"]]); assert.equal(second.fresh, false);
+    assert.deepEqual(second.published.map(x => [x.pack, x.kind, x.rows]), [["book", "delta", "3"]], "the price, when it was edited, and one line of history"); assert.equal(second.fresh, false);
     assert.equal(q(pub, "SELECT deltas_since::VARCHAR n FROM shared_published WHERE pack='book'")[0].n, "1");
     await R.receiveAll(client(rep), undefined);
     assert.equal(price("m1"), "10400"); assert.equal(price("m2"), "9000", "rows outside the delta are kept");
@@ -200,7 +202,7 @@ INSERT INTO price_matrix(id,product_id,category,customer_id,tier,qty_break,price
     seat.query("DELETE FROM shared_pack_rows WHERE pack='book'");
     await R.receiveAll(client(rep), undefined);
     assert.equal(price("m1"), "10200");
-    assert.equal(q(seat, "SELECT count(*)::VARCHAR n FROM shared_pack_rows WHERE pack='book'")[0].n, "8");
+    assert.equal(q(seat, "SELECT count(*)::VARCHAR n FROM shared_pack_rows WHERE pack='book' AND part=0")[0].n, "8");
     // A file import in between: the next delta does not apply to it, so the walk starts again from the snapshot.
     seat.query("UPDATE shared_books SET via='file' WHERE pack='book'");
     pub.query("UPDATE price_matrix SET price=10100 WHERE id='m1'");
@@ -229,7 +231,7 @@ INSERT INTO price_matrix(id,product_id,category,customer_id,tier,qty_break,price
 });
 
 test("S4b v25: the upgrade from v24 adds the two delta tables and nothing else", async () => {
-  assert.equal(SCHEMA_VERSION, 28);
+  assert.equal(SCHEMA_VERSION, 29);
   assert.deepEqual(tablesFor(25).filter(t => !tablesFor(24).includes(t)), ["shared_pack_rows", "shared_published"]);
   const c = await duckdbConnection(), name = "up_" + Date.now().toString(36);
   try {
@@ -241,19 +243,19 @@ test("S4b v25: the upgrade from v24 adds the two delta tables and nothing else",
   } finally { c.close(); }
 });
 
-test("S4b: the stored pack rows are a delta base only; no read command, screen or export selects them", () => {
+test("S4b and PR 3.5: the stored pack rows are the team's copy; only the change history of them is ever shown, and without cost for a role without it", () => {
   const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(d => d.isDirectory() ? files(`${dir}/${d.name}`) : /\.tsx?$/.test(d.name) ? [`${dir}/${d.name}`] : []);
-  const users = [...files("lib"), ...files("components"), ...files("app")].filter(f => readFileSync(f, "utf8").includes("shared_pack_rows"));
-  assert.deepEqual(users.sort(), ["lib/vault/schema.ts", "lib/vault/service.ts"]);
-  const src = readFileSync("lib/vault/service.ts", "utf8");
-  const reads = src.split("\n").filter(l => /FROM shared_pack_rows/.test(l) && !/DELETE FROM shared_pack_rows/.test(l));
-  assert.equal(reads.length, 2, "one read in packRows, one count before clearing a seat that lost cost");
-  assert.ok(reads.some(l => l.includes("SELECT part,row_key,row_json")) && reads.some(l => l.includes("SELECT count(*)")));
-  const calls = [...src.matchAll(/this\.packRows\(/g)].length;
-  assert.equal(calls, 4, "packRows is called only by publishAll, receivePack, clearReceivedCost and findUnsent (which returns yes or no)");
-  // PR 1.2: removing received cost from a seat that lost it reads which items the team had sent, never a value.
-  const clear = src.slice(src.indexOf("private async clearReceivedCost("), src.indexOf("/** On a receiving seat, bring each pack"));
-  assert.match(clear, /products=kept\.some\(m=>m\.size\)\?\[\.\.\.kept\[0\]\.keys\(\)\]/, "only the keys of the item part"); assert.doesNotMatch(clear, /\.values\(\)|\.entries\(\)|\.get\(/);
+  const using = (text: string) => [...files("lib"), ...files("components"), ...files("app")].filter(f => readFileSync(f, "utf8").includes(text)).sort();
+  assert.deepEqual(using("shared_pack_rows"), ["lib/vault/schema.ts", "lib/vault/service.ts", "lib/vault/team-copy.ts"]); assert.deepEqual(using("shared_edits"), ["lib/vault/schema.ts", "lib/vault/service.ts", "lib/vault/team-copy.ts"]);
+  const src = readFileSync("lib/vault/service.ts", "utf8"), part = (from: string, to: string) => { const i = src.indexOf(from); assert.ok(i > 0, from); return src.slice(i, src.indexOf(to, i)); };
+  assert.equal([...src.matchAll(/team\.packRows\(/g)].length, 2, "receivePack (the history to check against) and clearReceivedCost");
+  // Every read of the history leaves cost packs out for a role without cost, before it reads them.
+  assert.equal([...src.matchAll(/team\.historyLines\(/g)].length, 3);
+  assert.match(part("private async replacedHere(", "  /** The capability"), /if\(cost\|\|!sharing\.PACKS\[p\]\.cost\)/);
+  assert.match(part("async shareHistory(", "  /** Puts an older"), /PACK_IDS\.filter\(p=>caps\.includes\('cost'\)\|\|!sharing\.PACKS\[p\]\.cost\)/);
+  assert.match(part("async shareRestore(", "  /** PR 3.5 (rule 7)"), /await this\.mayRestore\(p\);[\s\S]*team\.historyLines/); assert.match(part("private async mayRestore(", "  /** Puts an older"), /PACKS\[p\]\.cost&&!caps\.includes\('cost'\)/); assert.match(part("async shareMissing(", "  /** Rows in each pack"), /await this\.mayRestore\(p\);/);
+  // PR 1.2: removing received cost from a seat that lost it reads which rows the team had sent, never a value.
+  assert.doesNotMatch(part("private async clearReceivedCost(", "  /** Bring each pack"), /\.values\(\)|\.entries\(\)|\.get\(/);
 });
 
 test("S4b repeated keys: rows that share a pack key keep separate identities, so none is lost and a change to one is exact", async () => {
@@ -269,6 +271,9 @@ test("S4b repeated keys: rows that share a pack key keep separate identities, so
   const rebuilt = await applyDelta("book", rows, d);
   assert.deepEqual(toData("book", rebuilt), toData("book", toRows("book", next)));
   assert.equal(await packDigest("book", rebuilt), d.result);
+  // A row both taken out and sent unaltered stays: rows go in after removals, so a history line cannot be lost that way (lib/sharing/merge.ts credible).
+  const kept = [...rows[0].keys()][0], both = { ...d, result: await packDigest("book", rows), parts: [{ ...d.parts[0], keys: [JSON.parse(kept)], rows: [JSON.parse(rows[0].get(kept)!)], removed: [JSON.parse(kept)] }] };
+  assert.deepEqual(await applyDelta("book", rows, checkDelta("book", both)), rows);
   // An identity must name its own row's key: a row cannot be filed under another key.
   const moved = { ...d, parts: [{ ...d.parts[0], keys: d.parts[0].keys.map(k => ["P9", ...k.slice(1)]) }] };
   assert.throws(() => checkDelta("book", moved), (e: any) => e.code === "CONTENT");
@@ -287,7 +292,7 @@ INSERT INTO price_matrix(id,product_id,category,customer_id,tier,qty_break,price
     const P = service(pub, owner.actor.userId) as unknown as { publishAll(s: RelaySession, rotated: boolean, auto?: boolean): ReturnType<Svc["publishAll"]> };
     await P.publishAll(client(owner), true);
     const quiet = await P.publishAll(client(owner), false, true);
-    assert.deepEqual(quiet, { published: [], fresh: false }, "nothing changed: an automatic publish sends nothing (Publish now would send a fresh copy)");
+    assert.deepEqual(quiet, { published: [], fresh: false, waiting: false }, "nothing changed: an automatic publish sends nothing (Publish now would send a fresh copy)");
     pub.query("UPDATE price_matrix SET price=10400 WHERE id='m1'");
     const changed = await P.publishAll(client(owner), false, true);
     assert.deepEqual(changed.published.map(x => x.pack), ["book"], "only the changed pack goes (in full here: its one row is more than a quarter of it)");
@@ -298,7 +303,7 @@ test("simple sharing, part 2a: only a publisher's governed writes schedule an au
   const s = new VaultService(() => undefined) as unknown as Record<string, unknown> & { sharedChanged(): Promise<void>; autoPublishDue(): number };
   const owner = "00000000-0000-4000-8000-000000000001", rep = "00000000-0000-4000-8000-000000000002";
   const signed = grid({ [owner]: "owner", [rep]: "sales_rep" })([owner, rep], null);
-  s.engine = {}; s.relayStateRead = async () => ({ epochs: [{}] }); s.signedGrid = () => signed;
+  s.engine = {}; s.noteEdits = async () => 0; s.relayStateRead = async () => ({ epochs: [{}] }); s.signedGrid = () => signed;
   s.identity = { userId: rep, tenantId: "t" };
   await s.sharedChanged(); assert.equal(s.autoPublishDue(), 0, "a receiving seat never publishes");
   s.identity = { userId: owner, tenantId: "t" };
@@ -313,7 +318,7 @@ test("simple sharing, part 2a: only a publisher's governed writes schedule an au
 
 test("simple sharing, part 2a: every governed write passes through dispatch's automatic-publish hook, and so does the folder pickup's import", () => {
   const dispatch = readFileSync("lib/vault/dispatch.ts", "utf8"), service = readFileSync("lib/vault/service.ts", "utf8");
-  assert.match(dispatch, /const result = await run\(service, request, hooks\);\s*\/\/[^\n]*\n\s*if \(GOVERNED\[request\.action\]\) await service\.sharedChanged\(\);/);
+  assert.match(dispatch, /try \{ result = await run\(service, request, hooks\); \} finally \{ if \(packs\) service\.editing\(null\); \}\s*\/\/[^\n]*\n\s*if \(packs \|\| GOVERNED\[request\.action\]\) await service\.sharedChanged\(!!packs\);/);
   assert.match(service, /await this\.studioCommit\(false, \(\) => undefined\); imported = true; await this\.sharedChanged\(\);/);
 });
 

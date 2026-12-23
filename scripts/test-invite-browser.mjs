@@ -65,6 +65,22 @@ try {
   if (probe) await probe.seed(ownerPage);
   checks.ownerReady = { tenant: true, deviceActive: true };
 
+  // PR 3.5: one more person joins the same way, in a browser of their own: invited by the Owner, with a vault, let in by one Approve.
+  const joinAs = async (role, name, actor) => {
+    const email = `invite-gate-${randomUUID()}@example.test`;
+    await ownerPage.goto(new URL('/account/users', base).href);
+    await ownerPage.locator('#invite-email').fill(email); await ownerPage.locator('#invite-role').selectOption(role); await ownerPage.getByRole('button', { name: 'Invite user', exact: true }).click();
+    const sent = await until(() => outbox.find(m => m.to.includes(email)), 'The app sent no second invitation email', 20000), url = (sent.text.match(/https?:\/\/\S+\/invite\/[A-Za-z0-9_-]{43}/) || [])[0];
+    const context = await browser.newContext(options), page = await probe.page(context, actor); page.setDefaultTimeout(45000);
+    await page.goto(url); await page.getByLabel('Work email').fill(email); await page.getByRole('button', { name: 'Email me a sign-in link', exact: true }).click(); await page.getByRole('heading', { name: 'Check your inbox', exact: true }).waitFor();
+    await openEmailLink(page, await emailLink(new URL(process.env.VAULT_MAIL_URL), email, new URL(process.env.NEXT_PUBLIC_SUPABASE_URL)), base); await page.waitForURL(u => u.pathname === '/home', { timeout: 60000 });
+    await page.getByRole('button', { name: /Create encrypted vault|Unlock vault/ }).waitFor(); await createVault(page, name); await page.getByTestId('waiting-status').filter({ hasText: 'to approve this computer' }).waitFor();
+    await ownerPage.goto(new URL('/home', base).href); await ownerPage.getByLabel('Vault passphrase').fill(passphrase); await ownerPage.getByRole('button', { name: 'Unlock vault', exact: true }).click(); await ownerPage.getByRole('button', { name: 'Lock vault', exact: true }).waitFor({ timeout: 120000 });
+    const row = ownerPage.getByTestId('needs-you-row').filter({ hasText: name }); await row.waitFor({ timeout: 60000 }); await row.getByTestId('needs-you-approve').click();
+    await page.getByTestId('waiting').waitFor({ state: 'detached', timeout: 90000 });
+    return page;
+  };
+
   // 2. The invitation, through the app's own form and its normal Resend call.
   await ownerPage.goto(new URL('/account/users', base).href);
   await ownerPage.locator('#invite-email').fill(invitee); await ownerPage.locator('#invite-role').selectOption('sales_rep'); // 11 Dec 2026: the form lists the RebateHQ roles; Sales Rep is sent as workspace access 'rep'
@@ -122,7 +138,7 @@ try {
   probe?.mark("t_device_approved");
   checks.deviceApproved = { byOwner: true };
   await ownerPage.getByTestId('needs-you-status').filter({ hasText: 'is approved' }).waitFor({ timeout: 60000 });
-  if (!probe) await ownerPage.goto(new URL('/account/licence', base).href); else return await probe.run({ ownerPage, inviteePage, db, owner, device, passphrase });
+  if (!probe) await ownerPage.goto(new URL('/account/licence', base).href); else return await probe.run({ ownerPage, inviteePage, db, owner, device, passphrase, joinAs });
   // Pre-pilot audit (5 Dec 2026): the seat picker lists members by email with their role and seat state, not a user ID.
   const seatOption = ownerPage.getByTestId('seat-member').locator('option', { hasText: invitee });
   assert.equal(await seatOption.count(), 1, 'The seat picker does not list the colleague by email');

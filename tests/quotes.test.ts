@@ -256,6 +256,7 @@ test("7B Quote Desk and Price Check need Professional", async () => {
 const SCANNED = ["quoteCopy","quoteRevise","quoteValidity","quotePdf","brandingGet","priceList","quoteOutcome","winLoss","quoteGuidance","quoteCrossSell","scorecard","scorecardOptIn","rebateProgress","status", "home", "checklist", "search", "roleList", "pricingState", "priceCheck", "quoteCreate", "quoteLines", "quoteSubmit", "quoteWithdraw", "quoteGet", "quoteList"] as const;
 const REVIEWED: Record<string, string> = {
   shareState: "team sharing S1: packs this device received (cost packs hidden from a role without cost) and price changes of packs without cost; scanned in tests/sharing.test.ts",
+  shareHistory: "PR 3.5: who changed the team's items, customers, prices and floors, and when, never a cost pack for a role without cost; tests/two-publishers-safety.test.ts",
   shareImportPreview: "team sharing S1: who made a file and its pack row counts; a file with cost is refused for a role without cost (tests/sharing.test.ts)",
   shareImport: "team sharing S1: applies a sales copy; returns shareState; scanned in tests/sharing.test.ts",
   deviceWait: "PR 1.5: this computer's own approval state, its own code and an Owner's name; no business data",

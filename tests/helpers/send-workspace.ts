@@ -26,15 +26,17 @@ function service(c: Conn, userId: string, tenantId: string) {
 }
 export const stored = (c: Conn): RelayState => { const r = q(c, "SELECT payload FROM relay_state"); return r.length ? JSON.parse(String(r[0].payload)) : emptyRelay(); };
 export async function workspace(roles: [RoleId, RoleId, RoleId]) {
-  const db: any = await testDatabase(), { actors } = await relayFixture(db), objects = new Map<string, Uint8Array>(), puts: string[] = [], vaults: Conn[] = [], net = { down: false };
+  const db: any = await testDatabase(), { tenantId, actors } = await relayFixture(db), objects = new Map<string, Uint8Array>(), puts: string[] = [], bodies: unknown[] = [], vaults: Conn[] = [], net = { down: false };
+  // A second Owner has an Owner's workspace access, as the server requires.
+  for (const [i, r] of roles.entries()) if (r === "owner") await db.query("UPDATE public.membership SET role='owner' WHERE tenant_id=$1::uuid AND user_id=$2::uuid", [tenantId, actors[i].actor.userId]);
   const signed = (users: string[], prev: Grid | null): Grid => prev ?? { v: "1", namedOwner: null, autoJoin: true, people: users.map(u => ({ userId: u, role: roles[actors.findIndex(a => a.actor.userId === u)], extras: [] })), ticks: ROLE_IDS.map(r => [r, [...RECOMMENDED[r]]]) as Grid["ticks"] };
   const open = async (i: number) => {
     const actor = actors[i].actor, c = await vault(), s = service(c, actor.userId, actor.tenantId); vaults.push(c);
     c.query(`INSERT INTO role_assignments VALUES('${actor.userId}','Person ${i}','${roles[i]}','x','2026-01-01')`);
     const session = (signal = new AbortController().signal) => {
       const call = <T>(work: () => Promise<T>) => { signal.throwIfAborted(); if (net.down) throw new RelayError("NETWORK", "offline"); return asRelay(db, actor, work); };
-      return new RelaySession(actor, stored(c), { directory: h => call(() => relayDirectory(db, actor, h)), page: (a, e) => call(() => relayPage(db, actor, a, e)), packHeads: () => call(() => relayPackHeads(db, actor)), packPage: (p, a) => call(() => relayPackPage(db, actor, p, a)), post: async v => { await call(() => relayPost(db, actor, v)); },
-        chunks: { async put(path, bytes) { await call(async () => { objects.set(path, new Uint8Array(bytes)); puts.push(path.split("/")[1]); }); }, async get(path) { return call(async () => { const b = objects.get(path); if (!b) throw new RelayError("ACCESS", "missing"); return b; }); } } }, s.relaySaver(), signal);
+      return new RelaySession(actor, stored(c), { directory: h => call(() => relayDirectory(db, actor, h)), page: (a, e) => call(() => relayPage(db, actor, a, e)), packHeads: () => call(() => relayPackHeads(db, actor)), packPage: (p, a) => call(() => relayPackPage(db, actor, p, a, true)), post: async v => { bodies.push(v); await call(() => relayPost(db, actor, v)); },
+        chunks: { async put(path, bytes) { await call(async () => { objects.set(path, new Uint8Array(bytes)); puts.push(path.split("/")[1]); }); }, async get(path) { return call(async () => { const b = objects.get(path); if (!b) throw new RelayError("MISSING", "missing"); return b; }); } } }, s.relaySaver(), signal);
     };
     s.relaySession = async (signal: AbortSignal) => session(signal);
     const sync = async () => { const x = session(); await x.sync(); await s.receiveAll(x, undefined, true); };
@@ -51,7 +53,7 @@ INSERT INTO price_matrix(id,product_id,category,customer_id,tier,qty_break,price
   const edit = async (p: typeof people[number], price: number) => { p.c.query(`UPDATE price_matrix SET price=${price} WHERE id='m1'`); await p.s.sharedChanged(); };
   /** Damages the chunk of a pack's newest version on the server. */
   const damage = async (pack: string) => { const id = (await db.query("SELECT id::text FROM public.relay_pack_version WHERE pack=$1 ORDER BY version DESC LIMIT 1", [pack])).rows[0].id; for (const [k, b] of objects) if (k.includes(id)) { const x = new Uint8Array(b); x[40] ^= 1; objects.set(k, x); } };
-  return { db, people, versions, edit, damage, objects, puts, net, async close() { for (const c of vaults) c.close(); await db.close(); } };
+  return { db, tenantId, people, versions, edit, damage, objects, puts, bodies, net, async close() { for (const c of vaults) c.close(); await db.close(); } };
 }
 /** The waiting send is due now. */
 export const due = (s: Service) => { s.publishDueAt = Math.min(s.publishDueAt, Date.now()); };

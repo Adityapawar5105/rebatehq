@@ -3,16 +3,19 @@
 // never receives the data behind it. The Web Worker and the browser test gate both use this.
 import { RECOVERY_CODE } from "../recovery-code";
 import { ACTION_CAP } from "../roles/access";
-import { GOVERNED } from "../sharing/governed";
+import { GOVERNED, editedPacks } from "../sharing/governed";
 import { storageStatus } from "./storage";
 import { VaultError, type Request } from "./protocol";
 import type { VaultService } from "./service";
 import { msg } from "../i18n/core";
 export type Hooks = { signal: () => AbortSignal; progress: (stage: string, done: string, total: string, kind?: import("../studio/studio").ProgressKind) => void; unlocked?: () => void };
 export async function dispatch(service: VaultService, request: Request, hooks: Hooks): Promise<unknown> {
-  const result = await run(service, request, hooks);
+  // PR 3.5: a command that changes shared data is an edit by this person: what it changed is noted, with the time, in the save that stores it.
+  const packs = editedPacks(request.action); let result: unknown;
+  if (packs) service.editing(packs);
+  try { result = await run(service, request, hooks); } finally { if (packs) service.editing(null); }
   // Simple sharing, part 2a: a write to data a shared pack carries is published by itself on a publisher's device.
-  if (GOVERNED[request.action]) await service.sharedChanged();
+  if (packs || GOVERNED[request.action]) await service.sharedChanged(!!packs);
   return result;
 }
 async function run(service: VaultService, request: Request, hooks: Hooks): Promise<unknown> {
@@ -42,6 +45,9 @@ async function run(service: VaultService, request: Request, hooks: Hooks): Promi
     case "shareHealth":return service.shareHealth();
     case "senderState":return service.senderState();
     case "shareState":return service.shareState();
+    case "shareHistory":return service.shareHistory(request.data.offset,request.data.grid);
+    case "shareRestore":return service.shareRestore(request.data);
+    case "shareMissing":return service.shareMissing(request.data.pack,request.data.choice);
     case "shareCounts":return service.shareCounts();
     case "shareExport":return service.shareExport(request.data.packs,request.data.role,request.data.name);
     case "shareImportPreview":return service.shareImportPreview(request.data.file,request.data.code);

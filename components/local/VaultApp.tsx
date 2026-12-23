@@ -8,6 +8,7 @@ import { VaultClient } from "@/lib/vault/client";
 import { ACTIVITY, acquireVaultClient, releaseVaultClient } from "@/lib/vault/shared-client";
 import { SignOut } from "@/components/SignOut";
 import { LiveUpdate } from "./LiveUpdate";
+import { ChangeHistory, MissingRows, ReplacedNotice } from "./ChangeHistory";
 import { AppLink } from "@/components/ui/AppLink";
 import type { Scope, StorageStatus, Tier, VaultStatus } from "@/lib/vault/protocol";
 import { fmt, msg, say, t, useLocale, setWorkspaceCurrency, type MessageKey } from "@/lib/i18n";
@@ -372,6 +373,8 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
             })}>{t("ops.retry")}</Button>}>{t("ops.sync")}</Notice>}
             {/* PR 3.1: a colleague's change that arrives while this page is open. */}
             {autoSharing && client.current && <LiveUpdate client={client.current} version={`${status.lines}|${status.generation}`}/>}
+            {autoSharing && client.current && <ReplacedNotice client={client.current} version={`${status.lines}|${status.generation}`} userId={scope.userId}/>}
+            {autoSharing && client.current && (shown === "Home" || page === "settings-sharing") && <MissingRows client={client.current} version={`${status.lines}|${status.generation}`} onChange={async () => setStatus(await client.current!.call("status", {}))}/>}
             {access?.viewAs && <Notice tone="warn" role="status" data-testid="preview-banner" actions={<Button size="sm" disabled={busy} onClick={() => void operation(async () => { await client.current!.call("rolePreview", { role: null }); setStatus(await client.current!.call("status", {})); })}>{t("shell.returnView")}</Button>}>{t("shell.previewBanner", { role: say(access.roleLabel) })}</Notice>}
             {demo && <DemoBar own={ownFile} viewAs={access?.viewAs ?? null} busy={busy} onView={role => void operation(async () => { await client.current!.call("rolePreview", { role }); setStatus(await client.current!.call("status", {})); })}/>}
             {status.dirty && !demo && <Notice tone="bad" actions={<Button size="sm" onClick={() => void operation(async () => { setStatus(await client.current!.call("save", {})); setMessage(msg("shell.saved")); })}>{t("shell.retrySave")}</Button>}>{t("shell.unsaved")}</Notice>}
@@ -391,6 +394,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
           {shown === "Home" && client.current && caps.includes("cost") && status.licence?.tier !== "starter" && <AgentsInbox client={client.current} version={`${status.lines}|${status.generation}`} canPrice={caps.includes("pricing")} busy={busy} operation={operation}/>}
           {/* Settings › Sharing: this device's set-up, status and keys (simple sharing, 15 Dec 2026). */}
           {shown === "Settings" && client.current && page === "settings-sharing" && sharing && <RelayPanel client={client.current} userId={scope.userId} tenantId={scope.tenantId} relayEnabled={relayEnabled} onChange={async()=>setStatus(await client.current!.call('status',{}))}/>}
+          {shown === "Settings" && client.current && page === "settings-sharing" && sharing && <ChangeHistory client={client.current} version={`${status.lines}|${status.generation}`} onChange={async () => setStatus(await client.current!.call("status", {}))}/>}
           {/* D1 (23 Nov 2026): Data Hub's sections are split over four sub-pages picked in the sidebar. */}
           {client.current && SHARED_SECTIONS[shown] && <SharedBanner client={client.current} packs={SHARED_SECTIONS[shown]!} version={`${status.lines}|${status.generation}`}/>}
           {shown === "Data Hub" && client.current && demo && page === "data-hub-import" && <OwnFile client={client.current} busy={busy} own={ownFile} operation={operation} onStatus={setStatus}/>}
