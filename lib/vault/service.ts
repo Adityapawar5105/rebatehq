@@ -204,9 +204,11 @@ export class VaultService {
   async cloudBehind(): Promise<Newer | null> { if (this.demo || !this.storage) return null; const r = await recordFile(this.storage.directory, this.storage.scope).read(); return r.on ? r.behind : null; }
   /** The download of a newer copy while the vault is open. It runs beside the queue, so nobody waits for it, and ends with a lock: what has arrived stays on disk. */
   private arriving: { stop: AbortController; done: number; total: number } | null = null; private arrival: Exclude<CloudFetched["state"], "ready" | "none"> | null = null;
+  /** The one before has let go of the file: "Stop" and "Go on" can come right after each other. */
+  private lastFetch: Promise<void> = Promise.resolve();
   private fetchNewer() {
     if (this.arriving) return; const mine = this.arriving = { stop: new AbortController(), done: 0, total: 0 }; this.arrival = null; this.fetched = null;
-    void this.fetchCopy(mine.stop.signal, (done, total) => { mine.done = done; mine.total = total; }).catch((): CloudFetched => ({ state: "later" })).then(r => {
+    this.lastFetch = this.lastFetch.then(() => mine.stop.signal.aborted ? { state: "stopped" } as const : this.fetchCopy(mine.stop.signal, (done, total) => { mine.done = done; mine.total = total; })).catch((): CloudFetched => ({ state: "later" })).then(r => {
       if (this.arriving !== mine) return; this.arriving = null; if (r.state !== "ready" && r.state !== "none") this.arrival = r.state;
     });
   }
