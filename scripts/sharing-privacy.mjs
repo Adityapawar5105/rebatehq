@@ -112,7 +112,7 @@ async function readPageStorage() {
   return { local: web(localStorage), session: web(sessionStorage), indexed, blobBytes };
 }
 
-export function observe(context, markers) {
+export function observe(context, markers, limitMs = 30000) {
   const failures = new Set();
   const inspections = [];
   const usable = Array.isArray(markers) && markers.length > 0 && markers.every((m) => typeof m === 'string' && m.length > 0);
@@ -139,6 +139,8 @@ export function observe(context, markers) {
   const track = (promise) => { inspections.push(promise.catch(() => failures.add(FAIL.inspect))); };
 
   const watchPage = (page) => {
+    page.on('domcontentloaded', () => { release(left.get(page)); left.delete(page); });
+    page.on('close', () => { release(left.get(page)); release(waiting.get(page)); });
     page.on('websocket', (ws) => {
       ws.on('framesent', (frame) => scanPayload(frame.payload, FAIL.wsSent));
       ws.on('framereceived', (frame) => scanPayload(frame.payload, FAIL.wsReceived));
@@ -146,10 +148,20 @@ export function observe(context, markers) {
     page.on('pageerror', (error) => scan([error?.message ?? '', error?.stack ?? ''], FAIL.pageError));
   };
 
+  // The browser never reports the full headers of a request that was still open when its page was left, so allHeaders() would wait for ever
+  // (PR 3.5). What the page sent is scanned at once; the full headers too, unless the page was left first. Cookies are scanned at the end.
+  const waiting = new Map(); // page -> requests of the document it shows, each with what ends the wait
+  const pageOf = (req) => { try { return req.frame().page(); } catch { return null; } };
+  const left = new WeakMap(); // page -> requests of the document before, until the new one has loaded
+  const release = (list) => { for (const end of list ?? []) setTimeout(end, 1000); };
   if (context && typeof context.on === 'function') {
     context.on('request', (req) => {
       scan(req.url(), FAIL.url);
-      track(req.allHeaders().then((headers) => scan(headers, FAIL.headers)));
+      scan(req.headers(), FAIL.headers);
+      const page = pageOf(req);
+      if (page && req.isNavigationRequest() && req.frame() === page.mainFrame()) { left.set(page, [...(left.get(page) ?? []), ...(waiting.get(page) ?? [])]); waiting.set(page, []); }
+      const over = new Promise((resolve) => { if (page) waiting.set(page, [...(waiting.get(page) ?? []), resolve]); });
+      track(Promise.race([req.allHeaders().then((headers) => scan(headers, FAIL.headers)), over]));
       let body = null;
       try { body = req.postDataBuffer(); } catch { failures.add(FAIL.inspect); }
       scanBytes(body, FAIL.body);
@@ -166,11 +178,14 @@ export function observe(context, markers) {
 
   return async function verify(db, tenantId) {
     // Inspections may queue more work; settle until no new promise appears.
+    // One that never ends is a check that did not complete, not a reason to wait for ever.
+    let timer; const late = new Promise((resolve) => { timer = setTimeout(() => resolve('late'), limitMs); });
     for (let settled = 0; settled < inspections.length;) {
       const batch = inspections.slice(settled);
       settled = inspections.length;
-      await Promise.allSettled(batch);
+      if (await Promise.race([Promise.allSettled(batch), late]) === 'late') { failures.add(FAIL.inspect); break; }
     }
+    clearTimeout(timer);
 
     if (usable && context) {
       const pages = (context.pages?.() ?? []).filter((page) => !page.isClosed());

@@ -133,7 +133,7 @@ async function roles(a,b,db,device) {
 // PR 3.5: a second person who sends prices. They join with an empty vault, see the team's prices, change one, and everybody gets it; what the
 // Owner does next does not bring the old price back.
 async function thirdPerson(a,b,joinAs,head){
-  stage='two editors';
+  stage='two editors';console.log('Stage',stage);
   const c=await joinAs('pricing_owner','Invite gate pricing owner','C'),price=(p,text)=>p.getByTestId('price-check-result').filter({hasText:text});
   await priceCheck(c,'C');await price(c,'131.00').waitFor({timeout:60000});
   await priceCheck(b);await price(b,'131.00').waitFor({timeout:60000});await priceCheck(a,'A');
@@ -203,8 +203,8 @@ async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase,joinAs}
   await button(a,'Unlock vault').click();
   await button(a,'Lock vault').waitFor();
   const editors=await thirdPerson(a,b,joinAs,head);
-  await roles(a,b,db,{id:device.id,tenantId:owner.tenantId});
-  for(const verify of scans) await verify(db,owner.tenantId);
+  console.log('Stage roles');await roles(a,b,db,{id:device.id,tenantId:owner.tenantId});
+  stage='privacy';console.log('Stage',stage);for(const verify of scans) await verify(db,owner.tenantId);
   const summary={};
   for(const mode of ['spaced','backToBack']){
     const ms=measurements.filter(x=>x.mode===mode).map(x=>x.t_b_screen_shows-x.t_edit_saved).sort((a,b)=>a-b);
