@@ -7,9 +7,10 @@ import { relayPost, relayPage, relayPackPage, relayPackHeads, relayDirectory } f
 import { RelaySession, emptyRelay, type RelayState } from "../../lib/relay/session";
 import { RelayError, type Grid } from "../../lib/relay/protocol";
 import { RECOMMENDED, type RoleId } from "../../lib/sharing/catalog";
-import { ROLE_IDS, SCHEMA_VERSION, schemaSql } from "../../lib/vault/schema";
+import { ROLE_IDS, SCHEMA_VERSION, schemaSql, TABLES } from "../../lib/vault/schema";
 import { VaultService } from "../../lib/vault/service";
 
+import { randomUUID } from "node:crypto";
 type Conn = Awaited<ReturnType<typeof duckdbConnection>>;
 export type Service = Record<string, any>; // private members are the point here
 let serial = 0;
@@ -17,10 +18,10 @@ async function vault(): Promise<Conn> {
   const c = await duckdbConnection(), name = `send_${process.pid}_${++serial}`; c.query(`ATTACH ':memory:' AS ${name}; USE ${name};`); c.query(schemaSql(SCHEMA_VERSION));
   c.query(`INSERT INTO vault_meta(id,schema_version,tier,scope,audit_tip,audit_count,pricing_revision) VALUES(1,${SCHEMA_VERSION},'professional','unit','tip',0,0)`); return c;
 }
-function service(c: Conn, userId: string, tenantId: string) {
+function service(c: Conn, userId: string, tenantId: string, device: string) {
   const s = new VaultService(() => undefined) as unknown as Service; let saves = 0;
   s.engine = { conn: { query: async (sql: string) => c.query(sql) }, warm: "writable" }; s.identity = { userId, tenantId };
-  s.licence = { tier: "professional", assert() {}, guard() {}, view: () => null, claims: { tier: "professional" }, writable: true };
+  s.licence = { tier: "professional", assert() {}, guard() {}, view: () => null, claims: { tier: "professional", device }, writable: true };
   s.save = async () => { if (s.dirty) { saves++; s.dirty = false; } return undefined as never; }; s.saves = () => saves;
   s.touch = () => ({ ok: true }) as never; s.relayListen = () => undefined; return s;
 }
@@ -30,12 +31,13 @@ export async function workspace(roles: [RoleId, RoleId, RoleId]) {
   // A second Owner has an Owner's workspace access, as the server requires.
   for (const [i, r] of roles.entries()) if (r === "owner") await db.query("UPDATE public.membership SET role='owner' WHERE tenant_id=$1::uuid AND user_id=$2::uuid", [tenantId, actors[i].actor.userId]);
   const signed = (users: string[], prev: Grid | null): Grid => prev ?? { v: "1", namedOwner: null, autoJoin: true, people: users.map(u => ({ userId: u, role: roles[actors.findIndex(a => a.actor.userId === u)], extras: [] })), ticks: ROLE_IDS.map(r => [r, [...RECOMMENDED[r]]]) as Grid["ticks"] };
-  const open = async (i: number) => {
-    const actor = actors[i].actor, c = await vault(), s = service(c, actor.userId, actor.tenantId); vaults.push(c);
-    c.query(`INSERT INTO role_assignments VALUES('${actor.userId}','Person ${i}','${roles[i]}','x','2026-01-01')`);
+  const open = async (i: number, actor = actors[i].actor, from?: Conn) => {
+    const c = await vault(), s = service(c, actor.userId, actor.tenantId, actor.deviceId); vaults.push(c);
+    if (from) for (const t of TABLES) { c.query(`DELETE FROM ${t}`); const r = q(from, `SELECT current_database() AS d`)[0].d; c.query(`INSERT INTO ${t} SELECT * FROM ${r}.main.${t}`); }
+    else c.query(`INSERT INTO role_assignments VALUES('${actor.userId}','Person ${i}','${roles[i]}','x','2026-01-01')`);
     const session = (signal = new AbortController().signal) => {
-      const call = <T>(work: () => Promise<T>) => { signal.throwIfAborted(); if (net.down) throw new RelayError("NETWORK", "offline"); return asRelay(db, actor, work); };
-      return new RelaySession(actor, stored(c), { directory: h => call(() => relayDirectory(db, actor, h)), page: (a, e) => call(() => relayPage(db, actor, a, e)), packHeads: () => call(() => relayPackHeads(db, actor)), packPage: (p, a) => call(() => relayPackPage(db, actor, p, a, true)), post: async v => { bodies.push(v); await call(() => relayPost(db, actor, v)); },
+      const call = <T>(work: () => Promise<T>) => { signal.throwIfAborted(); if (net.down) throw new RelayError("NETWORK", "offline"); return asRelay(db, actor, work); }, signer = (v: any) => v.action === "epoch" ? { ...actor, deviceId: v.epoch.signerDevice } : actor;
+      return new RelaySession(actor, stored(c), { directory: h => call(() => relayDirectory(db, actor, h)), page: (a, e) => call(() => relayPage(db, actor, a, e)), packHeads: () => call(() => relayPackHeads(db, actor)), packPage: (p, a) => call(() => relayPackPage(db, actor, p, a, true)), post: async v => { bodies.push(v); const by = signer(v); signal.throwIfAborted(); if (net.down) throw new RelayError("NETWORK", "offline"); await asRelay(db, by, () => relayPost(db, by, v)); },
         chunks: { async put(path, bytes) { await call(async () => { objects.set(path, new Uint8Array(bytes)); puts.push(path.split("/")[1]); }); }, async get(path) { return call(async () => { const b = objects.get(path); if (!b) throw new RelayError("MISSING", "missing"); return b; }); } } }, s.relaySaver(), signal);
     };
     s.relaySession = async (signal: AbortSignal) => session(signal);
@@ -51,9 +53,14 @@ INSERT INTO price_matrix(id,product_id,category,customer_id,tier,qty_break,price
   const versions = async (pack: string) => (await db.query("SELECT version::int AS v,kind,sender_device::text AS d FROM public.relay_pack_version WHERE pack=$1 ORDER BY version", [pack])).rows as { v: number; kind: string; d: string }[];
   /** Someone edits the price, as a governed write does. */
   const edit = async (p: typeof people[number], price: number) => { p.c.query(`UPDATE price_matrix SET price=${price} WHERE id='m1'`); await p.s.sharedChanged(); };
+  /** A copy of this person's vault as it is now, for `restore`. */
+  const backup = async (p: typeof people[number]) => { const c = await vault(); vaults.push(c); const d = q(p.c, "SELECT current_database() AS d")[0].d; for (const t of TABLES) { c.query(`DELETE FROM ${t}`); c.query(`INSERT INTO ${t} SELECT * FROM ${d}.main.${t}`); } return c; };
+  /** That copy opened on another, approved computer of person `i`, up to where the restore hands over to sharing (moveSharing in backupRestore). */
+  const restore = async (i: number, from: Conn) => { const actor = { ...actors[i].actor, deviceId: randomUUID() }; await db.query("INSERT INTO licence_device(id,tenant_id,user_id,status) VALUES($1,$2,$3,'pending')", [actor.deviceId, tenantId, actor.userId]); await db.query("UPDATE licence_device SET status='active' WHERE id=$1", [actor.deviceId]);
+    const p = await open(i, actor, from); await p.s.moveSharing(); return p; };
   /** Damages the chunk of a pack's newest version on the server. */
   const damage = async (pack: string) => { const id = (await db.query("SELECT id::text FROM public.relay_pack_version WHERE pack=$1 ORDER BY version DESC LIMIT 1", [pack])).rows[0].id; for (const [k, b] of objects) if (k.includes(id)) { const x = new Uint8Array(b); x[40] ^= 1; objects.set(k, x); } };
-  return { db, tenantId, people, versions, edit, damage, objects, puts, bodies, net, async close() { for (const c of vaults) c.close(); await db.close(); } };
+  return { db, tenantId, people, versions, edit, backup, restore, damage, objects, puts, bodies, net, async close() { for (const c of vaults) c.close(); await db.close(); } };
 }
 /** The waiting send is due now. */
 export const due = (s: Service) => { s.publishDueAt = Math.min(s.publishDueAt, Date.now()); };

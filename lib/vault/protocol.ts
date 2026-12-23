@@ -66,7 +66,7 @@ export type Person = { userId: string; name: string; role: RoleId; roleLabel: st
  *  draft (signed at the next key rotation), and the packs each person receives under that grid (null with no grid). */
 /** PR 1.2: `waiting` is what an Owner confirmed that is not in a signed grid yet, and why; `defaulted` the people who joined as
  *  Sales Reps because no role was chosen for them; `oldDraft` a draft an earlier version left, never sent. */
-export type SharingWait = { count: number; people: string[]; reason: "sending" | "device" | "access" | "offline" };
+export type SharingWait = { count: number; people: string[]; reason: "sending" | "device" | "lost" | "access" | "offline" };
 export type RoleSharing = { joined: boolean; canSign: boolean; receives: Record<string, string[]> | null; waiting: SharingWait | null; oldDraft: boolean; defaulted: string[] };
 /** `canPreview` (PR 1.3): this person is an Owner underneath any preview, so they may look through another role. */
 export type RoleList = { canPreview: boolean; people: Person[]; you: Access; pricingOwner: string | null; canManage: boolean; sharing: RoleSharing };
