@@ -76,6 +76,15 @@ export type RelayState={version:'1';lastSyncedAt?:string;identity:Identity|null;
  /** Review R2: the checkpoint the entries before `entries[0]` were folded into (see RELAY_TAIL). */
  base?:FoldBase};
 export type RelayView={sync:{status:'synced'|'pending'|'conflict';lastSyncedAt:string|null};registered:boolean;joined:boolean;deviceId:string;fingerprint:string;role:string;devices:{deviceId:string;userId:string;label:string;role:string;fingerprint:string;known:boolean}[];head:{sequence:string;hash:string;epoch:string};administratorFingerprint:string;canStart:boolean;rotationRequired:boolean;pending:boolean;objects:Shared[];rejected:string[];requireCode:boolean;included:boolean;packs:string[];grid:{namedOwner:string|null;people:{userId:string;role:string}[]}|null;ownerDevices:number};
+/**
+ * A vault that was opened on another computer than the one it was saved on (a backup, or a cloud copy) brings that computer's sharing state. What
+ * was waiting to be sent stays with that computer: sent from two places it would conflict, and an old role change could undo a newer one. Its key
+ * goes along, because it may be the only one that can let the new computer in (see `signer`). Null when the vault was saved here.
+ */
+export function movedRelay(state:RelayState,deviceId:string):RelayState|null{
+ if(!state.identity||state.identity.device.deviceId===deviceId)return null;
+ const moved:RelayState={...state,pending:null,pendingEpoch:null};delete moved.gridChanges;delete moved.gridDraft;delete moved.gridDraftBase;delete moved.confirmed;return moved;
+}
 export function emptyRelay():RelayState{return {version:'1',identity:null,retired:[],epochs:[],start:{sequence:'0',hash:ZERO_HASH},head:{sequence:'0',hash:ZERO_HASH},entries:[],pending:null,pendingEpoch:null};}
 /** Builds the grid a key publication signs, from the people on the roster, the last signed grid and what the server lists for them. */
 export type GridFor=(userIds:string[],previous:Grid|null,roster:Roster)=>Grid;
@@ -124,11 +133,21 @@ export class RelaySession{
   // Saved before it is sent, once: asking again with the same key (PR 1.5, a computer that waits) changes nothing in the vault.
   if(this.state.identity.device.deviceId!==this.savedIdentity){await this.persist('device_registration_pending');this.savedIdentity=this.scope.deviceId;}await this.transport.post({action:'register',device:this.currentIdentity().device});
  }
- private async keyFor(epoch:Epoch){for(const identity of [this.currentIdentity(),...this.state.retired]){try{return await unwrapEpoch(identity,epoch);}catch{/* Only identities from this encrypted vault are tried. */}}throw new RelayError('KEY',msg("relay.err.thisDeviceWasNot"));}
+ private async open(epoch:Epoch){for(const identity of [this.currentIdentity(),...this.state.retired]){try{const key=await unwrapEpoch(identity,epoch);return {epoch,key,packs:await this.packsFor(epoch,identity)};}catch{/* Only identities from this encrypted vault are tried. */}}throw new RelayError('KEY',msg("relay.err.thisDeviceWasNot"));}
+ /**
+  * Who signs the next keys. Every device accepts them only from a computer that already had the ones before (verifyEpoch), so a new computer cannot
+  * sign for itself. When its vault came from an older computer of the same Owner, and that one is still in the team, its key signs once, to let the
+  * new computer in. `sync` then deletes it. Undefined: neither may, and signing would only be refused.
+  */
+ private signer(d:Directory):Identity|undefined{
+  const last=this.last()?.epoch,own=this.currentIdentity();if(!last)return own;
+  const holds=(i:Identity,list:readonly {deviceId:string;userId:string;ecdh:string;signing:string}[])=>list.some(m=>m.deviceId===i.device.deviceId&&m.userId===i.device.userId&&m.ecdh===i.device.ecdh&&m.signing===i.device.signing);
+  return holds(own,last.members)?own:holds(own,d.devices)?this.state.retired.find(i=>i.device.userId===this.scope.userId&&holds(i,last.members)&&holds(i,d.devices)):undefined;
+ }
  async join(administratorFingerprint:string){
   if(this.last())return this.sync();this.currentIdentity();const d=await this.loadDirectory();if(!d.latest)throw new RelayError('KEY',msg("relay.err.askAnAdministratorTo"));
   const pin=administratorFingerprint.replace(/[\s-]/g,'').toLowerCase();if(!/^[a-f0-9]{64}$/.test(pin))throw new RelayError('VERIFY',msg("relay.err.enterTheAdministratorFingerprint"));
-  const epoch=await this.rootedLatest(d.latest,pin),key=await this.keyFor(epoch);this.state.epochs=[{epoch,key,packs:await this.packsFor(epoch)}];this.state.start={sequence:epoch.baseSequence,hash:epoch.baseHash};this.state.head={...this.state.start};await this.persist('workspace_joined');return this.sync();
+  const epoch=await this.rootedLatest(d.latest,pin),keys=await this.open(epoch);this.state.epochs=[keys];this.state.start={sequence:epoch.baseSequence,hash:epoch.baseHash};this.state.head={...this.state.start};await this.persist('workspace_joined');return this.sync();
  }
  /** Review R2: the latest epoch, verified from the pinned administrator. A first signed grid must come from an Owner, so when a
   *  Pricing Owner signed the latest rotation the joiner walks the chain from the newest epoch an Owner signed with the pinned
@@ -178,18 +197,20 @@ export class RelaySession{
   const d=this.directory!,last=this.last()!.epoch,you=d.devices.find(p=>p.deviceId===this.scope.deviceId);
   if(this.state.pending&&(changed||!this.rosterMatches(d)))this.waiting='sending';
   if(this.state.pending||(this.rosterMatches(d)&&!changed)||!you||!admin(you.role)||last.v!=='2'||gridPerson(last.grid,this.scope.userId)?.role!=='owner')return false;
+  const by=this.signer(d);if(!by){this.waiting='lost';return false;}
   const prints=await Promise.all(d.devices.map(async v=>({deviceId:v.deviceId,fingerprint:await fingerprint(v)})));
   // PR 1.5: a key an Owner approved by name must be the one the server lists now, whichever way devices join.
   const approved=(id:string)=>confirmed.find(c=>c.deviceId===id)?.fingerprint;
   if(prints.some(p=>approved(p.deviceId)!==undefined&&approved(p.deviceId)!==p.fingerprint)){this.waiting='device';return false;}
-  if(!autoJoinOn(last.grid)&&!d.devices.every((v,i)=>approved(v.deviceId)===prints[i].fingerprint||last.members.some(m=>m.deviceId===v.deviceId&&m.userId===v.userId&&m.ecdh===v.ecdh&&m.signing===v.signing))){this.waiting='device';return false;}
+  // With the code check on, a computer that opened this Owner's vault needs no code for itself: `signer` compared its own key with the listed one.
+  if(!autoJoinOn(last.grid)&&!d.devices.every((v,i)=>approved(v.deviceId)===prints[i].fingerprint||v.deviceId===this.scope.deviceId&&by.device.deviceId!==this.scope.deviceId||last.members.some(m=>m.deviceId===v.deviceId&&m.userId===v.userId&&m.ecdh===v.ecdh&&m.signing===v.signing))){this.waiting='device';return false;}
   await this.rotate(prints,gridFor);return true;
  }
  /** PR 1.2: why the last autoRotate sent nothing although something was waiting: a new device whose code the Owner has not
   *  typed yet (the server takes keys only for every listed device at once), or an approval of this device still being sent. */
- waiting:'device'|'sending'|null=null;
+ waiting:'device'|'sending'|'lost'|null=null;
  /** Team sharing S2: this device's pack keys from a format 2 epoch (none from format 1). */
- private async packsFor(epoch:Epoch):Promise<Record<string,string>>{return epoch.v==='2'?await unwrapPacks(this.currentIdentity(),epoch) as Record<string,string>:{};}
+ private async packsFor(epoch:Epoch,identity:Identity):Promise<Record<string,string>>{return epoch.v==='2'?await unwrapPacks(identity,epoch) as Record<string,string>:{};}
  /** The signed grid of the latest epoch, if the workspace has one. */
  grid():Grid|null{const e=this.last()?.epoch;return e?.v==='2'?e.grid:null;}
  /** gridFor (team sharing S2) builds the grid for the people on the roster; without it the epoch stays format 1. */
@@ -197,14 +218,31 @@ export class RelaySession{
   this.currentIdentity();if(this.last())await this.sync();const d=await this.loadDirectory(!!gridFor),you=d.devices.find(p=>p.deviceId===this.scope.deviceId);
   if(this.state.pending||this.state.pendingEpoch)throw new RelayError('NETWORK',msg("relay.err.syncOrExplicitlyDiscard"));
   if(!you||!admin(you.role)||(!this.last()&&d.latest))throw new RelayError('ACCESS',msg("relay.err.joinFirstOnlyAn"));
+  const by=this.signer(d);if(!by)throw new RelayError('ACCESS',msg("relay.err.joinFirstOnlyAn"));
   if(confirmations.length!==d.devices.length||new Set(confirmations.map(v=>v.deviceId)).size!==confirmations.length)throw new RelayError('VERIFY',msg("relay.err.verifyEveryDeviceFingerprint"));
   for(const p of d.devices)if(confirmations.find(c=>c.deviceId===p.deviceId)?.fingerprint!==await fingerprint(p))throw new RelayError('VERIFY',msg("relay.err.theDeviceListChanged"));
   const users=[...new Set(d.devices.map(v=>v.userId))].sort(),previousGrid=d.latest?.v==='2'?d.latest.grid:null;
-  const next=await newEpoch(this.currentIdentity(),d.devices,d.latest,d.head,gridFor?gridFor(users,previousGrid,new Map(d.devices.map(v=>[v.userId,{access:v.role,hint:v.hint??null}]))):undefined);this.state.pendingEpoch=next;await this.persist('key_publication_pending');await this.transport.post({action:'epoch',epoch:next.epoch});return this.sync();
+  const next=await newEpoch(by,d.devices,d.latest,d.head,gridFor?gridFor(users,previousGrid,new Map(d.devices.map(v=>[v.userId,{access:v.role,hint:v.hint??null}]))):undefined);this.state.pendingEpoch=next;await this.persist('key_publication_pending');await this.transport.post({action:'epoch',epoch:next.epoch});return this.sync();
  }
  /** What a sync can change: if this is the same afterwards, the sync applied nothing new. */
- private syncKey(){const s=this.state;return JSON.stringify([s.head,s.epochs.length,s.pending?.id??null,s.pendingEpoch?.epoch.id??null,s.base?.sequence??null,s.entries.length,s.entries.filter(e=>!e.content).length]);}
+ private syncKey(){const s=this.state;return JSON.stringify([s.head,s.retired.length,s.epochs.length,s.pending?.id??null,s.pendingEpoch?.epoch.id??null,s.base?.sequence??null,s.entries.length,s.entries.filter(e=>!e.content).length]);}
  private syncedAt=0;
+ /**
+  * Keys were made in between for neither this computer nor an older one of its vault: the lost computer was removed before the new one was let in.
+  * The chain is still checked link by link from the keys this vault trusts, which needs none of them. When the newest keys are for this
+  * computer, it goes on from there like one that has just joined; otherwise nothing changes, and it waits. What was shared before (approval
+  * requests) stays behind, and the packs are read again from the newest full copy.
+  */
+ private async startAgain(missed:Epoch){
+  let newest=missed;
+  for(let round=0;round<20000;round++){
+   this.signal.throwIfAborted();const page=PageSchema.parse(await this.transport.page(this.state.head.sequence,newest.number));
+   for(const record of page.epochs)newest=await verifyEpoch(record,newest);
+   if(newest.number===page.latestEpoch)break;if(!page.epochs.length)fail(msg("relay.err.theRelayOmittedPart"));
+  }
+  const entry=await this.open(newest),s=this.state;s.epochs=[entry];s.start={sequence:newest.baseSequence,hash:newest.baseHash};s.head={...s.start};s.entries=[];s.pending=null;s.pendingEpoch=null;delete s.base;delete s.packHeads;
+  await this.persist('workspace_joined');
+ }
  async sync():Promise<RelayView>{
   this.currentIdentity();const directory=await this.loadDirectory(),before=this.syncKey(),savedAt=this.state.lastSyncedAt;
   if(!this.last()){
@@ -214,7 +252,7 @@ export class RelaySession{
    // its HTTP acknowledgement was lost. It must actually appear in the log.
    const page=PageSchema.parse(await this.transport.page('0','0')),observed=page.epochs.find(e=>e.id===pending.epoch.id&&e.hash===pending.epoch.hash);
    if(!observed)throw new RelayError('NETWORK',msg("relay.err.theKeyPublicationIs"));
-   await verifyEpoch(observed,null,await fingerprint(this.currentIdentity().device));this.state.epochs=[{epoch:observed,key:await this.keyFor(observed),packs:await this.packsFor(observed)}];this.state.start={sequence:observed.baseSequence,hash:observed.baseHash};this.state.head={...this.state.start};this.state.pendingEpoch=null;
+   await verifyEpoch(observed,null,await fingerprint(this.currentIdentity().device));this.state.epochs=[await this.open(observed)];this.state.start={sequence:observed.baseSequence,hash:observed.baseHash};this.state.head={...this.state.start};this.state.pendingEpoch=null;
   }
   // S5a: an older version of the app quarantined content kinds it did not know (thread events); read them again now, so they
   // count as known content (the fold skips them) and not as rejected operations.
@@ -228,7 +266,9 @@ export class RelaySession{
    for(const record of page.epochs){
     const prior=this.last()!.epoch,epoch=await verifyEpoch(record,prior);
     if(this.state.base&&BigInt(epoch.baseSequence)<BigInt(this.state.base.sequence))fail(); // its base entry was folded away
-    this.state.epochs.push({epoch,key:await this.keyFor(epoch),packs:await this.packsFor(epoch)});
+    const keys=await this.open(epoch).catch((error:unknown)=>{if(error instanceof RelayError&&error.code==='KEY')return null;throw error;});
+    if(!keys){await this.startAgain(epoch);return this.sync();}
+    this.state.epochs.push(keys);
     if(this.state.pendingEpoch?.epoch.id===epoch.id){if(this.state.pendingEpoch.epoch.hash!==epoch.hash)fail();this.state.pendingEpoch=null;}
    }
    for(const item of page.events){
@@ -252,6 +292,8 @@ export class RelaySession{
     }
    }
    this.compact();
+   // Let in under its own key, this computer needs no older computer's key any more.
+   if(this.state.retired.length&&this.last()!.epoch.members.some(m=>m.deviceId===this.scope.deviceId&&m.ecdh===this.currentIdentity().device.ecdh))this.state.retired=[];
    if(this.state.head.sequence===page.head.sequence&&this.last()!.epoch.number===page.latestEpoch){if(this.state.head.hash!==page.head.hash)fail();this.state.lastSyncedAt=new Date().toISOString();
     if(this.syncKey()!==before||!savedAt||Date.now()-Date.parse(savedAt)>=QUIET_SAVE_MS)await this.persist('inbox_synced');
     // PR 3.4: the list read at the start still belongs to the newest keys unless this sync brought newer ones; reading it twice was most of a busy Owner's reads.

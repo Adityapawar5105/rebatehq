@@ -90,7 +90,7 @@ import type { Access, CleanupApplied, CleanupMergedAll, CleanupUndone, HomeData,
 import { isLocale, plainText, translate } from "../i18n/core";
 import * as quotes from "../quotes/quotes";
 import * as documents from "../quotes/documents";
-import {RelaySession,emptyRelay,resendsOf,type GridFor,type RelayState,type RelayView} from '../relay/session';
+import {RelaySession,emptyRelay,movedRelay,resendsOf,type GridFor,type RelayState,type RelayView} from '../relay/session';
 import { doorbell, type Doorbell, type DoorbellToken } from '../relay/doorbell';
 import {relayHttp} from '../relay/http';
 import {RelayError,levelsFor,type WaitingDevice} from '../relay/protocol';
@@ -120,6 +120,8 @@ import { setPdfWatermark } from "../margin/pdf";
  * Checked after the command's own plan and role checks, so those still answer first. */
 function inputObject(value: unknown) { if (!value || typeof value !== "object" || Array.isArray(value)) throw new VaultError("INPUT", msg("vault.badInput")); }
 type Brought = "ok" | "first" | "wait" | { over: { version: string; hash: string } };
+/** Why a confirmed change could not go out: the newest team keys are not for this computer (PR 4.4a), or the server could not be reached. */
+const notSent = (error: unknown) => error instanceof RelayError && error.code === "KEY" ? "lost" as const : "offline" as const;
 export class VaultService {
   /** PR 4.3: the command that runs now is this person's own change (lib/vault-sync/own.ts). Set by dispatch and by the folder pickup's import. */
   ownChange = false;
@@ -540,7 +542,9 @@ export class VaultService {
   async relayBackground(ring = false): Promise<boolean> {
     if (!this.engine || this.demo || !this.licence.claims || !this.licence.writable || this.licence.tier === "starter") { this.stopBell(); return false; }
     const state = await this.relayStateRead();
-    if (this.relayOn && (!state.identity || !state.epochs.length)) {
+    // PR 4.4a: a vault that came from another computer is set up again, for this one.
+    const device = this.licence.claims.device, moved = !!device && !!state.identity && state.identity.device.deviceId !== device;
+    if (this.relayOn && (!state.identity || !state.epochs.length || moved)) {
       // Not set up or not joined yet: register (every five minutes while the server refuses, as for a device not yet
       // approved) and join once the Owner's device has published keys for this one (every minute).
       if (!ring && Date.now() - this.lastBackground < (state.identity ? 55_000 : 300_000)) return false;
@@ -563,7 +567,10 @@ export class VaultService {
     const before = await seen(), head = state.head?.sequence ?? "0";
     this.quiet = true;
     try {
-      const session = await this.relaySession(new AbortController().signal), view = await session.sync();
+      const session = await this.relaySession(new AbortController().signal);
+      // Its key may not have reached the server the first time; until it does, nobody can let this computer in.
+      if (this.relayOn && state.retired.length && !(await session.view()).registered) await session.register();
+      const view = await session.sync();
       await this.mirrorGrid(session, view);
       let published = false;
       if (!session.isPublisher()) this.publishDueAt = 0;
@@ -582,7 +589,7 @@ export class VaultService {
       if (session.isPublisher()) await session.server.sender?.(true).catch(() => undefined);
       this.relayListen(session);
       return published || before !== await seen() || ((await this.relayStateRead()).head?.sequence ?? "0") !== head;
-    } catch { if (owner && state.gridChanges?.length) this.changesWait = "offline"; if (this.engine) this.lookAgain(true); return false; }
+    } catch (error) { if (owner && state.gridChanges?.length) this.changesWait = notSent(error); if (this.engine) this.lookAgain(true); return false; }
     finally { this.quiet = false; }
   }
   /**
@@ -611,14 +618,14 @@ export class VaultService {
       await this.mirrorGrid(session, await session.view());
       await this.publishAll(session, true).catch(() => undefined);
       return true;
-    } catch {
-      if (!same) this.changesWait = "offline";
+    } catch (error) {
+      if (!same) this.changesWait = notSent(error);
       else { this.autoRotateAt = Date.now() + this.autoRotateWait; this.autoRotateWait = Math.min(this.autoRotateWait * 2, 3_600_000); }
       return false;
     }
   }
   /** PR 1.2: why confirmed changes have not gone out yet. Kept in memory; every try works it out again. */
-  private changesWait: "sending" | "device" | "access" | "offline" | null = null;
+  private changesWait: "sending" | "device" | "lost" | "access" | "offline" | null = null;
   private changesHook: (() => void) | null = null;
   /** The worker passes how to queue a sync soon after a confirmed change, so several quick ones go out as one signed grid. */
   onGridChange(hook: () => void) { this.changesHook = hook; }
@@ -2552,6 +2559,12 @@ export class VaultService {
   /** The person confirms the prepared download is saved: the backup date becomes the time that file was made. */
   async backupSaved(){const at=this.preparedBackup;if(!at)throw new VaultError('BACKUP',msg('vault.backup.nothingPrepared'));this.preparedBackup=null;
     const c=await backupConfig(this.storage.scope);await storeBackupConfig(this.storage.scope,{...c,last:at});return this.backupStatus();}
+  /** The vault that was just opened was saved on another computer: what that one had waiting is not this one's to send. */
+  private async moveSharing(){
+    // Without a licence it is not known which computer this is; what waits in a backup is old in any case.
+    const moved=movedRelay(await this.relayStateRead(),this.licence.claims?.device??'');
+    if(moved)await this.requireEngine().conn.query(`UPDATE relay_state SET payload=${sqlText(JSON.stringify(moved))} WHERE id=1`);
+  }
   async backupRestore(file:Blob,passphrase:string,recovery?: { fresh: Key; next: string },progress?:Progress){
     if(this.engine||await this.storage.exists())throw new VaultError('BACKUP',msg("vault.restoreIntoAnEmpty"));
     if(file.size>600*1024*1024)throw new VaultError('BACKUP',msg("vault.thisBackupExceedsThe"));
@@ -2578,7 +2591,7 @@ export class VaultService {
       if(!(await verifyAudit(this.engine)).valid)throw new Error('audit');this.vaultTier=meta.tier as Tier;this.tier=this.licence.effective(this.vaultTier);
       progress?.(msg("drill.build"),"2","4","restore");
       await this.migrate();await makeWritable(this.engine);
-      await this.engine.conn.query('BEGIN');await appendAudit(this.engine,'backup.restored',{});await this.engine.conn.query('COMMIT');this.dirty=true;this.generation=value.sequence;
+      await this.engine.conn.query('BEGIN');await this.moveSharing();await appendAudit(this.engine,'backup.restored',{});await this.engine.conn.query('COMMIT');this.dirty=true;this.generation=value.sequence;
       progress?.(msg("drill.save"),"3","4","restore");
       await this.save();this.touch();return this.status();
     }catch(error){
@@ -2625,7 +2638,7 @@ export class VaultService {
       this.vaultTier = meta.tier as Tier; this.tier = this.licence.effective(this.vaultTier);
       progress?.(msg("drill.build"),"2","4","restore");
       await this.migrate(); await makeWritable(this.engine);
-      await this.engine.conn.query("BEGIN"); await appendAudit(this.engine, "backup.replaced", {}); await this.engine.conn.query("COMMIT");
+      await this.engine.conn.query("BEGIN"); await this.moveSharing(); await appendAudit(this.engine, "backup.replaced", {}); await this.engine.conn.query("COMMIT");
     } catch { await this.dispose(); throw new VaultError("BACKUP", msg("vault.backup.replaceKeptCurrent")); }
     try {
       // The new snapshot must sort after this device's own, so the pointer moves forward.
