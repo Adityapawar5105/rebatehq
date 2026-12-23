@@ -93,10 +93,14 @@ export async function encrypt(bytes: Uint8Array, sink: CipherSink, key: Key, sco
     await sink.close();
   } catch (error) { await sink.abort().catch(() => undefined); throw error; }
 }
-export async function decrypt(source: Blob, passphrase: string, scope: string, recovery = false, verifyOnly = false) {
+/** PR 4.5: the open vault's key also opens this file: same salt, same slots. A new passphrase or recovery code on the other computer changes them. */
+const sameKey = (meta: Envelope, key: Key) => meta.salt === key.salt && JSON.stringify(meta.slots ?? null) === JSON.stringify(key.slots ?? null);
+export const opensWith = async (source: Blob, scope: string, key: Key) => await readHeader(source, scope).then(h => sameKey(h.meta, key), () => false);
+export async function decrypt(source: Blob, passphrase: string | Key, scope: string, recovery = false, verifyOnly = false) {
   let bytes: Uint8Array | undefined;
   try {
-    const { header, meta } = await readHeader(source, scope), key = await openKey(passphrase, meta, recovery), prefix = unb64(meta.iv);
+    const { header, meta } = await readHeader(source, scope), key = typeof passphrase === "string" ? await openKey(passphrase, meta, recovery) : sameKey(meta, passphrase) ? passphrase : null, prefix = unb64(meta.iv);
+    if (!key) throw new Error("key");
     bytes = new Uint8Array(verifyOnly ? 0 : meta.bytes);
     for (let at = header.length, out = 0, index = 0; out < meta.bytes; index++) {
       const length = Math.min(CHUNK_BYTES, meta.bytes - out);

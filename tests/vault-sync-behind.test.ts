@@ -37,12 +37,18 @@ test("known to be behind, a computer stays so without a connection; the server's
 /** Just enough of a folder for the record. */
 function folder() { const files = new Map<string, string>(); return { files, getFileHandle: async (name: string, o?: { create?: boolean }) => { if (!files.has(name) && !o?.create) throw new DOMException("none", "NotFoundError"); return { getFile: async () => new Blob([files.get(name) ?? ""]), createWritable: async () => { let text = ""; return { write: async (x: string) => { text += x; }, close: async () => { files.set(name, text); }, abort: async () => undefined }; } }; } } as never as FileSystemDirectoryHandle; }
 
+test("a record that is replaced while it is read is read again, never taken for an empty one", async () => {
+  const directory = folder(), scope = crypto.randomUUID(), store = recordFile(directory, scope); await store.update(r => ({ ...r, on: true, behind: newer(3) }));
+  const real = (directory as any).getFileHandle; let broken = 1; (directory as any).getFileHandle = async (n: string, o?: { create?: boolean }) => { const h = await real(n, o); return { ...h, getFile: async () => { if (broken-- > 0) throw new DOMException("changed", "NotReadableError"); return h.getFile(); } }; };
+  assert.deepEqual((await store.read()).behind, newer(3)); (directory as any).getFileHandle = real; assert.deepEqual(await recordFile(folder(), scope).read(), EMPTY_RECORD, "none is none");
+});
+
 test("a computer that is behind refuses every change of the person's, in plain words, and nothing else", async () => {
   const directory = folder(), scope = crypto.randomUUID(), store = recordFile(directory, scope), s = new VaultService(() => undefined) as any; s.storage = { directory, scope }; s.engine = {};
   const refused = async (a: Action) => await s.behindGuard(a).then(() => false, (e: any) => { assert.equal(e.code, "BEHIND"); return true; });
   assert.equal(await refused("guardSet"), false, "without a record"); await store.update(r => ({ ...r, on: true, behind: newer(3) }));
   for (const a of Object.keys(ACTIONS) as Action[]) assert.equal(await refused(a), isOwnChange(a), a);
-  for (const a of ["backupExport", "backupSaved", "cloudCheck", "lock", "relaySync", "quoteGet"] as Action[]) assert.equal(await refused(a), false, a + " is the way out, or not theirs");
+  for (const a of ["backupExport", "backupSaved", "cloudNewer", "cloudFile", "cloudTake", "cloudKeep", "lock", "relaySync", "quoteGet"] as Action[]) assert.equal(await refused(a), false, a + " is the way out, or not theirs");
   s.guard = s.sharedGuard = async () => undefined; s.licenceGuard = s.demoGuard = () => undefined; let ran = 0; s.noteSet = async () => { ran++; };
   const note = () => dispatch(s, { id: "1", action: "noteSet", data: {} } as never, { signal: () => new AbortController().signal, progress: () => undefined }); await assert.rejects(note(), (e: any) => e.code === "BEHIND"); assert.equal(ran, 0);
   await store.update(r => ({ ...r, on: false })); assert.equal(await refused("guardSet"), false, "copies switched off here"); await store.update(r => ({ ...r, on: true, behind: null })); assert.equal(await refused("guardSet"), false);

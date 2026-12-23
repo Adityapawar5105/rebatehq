@@ -25,11 +25,11 @@ export type RecordStore = { read(): Promise<CloudRecord>; update(change: (r: Clo
 const FILE = "cloud.json";
 /** Every change reads the file again under a browser lock: an upload that goes on after the vault was locked here can meet another tab. */
 export function recordFile(directory: FileSystemDirectoryHandle, scope: string): RecordStore {
-  const read = async () => {
-    try { return RecordSchema.parse(JSON.parse(await (await (await directory.getFileHandle(FILE)).getFile()).text())); }
-    // Missing or damaged, this computer knows nothing: it then never sends over a copy that is there.
-    catch { return EMPTY_RECORD; }
-  };
+  const parse = async () => RecordSchema.parse(JSON.parse(await (await (await directory.getFileHandle(FILE)).getFile()).text())), alone = <T>(work: () => Promise<T>) => navigator.locks.request("rebatehq-cloud-record-" + scope, work) as Promise<T>;
+  // Missing or damaged, this computer knows nothing: it then never sends over a copy that is there.
+  const now = () => parse().catch(() => EMPTY_RECORD);
+  // PR 4.5: a file that is replaced while it is read fails to read. That is no answer: "knows nothing" would let a computer that is behind take a change. So it is read again once the writer is done.
+  const read = () => parse().catch(() => alone(now));
   const write = async (r: CloudRecord) => { const out = await (await directory.getFileHandle(FILE, { create: true })).createWritable(); try { await out.write(JSON.stringify(RecordSchema.parse(r))); await out.close(); } catch (e) { await out.abort().catch(() => undefined); throw e; } };
-  return { read, async update(change) { return await navigator.locks.request("rebatehq-cloud-record-" + scope, async () => { const next = change(await read()); await write(next); return next; }); } };
+  return { read, async update(change) { return await alone(async () => { const next = change(await now()); await write(next); return next; }); } };
 }

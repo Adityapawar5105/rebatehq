@@ -390,6 +390,8 @@ const roles = {
   "people.waiting.offline": { one: "{count} change is not in force yet, because RebateHQ could not reach the server. It tries again every minute while this window is open. Until then everyone keeps the access they had.", other: "{count} changes are not in force yet, because RebateHQ could not reach the server. It tries again every minute while this window is open. Until then everyone keeps the access they had." },
   "people.waiting.lost": { one: "{count} change is not in force, because this computer was not let in before the old one was removed. If another Owner’s computer is in the team, approve this one there. Otherwise contact support.", other: "{count} changes are not in force, because this computer was not let in before the old one was removed. If another Owner’s computer is in the team, approve this one there. Otherwise contact support." },
   "cloud.behind": "Another computer saved a newer copy of your vault. Download it before you change anything here.",
+  "cloud.keepFirst": "Save this vault as a file first: it holds changes that are not in the newer copy.",
+  "cloud.newPassphrase": "The passphrase was changed on the other computer. Type the new one.",
   "cloud.size": "{size} MB",
   "cloud.fetching": "Downloading your vault",
   "cloud.cancel": "Stop the download",

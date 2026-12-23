@@ -3844,6 +3844,8 @@ export const es: Catalog = {
   "people.waiting.offline": { one: "{count} cambio aún no está en vigor, porque RebateHQ no pudo conectarse al servidor. Lo intenta cada minuto mientras esta ventana esté abierta. Hasta entonces todos conservan el acceso que tenían.", other: "{count} cambios aún no están en vigor, porque RebateHQ no pudo conectarse al servidor. Lo intenta cada minuto mientras esta ventana esté abierta. Hasta entonces todos conservan el acceso que tenían." },
   "people.waiting.lost": { one: "{count} cambio no está en vigor, porque este equipo no se incorporó antes de quitar el anterior. Si el equipo de otro propietario está en el grupo, apruebe este desde allí. Si no, contacte con soporte.", other: "{count} cambios no están en vigor, porque este equipo no se incorporó antes de quitar el anterior. Si el equipo de otro propietario está en el grupo, apruebe este desde allí. Si no, contacte con soporte." },
   "cloud.behind": "Otro ordenador guardó una copia más reciente de su bóveda. Descárguela antes de cambiar algo aquí.",
+  "cloud.keepFirst": "Primero guarde esta bóveda como archivo: contiene cambios que no están en la copia más reciente.",
+  "cloud.newPassphrase": "La frase de contraseña se cambió en el otro ordenador. Escriba la nueva.",
   "cloud.size": "{size} MB",
   "cloud.fetching": "Descargando su bóveda",
   "cloud.cancel": "Detener la descarga",

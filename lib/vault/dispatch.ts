@@ -245,7 +245,10 @@ async function run(service: VaultService, request: Request, hooks: Hooks): Promi
     case "brandingSet": return service.brandingSet(request.data.input);
     case "priceList": return service.priceList(request.data.customerId, request.data.format);
     case "priceMailing": return service.priceMailing(request.data.runId);
-    case "cloudCheck": return service.cloudCheck(hooks.signal());
+    case "cloudNewer": return service.cloudNewer(request.data?.act, hooks.signal());
+    case "cloudFile": return service.backupExport();
+    case "cloudTake": { const result = await service.cloudTake({ unsent: request.data?.unsent ?? null, passphrase: request.data?.passphrase }, progress); hooks.unlocked?.(); return result; }
+    case "cloudKeep": return service.cloudKeep(hooks.signal());
     case "cloudLook": return service.cloudLook(hooks.signal());
     case "cloudFetch": return service.cloudFetch(hooks.signal(), progress);
     case "cloudOpen": { const d = request.data, result = await service.cloudOpen("code" in d ? { code: d.code, next: d.next } : { passphrase: d.passphrase }, progress); hooks.unlocked?.(); return result; }

@@ -3844,6 +3844,8 @@ export const fr: Catalog = {
   "people.waiting.offline": { one: "{count} modification n’est pas encore en vigueur, car RebateHQ n’a pas pu joindre le serveur. Il réessaie chaque minute tant que cette fenêtre est ouverte. D’ici là, chacun garde l’accès qu’il avait.", other: "{count} modifications ne sont pas encore en vigueur, car RebateHQ n’a pas pu joindre le serveur. Il réessaie chaque minute tant que cette fenêtre est ouverte. D’ici là, chacun garde l’accès qu’il avait." },
   "people.waiting.lost": { one: "{count} modification n’est pas en vigueur, car cet ordinateur n’a pas été intégré avant le retrait de l’ancien. Si l’ordinateur d’un autre propriétaire fait partie de l’équipe, approuvez celui-ci depuis là. Sinon, contactez l’assistance.", other: "{count} modifications ne sont pas en vigueur, car cet ordinateur n’a pas été intégré avant le retrait de l’ancien. Si l’ordinateur d’un autre propriétaire fait partie de l’équipe, approuvez celui-ci depuis là. Sinon, contactez l’assistance." },
   "cloud.behind": "Un autre ordinateur a enregistré une copie plus récente de votre coffre. Téléchargez-la avant de modifier quoi que ce soit ici.",
+  "cloud.keepFirst": "Enregistrez d’abord ce coffre dans un fichier : il contient des modifications absentes de la copie plus récente.",
+  "cloud.newPassphrase": "La phrase secrète a été modifiée sur l’autre ordinateur. Saisissez la nouvelle.",
   "cloud.size": "{size} Mo",
   "cloud.fetching": "Téléchargement de votre coffre",
   "cloud.cancel": "Arrêter le téléchargement",
