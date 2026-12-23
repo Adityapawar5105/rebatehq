@@ -13,7 +13,7 @@ import { SyncError } from "../lib/vault-sync/upload";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, savedAt = "2026-12-24T04:00:00.000Z";
 const head = (n: number, over: Partial<VaultHead> = {}): VaultHead => ({ ready: true, sequence: n, replaced: [], copies: n ? [{ version: id(n), sequence: n, chunks: 1, bytes: 100, manifestHash: "0".repeat(64), deviceId: id(99), savedAt }] : [], ...over });
-const on: CloudRecord = { ...EMPTY_RECORD, on: true }, agreed = (n: number) => ({ version: id(n), sequence: n }), newer = (n: number) => ({ ...agreed(n), savedAt });
+const on: CloudRecord = { ...EMPTY_RECORD, on: true }, agreed = (n: number) => ({ version: id(n), sequence: n }), newer = (n: number) => ({ ...agreed(n), savedAt, bytes: 72 });
 const memory = (r: CloudRecord) => { const m = { now: r, writes: 0, store: { read: async () => m.now, update: async (change: (r: CloudRecord) => CloudRecord) => { m.writes++; return m.now = change(m.now); } } }; return m; };
 
 test("behind means: the newest copy is not the one this vault agrees with", () => {
@@ -52,4 +52,11 @@ test("a computer that is behind refuses every change of the person's, in plain w
   s.guard = s.sharedGuard = async () => undefined; s.licenceGuard = s.demoGuard = () => undefined; let ran = 0; s.noteSet = async () => { ran++; };
   const note = () => dispatch(s, { id: "1", action: "noteSet", data: {} } as never, { signal: () => new AbortController().signal, progress: () => undefined }); await assert.rejects(note(), (e: any) => e.code === "BEHIND"); assert.equal(ran, 0);
   await store.update(r => ({ ...r, on: false })); assert.equal(await refused("guardSet"), false, "copies switched off here"); await store.update(r => ({ ...r, on: true, behind: null })); assert.equal(await refused("guardSet"), false);
+});
+
+test("saving the vault as a file without the backup right: only while a newer copy would replace changes that are in no copy", async () => {
+  const directory = folder(), scope = crypto.randomUUID(), store = recordFile(directory, scope), s = new VaultService(() => undefined) as any; s.storage = { directory, scope }; const why: string[] = []; s.backupExport = async (w: string) => { why.push(w); return {}; };
+  const code = () => s.cloudFile().then(() => "file", (e: any) => e.code), set = (r: Partial<CloudRecord>) => store.update(() => ({ ...on, ...r })); await set({ behind: newer(3), edit: "2" }); assert.equal(await code(), "LOCKED"); s.engine = {};
+  for (const r of [{}, { edit: "2" }, { behind: newer(3) }, { behind: newer(3), edit: "2", sent: { snapshot: "s", generation: "2" } }, { on: false, behind: newer(3), edit: "2" }]) { await set(r); assert.equal(await code(), "FORBIDDEN", JSON.stringify(r)); }
+  assert.deepEqual(why, []); await set({ behind: newer(3), edit: "2", sent: { snapshot: "s", generation: "1" } }); assert.equal(await code(), "file"); assert.deepEqual(why, ["backup.cloud_kept"], "with its own line in the log");
 });

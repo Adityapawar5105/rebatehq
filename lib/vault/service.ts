@@ -221,8 +221,13 @@ export class VaultService {
     if (act === "stop") { this.arriving?.stop.abort(); this.arriving = null; this.arrival = "stopped"; }
     if (act === "start" && this.engine) this.fetchNewer();
     const r = await record.read(), file = this.fetched && !this.arriving ? await partFile(directory, this.fetched.bytes).catch(() => null) : null, b = this.arriving;
-    return { state: b ? "fetching" : file ? "ready" : this.arrival ?? "newer", savedAt: newer.savedAt, done: b?.done ?? 0, total: b?.total ?? 0, unsent: unsent(r) ? r.edit : null,
+    return { state: b ? "fetching" : file ? "ready" : this.arrival ?? "newer", savedAt: newer.savedAt, bytes: newer.bytes, done: b?.done ?? 0, total: b?.total ?? 0, unsent: unsent(r) ? r.edit : null,
       passphrase: !!file && !!this.key && !await opensWith(file, scope, this.key) };
+  }
+  /** This vault as an encrypted file, for somebody whose role has no backups: only while a newer copy is about to replace changes that are in no copy. Everything else needs the backup right. */
+  async cloudFile() {
+    this.requireEngine(); const r = await recordFile(this.storage.directory, this.storage.scope).read();
+    if (this.demo || !r.on || !r.behind || !unsent(r)) throw new VaultError("FORBIDDEN", msg("cloud.nothingToKeep")); return this.backupExport("backup.cloud_kept");
   }
   /**
    * The newer copy takes this vault's place. Changes that were never sent are not in it, so the person first keeps this vault as a file and says so by
@@ -2655,7 +2660,7 @@ export class VaultService {
     return this.backupStatus();
   }
   async backupDue(){if(!this.engine||this.dirty||this.demo)return;const c=await backupConfig(this.storage.scope);if(c.directory&&(c.pendingWrite||!c.last||Date.now()-Date.parse(c.last)>=c.hours*3600000)&&!paused(await folderPermission(c.directory)))await this.backupNow();}
-  async backupExport(){if(this.licence.writable)await this.pricingWrite('backup.file_export',async()=>{});
+  async backupExport(why:'backup.file_export'|'backup.cloud_kept'='backup.file_export'){if(this.licence.writable)await this.pricingWrite(why,async()=>{});
     // The file is the saved snapshot, so anything not yet saved is saved first and is in it.
     if(this.engine&&this.dirty)await this.save();
     const h=await this.storage.readHead();const blob=await this.storage.file(h!.current);

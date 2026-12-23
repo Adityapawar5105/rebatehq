@@ -64,6 +64,7 @@ import { confirmsCode, newRecoveryCode } from "@/lib/recovery-code";
 import { waitingDevices } from "@/lib/licence-devices";
 import { NeedsYou, Waiting } from "./TeamAccess";
 import { CloudCopy } from "./CloudCopy";
+import { NewerCopy } from "./NewerCopy";
 import { openAtTop, scrollToHeading } from "./scroll";
 import { Badge } from "@/components/ui/ui";
 import { tierName } from "./labels";
@@ -337,6 +338,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
           <section className={`${ui.card} ${sh.authCard}`} aria-labelledby="auth-heading">
             <p className={sh.authBrand}><span className={sh.mark} aria-hidden="true">{t("shell.brandMark")}</span><span>{t("app.name")}</span></p>
             <span className={sh.authIcon}><Icon name="lock" size={24}/></span>
+            {cloudOn && status.exists && client.current && <NewerCopy client={client.current} unlocked={false} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}
             {cloudOn && !status.exists && client.current && <CloudCopy client={client.current} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage} guided={!!guided} owner={workspaceRole === "owner"} awaiting={!!status.licence?.awaiting}
               ready={!!status.licence?.writable && status.licence.tier !== "starter"} verifiedUntil={lab ? Number.MAX_SAFE_INTEGER : verifiedUntil} onFound={found => { setCloudFound(found); if (found) setMessage(msg("cloud.prompt")); }}/>}
             {cloudOn && !status.exists && cloudFound && !emptyVault && !guided ? <Button variant="ghost" data-testid="cloud-instead" disabled={busy} onClick={() => setEmptyVault(true)}>{t("cloud.setupInstead")}</Button> : guided && !status.exists ? <>
@@ -401,6 +403,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
           {shown === "Settings" && client.current && page === "settings-sharing" && sharing && <RelayPanel client={client.current} userId={scope.userId} tenantId={scope.tenantId} relayEnabled={relayEnabled} onChange={async()=>setStatus(await client.current!.call('status',{}))}/>}
           {shown === "Settings" && client.current && page === "settings-sharing" && sharing && <ChangeHistory client={client.current} version={`${status.lines}|${status.generation}`} onChange={async () => setStatus(await client.current!.call("status", {}))}/>}
           {/* D1 (23 Nov 2026): Data Hub's sections are split over four sub-pages picked in the sidebar. */}
+          {cloudOn && client.current && <NewerCopy client={client.current} unlocked busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}
           {client.current && SHARED_SECTIONS[shown] && <SharedBanner client={client.current} packs={SHARED_SECTIONS[shown]!} version={`${status.lines}|${status.generation}`}/>}
           {shown === "Data Hub" && client.current && demo && page === "data-hub-import" && <OwnFile client={client.current} busy={busy} own={ownFile} operation={operation} onStatus={setStatus}/>}
           {shown === "Data Hub" && client.current && !(demo && page === "data-hub-import") && (page === "data-hub-import" || page === "data-hub-fix") && <ImportStudio part={page === "data-hub-fix" ? "fix" : "import"} client={client.current} status={status} caps={caps} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}
