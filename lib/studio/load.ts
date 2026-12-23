@@ -168,6 +168,8 @@ WHERE ${t}.file_ord=d.file_ord AND ${t}.src_row=d.src_row`);
   await engine.conn.query("DROP TABLE IF EXISTS temp.studio_repeats");
   // Rows of the file being replaced do not count as existing.
   const other = (alias = "") => replaces ? `${alias}source_id IS DISTINCT FROM ${sqlText(replaces)}` : "true";
+  // PR 3.5: rows that came from the team are nobody's earlier file here: an import updates them (commitSql).
+  const mine = (alias = "") => `${other(alias)} AND NOT ${TEAM(alias)}`;
   const exists: Record<typeof role, string> = {
     rebate_agreement:'false',
     cost_index: `EXISTS(SELECT 1 FROM cost_index_points x WHERE x.index_name=${t}.index_name AND x.period_date=${t}.period_date AND ${other('x.')})`,
@@ -175,10 +177,10 @@ WHERE ${t}.file_ord=d.file_ord AND ${t}.src_row=d.src_row`);
     inventory: 'false',
     purchases: `EXISTS(SELECT 1 FROM purchases p WHERE p.supplier=${t}.supplier AND p.receipt_ref=${t}.receipt_ref AND p.line_id=${t}.line_id AND ${other('p.')})`,
     sales_history: `line_id IN (SELECT line_id FROM sales_lines WHERE ${other()})`,
-    item_master: `product_id IN (SELECT product_id FROM products WHERE source_id IS NOT NULL AND ${other()})`,
-    customer_list: `customer_id IN (SELECT customer_id FROM customers WHERE source_id IS NOT NULL AND ${other()})`,
-    vendor_cost: `EXISTS (SELECT 1 FROM vendor_costs v WHERE v.vendor=${t}.vendor AND v.product_id=${t}.product_id AND v.effective_date=${t}.effective_date AND ${other("v.")})`,
-    price_list: `EXISTS (SELECT 1 FROM price_matrix p WHERE p.product_id IS NOT DISTINCT FROM ${t}.product_id AND p.category IS NOT DISTINCT FROM ${t}.category AND p.customer_id IS NOT DISTINCT FROM ${t}.customer_id AND p.tier IS NOT DISTINCT FROM ${t}.tier AND p.qty_break=coalesce(${t}.qty_break,0) AND p.valid_from=${t}.valid_from AND ${other("p.")})`,
+    item_master: `product_id IN (SELECT product_id FROM products WHERE source_id IS NOT NULL AND ${mine()})`,
+    customer_list: `customer_id IN (SELECT customer_id FROM customers WHERE source_id IS NOT NULL AND ${mine()})`,
+    vendor_cost: `EXISTS (SELECT 1 FROM vendor_costs v WHERE v.vendor=${t}.vendor AND v.product_id=${t}.product_id AND v.effective_date=${t}.effective_date AND ${mine("v.")})`,
+    price_list: `EXISTS (SELECT 1 FROM price_matrix p WHERE p.product_id IS NOT DISTINCT FROM ${t}.product_id AND p.category IS NOT DISTINCT FROM ${t}.category AND p.customer_id IS NOT DISTINCT FROM ${t}.customer_id AND p.tier IS NOT DISTINCT FROM ${t}.tier AND p.qty_break=coalesce(${t}.qty_break,0) AND p.valid_from=${t}.valid_from AND ${mine("p.")})`,
     order_header: "false", // headers are never stored, so nothing can already exist
     // One AR aging profile per customer: a newer aging report replaces the old file (Replace…).
     ar_aging: `customer_id IN (SELECT customer_id FROM credit_profiles WHERE ${other()})`,
@@ -392,6 +394,12 @@ FROM ${TY_SALES} WHERE err IS NULL GROUP BY file_ord, src_row // ${SALES_INSERT_
   return rows.toArray().map(row => ({ file: Number(row.file_ord), first: Number(row.first_row), last: Number(row.last_row) }));
 }
 
+/** PR 3.5: a row that came from the team (lib/sharing/packs.ts tags it). An import of the same item, price or cost updates it in place. It stays
+ *  the team's row, so removing the file later does not delete it for everyone; and a blank or missing column leaves the team's value. */
+const TEAM = (alias = "") => `coalesce(${alias}source_id,'') LIKE 'shared:%'`;
+const PRICE_KEY = (p: string) => `p.product_id IS NOT DISTINCT FROM t.product_id AND p.category IS NOT DISTINCT FROM t.category AND p.customer_id IS NOT DISTINCT FROM t.customer_id AND p.tier IS NOT DISTINCT FROM t.tier AND p.qty_break=coalesce(t.qty_break,0) AND p.valid_from=t.valid_from`.replaceAll("p.", `${p}.`);
+const COST_KEY = (p: string) => `${p}.vendor=t.vendor AND ${p}.product_id=t.product_id AND ${p}.effective_date=t.effective_date`;
+const owner = (table: string) => `source_row=CASE WHEN ${TEAM(`${table}.`)} THEN ${table}.source_row ELSE t.src_row END,source_id=CASE WHEN ${TEAM(`${table}.`)} THEN ${table}.source_id ELSE t.source_id END`;
 /** Insert valid typed rows for every role in the batch (inside the caller's transaction). */
 export function commitSql(roles: Set<Role>, salesRanges: SalesRange[] = [], rejectedRoles = roles) {
   const v = (role: Role, scope = "") => `(SELECT t.*, m.source_id FROM ${typed(role)} t JOIN studio_files m USING(file_ord) WHERE t.err IS NULL${scope})`;
@@ -415,12 +423,14 @@ INSERT INTO customers(customer_id) ${referenced("customer_id", "customers")};`);
     for (const scope of scopes) out.push(`INSERT INTO sales_lines(source_id,line_id,product_id,customer_id,sale_date,quantity,list_cents,discount_cents,freight_cents,rebate_cents,cost_cents,source_row,invoice_id)
  SELECT source_id,line_id,product_id,customer_id,sale_date,quantity,list_cents,coalesce(discount_cents,0),coalesce(freight_cents,0),coalesce(rebate_cents,0),cost_cents,src_row,invoice_id FROM ${v("sales_history", scope)} ORDER BY customer_id,sale_date,line_id;`);
   }
-  if (roles.has("item_master")) out.push(`UPDATE products SET description=coalesce(t.description,''),category=coalesce(t.category,''),uom=coalesce(t.uom,'EA'),current_cost=t.current_cost,list_price=t.list_price,barcode=nullif(trim(t.barcode),''),source_id=t.source_id,source_row=t.src_row FROM ${v("item_master")} t WHERE products.product_id=t.product_id;
+  if (roles.has("item_master")) out.push(`UPDATE products SET description=coalesce(t.description,products.description),category=coalesce(t.category,products.category),uom=coalesce(t.uom,products.uom),current_cost=coalesce(t.current_cost,products.current_cost),list_price=coalesce(t.list_price,products.list_price),barcode=coalesce(nullif(trim(t.barcode),''),products.barcode),${owner("products")} FROM ${v("item_master")} t WHERE products.product_id=t.product_id;
 INSERT INTO products(product_id,description,category,uom,current_cost,list_price,barcode,source_id,source_row) SELECT product_id,coalesce(description,''),coalesce(category,''),coalesce(uom,'EA'),current_cost,list_price,nullif(trim(barcode),''),source_id,src_row FROM ${v("item_master")} WHERE product_id NOT IN (SELECT product_id FROM products);`);
-  if (roles.has("customer_list")) out.push(`UPDATE customers SET name=coalesce(t.name,''),tier=coalesce(t.tier,''),branch=coalesce(t.branch,''),region=coalesce(t.region,''),payment_terms=coalesce(t.payment_terms,''),source_id=t.source_id,source_row=t.src_row FROM ${v("customer_list")} t WHERE customers.customer_id=t.customer_id;
+  if (roles.has("customer_list")) out.push(`UPDATE customers SET name=coalesce(t.name,customers.name),tier=coalesce(t.tier,customers.tier),branch=coalesce(t.branch,customers.branch),region=coalesce(t.region,customers.region),payment_terms=coalesce(t.payment_terms,customers.payment_terms),${owner("customers")} FROM ${v("customer_list")} t WHERE customers.customer_id=t.customer_id;
 INSERT INTO customers(customer_id,name,tier,branch,region,payment_terms,source_id,source_row) SELECT customer_id,coalesce(name,''),coalesce(tier,''),coalesce(branch,''),coalesce(region,''),coalesce(payment_terms,''),source_id,src_row FROM ${v("customer_list")} WHERE customer_id NOT IN (SELECT customer_id FROM customers);`);
-  if (roles.has("vendor_cost")) out.push(`INSERT INTO vendor_costs(id,vendor,product_id,cost,effective_date,source_file,source_id,source_row) SELECT gen_random_uuid()::VARCHAR,vendor,product_id,cost,effective_date,(SELECT name FROM studio_files f WHERE f.file_ord=t.file_ord),source_id,src_row FROM ${v("vendor_cost")} t;`);
-  if (roles.has("price_list")) out.push(`INSERT INTO price_matrix(id,product_id,category,customer_id,tier,qty_break,price,valid_from,valid_to,source_id,source_row) SELECT gen_random_uuid()::VARCHAR,product_id,category,customer_id,tier,coalesce(qty_break,0),price,valid_from,valid_to,source_id,src_row FROM ${v("price_list")};`);
+  if (roles.has("vendor_cost")) out.push(`INSERT INTO vendor_costs(id,vendor,product_id,cost,effective_date,source_file,source_id,source_row) SELECT gen_random_uuid()::VARCHAR,vendor,product_id,cost,effective_date,(SELECT name FROM studio_files f WHERE f.file_ord=t.file_ord),source_id,src_row FROM ${v("vendor_cost")} t WHERE NOT EXISTS(SELECT 1 FROM vendor_costs c WHERE ${TEAM("c.")} AND ${COST_KEY("c")});
+UPDATE vendor_costs SET cost=t.cost FROM ${v("vendor_cost")} t WHERE ${TEAM("vendor_costs.")} AND ${COST_KEY("vendor_costs")};`);
+  if (roles.has("price_list")) out.push(`INSERT INTO price_matrix(id,product_id,category,customer_id,tier,qty_break,price,valid_from,valid_to,source_id,source_row) SELECT gen_random_uuid()::VARCHAR,product_id,category,customer_id,tier,coalesce(qty_break,0),price,valid_from,valid_to,source_id,src_row FROM ${v("price_list")} t WHERE NOT EXISTS(SELECT 1 FROM price_matrix p WHERE ${TEAM("p.")} AND ${PRICE_KEY("p")});
+UPDATE price_matrix SET price=t.price,valid_to=coalesce(t.valid_to,price_matrix.valid_to) FROM ${v("price_list")} t WHERE ${TEAM("price_matrix.")} AND ${PRICE_KEY("price_matrix")};`);
   if (roles.has("ar_aging")) out.push(`INSERT INTO customers(customer_id) SELECT DISTINCT customer_id FROM ${v("ar_aging")} WHERE customer_id NOT IN (SELECT customer_id FROM customers);
 INSERT INTO credit_profiles(customer_id,as_of,current_cents,d1_30_cents,d31_60_cents,d61_90_cents,d90_plus_cents,credit_limit_cents,dso_days,source_id,source_row) SELECT customer_id,as_of_date,coalesce(current_cents,0),coalesce(due_1_30_cents,0),coalesce(due_31_60_cents,0),coalesce(due_61_90_cents,0),coalesce(due_over_90_cents,0),credit_limit_cents,dso_days,source_id,src_row FROM ${v("ar_aging")};`);
   for (const role of rejectedRoles) out.push(`INSERT INTO import_issues(id,source_id,row_number,column_name,message,status,code) SELECT gen_random_uuid()::VARCHAR, m.source_id, t.src_row, s.column_name, s.message, 'open', t.err FROM ${typed(role)} t JOIN studio_files m USING(file_ord) JOIN studio_messages s ON s.file_ord=t.file_ord AND s.code=t.err WHERE t.err IS NOT NULL;
