@@ -14,10 +14,10 @@ test("a damaged copy is asked for again by itself, once, and the publisher answe
     await w.edit(owner, 10100); due(owner.s); await owner.tick(); await w.damage("book");
     await assert.rejects(w.people[2].s.receiveAll(rep.session(), undefined, false), (e: any) => /fresh copy/.test(e.message) || e.code === "SHARE");
     assert.equal(rep.price(), "10500", "the damaged copy changed nothing"); assert.equal(stored(rep.c).pending, null);
-    await rep.session().sync(); const asked = () => rep.session().resends(); assert.deepEqual(asked().map(r => [r.pack, r.version]), [["book", "2"]]);
+    await rep.session().sync(); const asked = () => rep.session().resends().filter((r: any) => r.device === rep.actor.deviceId); assert.deepEqual(asked().map(r => [r.pack, r.version]), [["book", "2"]]);
     const state = await rep.s.shareState(); assert.deepEqual(state.awaited.map((a: any) => a.pack), ["book"], "the page can say a fresh copy is on its way");
     await rep.sync(); await rep.session().sync(); assert.equal(asked().length, 1, "asked once for one version");
-    // The other publisher did not send the damaged version, so it stays quiet; the sender answers once.
+    // The other publisher did not send the damaged version, so it sends nothing (PR 3.5: it asks for a fresh copy itself); the sender answers once.
     const mark = w.puts.length; await second.tick(); assert.equal(w.puts.length, mark); await owner.tick(); assert.deepEqual(w.puts.slice(mark), ["book"]); assert.equal((await w.versions("book")).at(-1)!.kind, "snapshot");
     await owner.tick(); assert.equal(w.puts.length, mark + 1, "an answered request stays answered"); owner.s.resendDone.clear(); owner.s.resendAt.clear(); await owner.tick(); assert.equal(w.puts.length, mark + 1, "also after a restart");
     // If that copy is damaged too, the device waits an hour before it asks again.

@@ -11,7 +11,7 @@ export function assertNoRelayPlaintext(value,markers,location='relay'){
  const check=(text,at)=>{
   const forms=[text];try{forms.push(decodeURIComponent(text));}catch{}
   // Base64/hex encoding is not encryption. Catch those simple encodings too.
-  if(/^[A-Za-z0-9+/=]+$/.test(text)&&text.length>=16)forms.push(Buffer.from(text,'base64').toString('utf8'));
+  if(/^[A-Za-z0-9+/=_-]+$/.test(text)&&text.length>=16)forms.push(Buffer.from(text,'base64').toString('utf8'));
   if(/^(?:\\x)?[a-f0-9]+$/i.test(text))forms.push(Buffer.from(text.replace(/^\\x/,''),'hex').toString('utf8'));
   assert.ok(!forms.some(v=>markers.some(m=>v.includes(m))),'Private fixture content reached '+at);
  };

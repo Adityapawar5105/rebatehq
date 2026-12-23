@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { teamDirectory, roleConflict } from "../lib/team";
+import { teamDirectory, roleConflict, shownName } from "../lib/team";
 import { emptyRelay } from "../lib/relay/session";
 import type { Grid } from "../lib/relay/protocol";
 import { RECOMMENDED, COST_PACKS } from "../lib/sharing/catalog";
@@ -79,4 +79,11 @@ test("people: roleList says whether sharing is on, what still waits to be sent, 
     const raj = await service(c, "raj").roleList();
     assert.equal(raj.canManage, false); assert.equal(raj.sharing.receives, null); assert.equal(raj.sharing.canSign, false);
   } finally { c.close(); }
+});
+
+test("PR 3.5: a colleague's own name is shown, never the email a vault stored before it knew the name", () => {
+  const m = { email: "maria@company.test", displayName: "Maria Lopez" };
+  assert.equal(shownName("Maria@company.test", m), "Maria Lopez"); assert.equal(shownName(undefined, m), "Maria Lopez"); assert.equal(shownName("", m), "Maria Lopez");
+  assert.equal(shownName("Maria (Sales)", m), "Maria (Sales)", "a name an Owner typed stays");
+  assert.equal(shownName("maria@company.test", { ...m, displayName: null }), "maria");
 });

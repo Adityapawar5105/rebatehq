@@ -60,3 +60,15 @@ test("R26: a receiver whose clock is an hour ahead still sees a just-received ve
     assert.deepEqual((await client(rep).packReceive("book"))?.steps.at(-1)?.data, book);
   } finally { await db.close(); }
 });
+
+test("PR 3.5: only a plain 'no such object' from Storage counts as data that was never stored", async () => {
+  const { relayHttp } = await import("../lib/relay/http"), real = globalThis.fetch, id = "00000000-0000-4000-8000-000000000001"; let answer = new Response();
+  globalThis.fetch = (async (url: string) => String(url).startsWith("/api/relay") ? Response.json({ url: "http://127.0.0.1:1", apikey: "k", token: "t", expiresAt: new Date(Date.now() + 3_600_000).toISOString() }) : answer.clone()) as never;
+  try {
+    const get = () => relayHttp(id, new AbortController().signal).chunks!.get(`${id}/book/${id}/0`).then(() => "ok", (e: any) => e.code), says = (status: number, body: unknown) => { answer = Response.json(body, { status }); return get(); };
+    const gone = { statusCode: "404", error: "not_found", message: "Object not found" };
+    assert.equal(await says(400, gone), "MISSING"); assert.equal(await says(404, gone), "MISSING");
+    assert.equal(await says(400, { statusCode: "403", error: "Unauthorized", message: "jwt expired" }), "ACCESS"); assert.equal(await says(401, {}), "ACCESS"); assert.equal(await says(403, {}), "ACCESS");
+    assert.equal(await says(500, gone), "NETWORK"); assert.equal(await says(429, {}), "NETWORK");
+  } finally { globalThis.fetch = real; }
+});

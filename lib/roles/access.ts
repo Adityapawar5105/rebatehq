@@ -78,6 +78,9 @@ export const ACTIONS: Record<Action, { cap: Cap | null; mode: Mode }> = {
   relayLocal:r("collaborate"),shareHealth:r("collaborate"),
   // Team sharing S1: the hand-off file. Export is a publisher's; anyone with a vault may open and import one (cost packs
   // are refused in the worker for a role without "cost").
+  // PR 3.5: the history of shared data, without cost for a role without it. Putting a value back, or answering for missing rows, also needs the
+  // right to make that edit, checked in the worker for the pack in question.
+  shareHistory:r("view"),shareRestore:w("data"),shareMissing:w("data"),
   shareState:r("view"),senderState:r("view"),shareCounts:r("share"),shareExport:w("share"),shareImportPreview:r("view"),shareImport:w("view"),
   // S3a: the sharing grid (roles and pack ticks only, never business data). Editing it needs the Team and roles capability;
   // the worker also requires the caller to be an Owner under the signed grid.

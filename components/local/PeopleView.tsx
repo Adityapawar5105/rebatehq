@@ -12,7 +12,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { VaultClient } from "@/lib/vault/client";
 import type { RoleList } from "@/lib/vault/protocol";
 import { ROLES, type RoleId } from "@/lib/roles/access";
-import { roleConflict, type TeamDirectory, type WorkspaceRole } from "@/lib/team";
+import { roleConflict, shownName, type TeamDirectory, type WorkspaceRole } from "@/lib/team";
 import { accessFor, isInviteRole, readInviteRoles, type InviteRole } from "@/lib/invite-roles";
 import { COST_PACKS } from "@/lib/sharing/catalog";
 import { fmt, msg, say, t, type MessageKey } from "@/lib/i18n";
@@ -44,7 +44,7 @@ function rowsOf(list: RoleList, team: TeamDirectory | null, invited: Record<stri
   for (const m of team?.members ?? []) {
     const v = vault.get(m.userId); seen.add(m.userId);
     const hint = v ? undefined : m.hint ?? invited[m.email.toLowerCase()];
-    out.push({ key: m.userId, userId: m.userId, name: v?.name || m.displayName || m.email.split("@")[0] || m.email, email: m.email, hint: m.hint, role: v?.role ?? hint ?? "sales_rep", assigned: !!v, suggested: !!hint, you: v?.you ?? false,
+    out.push({ key: m.userId, userId: m.userId, name: shownName(v?.name, m), email: m.email, hint: m.hint, role: v?.role ?? hint ?? "sales_rep", assigned: !!v, suggested: !!hint, you: v?.you ?? false,
       workspace: m.status === "active" ? m.role : null, status: m.status === "active" ? "active" : "suspended", joined: m.joinedAt, receives: receives?.[m.userId] ?? null });
   }
   for (const v of list.people) if (!seen.has(v.userId))

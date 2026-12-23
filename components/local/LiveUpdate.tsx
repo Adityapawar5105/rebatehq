@@ -24,7 +24,7 @@ export function LiveUpdate({ client, version }: { client: VaultClient; version: 
     let on = true;
     void client.call("shareState", {}).then(s => {
       if (!on) return;
-      const before = seen.current; seen.current = seenBooks(s.books); if (!before || !s.receiving) return;
+      const before = seen.current; seen.current = seenBooks(s.books); if (!before) return; // PR 3.5: a person who sends also receives
       const got = arrivals(before, s.books); if (got) { setNews(n => together(n, got)); setChanges(s.changes); setRecent(true); }
     }).catch(() => undefined);
     return () => { on = false; };

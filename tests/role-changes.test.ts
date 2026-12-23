@@ -178,7 +178,7 @@ async function receiver(known = true) {
     c.query("INSERT INTO shared_pack_rows VALUES('cost',0,'[\"P-1\",\"0\"]','[\"P-1\",\"700\"]'),('cost_floors',0,'[\"T1\",\"Valves\",\"0\"]','[\"T1\",\"Valves\",\"800\"]')");
     const e = s.engine, rows = toRows("cost", await readPack(e, "cost")); assert.ok(rows[0].has('["P-1","0"]'), "the key format the removal reads"); assert.equal(PACKS.cost.parts[0].key[0], "product_id");
   }
-  const forgot: string[] = [], session = { heldPacks: () => ["items", "book"], packHeadsNow: async () => null, packReset: (p: string) => { forgot.push(p); }, packForget: async () => undefined, packReceive: async () => null };
+  const forgot: string[] = [], session = { isPublisher: () => false, heldPacks: () => ["items", "book"], packHeadsNow: async () => null, packReset: (p: string) => { forgot.push(p); }, packForget: async () => undefined, packReceive: async () => null };
   return { c, s, session, forgot };
 }
 

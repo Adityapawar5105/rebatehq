@@ -22,6 +22,13 @@ export function teamDirectory(members: Record<string, unknown>[], invites: Recor
   };
 }
 
+/** The name a person is shown by: what an Owner typed, else what they entered themself, else the start of their email. A vault that knew only the
+ *  email when they joined stored that as the name (mirrorGrid); it never hides the name they gave (PR 3.5). */
+export function shownName(stored: string | undefined, m: Pick<TeamMember, "email" | "displayName">) {
+  const typed = stored && stored.toLowerCase() !== m.email.toLowerCase() ? stored : "";
+  return typed || m.displayName || m.email.split("@")[0] || m.email;
+}
+
 /**
  * The workspace role a RebateHQ role needs, matching the signed-grid verifier (team sharing S2): the grid's Owner must be
  * a workspace owner, and a publisher (Owner, Pricing Owner, or the named Pricing Owner) a workspace owner or manager.

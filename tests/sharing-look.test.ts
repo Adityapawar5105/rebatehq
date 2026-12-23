@@ -36,3 +36,20 @@ test("a device that looks before the data is uploaded looks again by itself, soo
     await new Promise(r => setTimeout(r, 2_300)); assert.equal(rings, 1);
   } finally { await w.close(); }
 });
+
+test("a request that fails once costs seconds, not the ten minutes until the next slow check", async () => {
+  const w = await workspace(["owner", "sales_manager", "sales_rep"]);
+  try {
+    const [owner, seat] = w.people, open = seat.s.relaySession; await seat.sync(); await w.edit(owner, 9900); due(owner.s); await owner.tick();
+    for (const [part, code] of [["packHeads", "NETWORK"], ["packPage", "LIMIT"], ["directory", "NETWORK"]] as const) {
+      let ring = () => undefined as void, failed = false; const rang = new Promise<void>(r => { ring = r; }); seat.s.lookAgain(false); seat.s.onRelayRing(() => ring());
+      seat.s.relaySession = async (signal: AbortSignal) => { const x = await open(signal), t = (x as any).transport; if (!failed) t[part] = async () => { failed = true; throw new RelayError(code, "once"); }; return x; };
+      assert.equal(await seat.s.relayBackground(true), false, part); assert.ok(failed, part); assert.equal(seat.price(), part === "packHeads" ? "10500" : seat.price());
+      await rang; seat.s.relaySession = open; assert.equal(await seat.s.relayBackground(true), true, part); assert.equal(seat.s.lookTimer, null, part);
+      const next = Number(seat.price()) - 100; await w.edit(owner, next); due(owner.s); await owner.tick(); assert.notEqual(seat.price(), String(next));
+    }
+    await seat.s.relayBackground(true); assert.equal(seat.price(), "9600");
+    // Locked in between: nothing rings any more.
+    let rings = 0; seat.s.onRelayRing(() => { rings++; }); seat.s.lookAgain(true); seat.s.lookAgain(false); await new Promise(r => setTimeout(r, 2_300)); assert.equal(rings, 0);
+  } finally { await w.close(); }
+});

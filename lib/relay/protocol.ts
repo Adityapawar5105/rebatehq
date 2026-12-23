@@ -75,15 +75,23 @@ export const ContentSchema = z.discriminatedUnion('kind',[
  z.object({kind:z.literal('thread'),pack:z.union([PackId,z.literal('team')]),iv:b64(12),body:z.string().min(24).max(12_000).regex(/^[A-Za-z0-9+/]+={0,2}$/)}).strict(),
 ]);
 export type Content = z.infer<typeof ContentSchema>;
+/**
+ * PR 3.5: the format of the shared data. A tab opened before this version would send its own copy over what others changed, and cannot read edit
+ * times and history. So the server takes data and keys only from, and gives data only to, a tab that names this format; an older one keeps its
+ * last good copy, and its unsent edits, until it is reloaded.
+ */
+export const SHARED_FORMAT='2';
 export const PostSchema = z.discriminatedUnion('action',[
  z.object({action:z.literal('register'),device:DeviceSchema}).strict(),
- z.object({action:z.literal('epoch'),epoch:EpochSchema}).strict(),
- z.object({action:z.literal('pack'),pack:PackVersionSchema}).strict(),
+ z.object({action:z.literal('epoch'),epoch:EpochSchema,format:z.literal(SHARED_FORMAT).optional()}).strict(),
+ z.object({action:z.literal('pack'),pack:PackVersionSchema,format:z.literal(SHARED_FORMAT).optional()}).strict(),
  z.object({action:z.literal('event'),event:EventSchema}).strict(),
  // Stress test F10 (15 Dec 2026): a publisher drops one pack's versions older than its newest snapshot (`keep`).
  z.object({action:z.literal('compact'),deviceId:uuid,pack:PackId,keep:positive}).strict(),
 ]);
 export type Post = z.infer<typeof PostSchema>;
+/** Whether a request to the relay comes from a tab that knows the current format; everything but data and keys is taken from any. */
+export const knowsFormat=(post:Post|null,query:URLSearchParams|null)=>post?!['epoch','pack'].includes(post.action)||(post as {format?:string}).format===SHARED_FORMAT:query?.get('mode')!=='packs'||query.get('format')===SHARED_FORMAT;
 export type Directory = {devices:DirectoryDevice[];latest:Epoch|null;head:{sequence:string;hash:string}};
 // Review R2 (R26): with times=1 the page also carries when the server received each version and the server clock, so a
 // receiver measures how long a version has been waiting for its chunks without trusting either device clock.
