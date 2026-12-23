@@ -94,7 +94,7 @@ import type { Access, CleanupApplied, CleanupMergedAll, CleanupUndone, HomeData,
 import { isLocale, plainText, translate } from "../i18n/core";
 import * as quotes from "../quotes/quotes";
 import * as documents from "../quotes/documents";
-import {RelaySession,emptyRelay,movedRelay,resendsOf,type GridFor,type RelayState,type RelayView} from '../relay/session';
+import {RelaySession,emptyRelay,resendsOf,takenOver,type GridFor,type RelayState,type RelayView} from '../relay/session';
 import { doorbell, type Doorbell, type DoorbellToken } from '../relay/doorbell';
 import {relayHttp} from '../relay/http';
 import {RelayError,levelsFor,type WaitingDevice} from '../relay/protocol';
@@ -2608,10 +2608,10 @@ export class VaultService {
   async backupSaved(){const at=this.preparedBackup;if(!at)throw new VaultError('BACKUP',msg('vault.backup.nothingPrepared'));this.preparedBackup=null;
     const c=await backupConfig(this.storage.scope);await storeBackupConfig(this.storage.scope,{...c,last:at});return this.backupStatus();}
   /** The vault that was just opened was saved on another computer: what that one had waiting is not this one's to send. */
-  private async moveSharing(){
+  private async moveSharing(mine:RelayState|null=null){
     // Without a licence it is not known which computer this is; what waits in a backup is old in any case.
-    const moved=movedRelay(await this.relayStateRead(),this.licence.claims?.device??'');
-    if(moved)await this.requireEngine().conn.query(`UPDATE relay_state SET payload=${sqlText(JSON.stringify(moved))} WHERE id=1`);
+    const moved=takenOver(await this.relayStateRead(),mine,this.licence.claims?.device??'');
+    if(moved)await this.requireEngine().conn.query(`INSERT INTO relay_state VALUES(1,${sqlText(JSON.stringify(moved))}) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload`);
   }
   async backupRestore(file:Blob,passphrase:string,recovery?: { fresh: Key; next: string },progress?:Progress,from:'file'|'cloud'='file'){
     if(this.engine||await this.storage.exists())throw new VaultError('BACKUP',msg("vault.restoreIntoAnEmpty"));
@@ -2674,7 +2674,7 @@ export class VaultService {
     const count = (s: VaultStatus) => ({ lines: s.lines, products: s.products, customers: s.customers });
     const before = count(await this.status());
     if (this.dirty) await this.save();
-    const previous = BigInt(this.generation);
+    const previous = BigInt(this.generation), mine = await this.relayStateRead(); // PR 4.5: this computer's own sharing key outlives the vault
     await this.dispose();
     await this.lease();
     try {
@@ -2686,7 +2686,7 @@ export class VaultService {
       this.vaultTier = meta.tier as Tier; this.tier = this.licence.effective(this.vaultTier);
       progress?.(msg("drill.build"),"2","4","restore");
       await this.migrate(); await makeWritable(this.engine);
-      await this.engine.conn.query("BEGIN"); await this.moveSharing(); await appendAudit(this.engine, "backup.replaced", {}); await this.engine.conn.query("COMMIT");
+      await this.engine.conn.query("BEGIN"); await this.moveSharing(mine); await appendAudit(this.engine, "backup.replaced", {}); await this.engine.conn.query("COMMIT");
     } catch { await this.dispose(); throw new VaultError("BACKUP", msg("vault.backup.replaceKeptCurrent")); }
     try {
       // The new snapshot must sort after this device's own, so the pointer moves forward.

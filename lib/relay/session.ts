@@ -85,6 +85,20 @@ export function movedRelay(state:RelayState,deviceId:string):RelayState|null{
  if(!state.identity||state.identity.device.deviceId===deviceId)return null;
  const moved:RelayState={...state,pending:null,pendingEpoch:null};delete moved.gridChanges;delete moved.gridDraft;delete moved.gridDraftBase;delete moved.confirmed;return moved;
 }
+/**
+ * PR 4.5: this computer takes over a vault that another computer of the person saved. What the team's log and packs say belongs to that vault's
+ * tables and comes with them; the sharing key is this computer's own, or it would be a new computer at every switch, and what it had confirmed but
+ * not sent stays its own to send. Null when nothing has to change. A computer without a key of its own is a new one (movedRelay).
+ */
+export function takenOver(theirs:RelayState,mine:RelayState|null,deviceId:string):RelayState|null{
+ const moved=movedRelay(theirs,deviceId);
+ if(mine?.identity?.device.deviceId!==deviceId||theirs.identity?.device.deviceId===deviceId)return moved;
+ const base=moved??theirs,next:RelayState={...base,identity:mine.identity,retired:[],pending:null,pendingEpoch:null};
+ // That vault was saved before sharing began: this computer is in the team already, and reads the packs from the start.
+ if(!base.epochs.length&&mine.epochs.length)Object.assign(next,{epochs:mine.epochs,start:mine.start,head:mine.head,entries:mine.entries},mine.base?{base:mine.base}:{});
+ if(mine.gridChanges)next.gridChanges=mine.gridChanges;if(mine.confirmed)next.confirmed=mine.confirmed;
+ return next;
+}
 export function emptyRelay():RelayState{return {version:'1',identity:null,retired:[],epochs:[],start:{sequence:'0',hash:ZERO_HASH},head:{sequence:'0',hash:ZERO_HASH},entries:[],pending:null,pendingEpoch:null};}
 /** Builds the grid a key publication signs, from the people on the roster, the last signed grid and what the server lists for them. */
 export type GridFor=(userIds:string[],previous:Grid|null,roster:Roster)=>Grid;

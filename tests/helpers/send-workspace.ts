@@ -58,9 +58,11 @@ INSERT INTO price_matrix(id,product_id,category,customer_id,tier,qty_break,price
   /** That copy opened on another, approved computer of person `i`, up to where the restore hands over to sharing (moveSharing in backupRestore). */
   const restore = async (i: number, from: Conn) => { const actor = { ...actors[i].actor, deviceId: randomUUID() }; await db.query("INSERT INTO licence_device(id,tenant_id,user_id,status) VALUES($1,$2,$3,'pending')", [actor.deviceId, tenantId, actor.userId]); await db.query("UPDATE licence_device SET status='active' WHERE id=$1", [actor.deviceId]);
     const p = await open(i, actor, from); await p.s.moveSharing(); return p; };
+  /** Person `p`'s computer takes over the vault that another computer of theirs saved, up to where the replacement hands over to sharing. */
+  const takeOver = async (p: typeof people[number], from: Conn) => { const mine = stored(p.c), d = q(from, "SELECT current_database() AS d")[0].d; for (const t of TABLES) { p.c.query(`DELETE FROM ${t}`); p.c.query(`INSERT INTO ${t} SELECT * FROM ${d}.main.${t}`); } p.s.missing.clear(); p.s.accessCache = null; await p.s.moveSharing(mine); };
   /** Damages the chunk of a pack's newest version on the server. */
   const damage = async (pack: string) => { const id = (await db.query("SELECT id::text FROM public.relay_pack_version WHERE pack=$1 ORDER BY version DESC LIMIT 1", [pack])).rows[0].id; for (const [k, b] of objects) if (k.includes(id)) { const x = new Uint8Array(b); x[40] ^= 1; objects.set(k, x); } };
-  return { db, tenantId, people, versions, edit, backup, restore, damage, objects, puts, bodies, net, async close() { for (const c of vaults) c.close(); await db.close(); } };
+  return { db, tenantId, people, versions, edit, backup, restore, takeOver, damage, objects, puts, bodies, net, async close() { for (const c of vaults) c.close(); await db.close(); } };
 }
 /** The waiting send is due now. */
 export const due = (s: Service) => { s.publishDueAt = Math.min(s.publishDueAt, Date.now()); };
