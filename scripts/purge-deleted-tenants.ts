@@ -1,7 +1,7 @@
 // Operator-only retention job (review R3, 28 Nov 2026): removes workspaces whose Owner deleted them more than 30 days
 // ago. For each one it deletes the encrypted pack chunks and vault copies in Supabase Storage (buckets relay-packs and
 // vault-sync, through the Storage API, which is the only supported way), checks none are left, then calls rebatehq_private.purge_deleted_tenant, which
-// removes the workspace's rows from all 17 tenant tables and keeps the audit log.
+// removes the workspace's rows from all 19 tenant tables and keeps the audit log.
 //
 //   Dry run (default):  pnpm tsx scripts/purge-deleted-tenants.ts
 //   Apply:              CONFIRM_TENANT_PURGE=YES pnpm tsx scripts/purge-deleted-tenants.ts --apply

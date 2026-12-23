@@ -160,7 +160,7 @@ test("restore dump inspection parses application tables and redacts COPY payload
   const context = redactDataDumpContext(data, 2, 1);
   assert.match(context.lines.join("\n"), /\[COPY DATA REDACTED\]/);
   assert.doesNotMatch(context.lines.join("\n"), /secret-user-row|other-secret/);
-  const tenantTables = Array.from({ length: 18 }, (_, index) => ({ schema: "public", table: `tenant_table_${index}` }));
-  assert.equal(assertApplicationTableMinimum(tenantTables), 18);
-  assert.throws(() => assertApplicationTableMinimum(tenantTables.slice(0, 17)), /expected at least 18 after PR 4.1/);
+  const tenantTables = Array.from({ length: 20 }, (_, index) => ({ schema: "public", table: `tenant_table_${index}` }));
+  assert.equal(assertApplicationTableMinimum(tenantTables), 20);
+  assert.throws(() => assertApplicationTableMinimum(tenantTables.slice(0, 19)), /expected at least 20 after PR 4.1/);
 });

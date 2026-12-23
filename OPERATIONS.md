@@ -31,7 +31,7 @@ Server settings live in the hosting provider's environment, never in git. `.env.
 - `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`: required in production; sign-in, invite and workspace routes refuse to run without them. The limiter keys on the platform's client address (`lib/db.ts` `clientIp`; audit B-9). On Netlify: `x-nf-client-connection-ip`, then `x-real-ip`, then the last `x-forwarded-for` hop. On Vercel (`VERCEL=1`): `x-real-ip`, then `x-vercel-forwarded-for`, and never the Netlify header. Neither platform's live headers are verified yet.
 - `PG_POOL_MAX` (optional, default 4): database connections per server instance.
 - `RESEND_API_KEY` and `EMAIL_FROM` for invites; Supabase Auth sends sign-in links through its own SMTP setting (roadmap 0.6: a dedicated sender is still to be configured).
-- Feature switches, off by default: `RELAY_ENABLED` (ciphertext sharing), `BENCHMARKS_ENABLED` with `BENCH_PSEUDONYM_KEY`, `VAULT_LAB_ENABLED` (never in a deployment), `DEV_IMPERSONATION_ENABLED` (development only).
+- Feature switches, off by default: `RELAY_ENABLED` (ciphertext sharing), `VAULT_SYNC_ENABLED` (encrypted copies of a person's own vault for their other computers; keep it off until it has been rehearsed), `BENCHMARKS_ENABLED` with `BENCH_PSEUDONYM_KEY`, `VAULT_LAB_ENABLED` (never in a deployment), `DEV_IMPERSONATION_ENABLED` (development only).
 
 ## Releasing a change
 

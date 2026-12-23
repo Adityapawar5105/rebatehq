@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { authCookie, authCookieOptions } from "./lib/supabase/cookies";
 import { NextResponse, type NextRequest } from "next/server";
 import { randomBytes } from "node:crypto";
+import { DEVICE_COOKIE, deviceCookie, newSecret, presented } from "./lib/vault-sync/device";
 
 /**
  * CSRF guard for state-changing requests that carry an Origin header. The origin must
@@ -57,6 +58,8 @@ export async function proxy(request:NextRequest){
    for(const cookie of response.cookies.getAll())login.cookies.set(cookie);
    return login;
   }
+  // PR 4.2: the page that opens the vault gives this browser the secret with which it proves which computer it is (lib/vault-sync/device.ts).
+  if(data?.claims&&process.env.VAULT_SYNC_ENABLED==="true"&&request.method==="GET"&&signedInPage(request.nextUrl.pathname)&&!presented(request.cookies.get(DEVICE_COOKIE)?.value))response.headers.append("set-cookie",deviceCookie(newSecret()));
  }
  response.headers.set("Content-Security-Policy",policy);response.headers.set("X-Content-Type-Options","nosniff");response.headers.set("Referrer-Policy","strict-origin-when-cross-origin");response.headers.set("X-Frame-Options","DENY");response.headers.set("Permissions-Policy","camera=(), microphone=(), geolocation=()");response.headers.set("Cross-Origin-Opener-Policy","same-origin");if(!dev)response.headers.set("Strict-Transport-Security","max-age=63072000; includeSubDomains; preload");
  return response;

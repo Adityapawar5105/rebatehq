@@ -66,7 +66,7 @@
     "20261226120000_vault_sync.sql"
   ],
   "pendingMigrations": {
-    "20261226120000_vault_sync.sql": "50d9becff3cac7070c5fb8baea03924892cfbe1606cf38fabb387f66be8d9c00"
+    "20261226120000_vault_sync.sql": "c28b1aeebeeb60f896fdb7c06f1413bd5ea1145d87808a50de1c0442989ea625"
   },
   "appliedMigrationEvidence": {
     "202610250001_revoke_platform_public_privileges.sql": {

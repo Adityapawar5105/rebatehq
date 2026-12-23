@@ -1,6 +1,7 @@
 // Sharing programme PR 4.1: the sizes of a cloud copy of a vault. The database holds the same numbers (20261226120000_vault_sync.sql: the
-// checks on vault_sync_version, the caps in vault_sync_begin and vault_sync_advance, the bucket's limit); tests/vault-sync-db.test.ts compares.
-import { CHUNK_BYTES, MAX_VAULT_BYTES } from "../vault/crypto";
+// checks on vault_sync_version, the caps in vault_sync_begin and vault_sync_advance, the bucket's limit); tests/vault-sync-db.test.ts compares
+// both, and these with the vault's own (lib/vault/crypto.ts). Nothing is imported: the server uses this file and must not reach the vault's code.
+const CHUNK_BYTES = 1024 * 1024, MAX_VAULT_BYTES = 512 * 1024 * 1024;
 /** The encrypted vault is cut into pieces of 1 MiB. Each is encrypted once more, which adds a nonce (12 bytes) and a tag (16). */
 export const PIECE_BYTES = CHUNK_BYTES, PIECE_EXTRA = 28, PIECE_STORED = PIECE_BYTES + PIECE_EXTRA;
 /** The largest encrypted vault: its header (at most 12 + 4096 bytes), the data, and a tag of 16 bytes for each chunk. */
