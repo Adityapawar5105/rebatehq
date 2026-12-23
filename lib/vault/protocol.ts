@@ -68,8 +68,8 @@ export type Person = { userId: string; name: string; role: RoleId; roleLabel: st
  *  Sales Reps because no role was chosen for them; `oldDraft` a draft an earlier version left, never sent. */
 /** `signin`: this sign-in never proved which computer it is, or it ended. `later`: the server cannot be reached now. */
 export type CloudLook = { state: "none" | "signin" | "later" } | { state: "copy"; bytes: number; savedAt: string };
-/** PR 4.5: a newer copy that another computer saved, and how far it is on its way here. `unsent` names the last change made here that is not in any copy; `passphrase`: it opens with another one than this vault. */
-export type CloudNewer = { state: "none" } | { state: "newer" | "fetching" | Exclude<CloudFetched["state"], "none">; savedAt: string; bytes: number; done: number; total: number; unsent: string | null; passphrase: boolean };
+/** PR 4.5: a newer copy that another computer saved, and how far it is on its way here. `unsent` names the last change made here that is not in any copy; `passphrase`: it opens with another one than this vault; `checking`: the server is being asked now. */
+export type CloudNewer = { state: "none"; checking: boolean } | { checking: boolean; state: "newer" | "fetching" | Exclude<CloudFetched["state"], "none">; savedAt: string; bytes: number; done: number; total: number; unsent: string | null; passphrase: boolean };
 export type CloudFetched = { state: "ready" | "none" | "signin" | "later" | "stopped" | "full" | "damaged" };
 export type SharingWait = { count: number; people: string[]; reason: "sending" | "device" | "lost" | "access" | "offline" };
 export type RoleSharing = { joined: boolean; canSign: boolean; receives: Record<string, string[]> | null; waiting: SharingWait | null; oldDraft: boolean; defaulted: string[] };

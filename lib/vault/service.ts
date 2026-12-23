@@ -184,6 +184,7 @@ export class VaultService {
       const estimate = await navigator.storage.estimate().catch(() => null); part = await openPart(directory).catch(() => null); if (!part) return { state: "later" };
       const held = (await record.read()).fetching?.done ?? 0; if (estimate?.quota && estimate.quota - (estimate.usage ?? 0) < 2 * look.bytes - held * PIECE_BYTES) return { state: "full" };
       const r = await download({ transport: this.cloudTransport(signal), record, part, scope, tenantId: this.identity.tenantId, userId: this.identity.userId, signal, progress });
+      if (r.state === "damaged") this.damaged = r.version;
       if (r.state !== "ready") return { state: r.state === "off" ? "none" : r.state };
       this.fetched = { version: r.copy.version, sequence: r.copy.sequence, bytes: r.bytes }; return { state: "ready" };
     } finally { part?.close(); }
@@ -203,7 +204,7 @@ export class VaultService {
   /** PR 4.5: the newer copy this computer's vault has to take before it takes changes again. Read from the record each time: another tab may have noted it. */
   async cloudBehind(): Promise<Newer | null> { if (this.demo || !this.storage) return null; const r = await recordFile(this.storage.directory, this.storage.scope).read(); return r.on ? r.behind : null; }
   /** The download of a newer copy while the vault is open. It runs beside the queue, so nobody waits for it, and ends with a lock: what has arrived stays on disk. */
-  private arriving: { stop: AbortController; done: number; total: number } | null = null; private arrival: Exclude<CloudFetched["state"], "ready" | "none"> | null = null;
+  private arriving: { stop: AbortController; done: number; total: number } | null = null; private arrival: Exclude<CloudFetched["state"], "ready" | "none"> | null = null; private damaged: string | null = null;
   /** The one before has let go of the file: "Stop" and "Go on" can come right after each other. */
   private lastFetch: Promise<void> = Promise.resolve();
   private fetchNewer() {
@@ -214,16 +215,21 @@ export class VaultService {
   }
   /**
    * Whether another computer saved a newer copy, and how far it is on its way here. `check` asks the server; it needs no key, so the locked screen asks
-   * too. Nothing is asked unless this person keeps a copy.
+   * too. Nothing is asked unless this person keeps a copy. The question runs beside the queue: on a slow line it must not hold up Unlock.
    */
-  async cloudNewer(act: "check" | "start" | "stop" | undefined, signal: AbortSignal): Promise<CloudNewer> {
+  private checking = false;
+  async cloudNewer(act: "check" | "start" | "stop" | undefined): Promise<CloudNewer> {
     const { directory, scope } = this.storage, record = recordFile(directory, scope);
-    if (act === "check" && !this.demo && this.licence.claims && !this.cloud()?.busy()) await checkBehind({ head: async () => this.cloudTransport(signal).head() }, record);
-    const newer = await this.cloudBehind(); if (!newer) { this.arriving?.stop.abort(); return { state: "none" }; }
+    if (act === "check" && !this.checking && !this.demo && this.licence.claims && !this.cloud()?.busy() && (await record.read()).on) {
+      this.checking = true; void checkBehind({ head: async () => this.cloudTransport(new AbortController().signal).head() }, record).catch(() => undefined).finally(() => { this.checking = false; });
+    }
+    const newer = await this.cloudBehind(), checking = this.checking; if (!newer) { this.arriving?.stop.abort(); return { state: "none", checking }; }
+    // Yet another copy since: what was fetched, or found damaged, was an older one.
+    if (this.arrival === "damaged" && this.damaged !== newer.version) this.arrival = null; if (this.fetched && this.fetched.sequence < newer.sequence) this.fetched = null;
     if (act === "stop") { this.arriving?.stop.abort(); this.arriving = null; this.arrival = "stopped"; }
     if (act === "start" && this.engine) this.fetchNewer();
     const r = await record.read(), file = this.fetched && !this.arriving ? await partFile(directory, this.fetched.bytes).catch(() => null) : null, b = this.arriving;
-    return { state: b ? "fetching" : file ? "ready" : this.arrival ?? "newer", savedAt: newer.savedAt, bytes: newer.bytes, done: b?.done ?? 0, total: b?.total ?? 0, unsent: unsent(r) ? r.edit : null,
+    return { checking, state: b ? "fetching" : file ? "ready" : this.arrival ?? "newer", savedAt: newer.savedAt, bytes: newer.bytes, done: b?.done ?? 0, total: b?.total ?? 0, unsent: unsent(r) ? r.edit : null,
       passphrase: !!file && !!this.key && !await opensWith(file, scope, this.key) };
   }
   /** This vault as an encrypted file, for somebody whose role has no backups: only while a newer copy is about to replace changes that are in no copy. Everything else needs the backup right. */
@@ -237,7 +243,7 @@ export class VaultService {
    */
   async cloudTake(input: { unsent: string | null; passphrase?: string }, progress?: Progress): Promise<VaultStatus> {
     this.requireEngine(); const got = this.fetched, { directory, scope } = this.storage, record = recordFile(directory, scope), r = await record.read(), file = got && !this.arriving ? await partFile(directory, got.bytes).catch(() => null) : null;
-    if (!got || !file || !r.behind) throw new VaultError("BACKUP", msg("cloud.fetchAgain"));
+    if (!got || !file || !r.behind || got.sequence < r.behind.sequence) throw new VaultError("BACKUP", msg("cloud.fetchAgain"));
     if (unsent(r) && input.unsent !== r.edit) throw new VaultError("BACKUP", msg("cloud.keepFirst"));
     const known = await opensWith(file, scope, this.key!), key = known ? this.key! : input.passphrase; if (!key) throw new VaultError("PASSPHRASE", msg("cloud.newPassphrase"));
     if (this.dirty) await this.save(); await this.sendBeforeLock();
@@ -251,8 +257,9 @@ export class VaultService {
   async cloudKeep(signal: AbortSignal): Promise<CloudNewer> {
     this.requireEngine(); const { directory, scope } = this.storage, record = recordFile(directory, scope), newer = await checkBehind({ head: async () => this.cloudTransport(signal).head() }, record);
     if (this.arrival !== "damaged" || this.arriving) throw new VaultError("BACKUP", msg("cloud.fetchAgain"));
+    if (newer && newer.version !== this.damaged) { this.arrival = null; throw new VaultError("BEHIND", msg("cloud.behind")); } // the other computer has saved a good one since
     if (newer) { if (this.dirty) await this.save(); await record.update(r => ({ ...r, agreed: { version: newer.version, sequence: newer.sequence }, sent: null, pending: null, fetching: null, behind: null })); await this.cloud()!.turn(true, this.generation); }
-    this.arrival = null; await removePart(directory); return { state: "none" };
+    this.arrival = null; await removePart(directory); return { state: "none", checking: false };
   }
   /** One computer writes at a time: the person's own changes wait until this vault is the newest one. What the team sends still arrives. */
   async behindGuard(action: Action) { if (this.engine && isOwnChange(action) && await this.cloudBehind()) throw new VaultError("BEHIND", msg("cloud.behind")); }

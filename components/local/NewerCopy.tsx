@@ -14,13 +14,15 @@ import { download } from "./PricingView";
 /** The server is asked this often; what this computer knows already is looked at more often. */
 const ASK_MS = 300_000, LOOK_MS = 10_000, PROGRESS_MS = 1_000;
 const PROBLEM: Partial<Record<CloudNewer["state"], MessageKey>> = { later: "cloud.later", stopped: "cloud.stopped", damaged: "cloud.damaged", signin: "cloud.signin" };
-type Props = { client: VaultClient; unlocked: boolean; busy: boolean; operation: (work: () => Promise<void>) => Promise<void>; onStatus: (s: VaultStatus) => void; setMessage: (m: string) => void };
+type Props = { client: VaultClient; unlocked: boolean;
+  /** The licence is in: only then can the server be asked. */
+  ready: boolean; busy: boolean; operation: (work: () => Promise<void>) => Promise<void>; onStatus: (s: VaultStatus) => void; setMessage: (m: string) => void };
 
-export function NewerCopy({ client, unlocked, busy, operation, onStatus, setMessage }: Props) {
-  const [n, setN] = useState<CloudNewer>({ state: "none" }), [kept, setKept] = useState<string | null>(null), [filed, setFiled] = useState<string | null>(null), [passphrase, setPassphrase] = useState(""), [typed, setTyped] = useState("");
+export function NewerCopy({ client, unlocked, ready: licensed, busy, operation, onStatus, setMessage }: Props) {
+  const [n, setN] = useState<CloudNewer>({ state: "none", checking: false }), [kept, setKept] = useState<string | null>(null), [filed, setFiled] = useState<string | null>(null), [passphrase, setPassphrase] = useState(""), [typed, setTyped] = useState("");
   const alive = useRef(true); useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const look = useCallback(async (act?: "check" | "start" | "stop") => { const r = await client.call("cloudNewer", act ? { act } : {}).catch(() => null); if (r && alive.current) setN(r); }, [client]);
-  usePoll(() => look("check"), ASK_MS, true); usePoll(() => look(), n.state === "fetching" ? PROGRESS_MS : LOOK_MS, true);
+  usePoll(() => look("check"), ASK_MS, licensed); usePoll(() => look(), n.checking || n.state === "fetching" ? PROGRESS_MS : LOOK_MS, true);
   if (n.state === "none") return null;
   const when = fmt.dateTime(n.savedAt);
   if (!unlocked) return <Notice tone="warn" data-testid="newer-copy" data-state="locked">{t("cloud.newerLocked", { when })}</Notice>;

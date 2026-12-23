@@ -45,13 +45,13 @@ test("a changed, swapped or missing piece is never opened, and is said to be dam
     const v = (await second.transport.head()).copies[0].version, at = (n: number) => piecePath(w.owner.tenantId, w.owner.userId, v, n), keep = new Map(w.bytes);
     const change = new Uint8Array(keep.get(at(1))!); change[500] ^= 1;
     for (const harm of [() => w.bytes.set(at(1), change), () => { w.bytes.set(at(0), keep.get(at(1))!); w.bytes.set(at(1), keep.get(at(0))!); }, () => w.bytes.set(at(2), keep.get(at(2))!.slice(0, 40))]) {
-      harm(); const d = disk(); second.forget(); assert.deepEqual(await fetchTo(second, d), { state: "damaged" }); assert.equal(d.slices.size, 0); assert.equal(second.record().fetching, null); for (const [k, b] of keep) w.bytes.set(k, b);
+      harm(); const d = disk(); second.forget(); assert.deepEqual(await fetchTo(second, d), { state: "damaged", version: at(1).split("/")[2] }); assert.equal(d.slices.size, 0); assert.equal(second.record().fetching, null); for (const [k, b] of keep) w.bytes.set(k, b);
     }
-    await w.db.query("DELETE FROM storage.objects WHERE name=$1", [at(1)]); assert.deepEqual(await fetchTo(second, disk()), { state: "damaged" });
+    await w.db.query("DELETE FROM storage.objects WHERE name=$1", [at(1)]); assert.deepEqual(await fetchTo(second, disk()), { state: "damaged", version: at(1).split("/")[2] });
     // The server names other numbers than the saved copy has: refused before a byte is written.
     assert.equal(vaultBytes({ chunks: 3, bytes: 3 * 28 }), null); assert.equal(vaultBytes({ chunks: 1, bytes: 28 }), null); assert.equal(vaultBytes({ chunks: 1, bytes: 29 }), 1); assert.equal(vaultBytes({ chunks: 1, bytes: PIECE_BYTES + 29 }), null);
     const head = await second.transport.head(), lied = { ...second.transport, head: async () => ({ ...head, copies: head.copies.map(c => ({ ...c, manifestHash: "0".repeat(64) })) }) }; w.bytes.clear(); for (const [k, b] of keep) w.bytes.set(k, b);
-    await w.db.query("INSERT INTO storage.objects(bucket_id,name,metadata) VALUES('vault-sync',$1,'{\"size\":500}'::jsonb)", [at(1)]).catch(() => undefined); second.forget(); assert.deepEqual(await fetchTo(second, disk(), { transport: lied }), { state: "damaged" });
+    await w.db.query("INSERT INTO storage.objects(bucket_id,name,metadata) VALUES('vault-sync',$1,'{\"size\":500}'::jsonb)", [at(1)]).catch(() => undefined); second.forget(); assert.deepEqual(await fetchTo(second, disk(), { transport: lied }), { state: "damaged", version: at(1).split("/")[2] });
   } finally { await w.close(); }
 });
 
