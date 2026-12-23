@@ -28,6 +28,8 @@ export async function putChunk(store:ChunkStore,path:string,body:Uint8Array,sign
 /** Review R2 (flaw 3.4): a sync that changed nothing saves (an audited, whole-vault write) at most this often, so the
  *  last-synced time stays roughly current without a write every minute. */
 export const QUIET_SAVE_MS = 15 * 60_000;
+/** How long a sync still counts as just done for the packs a sender sends one after another. */
+const SYNC_FRESH_MS=5_000;
 import {syncStatus} from './sync-status';
 import type {GridChange,Roster} from './grid-changes';
 /** Review R2 (B3): the relay log no longer grows without end. Once more than `max` verified entries are kept, all but the
@@ -202,6 +204,7 @@ export class RelaySession{
  }
  /** What a sync can change: if this is the same afterwards, the sync applied nothing new. */
  private syncKey(){const s=this.state;return JSON.stringify([s.head,s.epochs.length,s.pending?.id??null,s.pendingEpoch?.epoch.id??null,s.base?.sequence??null,s.entries.length,s.entries.filter(e=>!e.content).length]);}
+ private syncedAt=0;
  async sync():Promise<RelayView>{
   this.currentIdentity();const directory=await this.loadDirectory(),before=this.syncKey(),savedAt=this.state.lastSyncedAt;
   if(!this.last()){
@@ -253,7 +256,7 @@ export class RelaySession{
     if(this.syncKey()!==before||!savedAt||Date.now()-Date.parse(savedAt)>=QUIET_SAVE_MS)await this.persist('inbox_synced');
     // PR 3.4: the list read at the start still belongs to the newest keys unless this sync brought newer ones; reading it twice was most of a busy Owner's reads.
     if(directory.latest?.hash!==this.last()!.epoch.hash)await this.loadDirectory();
-    return this.view();}
+    this.syncedAt=Date.now();return this.view();}
    if(!page.events.length&&!page.epochs.length)fail(msg("relay.err.theRelayOmittedPart"));
   }
   // Review R2: a long catch-up keeps what it verified and continues at the next sync, instead of starting over.
@@ -305,7 +308,9 @@ export class RelaySession{
  /** PR 3.5: nothing goes over a version this vault has not taken in: when the server's newest is not the one applied here, the send is refused as
   *  a conflict and the vault receives first. `over`: the newest version when every one since is this device's own and its data never arrived (packOwnOnly); any other is a conflict. */
  async packPublish(pack:PackId,data:PackData,delta?:{data:DeltaData;baseHash:string},over:{version:string;hash:string}|null=null){
-  await this.sync();const last=this.last(),me=this.currentIdentity(),t=this.packTransport();
+  // Several packs go out in a row, right after this session synced: it does not sync again before each one, which was most of a busy sender's
+  // reads. The server refuses a version under old keys, and then the caller looks again and repeats the round.
+  const fresh=Date.now()-this.syncedAt<SYNC_FRESH_MS;if(!fresh)await this.sync();const last=this.last(),me=this.currentIdentity(),t=this.packTransport();
   if(!last||last.epoch.v!=='2')throw new RelayError('ROTATE',msg("relay.err.anAdministratorMustRotate"));
   const key=last.packs?.[pack];if(!key||!gridPublisher(last.epoch.grid,me.device.userId))throw new RelayError('ACCESS',msg("relay.http.sharingRequiresAnApproved"));
   const head=PackPageSchema.parse(await t.page(pack,this.state.packHeads?.[pack]?.version??'0')).head,id=crypto.randomUUID();
@@ -314,7 +319,8 @@ export class RelaySession{
   const asDelta=!!delta;
   const {chunks,manifest}=await sealPack(pack,asDelta?delta!.data:data,key,id);
   const version=await encryptPackVersion(me,last.epoch,key,head,pack,asDelta?'delta':'snapshot',asDelta?delta!.data.base:'0',manifest,id);
-  await this.transport.post({action:'pack',pack:version});
+  try{await this.transport.post({action:'pack',pack:version});}
+  catch(error){if(!fresh||!(error instanceof RelayError)||!['ROTATE','ACCESS'].includes(error.code))throw error;this.syncedAt=0;throw new RelayError('CONFLICT',msg('relay.http.someoneChangedTheShared'));}
   // Chunks are uploaded after the signed version exists: Storage only accepts chunks of a version this person signed.
   for(const c of chunks){const iv=unbase64(c.iv),ct=unbase64(c.ciphertext),body=new Uint8Array(iv.length+ct.length);body.set(iv);body.set(ct,iv.length);await putChunk(t.chunks,this.chunkPath(pack,id,c.n),body,this.signal);}
   (this.state.packHeads??={})[pack]={version:version.version,hash:version.hash};(this.state.packApplied??={})[pack]=version.version;

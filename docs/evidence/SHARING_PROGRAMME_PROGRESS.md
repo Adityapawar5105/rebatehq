@@ -23,7 +23,7 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 3.2b A rep's good price needs no approval (owner's decision, 22 Dec 2026) | [PR #194](https://github.com/Adityapawar5105/rebatehq/pull/194) | `a084186` | CI, two-account test, both Vercel: passed | `933d2cb` (squash) | CI, smoke, both Vercel, production health: passed | Verified |
 | 3.3 Sharing status and timings | [PR #195](https://github.com/Adityapawar5105/rebatehq/pull/195) | `cd5808a` | CI, two-account test, both Vercel: passed | `c28e005` (squash) | CI (one job re-run, see PR 3.4 notes), two-account test, smoke, both Vercel, production health: passed | Verified |
 | 3.4 When nobody who sends has RebateHQ open | [PR #196](https://github.com/Adityapawar5105/rebatehq/pull/196) | `47137aa` | CI, two-account test, both Vercel: passed (three earlier heads failed, see PR 3.4 notes) | `5ead31f` (squash) | CI #644, smoke #137, both Vercel, production health: passed | Verified |
-| 3.5 Two price editors never overwrite each other (owner's request, 23 Dec 2026; not in the handoff) | `claude/3-5-two-price-editors` | | | | | In progress |
+| 3.5 Two price editors never overwrite each other (owner's request, 23 Dec 2026; not in the handoff) | [PR #197](https://github.com/Adityapawar5105/rebatehq/pull/197) | `07a91e1` | CI, two-account test with a third person, both Vercel: passed (three earlier heads failed, see PR 3.5 notes) | `810d9e2` (squash) | CI #649, two-account test #44, smoke #138, both Vercel, production health: passed | Verified |
 | 4.1 to 4.9 Whole-vault sync to a person's own devices | | | | | | |
 | 5.1 to 5.4 Team and sharing page; who sees what | | | | | | |
 | 6.1 to 6.4 Results, supplier terms, documents, Close month | | | | | | |
@@ -40,6 +40,8 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 2026-12-22 | 20b754a | 5 / 5 / 0 | 6.445 s from the click on Approve to a readable shared price | 7.158 s median, 7.176 s max; straight after another edit 13.961 s max; edit then lock 2.401 s | No | 6 of 6, each in 1.7 to 8.5 s after one confirm | None in Settings (PR 1.1) |
 | 2026-12-22 | 9266cf3 (end of Phase 1, `sharing-phase1-2026-12-22.json`) | 5 / 5 / 0 | 6.947 s from the click on Approve to a readable shared price | 7.131 s median, 7.144 s max; straight after another edit 13.945 s max; edit then lock 2.363 s | No | 6 of 6, each in 1.7 to 8.5 s after one confirm | None in Settings (PR 1.1) |
 
+| 2026-12-23 | 07a91e1 (end of Phase 3, `sharing-phase3-2026-12-23.json`) | 5 / 5 / 0 | 4.910 s from the click on Approve to a readable shared price | 6.750 s median, 6.882 s max; straight after another edit 14.467 s max; edit then lock 2.153 s; a second price editor's change 7.313 s | No | 6 of 6, each in 1.7 to 7.3 s after one confirm | None in Settings (PR 1.1) |
+
 ## Defaults in use until the owner decides
 
 D1 workspace recovery off. D2 code check off, a second device still needs one Approve. D3 plus and dot addresses are separate accounts. D4 passkey unlock off. D5 idle lock 30 minutes. D6 Spanish and French hidden until reviewed. D7 vault sync off until rehearsed, three versions, Professional and Scale. D8 error tracking waits for the owner.
@@ -48,7 +50,7 @@ D1 workspace recovery off. D2 code check off, a second device still needs one Ap
 
 | What | Blocks |
 |---|---|
-| A Restore Drill run, then approval to apply it to staging and production, for each new Supabase migration (now: `20261222120000_member_labels.sql`) | Work that reads the new columns |
+| Approval to apply each new Supabase migration to staging and production, after its Restore Drill (now: none waiting; the next one is PR 4.1's) | Work that reads the new tables |
 | A schedule for `scripts/purge-compacted-pack-chunks.ts` (PR 1.4 makes about ten times more versions) | Nothing yet; Storage grows until it runs |
 
 ## PR 1.1 notes
@@ -119,5 +121,13 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 - **Found on its second run (`c7e1110`).** Team and roles showed a colleague who had just joined by email instead of the name they gave, because the Owner's vault stores the email until someone types a name. The name they gave is shown now (`shownName` in `lib/team.ts`).
 - **Its third run (`e29ebca`) never ended.** The workflow's privacy scan waited for the full headers of requests that were open when the Owner's page was left, which the browser never reports. What was sent is now scanned at once, a request the old page left open is not waited for, and a scan that does not end within 30 seconds fails by name (`tests/sharing-privacy.test.js`).
 - **Limits:** 1,000 history lines for each pack; a command that changes more than 100 rows is one line with a count; deletions are remembered for a year.
+- **Timings after** (the merged head's two-account run): slowest separate edit 6.88 s, slowest in quick succession 14.47 s, the second editor's own change 7.31 s. Not slower than before.
 - **Old open tabs** are kept out by the server (`format=2`): they keep their last good copy and unsent edits until they are reloaded. They cannot be told why: an old tab shows its general message ("Sharing is unavailable. Your encrypted local save is safe."), so everyone has to be asked to reload open tabs on the day of the release.
 - **Known risk:** if a sender's newest copy is damaged and that computer never comes back, nobody can send that list until an Owner renews the keys and sends it again.
+
+## End of Phase 3 (23 December 2026)
+
+- **Exit rule met:** five separate edits each reached the other person's open screen in 6.7 to 6.9 s, with no button and no reload. The target is 15 s for 95 of 100; five runs cannot show a percentile, so the slowest of the five is what is held to it.
+- **Room under the read limit.** The relay gate on GitHub reached 218 of the 240 reads a minute for the Owner on PR 3.5's head. A sender synced again before each list it sent. It now syncs once for the whole send; the server refuses a version under old keys, and then the round is repeated (`tests/sharing-sender-reads.test.ts`).
+- **Handoff section 6:** R8 (role changes) and R11 (speed of a price change) are done. R5 (approving a computer) is done but for the page of its own in PR 5.1. R10 (passphrase in Settings) is done, with the one remaining case in the PR 1.1 notes. R13 is done for the recovery code; the second computer is Phase 4.
+- **Not verified:** two real people on two real computers in production (handoff section 5.2).
