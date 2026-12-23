@@ -46,7 +46,7 @@ test("restore from Settings: Owner/Admin only, a write, refused on a receiving s
   assert.deepEqual(ACTIONS.backupReplace, { cap: "backup", mode: "write" });
   assert.equal(GOVERNED.backupReplace, "any", "a receiving seat's shared rows must not be wiped");
   const src = readFileSync("lib/vault/service.ts", "utf8");
-  const body = src.slice(src.indexOf("async backupReplace("), src.indexOf("async verify()"));
+  const body = src.slice(src.indexOf("async backupReplaceNow("), src.indexOf("async verify()"));
   const at = (needle: string) => { const i = body.indexOf(needle); assert.ok(i > 0, needle); return i; };
   assert.ok(at("decrypt(file, passphrase") < at("await this.dispose()"), "the backup is authenticated before the current vault is closed");
   assert.ok(at("verifyAudit(this.engine)") < at("this.dirty = true; await this.save()"), "the backup is checked before anything is written");

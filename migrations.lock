@@ -7,9 +7,9 @@
   "hashUpdateDate": "2026-10-25",
   "hashUpdateReason": "Windows CRLF versus CI LF caused different raw-byte hashes; normalized hash matches the CI content hash.",
   "sqlContentUnchangedSinceBaselineRun": true,
-  "lockUpdateDate": "2026-12-22",
-  "lockUpdateReason": "Sharing programme PR 2.1 one workspace per account promoted from pending to locked after the full CI run 51077019333 passed on 75ebf9c (PR #189) with 180 fresh pgTAP checks twice, CI run 51082620013 on main at d8d87ac, and Restore Drill #33 (run 51107884742, local target, dispatched by Claude Code at the owner's instruction) on main at 92d4cdd: 1..183 restore-mode checks twice, application and per-tenant row counts (15 tenant tables) and the sentinel matching the source. Hash unchanged.",
-  "appliedThrough": "20261224120000_one_workspace.sql",
+  "lockUpdateDate": "2026-12-23",
+  "lockUpdateReason": "Sharing programme PR 4.1 vault copies, as changed by PR 4.2, promoted from pending to locked after the full CI run 51367692408 passed on ac47650 (PR #200) with 186 fresh pgTAP checks twice, the race test, the Storage round trip and the two-browser check of the routes, CI run 51375776929 on main at ba1ece4, and Restore Drill #35 (run 51376127251, local target, dispatched by Claude Code at the owner's instruction) on main at ba1ece4: 1..189 restore-mode checks twice, application and per-tenant row counts (20 tenant tables), the vault copy hashes and the sentinel matching the source. Hash unchanged.",
+  "appliedThrough": "20261226120000_vault_sync.sql",
   "appliedMigrations": {
     "202610240001_phase1_foundation.sql": "8faa57997119f29b3921b0e15b4b9e964edbc7fa2ecd8b52fbe32392be38c3bb",
     "202610250001_revoke_platform_public_privileges.sql": "d4b48072fac75e3d5a6683fe4b13e00042c9feb5a6a65a9e5576e44ecb9214a2",
@@ -34,7 +34,8 @@
     "20261216120000_stress_f10_pack_compaction.sql": "4f12131ce0f667bc00ed1610c96a33471a819be8db4ae1e697045c6ff940a54f",
     "20261222120000_member_labels.sql": "0a3dba8661006aaf7bc23dbd4488853c6113472e1bde6c1b9d522c30251e1b69",
     "20261223120000_waiting_devices.sql": "e86c47757d6881f4165f3ae49bdcbf6be053f44db0457f54347d4b7a2af4dffa",
-    "20261224120000_one_workspace.sql": "6bd4545a915993cda6622fee275bd01e3841b9f5c41e1ad68f2c3156254dff16"
+    "20261224120000_one_workspace.sql": "6bd4545a915993cda6622fee275bd01e3841b9f5c41e1ad68f2c3156254dff16",
+    "20261226120000_vault_sync.sql": "c28b1aeebeeb60f896fdb7c06f1413bd5ea1145d87808a50de1c0442989ea625"
   },
   "appliedOrder": [
     "202610240001_phase1_foundation.sql",
@@ -60,14 +61,11 @@
     "20261216120000_stress_f10_pack_compaction.sql",
     "20261222120000_member_labels.sql",
     "20261223120000_waiting_devices.sql",
-    "20261224120000_one_workspace.sql"
-  ],
-  "pendingOrder": [
+    "20261224120000_one_workspace.sql",
     "20261226120000_vault_sync.sql"
   ],
-  "pendingMigrations": {
-    "20261226120000_vault_sync.sql": "c28b1aeebeeb60f896fdb7c06f1413bd5ea1145d87808a50de1c0442989ea625"
-  },
+  "pendingOrder": [],
+  "pendingMigrations": {},
   "appliedMigrationEvidence": {
     "202610250001_revoke_platform_public_privileges.sql": {
       "date": "2026-10-26",
@@ -206,6 +204,12 @@
       "commit": "92d4cdd",
       "ciRun": "https://github.com/Adityapawar5105/rebatehq/actions/runs/51082620013",
       "restoreRun": "https://github.com/Adityapawar5105/rebatehq/actions/runs/51107884742"
+    },
+    "20261226120000_vault_sync.sql": {
+      "date": "2026-12-23",
+      "commit": "ba1ece4",
+      "ciRun": "https://github.com/Adityapawar5105/rebatehq/actions/runs/51375776929",
+      "restoreRun": "https://github.com/Adityapawar5105/rebatehq/actions/runs/51376127251"
     }
   }
 }

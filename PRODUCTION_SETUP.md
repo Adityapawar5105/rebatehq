@@ -10,7 +10,7 @@ Set up on 28 November 2026 by Claude Code (review R3), at the owner's "Yes, set 
 
 ## What was done
 
-- **Migrations:** the first 20 pushed with `supabase db push` (a dry run first, listing exactly the 20) and recorded under their file versions. The 21st, `20261216120000_stress_f10_pack_compaction.sql`, was applied on 16 Dec 2026 through the Supabase connector after a dry run that rolled itself back, and recorded under its file version (see MIGRATION_RULES.md); the latest is `20261216120000`.
+- **Migrations:** the first 20 pushed with `supabase db push` (a dry run first, listing exactly the 20) and recorded under their file versions. The 21st, `20261216120000_stress_f10_pack_compaction.sql`, was applied on 16 Dec 2026 through the Supabase connector after a dry run that rolled itself back, and recorded under its file version (see MIGRATION_RULES.md). The next four were applied the same way on 22 and 24 Dec 2026; the latest is `20261226120000` (25 recorded).
 - **Runtime login `rebatehq_runtime_login`:** LOGIN, NOINHERIT, NOSUPERUSER, NOBYPASSRLS, NOCREATEDB, NOCREATEROLE, NOREPLICATION, with one membership, `rebatehq_app` (INHERIT FALSE, SET TRUE, no ADMIN). Supabase's `postgres` can create this role but not alter it afterwards, so a password change means dropping and recreating it.
 - **Actor key:** `actor-v1` installed in `rebatehq_private.actor_key`; it matches `ACTOR_SIGNING_SECRET` in the operator file.
 - **Auth URLs:** site URL `https://app.rebatehq.app`; one redirect, `https://app.rebatehq.app/auth/callback**`. Unlike staging, no Vercel preview or Netlify addresses are allowed.

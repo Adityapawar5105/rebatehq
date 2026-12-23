@@ -46,6 +46,10 @@ import * as pricing from '../pricing/rules';
 import { folderPermission, paused, backupConfig, storeBackupConfig, writeBackup } from './backup';
 import { openMemory, bootMemory, attachSnapshot, snapshotBytes, closeMemory, makeWritable, readyToWrite, startWarmup, type Engine } from "./engine";
 import { VaultStorage } from "./storage";
+import { CloudSaver } from "../vault-sync/saver";
+import { recordFile } from "../vault-sync/record";
+import { syncHttp } from "../vault-sync/http";
+import type { SyncTransport } from "../vault-sync/upload";
 import { classifySaveError, publishWithRetry, type SaveFailure } from "./save-errors";
 import { MAX_VAULT_BYTES, NEAR_VAULT_BYTES, decrypt, deriveKey, enrolledKey, type Key } from "./crypto";
 /** Whole MiB, for the size messages. */
@@ -117,6 +121,37 @@ import { setPdfWatermark } from "../margin/pdf";
 function inputObject(value: unknown) { if (!value || typeof value !== "object" || Array.isArray(value)) throw new VaultError("INPUT", msg("vault.badInput")); }
 type Brought = "ok" | "first" | "wait" | { over: { version: string; hash: string } };
 export class VaultService {
+  /** PR 4.3: the command that runs now is this person's own change (lib/vault-sync/own.ts). Set by dispatch and by the folder pickup's import. */
+  ownChange = false;
+  /** The next save has something for the cloud copy although no command of the person's runs: their last save failed, or a save ended an upload. */
+  private cloudOwed = false;
+  /** After an unlock, or when the licence arrives later. A vault opened from an older save waits for its next change: the pointer still names the damaged one. */
+  private cloudOpened() { if (this.engine && !this.recovered) void this.cloud()?.opened().catch(() => undefined); }
+  private saver: CloudSaver | null = null;
+  /** The person's own cloud copy, or null in the Playground and before a workspace is chosen. It lives as long as this worker, also while the vault is locked. */
+  cloud(): CloudSaver | null {
+    if (this.demo || !this.storage) return null;
+    if (this.saver) return this.saver;
+    const storage = this.storage, { tenantId, userId } = this.identity, lock = "rebatehq-cloud-upload-" + storage.scope;
+    return this.saver = new CloudSaver({ record: recordFile(storage.directory, storage.scope), scope: storage.scope, tenantId, userId, allowed: () => !!this.licence.claims && this.licence.writable && this.licence.tier !== "starter",
+      hold: async () => { const head = await storage.readHead().catch(() => null); if (!head) return null; storage.sending = head.current; const file = await storage.file(head.current).catch(() => null); return file && { name: head.current, generation: head.sequence, file }; },
+      release: () => { storage.sending = null; }, transport: signal => this.cloudTransport(signal),
+      alone: async work => await navigator.locks.request(lock, { ifAvailable: true }, async got => { if (!got) return false;
+        // A tab whose vault is locked can still be sending, so stopping an upload has to reach the other tabs.
+        const tabs = new BroadcastChannel(lock); tabs.onmessage = () => { void this.saver?.end(); };
+        try { await work(); } finally { tabs.close(); } return true; }),
+      exclusive: async work => {
+        // Longer than the last step of an upload can take: whoever still holds the lock after that is not sending any more.
+        const tabs = new BroadcastChannel(lock), ask = () => tabs.postMessage("stop"); ask();
+        // Said again until this tab has the lock: another one may have begun just after the first time.
+        const repeat = setInterval(ask, 250), quiet = () => { clearInterval(repeat); tabs.close(); };
+        let started = false; const run = () => { started = true; quiet(); return work(); };
+        try { return await navigator.locks.request(lock, { signal: AbortSignal.timeout(45_000) }, run); } catch (e) { if (started) throw e; return run(); }
+      } });
+  }
+  /** Work after which an earlier saved vault must not become the newest cloud copy: no tab uploads before it is done. */
+  private withoutUpload<T>(work: () => Promise<T>): Promise<T> { const c = this.cloud(); return c ? c.without(work) : work(); }
+  protected cloudTransport(signal: AbortSignal): SyncTransport { return syncHttp(this.licence.claims!.device, signal); }
   /** v2.6 gap 2: whether this device already has a relay identity, read from the vault only (no network request).
    *  Roadmap 8.4: also whether a send is waiting and when the inbox last synced, so the sharing card can show its status
    *  without opening the inbox. A conflict needs the server's head, so only the opened inbox can report one. */
@@ -439,6 +474,7 @@ export class VaultService {
   }
   /** PR 1.4: the page is being hidden, so a waiting edit is sent now instead of a few seconds later. */
   flushSoon() {
+    this.cloud()?.soon(false);
     if (this.engine && this.publishDueAt > Date.now()) { this.publishDueAt = Date.now(); this.publishHook?.(this.publishDueAt); }
     return { ok: true };
   }
@@ -1172,7 +1208,7 @@ export class VaultService {
     const rows = (await this.requireEngine().conn.query("SELECT pack,publisher_name FROM shared_books WHERE via='relay'")).toArray();
     return rows.length ? new Map(rows.map(r => [String(r.pack), String(r.publisher_name)])) : null;
   }
-  async licenceSet(envelope:import("../licence-policy").LicenceEnvelope|null,device:string,offline:boolean,problem:import("../licence-policy").LicenceProblem|""="",serverTime?:number){try{await this.licence.set(envelope,this.identity,device,offline,problem,serverTime);}catch{/* Invalid assertions clear authority but never prevent read-only unlock/recovery. */}this.tier=this.licence.effective(this.vaultTier);return this.status();}
+  async licenceSet(envelope:import("../licence-policy").LicenceEnvelope|null,device:string,offline:boolean,problem:import("../licence-policy").LicenceProblem|""="",serverTime?:number){try{await this.licence.set(envelope,this.identity,device,offline,problem,serverTime);}catch{/* Invalid assertions clear authority but never prevent read-only unlock/recovery. */}this.tier=this.licence.effective(this.vaultTier);this.cloudOpened();return this.status();}
   private identity!: Scope;
   storage!: VaultStorage;
   private key: Key | null = null;
@@ -1380,6 +1416,7 @@ export class VaultService {
       const audit = await verifyAudit(this.engine); if (!audit.valid) throw new VaultError("AUDIT", msg("vault.theVaultAuditChain")); lap("audit");
       this.recovered = chosen.recovered; this.lastSaved = chosen.savedAt;
       await this.migrate(); if (this.dirty) await this.save(); lap("migrate"); this.unlockTimings = times;
+      this.cloudOpened(); // PR 4.3: a change that did not reach the cloud copy before
       if (this.autoWarm) { let resolve: (copied: boolean) => void = () => undefined; this.warmDone = { promise: new Promise<boolean>(r => { resolve = r; }), resolve }; this.warmLatest = Date.now() + WARM_LATEST_MS; this.scheduleWarm(); }
       this.touch(); return this.status();
     } catch (error) {
@@ -1394,7 +1431,7 @@ export class VaultService {
   async vaultReset() {
     if (this.engine) throw new VaultError("STATE", msg("vault.reset.lockFirst"));
     await this.lease();
-    try { await this.storage.clear(); this.recovered = false; this.lastSaved = null; this.generation = "0"; }
+    try { await this.withoutUpload(() => this.storage.clear()); this.recovered = false; this.lastSaved = null; this.generation = "0"; }
     finally { this.releaseLease?.(); this.releaseLease = null; }
     return this.status();
   }
@@ -1409,14 +1446,14 @@ export class VaultService {
     const fresh = await deriveKey(next);
     if (file) return this.backupRestore(file, code, { fresh, next }, progress);
     await this.unlock(code, undefined, true);
-    try {
+    try { return await this.withoutUpload(async () => {
       this.key = fresh;
       this.verifyRotation = { passphrase: next };
       await this.write("vault.passphrase_changed", { method: "recovery" }, async () => undefined);
       try { await this.storage.dropOlder(); }
       catch { throw new VaultError("SAVE", msg("vault.passphrase.cleanupFailed")); }
       return await this.status();
-    } catch (error) { await this.dispose(); throw error; }
+    }); } catch (error) { await this.dispose(); throw error; }
     finally { this.verifyRotation = undefined; }
   }
 
@@ -1429,12 +1466,15 @@ export class VaultService {
     catch { throw new VaultError("PASSPHRASE", msg("vault.passphrase.currentWrong")); }
     current = "";
     const key = enroll === undefined ? await deriveKey(next) : await enrolledKey(next, enroll, this.storage.scope);
+    // PR 4.3: an upload of the vault under the old passphrase must not become the newest copy now.
+    await this.withoutUpload(async () => {
     this.verifyRotation = { passphrase: next, code: enroll }; next = "";
     const old = this.key; this.key = key;
     try { await this.write("vault.passphrase_changed", enroll ? { method: "enroll" } : {}, async () => undefined); }
     catch (error) { this.key = old; throw error; }
     finally { this.verifyRotation = undefined; }
     try { await this.storage.dropOlder(); } catch { throw new VaultError("SAVE", msg("vault.passphrase.cleanupFailed")); }
+    });
     return this.status();
   }
   private requireEngine() { if (!this.engine) throw new VaultError("LOCKED", msg("vault.unlockYourVaultFirst")); return this.engine; }
@@ -1449,12 +1489,20 @@ export class VaultService {
       const size = mib(bytes.byteLength); bytes.fill(0);
       throw new VaultError("SAVE", msg("vault.size.tooLarge", { size, limit: mib(MAX_VAULT_BYTES) }));
     }
+    const cloud = this.cloud(), own = this.ownChange || this.cloudOwed;
     try {
-      const sequence = (BigInt(this.generation) + BigInt(1)).toString();
-      const head = await publishWithRetry(() => this.storage.publish(bytes, this.key!, sequence, this.verifyRotation));
+      const sequence = (BigInt(this.generation) + BigInt(1)).toString(), publish = () => publishWithRetry(() => this.storage.publish(bytes, this.key!, sequence, this.verifyRotation));
+      // PR 4.3: a fault in keeping the cloud copy's record never costs the save.
+      if (own) await cloud?.edited(sequence).catch(() => undefined);
+      const head = await publish().catch(async error => {
+        // An older snapshot, kept only for the upload, takes room that this save needs more: give it up, once.
+        const held = this.storage.sending; if (!held || classifySaveError(error) !== "quota" || !await this.storage.discard(held)) throw error;
+        this.cloudOwed = true; await cloud!.end(); return publish();
+      });
       this.generation = sequence; this.lastSaved = head.savedAt; this.dirty = false; this.snapshotSize = bytes.byteLength;
-    } catch (error) { throw new VaultError("SAVE", saveMessage(classifySaveError(error))); }
+    } catch (error) { this.cloudOwed ||= own; throw new VaultError("SAVE", saveMessage(classifySaveError(error))); }
     finally { if (bytes.byteLength) bytes.fill(0); }
+    if (own || this.cloudOwed) { this.cloudOwed = false; await cloud?.saved().catch(() => undefined); }
     return this.status();
   }
   /** Resolves when the background copy finishes (true) or failed (false); null when not running. */
@@ -1533,7 +1581,7 @@ export class VaultService {
       if (added && !reason) {
         const planned = await this.studioPlan(new AbortController().signal, () => undefined);
         reason = reviewReason(planned.report, planned.files.map(f => f.role));
-        if (!reason) { await this.studioCommit(false, () => undefined); imported = true; await this.sharedChanged(); }
+        if (!reason) { this.ownChange = true; try { await this.studioCommit(false, () => undefined); } finally { this.ownChange = false; } imported = true; await this.sharedChanged(); }
       }
       result = { at, added, skipped, imported, reason, review: added > 0 && !imported, error: false };
     } catch (e) {
@@ -2552,7 +2600,8 @@ export class VaultService {
    * passphrase change. A backup that cannot be used leaves the vault locked and unchanged. Returns the counts before and
    * after so the page can show what changed.
    */
-  async backupReplace(file: Blob, passphrase: string, generation:string, progress?: Progress) {
+  backupReplace(file: Blob, passphrase: string, generation: string, progress?: Progress) { return this.withoutUpload(() => this.backupReplaceNow(file, passphrase, generation, progress)); }
+  private async backupReplaceNow(file: Blob, passphrase: string, generation:string, progress?: Progress) {
     this.requireEngine();
     if (this.dirty || generation !== this.generation) throw new VaultError("BACKUP", msg("drill.stale"));
     if (file.size > 600 * 1024 * 1024) throw new VaultError("BACKUP", msg("vault.thisBackupExceedsThe"));
@@ -2593,6 +2642,7 @@ export class VaultService {
   async verify() { return verifyAudit(this.requireEngine()); }
   async lock() {
     if (this.engine && this.dirty) await this.save();
+    this.cloud()?.soon(true);
     await this.sendBeforeLock();
     await this.dispose(); return this.status();
   }
@@ -2600,6 +2650,7 @@ export class VaultService {
   async autoLock(locked?: (saved: boolean) => void) {
     let saved = true;
     try { if (this.engine && this.dirty) await this.save(); } catch { saved = false; }
+    this.cloud()?.soon(true);
     try { locked?.(saved); if (saved) await this.sendBeforeLock(); }
     finally { await this.dispose(); }
     return saved;

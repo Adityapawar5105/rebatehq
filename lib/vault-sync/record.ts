@@ -1,0 +1,31 @@
+// Sharing programme PR 4.3: what this computer knows about the person's cloud copy. It lies beside the vault's pointer, not in the vault: noting
+// "sent" in the vault would itself be a change to send. It holds ids and numbers only, never the server's half of the key.
+import { z } from "zod";
+const generation = z.string().regex(/^\d{1,18}$/), snapshot = z.string().max(80), sequence = z.number().int().min(0);
+const RecordSchema = z.object({ v: z.literal(1),
+  /** This person keeps a cloud copy from this computer. Off until they turn it on (PR 4.6). */
+  on: z.boolean(),
+  /** The copy this vault agrees with: it was sent from here, or opened here. */
+  agreed: z.object({ version: z.uuid(), sequence }).strict().nullable(),
+  /** The saved vault that copy holds. */
+  sent: z.object({ snapshot, generation }).strict().nullable(),
+  /** The newest saved vault with a change this person made here. Above `sent`: there is something to send. */
+  edit: generation.nullable(),
+  /** An upload that is not finished: `done` pieces were seen to arrive, from the first on. */
+  pending: z.object({ version: z.uuid(), expected: sequence, snapshot, generation, bytes: z.number().int().min(1), done: z.number().int().min(0) }).strict().nullable() }).strict();
+export type CloudRecord = z.infer<typeof RecordSchema>;
+export const EMPTY_RECORD: CloudRecord = { v: 1, on: false, agreed: null, sent: null, edit: null, pending: null };
+export const unsent = (r: CloudRecord) => r.edit !== null && (r.sent === null || BigInt(r.edit) > BigInt(r.sent.generation));
+export type RecordStore = { read(): Promise<CloudRecord>; update(change: (r: CloudRecord) => CloudRecord): Promise<CloudRecord> };
+
+const FILE = "cloud.json";
+/** Every change reads the file again under a browser lock: an upload that goes on after the vault was locked here can meet another tab. */
+export function recordFile(directory: FileSystemDirectoryHandle, scope: string): RecordStore {
+  const read = async () => {
+    try { return RecordSchema.parse(JSON.parse(await (await (await directory.getFileHandle(FILE)).getFile()).text())); }
+    // Missing or damaged, this computer knows nothing: it then never sends over a copy that is there.
+    catch { return EMPTY_RECORD; }
+  };
+  const write = async (r: CloudRecord) => { const out = await (await directory.getFileHandle(FILE, { create: true })).createWritable(); try { await out.write(JSON.stringify(RecordSchema.parse(r))); await out.close(); } catch (e) { await out.abort().catch(() => undefined); throw e; } };
+  return { read, async update(change) { return await navigator.locks.request("rebatehq-cloud-record-" + scope, async () => { const next = change(await read()); await write(next); return next; }); } };
+}
