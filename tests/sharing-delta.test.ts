@@ -318,8 +318,8 @@ test("simple sharing, part 2a: only a publisher's governed writes schedule an au
 
 test("simple sharing, part 2a: every governed write passes through dispatch's automatic-publish hook, and so does the folder pickup's import", () => {
   const dispatch = readFileSync("lib/vault/dispatch.ts", "utf8"), service = readFileSync("lib/vault/service.ts", "utf8");
-  assert.match(dispatch, /try \{ result = await run\(service, request, hooks\); \} finally \{ if \(packs\) service\.editing\(null\); \}\s*\/\/[^\n]*\n\s*if \(packs \|\| GOVERNED\[request\.action\]\) await service\.sharedChanged\(!!packs\);/);
-  assert.match(service, /await this\.studioCommit\(false, \(\) => undefined\); imported = true; await this\.sharedChanged\(\);/);
+  assert.match(dispatch, /try \{ result = await run\(service, request, hooks\); \} finally \{ service\.ownChange = false; if \(packs\) service\.editing\(null\); \}\s*\/\/[^\n]*\n\s*if \(packs \|\| GOVERNED\[request\.action\]\) await service\.sharedChanged\(!!packs\);/);
+  assert.match(service, /await this\.studioCommit\(false, \(\) => undefined\); \} finally \{ this\.ownChange = false; \} imported = true; await this\.sharedChanged\(\);/);
 });
 
 test("PR 3.4: only a person the signed team list lets send, on a computer in it, may say that a sender is open; every member may ask", async () => {

@@ -1149,6 +1149,7 @@ try {
   if (process.argv.includes("--studio-bench")) { const m = await worker("studioBenchmark", { rows: 1000000 }, 900000); console.log(JSON.stringify(m, null, 2)); await writeFile(`test-results/vault-studio-bench-${channel}.json`, JSON.stringify({ date: new Date().toISOString(), browser: results.browser, machine: results.machine, studio1M: m }, null, 2)); process.exit(0); }
   if(process.argv.includes('--pricing-bench')){const m=await worker('pricingBenchmark',{},900000);console.log(JSON.stringify(m,null,2));await writeFile('test-results/pricing-benchmark-'+channel+'.json',JSON.stringify({browser:results.browser,machine:results.machine,...m},null,2));process.exit(0);}
   if(process.argv.includes('--phase5a-bench')){const m=await worker('phase5aBenchmark',{},900000);console.log(JSON.stringify(m,null,2));await writeFile('test-results/phase5a-benchmark-'+channel+'.json',JSON.stringify({browser:results.browser,machine:results.machine,...m},null,2));process.exit(0);}
+  if(process.argv.includes('--cloud-only')){console.log(JSON.stringify(await worker('cloud',{},180000)));process.exit(0);}
   if(process.argv.includes('--pricing-only')){console.log(JSON.stringify(await worker('pricing',{},600000),null,2));process.exit(0);}
   await ready();assert.equal(await page.getByTestId('browser-support-notice').count(),0,'Supported browser is incorrectly flagged unsupported');results.checks.browserSupport=true;
   if(process.argv.includes('--activation-only')){await activationUi();console.log(JSON.stringify(results.checks));process.exit(0);}
@@ -1162,6 +1163,7 @@ try {
   results.checks.currency = await worker("currency");
   results.checks.monitor = await worker("monitor");
   results.checks.rebates = await worker("rebates",{},180000);
+  results.checks.cloud = await worker("cloud",{},180000);
   results.checks.suppliers = await worker("suppliers",{},180000);
   // Pilot plan item 1: an encrypted backup made in this profile restores into a fresh, empty profile with the same claim totals.
   { const src=await worker("backupSource",{},180000);

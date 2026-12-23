@@ -51,7 +51,7 @@ test("B-3: the recovery commands are wired, guarded and need no extra capability
   assert.match(src, /licenceGuard\(action:Action\) \{ this\.licence\.guard\(action\); \}/);
   const reset = src.slice(src.indexOf("async vaultReset()"), src.indexOf("async passphraseChange("));
   assert.match(reset, /if \(this\.engine\) throw new VaultError\("STATE"/, "start again only while locked");
-  assert.match(reset, /await this\.lease\(\);[^]*await this\.storage\.clear\(\)/, "and only while no other tab holds the vault");
+  assert.match(reset, /await this\.lease\(\);[^]*await this\.withoutUpload\(\(\) => this\.storage\.clear\(\)\)/, "and only while no other tab holds the vault");
   const change = src.slice(src.indexOf("async passphraseChange("), src.indexOf("private requireEngine()"));
   const order = ["await decrypt(", "deriveKey(next)", "this.key = key", "await this.write(\"vault.passphrase_changed\"", "await this.storage.dropOlder()"].map(x => change.indexOf(x));
   assert.ok(order.every(i => i > 0) && order.every((v, i) => !i || v > order[i - 1]), "check the current passphrase, re-key, save, then drop older copies");

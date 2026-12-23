@@ -25,9 +25,10 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 3.4 When nobody who sends has RebateHQ open | [PR #196](https://github.com/Adityapawar5105/rebatehq/pull/196) | `47137aa` | CI, two-account test, both Vercel: passed (three earlier heads failed, see PR 3.4 notes) | `5ead31f` (squash) | CI #644, smoke #137, both Vercel, production health: passed | Verified |
 | 3.5 Two price editors never overwrite each other (owner's request, 23 Dec 2026; not in the handoff) | [PR #197](https://github.com/Adityapawar5105/rebatehq/pull/197) | `07a91e1` | CI, two-account test with a third person, both Vercel: passed (three earlier heads failed, see PR 3.5 notes) | `810d9e2` (squash) | CI #649, two-account test #44, smoke #138, both Vercel, production health: passed | Verified |
 | End of Phase 3: measured; a sender syncs once for a whole send | [PR #198](https://github.com/Adityapawar5105/rebatehq/pull/198) | `92efb99` | CI, two-account test #45, both Vercel: passed | `a300592` (squash) | CI #651, smoke #139, both Vercel, production health: passed | Verified |
-| 4.1 Vault copies: tables, bucket and rules (nothing uses them yet) | [PR #199](https://github.com/Adityapawar5105/rebatehq/pull/199) | `620983b` | CI #652, two-account test #46, both Vercel: passed | `6ebca67` (squash) | CI #653, smoke #140, both Vercel, production health: passed | Verified; its migration was changed by PR 4.2 before it was locked, so Restore Drill #34 has to be repeated |
-| 4.2 Routes for vault copies (off) | `claude/4-2-vault-sync-routes` | | | | | In progress |
-| 4.3 to 4.9 Whole-vault sync to a person's own devices | | | | | | |
+| 4.1 Vault copies: tables, bucket and rules (nothing uses them yet) | [PR #199](https://github.com/Adityapawar5105/rebatehq/pull/199) | `620983b` | CI #652, two-account test #46, both Vercel: passed | `6ebca67` (squash) | CI #653, smoke #140, both Vercel, production health: passed | Verified; its migration was changed by PR 4.2 and locked after that (Restore Drill #35) |
+| 4.2 Routes for vault copies (off) | [PR #200](https://github.com/Adityapawar5105/rebatehq/pull/200) | `ac47650` | CI #656, two-account test #48, both Vercel: passed (two earlier heads were replaced: `93b034d` trusted a named computer, `92a10d2` had a wrong import in a new CI script) | `ba1ece4` (squash) | CI #657, smoke #141, both Vercel, staging and production health: passed | Verified; migration `20261226120000` locked after Restore Drill #35, applied to staging and production on 24 Dec 2026 |
+| 4.3 The worker sends the vault by itself (off) | `claude/4-3-vault-sync-upload` | | | | | In progress |
+| 4.4 to 4.9 Whole-vault sync to a person's own devices | | | | | | |
 | 5.1 to 5.4 Team and sharing page; who sees what | | | | | | |
 | 6.1 to 6.4 Results, supplier terms, documents, Close month | | | | | | |
 | 7.1 to 7.4 Professional reports and exports log | | | | | | |
@@ -153,7 +154,21 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 - **Found by an existing check:** the file with the sizes imported the browser's vault code, so a server route would have reached the vault's schema. It imports nothing now, and a test compares its numbers with the vault's.
 - **Checked in CI on the real app:** `scripts/test-vault-sync-routes.mjs` (one person, two browsers). No page calls the routes until PR 4.3.
 
-## PR 4.3 design (agreed 23 December 2026, not built yet)
+## PR 4.3 notes (23 December 2026)
+
+Built as designed below. `lib/vault-sync/`: `pieces` (the second layer), `record` (what this computer knows, `cloud.json` beside the pointer), `upload` (one upload), `saver` (when), `http` (the routes and Storage), `own` (which commands count as the person's change).
+
+- **No screen, no command and no request yet.** The person's switch lies in the record and is off; only a test can turn it on (`CloudSaver.turn`). PR 4.6 adds the control.
+- **When:** two quiet minutes after the last change, ten minutes at most, at once on a lock or a hidden page. After an upload at least four times as long as it took passes before the next one starts by itself; a lock does not wait for that.
+- **Two faults an automated check of the first version found, both shown in the browser test first:** a save without room deleted the snapshot that was being sent, which is often the only saved vault (now `VaultStorage.discard` refuses whatever a pointer names, and the save fails with its usual message); and a tab whose vault is locked could finish sending the vault under the old passphrase after another tab had changed it (now `CloudSaver.without` stops every tab and holds the upload lock until the change is done).
+- **Found in review, each shown in a test first:** a vault that opened from its older save (the newest was damaged) would have sent the damaged file, and could have taken a later change for one already sent; a change saved with Retry Save, or by the lock, was never sent; a licence that arrived late lost the resume.
+- **The last step of an upload is never cut off** when it is stopped, because whoever stops it has to know whether it became the newest copy.
+- **For PR 4.4:** the pieces, the key and the manifest are in `pieces`; a downloaded vault carries the other computer's `relay_state`, which must be replaced before it syncs with the team.
+- **For PR 4.5:** `saver.last` says `behind` and names the newer copy. A computer whose record is gone is behind too: it never sends over a copy it does not know. A backup restored over an unlocked vault is the person's own change (typed confirmation), so it becomes the newest copy; the two before it are kept.
+- **Before PR 4.6:** no page may call a write command by itself when it opens, or two computers with RebateHQ just open would keep overtaking each other. Check `benchWithdrawn` and `reportCheck`; a good gate opens every page and expects `record.edit` unchanged.
+- **For PR 4.6:** after a new passphrase the older copies still open with the old one; drop them once the new copy has arrived.
+
+## PR 4.3 design (agreed 23 December 2026)
 
 - **What is sent:** the encrypted snapshot file already on disk, read slice by slice, outside the worker's request queue (the queue only picks the snapshot), so work never waits and the upload can go on after a lock. It has a browser lock of its own, because locking the vault gives up the vault's.
 - **The snapshot being sent is kept** (`publish` keeps its file). A save that runs out of room gives it up and tries again. A passphrase change, a recovery, "start again" or a restored backup ends the upload before it can become the newest copy.

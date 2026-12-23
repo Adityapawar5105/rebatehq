@@ -22,6 +22,8 @@ export async function openVaultDirectory(root: FileSystemDirectoryHandle, name: 
 }
 export class VaultStorage {
   activeHead: Head | null = null;
+  /** PR 4.3: the snapshot a cloud copy is being made of. Saves leave its file alone until the upload has ended. */
+  sending: string | null = null;
   constructor(public directory: FileSystemDirectoryHandle, public scope: string) {}
   static async open(scope: Scope) {
     if (!/^[a-zA-Z0-9-]{1,80}$/.test(scope.userId) || !/^[a-zA-Z0-9-]{1,80}$/.test(scope.tenantId)) throw new VaultError("SCOPE", msg("vault.storage.aSignedInWorkspace"));
@@ -83,8 +85,19 @@ export class VaultStorage {
     this.activeHead = head;
     // Retention is bounded. Cleanup failure is not a failed durable commit.
     const keep = new Set([head.current, head.previous, old?.previous]);
-    try { for await (const [file, entry] of this.directory.entries()) if (entry.kind === "file" && validName(file) && !keep.has(file)) await this.directory.removeEntry(file); } catch { /* retry on next save */ }
+    try { for await (const [file, entry] of this.directory.entries()) if (entry.kind === "file" && validName(file) && !keep.has(file) && file !== this.sending) await this.directory.removeEntry(file); } catch { /* retry on next save */ }
     return head;
+  }
+  /**
+   * PR 4.3: a save needs the room of the snapshot that is kept for an upload. Only a snapshot that no pointer names may go: often the one being
+   * sent is the newest saved vault itself, and until the next save has succeeded it is all the person has. False: nothing was deleted.
+   */
+  async discard(name: string): Promise<boolean> {
+    const named = new Set([this.activeHead?.current, this.activeHead?.previous]);
+    // A pointer that cannot be read may name it.
+    for (const file of ["head.json", "head.previous.json"]) try { const h = await this.readHead(file); named.add(h?.current); named.add(h?.previous); } catch { return false; }
+    if (!validName(name) || named.has(name)) return false;
+    try { await this.directory.removeEntry(name); return true; } catch { return false; }
   }
   private async writeJson(name: string, value: Head) {
     const stream = await (await this.directory.getFileHandle(name, { create: true })).createWritable();
