@@ -168,6 +168,8 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 
 ## PR 4.4 notes (24 December 2026)
 
+- **CI #662 failed in the sharing gate, rightly:** its server has cloud copies on, so each browser without a vault asked `GET /api/vault-sync/head`, which that gate did not allow (the vault gate did). No private content was in it. Reproduced locally by switching cloud copies on in the gate; it now allows exactly that request, once per person and only before the vault exists, names a refused request, and checks early. The signed-in second-computer test comes after that gate and did not run in CI #662.
+
 Built as designed below: `lib/vault-sync/download.ts` (the download), `part.ts` (the file on disk), the worker commands `cloudLook`, `cloudFetch` and `cloudOpen`, and `components/local/CloudCopy.tsx` on the locked screen.
 
 - **Where it differs from the handoff:** the offer says "saved 14:02 on another computer", not "from Adi's laptop", because the server keeps no name for a computer. A name needs a column, and a person to type it.

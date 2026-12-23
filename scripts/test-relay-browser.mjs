@@ -27,6 +27,9 @@ const result={date:new Date().toISOString(),auth,channel,browser:browser.version
 async function settled(page){await page.locator('[data-testid="relay-panel"][aria-busy="false"]').waitFor({state:'attached',timeout:60000});await page.getByRole('status').filter({hasText:'Working in the encrypted vault…'}).waitFor({state:'hidden',timeout:60000});const alerts=await page.getByRole('alert').and(page.locator(':not(#__next-route-announcer__)')).filter({hasText:/\S/}).allInnerTexts();assert.equal(alerts.length,0,'Relay UI reported an error (content suppressed)');}
 // PR 1.2: an Owner's role change is one confirm, so Team and roles may send exactly this: one member's workspace access and role name.
 const roleChange=(u,r)=>r.method()==='PATCH'&&/^\/api\/users\/[0-9a-f-]{36}$/.test(u.pathname)&&!u.search&&/^\{"role":"(owner|manager|analyst|rep)"(,"rebatehqRole":"[a-z_]{5,15}")?\}$/.test(r.postData()??'');
+// PR 4.4: a browser without a vault asks once whether its person has a cloud copy: this computer's id, no body. Never again once the vault is there.
+const cloudLooks=[0,0,0],hasVault=[false,false,false];
+const cloudLook=(u,r,i)=>u.pathname==='/api/vault-sync/head'&&r.method()==='GET'&&!r.postData()&&/^\?device=[0-9a-f-]{36}$/.test(u.search)&&!hasVault[i]&&++cloudLooks[i]===1;
 // The saved choice goes out by itself: the page says it is on its way, then the notice goes.
 async function sentGrid(page){await page.getByTestId('share-grid-save').click();await page.getByTestId('sharing-waiting').waitFor();await page.getByTestId('sharing-waiting').waitFor({state:'detached',timeout:120000});await noAlert(page,'Who receives what');}
 async function click(page,name){await page.getByRole('button',{name,exact:true}).click();await settled(page);}
@@ -51,7 +54,7 @@ try{
   // Main CI, 23 Dec 2026: "Sharing is unavailable" once, with nothing to say why. Which sharing requests were refused and how many there were, for
   // each person: the mode, the status and our own code only.
   const person=contexts.length-1;context.on('response',r=>{const u=new URL(r.url());if(u.pathname!=='/api/relay')return;const q=r.request(),kind=q.method()==='GET'?u.searchParams.get('mode'):'write',entry={person,at:Date.now(),kind,status:r.status()};relayCalls.push(entry);if(r.status()>=400)void r.json().then(b=>{entry.code=/^[A-Z_]{1,20}$/.test(b?.code??'')?b.code:'none';},()=>undefined);});
-  context.on('request',r=>{inspections.push(r.allHeaders().then(headers=>{assertNoRelayPlaintext([r.url(),headers,r.postDataBuffer()??''],markers,'request');const u=new URL(r.url());const chunk=/^\/storage\/v1\/object\/(authenticated\/)?relay-packs\/[0-9a-f-]{36}\/([a-z_]+)\/([0-9a-f-]{36})\/\d{1,3}$/.exec(u.pathname);if(chunk){storageRequests.push({page:i,pack:chunk[2],read:!!chunk[1],id:chunk[3]});}if(active&&!chunk){assert.equal(u.origin,new URL(base).origin,'Unexpected external request');if(u.pathname.startsWith('/api/'))assert.ok(u.pathname==='/api/licence'&&r.method()==='GET'||u.pathname==='/api/licence/devices'&&r.method()==='GET'&&!u.search&&!r.postData()||u.pathname==='/api/relay'&&['GET','POST'].includes(r.method())||roleChange(u,r),'Unexpected API in relay flow');}}).catch(()=>failures.push('Private content or unapproved request reached the network')));});
+  context.on('request',r=>{const mayLook=active&&cloudLook(new URL(r.url()),r,i);inspections.push(r.allHeaders().then(headers=>{assertNoRelayPlaintext([r.url(),headers,r.postDataBuffer()??''],markers,'request');const u=new URL(r.url());const chunk=/^\/storage\/v1\/object\/(authenticated\/)?relay-packs\/[0-9a-f-]{36}\/([a-z_]+)\/([0-9a-f-]{36})\/\d{1,3}$/.exec(u.pathname);if(chunk){storageRequests.push({page:i,pack:chunk[2],read:!!chunk[1],id:chunk[3]});}if(active&&!chunk){assert.equal(u.origin,new URL(base).origin,'Unexpected external request');if(u.pathname.startsWith('/api/'))assert.ok(u.pathname==='/api/licence'&&r.method()==='GET'||u.pathname==='/api/licence/devices'&&r.method()==='GET'&&!u.search&&!r.postData()||u.pathname==='/api/relay'&&['GET','POST'].includes(r.method())||roleChange(u,r)||mayLook,'Unexpected API in relay flow');}}).catch(e=>failures.push(/Private fixture content/.test(String(e?.message))?'Private fixture content reached the network':'Unapproved request reached the network: '+r.method()+' '+new URL(r.url()).pathname)));});
   context.on('console',m=>{inspections.push(Promise.all(m.args().map(a=>a.jsonValue())).then(args=>assertNoRelayPlaintext([m.text(),args],markers,'console')).catch(()=>failures.push('Private fixture content appeared in console output')));});
   const page=await context.newPage();pages.push(page);page.setDefaultTimeout(45000);page.on('pageerror',()=>failures.push('Unhandled relay page error'));
   // Review R2: every WebSocket frame the page reports is scanned for the private markers too. Playwright may not report a
@@ -62,7 +65,7 @@ try{
    const actor=local.actors[i];actors.push(actor);
    await context.addInitScript(a=>localStorage.setItem('rebatehq-device-v1:'+a.tenantId+':'+a.userId,a.deviceId),actor);
    // Simple sharing, part 2b: the lab's RELAY_ENABLED is off, so this lab-only flag turns on the automatic set-up and joining.
-   await context.addInitScript(()=>localStorage.setItem('rebatehq.lab.relayAuto','1'));
+   await context.addInitScript(()=>{localStorage.setItem('rebatehq.lab.relayAuto','1');localStorage.setItem('rebatehq.lab.cloudCopies','1');/* PR 4.4: CI's server has cloud copies on, so this gate has too */});
    // Only the lab response is replaced in this test; no production auth bypass.
    await context.route('**/lab/vault',async r=>{const response=await r.fetch();const text=(await response.text()).replaceAll('synthetic-lab-user',actor.userId).replaceAll('synthetic-lab-workspace',actor.tenantId);await r.fulfill({response,body:text});});
    await context.route('**/api/licence?device=*',async r=>{const issued=Math.floor(Date.now()/1000),payload=JSON.stringify({v:1,sub:actor.userId,workspace:actor.tenantId,device:actor.deviceId,tier:'professional',state:'active',issued,expires:issued+3600,offlineUntil:issued+86400,reason:''});const key=createPrivateKey({key:Buffer.from(process.env.LICENCE_SIGNING_KEY,'base64'),format:'der',type:'pkcs8'});await r.fulfill({json:{payload,signature:sign(null,Buffer.from(payload),key).toString('base64')}});});
@@ -78,7 +81,9 @@ try{
   if(auth&&page!==pages[0]){const skip=page.getByTestId('waiting-skip');await skip.waitFor({timeout:20000}).then(()=>skip.click({timeout:5000})).catch(()=>{});await page.getByTestId('waiting').waitFor({state:'detached'});}};
  const until=async(what,ok,ms=300000)=>{const t=Date.now();while(!(await ok())){if(Date.now()-t>ms)throw new Error(what);await pages[0].waitForTimeout(3000);}};
  const [owner,manager,rep]=pages;
- for(const page of [owner,manager])await createVault(page);
+ // CI #662: a request that is not allowed fails the gate here, in the first minutes, not only at its end.
+ const allowedSoFar=async()=>{for(let i=0;i<inspections.length;i++)await inspections[i];assert.deepEqual(failures,[]);};
+ for(const page of [owner,manager]){await createVault(page);hasVault[pages.indexOf(page)]=true;}await allowedSoFar();
  // Simple sharing (15 Dec 2026): before sharing starts, the Owner loads the Playground (items, customers and prices for a
  // real quote), sets a T08/Valves floor of 80.00 and makes the manager a Sales Manager, who may approve quotes.
  await owner.evaluate(()=>{location.hash='home';});await owner.getByTestId('home-start').getByRole('button',{name:'Try the Playground',exact:true}).click();await owner.getByTestId('home-start').waitFor({state:'detached',timeout:240000});
@@ -105,7 +110,7 @@ try{
  checks.autoJoinWithoutCodes=true;
  // A device approved later: the rep opens a vault after sharing started. The Owner's device notices it, publishes new keys
  // by itself, and the rep's device joins, with nobody typing a code or pressing a button.
- await createVault(rep);
+ await createVault(rep);hasVault[pages.indexOf(rep)]=true;await allowedSoFar();if(!auth)assert.deepEqual(cloudLooks,[1,1,1],'Each browser without a vault asks once for a cloud copy');
  await until('The rep did not receive keys by itself',async()=>{await open(rep);return (await rep.getByTestId('relay-packs').count())>0;},480000);
  checks.threeWorkerDeviceKeys=true;
  // Team sharing S2b: "Start workspace sharing" signs a format 2 grid. The Owner device holds every pack key; the rep's
