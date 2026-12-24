@@ -24,7 +24,7 @@ Cloud copies are off on the hosted app today (24 Dec 2026). This is how they wor
 - **With a forgotten passphrase:** choose the recovery code there and set a new passphrase. The code has to be the one that was active when the copy was saved.
 - **If another computer saved a newer copy,** this one says so and takes no changes until you have it. If both changed, you save a file of this vault first.
 - **After a new passphrase** the copies that open with the earlier one are deleted once the new copy has arrived.
-- **What it does not do:** it does not replace a backup file on a disk of your own. Losing every computer **and** the passphrase **and** the recovery code still means that the data is lost. We cannot open the copy for you.
+- **What it does not do:** it does not replace a backup file on a disk of your own. It is locked like the vault itself: without the passphrase **and** without the recovery code nobody can open it, on any computer, and we cannot either. An unlocked vault that is still open somewhere is then the only way to save the data.
 
 If enrollment never completed and neither a working passphrase nor an unlocked copy exists, email cannot recover the encrypted data. A valid writable licence is required to change the local key. Keep the original files if recovery fails.
 
