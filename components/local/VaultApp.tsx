@@ -104,7 +104,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
   const readTeam = useCallback(async () => {
     const known = team ?? (lab && labFlag("team") ? { canInvite: true } : null); if (!known) return;
     const mine = ++teamRead.current;
-    try { const now = await loadTeam(known.canInvite); if (mine === teamRead.current) { setDirectory(now); setTeamChecked("yes"); } }
+    try { const now = await loadTeam(known.canInvite); if (mine === teamRead.current) { setDirectory(was => ({ ...now, devices: now.devices ?? was?.devices })); setTeamChecked("yes"); } }
     catch { if (mine === teamRead.current) setTeamChecked("failed"); }
   }, [team, lab]);
   const [guided,setGuided] = useState(false);

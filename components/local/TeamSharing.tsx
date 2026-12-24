@@ -24,17 +24,19 @@ import type { TeamPart } from "./subtabs";
 
 const HEADING: Record<TeamPart, string> = { sharing: "relay-title", grid: "team-grid-heading", history: "team-history-heading" };
 
-/** A part that is closed at first. Nothing in it is read before it is opened. */
+/** A part that is closed at first. Nothing in it is read before it is opened; closing it again keeps what was ticked and not saved yet. */
 function Fold({ id, title, open, onOpen, testId, children }: { id: string; title: MessageKey; open: boolean; onOpen: (v: boolean) => void; testId: string; children: ReactNode }) {
+  const [seen, setSeen] = useState(open); if (open && !seen) setSeen(true);
   return <details className={`${styles.card} ${styles.fold}`} open={open} data-testid={testId} onToggle={e => { if (e.currentTarget.open !== open) onOpen(e.currentTarget.open); }}>
-    <summary><h2 id={id}>{t(title)}</h2></summary>{open && children}</details>;
+    <summary><h2 id={id}>{t(title)}</h2></summary>{seen && children}</details>;
 }
 
-function Summary({ client, team, sharing }: { client: VaultClient; team: TeamDirectory | null; sharing: boolean }) {
+/** `sharing` is null for a role that takes no part in sharing (Admin / IT): this page then says nothing about it, on or off. */
+function Summary({ client, team, sharing }: { client: VaultClient; team: TeamDirectory | null; sharing: boolean | null }) {
   const [health, setHealth] = useState<Results["shareHealth"] | null>(null);
-  usePoll(async () => { try { setHealth(await client.call("shareHealth", {})); } catch { /* the next round */ } }, 5_000, sharing);
+  usePoll(async () => { try { setHealth(await client.call("shareHealth", {})); } catch { /* the next round */ } }, 5_000, !!sharing);
   const people = team?.members.filter(m => m.status === "active") ?? [], computers = team?.devices && people.reduce((n, m) => n + (team.devices![m.userId] ?? 0), 0);
-  const mode = !sharing || health?.mode === "off" ? "off" : health?.mode;
+  const mode = sharing === null ? null : !sharing || health?.mode === "off" ? "off" : health?.mode;
   return <p className={styles.row} data-testid="team-summary" data-mode={mode ?? ""}>
     {team && <span data-testid="team-summary-people">{t("team.people", { count: people.length })}</span>}
     {typeof computers === "number" && <span data-testid="team-summary-computers">{t("team.computers", { count: computers })}</span>}
@@ -54,7 +56,7 @@ function CodeCheck({ client, busy, version, operation, refresh }: { client: Vaul
     <p data-testid="code-check-now" data-on={on ? "yes" : "no"}>{t(on ? "share.grid.codeOn" : "share.grid.codeOff")}</p>
     <p className={styles.muted}>{t("relay.requireCodeHint")}</p>
     {/* A save closes a draft that an earlier version left, so that one is looked at first (it can hold role changes). */}
-    {state.canSign && state.oldDraft && <p>{t("people.oldDraft")}</p>}
+    {state.canSign && !!state.oldDraft && <p>{t("people.oldDraft")}</p>}
     {state.canSign && <Button data-testid="code-check-change" disabled={busy || !!state.oldDraft} onClick={() => void operation(async () => {
       const now = await client.call("shareGrid", {}); if (!now.grid || now.oldDraft) { setState(now); return; }
       const { requireCode: _a, autoJoin: _b, ...rest } = now.grid; void _a; void _b;
@@ -76,7 +78,7 @@ export function TeamSharing({ client, scope, status, caps, busy, operation, onSt
   const refresh = async () => onStatus(await client.call("status", {})), manages = caps.includes("roles");
   useEffect(() => { if (!part) return; if (part.name !== "sharing") setOpen(o => ({ ...o, [part.name]: true })); scrollToHeading(HEADING[part.name]); }, [part]);
   return <>
-    {manages && <Summary client={client} team={team} sharing={sharing}/>}
+    {manages && <Summary client={client} team={team} sharing={caps.includes("collaborate") ? sharing : null}/>}
     {approves && <NeedsYou client={client} onChange={async () => { void readTeam(); await refresh(); }}/>}
     <RolesView client={client} tenantId={scope.tenantId} busy={busy} operation={operation} team={team} teamChecked={teamChecked} onTeam={readTeam} version={version} refresh={refresh}>
       {caps.includes("collaborate") && status.licence?.tier !== "starter" && <RelaySetupLine client={client} userId={scope.userId} tenantId={scope.tenantId} relayEnabled={relayEnabled}/>}

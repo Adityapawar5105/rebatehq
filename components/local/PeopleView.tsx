@@ -173,7 +173,9 @@ export function PeopleView({ client, tenantId, busy, list, team, teamChecked, on
           {r.email && r.email !== r.name && <span className={p.email} translate="no">{r.email}</span>}</span></span> },
       { id: "role", name: t("people.col.role"), value: r => r.role, label: v => roleLabel(v as RoleId), cell: r => r.role === null ? <span className={p.muted}>{t("people.noRoleYet")}</span>
         : <span className={p.role}>{roleLabel(r.role)}{(!r.assigned || !!r.invite) && <span className={p.muted}>{t(r.suggested ? "people.fromInvite" : "people.byDefault")}</span>}{r.workspace && roleConflict(r.role, false, r.workspace) && <Badge tone="warn" icon="alert">{t("people.conflict")}</Badge>}</span> },
-      ...(team?.devices ? [{ id: "computers", name: t("people.col.computers"), type: "int" as const, value: (r: Row) => r.userId && r.status === "active" ? String(team.devices![r.userId] ?? 0) : null }] : []),
+      // Only an Owner is told about everyone's computers. The column is there before its numbers are, so that the buttons beside it stay where they are.
+      ...(team?.canInvite ? [{ id: "computers", name: t("people.col.computers"), type: "int" as const, value: (r: Row) => team.devices && r.userId && r.status === "active" ? String(team.devices[r.userId] ?? 0) : null,
+        cell: (r: Row) => r.userId && r.status === "active" ? team.devices ? fmt.int(String(team.devices[r.userId] ?? 0)) : "…" : "—" }] : []),
       // Status needs the server's membership; in the lab every person is only on this device, so the column says nothing.
       ...(team ? [{ id: "status", name: t("people.col.status"), value: (r: Row) => r.status, label: (v: string) => t(STATUS[v as Status]), cell: (r: Row) => <span className={p.status} data-tone={TONE[r.status]} title={r.expires ? t("people.expires", { date: fmt.date(r.expires) }) : undefined}><span className={p.dot} aria-hidden="true"/>{t(STATUS[r.status])}</span> }] : []),
       ...(sharing.receives ? [{ id: "receives", name: t("people.col.receives"), value: (r: Row) => r.receives ? String(r.receives.length) : null, type: "int" as const,
@@ -181,7 +183,7 @@ export function PeopleView({ client, tenantId, busy, list, team, teamChecked, on
           : <span className={p.receives} title={r.receives.map(x => t(`share.pack.${x}` as MessageKey)).join(", ")}>{t("people.receivesCount", { count: r.receives.length })}
             {!r.receives.some(x => COST_PACKS.includes(x as never)) && <Badge tone="info" icon="lock">{t("people.noCost")}</Badge>}</span> }] : []),
       { id: "joined", name: t("people.col.joined"), type: "date", value: r => r.joined || null },
-      { id: "actions", name: t("people.col.actions"), cell: r => r.status === "invited" || r.status === "expired" ? team?.canInvite && r.invite ? <span className={p.actions}>
+      { id: "actions", name: t("people.col.actions"), pin: "end", cell: r => r.status === "invited" || r.status === "expired" ? team?.canInvite && r.invite ? <span className={p.actions}>
         <Button size="sm" disabled={busy} aria-label={t("people.sendAgainFor", { email: r.email })} data-testid="people-send-again" onClick={() => sendAgain(r)}>{t("people.sendAgain")}</Button>
         <Button size="sm" icon="close" disabled={busy} aria-label={t("people.cancelInviteFor", { email: r.email })} data-testid="people-cancel-invite" onClick={() => cancel(r)}>{t("people.cancelInvite")}</Button>
       </span> : null : r.status === "suspended" ? team?.canInvite ? <Button size="sm" disabled={busy} aria-label={t("people.inviteAgainFor", { email: r.email })} data-testid="people-invite-again" onClick={() => { setError(""); setAsking({ email: r.email, role: "sales_rep" }); }}>{t("people.inviteAgain")}</Button> : null

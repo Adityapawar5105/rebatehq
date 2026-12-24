@@ -12,7 +12,7 @@ import { BUILT_PACKS, packLocked } from "@/lib/roles/matrix";
 import { Button, Field, Notice } from "@/components/ui/ui";
 import { msg, say, t, type MessageKey } from "@/lib/i18n";
 import { WaitingNotice } from "./WaitingNotice";
-import { ontoNewest } from "@/lib/relay/grid-changes";
+import { diffGrid, ontoNewest } from "@/lib/relay/grid-changes";
 import { useLiveReload } from "./useLiveReload";
 import { shownName, type TeamMember } from "@/lib/team";
 import styles from "./vault.module.css";
@@ -33,11 +33,13 @@ export function ShareGrid({ client, busy, operation, version, refresh, names }: 
   const newest = (s: State) => { setGrid(g => g && state?.grid && s.grid ? ontoNewest(state.grid, g, s.grid, draft) : s.grid); setState(s); };
   useLiveReload(version, busy, () => void client.call("shareGrid", {}).then(newest).catch(() => undefined));
   // While a saved change is on its way, look again until it has gone out (or say why it has not). Edits on screen are kept.
-  useEffect(() => { if (!state?.waiting) return; let on = true; const id = setTimeout(() => void client.call("shareGrid", {}).then(s => { if (on) { newest(s); setNote(""); } }).catch(() => undefined), 3000); return () => { on = false; clearTimeout(id); }; }, [state, client]);
+  useEffect(() => { if (!state?.waiting) return; let on = true; const id = setTimeout(() => void client.call("shareGrid", {}).then(s => { if (on) { newest(s); setNote(""); } }).catch(() => undefined), 3000); return () => { on = false; clearTimeout(id); }; }, [state, client, draft]); // eslint-disable-line react-hooks/exhaustive-deps
   const ticks = useMemo(() => Object.fromEntries(grid?.ticks ?? []) as Record<RoleId, AnyPack[]>, [grid]);
   if (!state) return null;
   if (!grid) return <p data-testid="share-grid">{t("share.grid.notJoined")}</p>;
-  const edit = state.canSign && !busy, name = (u: string) => { const stored = state.people.find(p => p.userId === u)?.name, m = names?.get(u); return m ? shownName(stored, m) : stored ?? u; };
+  const edit = state.canSign && !busy, name = (u: string) => { const stored = state.people.find(p => p.userId === u)?.name, m = names?.get(u); if (!m) return stored ?? u;
+    // People give their own names, and this table hands out access, so the address the server knows them by stands beside it.
+    const shown = shownName(stored, m); return shown.toLowerCase() === m.email.toLowerCase() ? m.email : `${shown} (${m.email})`; };
   const setTicks = (next: Record<RoleId, AnyPack[]>) => setGrid({ ...grid, ticks: VAULT_ROLES.map(r => [r, order(fixed(r) ? [...ALL_PACKS] : next[r].filter(p => !locked(r, p)))]) as Grid["ticks"] });
   const toggle = (role: RoleId, pack: AnyPack, on: boolean) => setTicks({ ...ticks, [role]: on ? [...ticks[role], pack] : ticks[role].filter(p => p !== pack) });
   const preset = (kind: "recommended" | "open" | "strict") => setTicks(Object.fromEntries(VAULT_ROLES.map(r => [r, kind === "recommended" ? [...RECOMMENDED[r]] : kind === "open" ? [...ALL_PACKS] : ["items", "book"]])) as Record<RoleId, AnyPack[]>);
@@ -48,13 +50,20 @@ export function ShareGrid({ client, busy, operation, version, refresh, names }: 
     const before = gets(now, p.userId), after = gets(grid, p.userId), gain = after.filter(x => !before.includes(x)), lose = before.filter(x => !after.includes(x));
     return [...(gain.length ? [t("share.grid.gains", { name: name(p.userId), packs: list(gain) })] : []), ...(lose.length ? [t("share.grid.loses", { name: name(p.userId), packs: list(lose) })] : [])];
   }) : [];
+  // A draft may change more than the table shows. Everything else it would change is written out before anyone saves it.
+  if (now && draft) for (const e of diffGrid(now, grid)) {
+    if (e.kind === "role") changes.push(t("share.grid.toRole", { name: name(e.userId), role: say(ROLE_LABEL[e.role]) }));
+    else if (e.kind === "named") changes.push(t("share.grid.toNamed", { name: name(e.userId) }));
+    else if (e.kind === "code") changes.push(t(e.required ? "share.grid.codeOn" : "share.grid.codeOff"));
+    else if (e.kind === "idle") changes.push(t("share.grid.toIdle", { minutes: e.minutes }));
+  }
   const preview = grid.people.find(p => p.userId === who);
   return <div data-testid="share-grid">
     <p>{t("share.grid.body")}</p>
     <p role="status">{say(note)}</p>
     {!state.canSign && <Notice tone="info">{t("share.grid.readOnly")}</Notice>}
     <WaitingNotice waiting={state.waiting}/>
-    {state.oldDraft && state.canSign && <Notice tone="warn" data-testid="share-grid-old-draft" actions={<><Button size="sm" variant="primary" disabled={!edit} onClick={() => { setGrid(state.oldDraft); setDraft(true); }}>{t("share.grid.showOldDraft")}</Button>
+    {state.oldDraft && state.canSign && <Notice tone="warn" data-testid="share-grid-old-draft" actions={<><Button size="sm" variant="primary" disabled={!edit} onClick={() => { setGrid(ontoNewest(state.signed!, state.oldDraft!, now!, true)); setDraft(true); }}>{t("share.grid.showOldDraft")}</Button>
       <Button size="sm" disabled={!edit} onClick={() => void operation(async () => { const s = await client.call("shareGridDiscard", {}); setState(s); setGrid(s.grid); setDraft(false); })}>{t("share.grid.discard")}</Button></>}>{t("share.grid.oldDraft")}</Notice>}
     {state.canSign && <p><span className={styles.muted}>{t("share.grid.presets")}: </span>
       <Button size="sm" disabled={!edit} onClick={() => preset("recommended")}>{t("share.grid.recommended")}</Button>{" "}

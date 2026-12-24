@@ -117,6 +117,10 @@ test("PR 5.1b: saving the sharing table changes only its own choices, on the new
   // A draft of an earlier version holds a role change: nothing of it is dropped, and what was changed elsewhere still stands.
   const old = { ...edited, people: edited.people.map(p => p.userId === "mia" ? { ...p, role: "accountant", extras: [] } : p) } as Grid, whole = ontoNewest(shown, old, newest, true);
   assert.deepEqual(["mia", "raj"].map(u => whole.people.find(p => p.userId === u)!.role), ["accountant", "sales_manager"]); assert.deepEqual(of(whole, "sales_rep"), ["book", "items"]); assert.equal(whole.autoJoin, true);
+  // A downgrade that is still on its way is not in the list the draft was made from. Laying the draft over it leaves it standing.
+  const signed = { ...shown, people: shown.people.map(p => p.userId === "raj" ? { ...p, role: "accountant" } : p) } as Grid, waiting = applyChanges(signed, addChanges([], [{ kind: "role", userId: "raj", role: "sales_rep" }]));
+  const draft = tick(signed, "accountant", ["items"]), laid = ontoNewest(signed, draft, waiting, true); assert.equal(laid.people.find(p => p.userId === "raj")!.role, "sales_rep"); assert.deepEqual(of(laid, "accountant"), ["items"]);
+  assert.equal(ontoNewest(waiting, laid, waiting, true).people.find(p => p.userId === "raj")!.role, "sales_rep", "nor does saving it");
   // Another Owner changed another role's ticks in between: both choices stand. Nothing edited: nothing changes.
   const other = tick(newest, "accountant", ["items"]); assert.deepEqual(of(ontoNewest(shown, edited, other), "accountant"), ["items"]);
   assert.deepEqual(ontoNewest(shown, shown, newest), applyChanges(newest, [])); assert.ok(!of(ontoNewest(shown, tick(shown, "sales_rep", [...ALL_PACKS]), newest), "sales_rep").includes("cost"), "the cost lock holds");

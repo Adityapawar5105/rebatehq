@@ -113,7 +113,7 @@ export const SUBTABS: readonly SubTab[] = [
   { id: "settings-sharing", section: "Settings", label: "nav.settings.sharing", hash: "settings-sharing", testId: "settings-tab-sharing", group: "nav.group.team", show: c => !admin(c) && !!c.sharing && notStarter(c) && c.caps.includes("collaborate") },
   // Team sharing S1: the encrypted hand-off file (Professional and Scale; the worker checks the tier and role)
   { id: "settings-handoff", section: "Settings", label: "share.heading", hash: "settings-handoff", show: all(admin, notStarter) },
-  { id: "settings-grid", section: "Settings", label: "share.grid.heading", anchor: "team-grid-heading", page: "settings-team", show: c => !!c.sharing && notStarter(c) && c.caps.includes("roles") && c.caps.includes("collaborate") },
+  { id: "settings-grid", section: "Settings", label: "share.grid.heading", hash: "settings-grid", nav: false, show: c => !!c.sharing && notStarter(c) && c.caps.includes("roles") && c.caps.includes("collaborate") },
 ];
 
 /** Palette search: every word typed must appear in the item's text, so "purchase receipts" and "pricing grid" both match. */

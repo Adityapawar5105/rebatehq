@@ -95,6 +95,8 @@ test("PR 3.5: a colleague's own name is shown, never the email a vault stored be
 
 test("PR 5.1b: the sharing table saves a whole old draft, and nothing else closes one unseen", () => {
   const table = readFileSync("components/local/ShareGrid.tsx", "utf8"), page = readFileSync("components/local/TeamSharing.tsx", "utf8");
-  assert.match(table, /setGrid\(state\.oldDraft\); setDraft\(true\);/); assert.equal(table.match(/ontoNewest\([^)]*, draft\)/g)?.length, 2, "on a reload and on Save");
+  assert.match(table, /setGrid\(ontoNewest\(state\.signed!, state\.oldDraft!, now!, true\)\); setDraft\(true\);/, "compared with the list it was made from, not with what waits to be sent");
+  for (const kind of ["role", "named", "code", "idle"]) assert.ok(table.includes(`e.kind === "${kind}") changes.push(`), kind + " is written out before Save");
+  assert.equal(table.match(/ontoNewest\([^)]*, draft\)/g)?.length, 2, "on a reload and on Save");
   assert.match(page, /if \(!now\.grid \|\| now\.oldDraft\) \{ setState\(now\); return; \}/); assert.match(page, /disabled=\{busy \|\| !!state\.oldDraft\}/);
 });
