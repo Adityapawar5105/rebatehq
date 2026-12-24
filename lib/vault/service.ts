@@ -117,7 +117,7 @@ import { RECOMMENDED, packsFor, costRole, type AnyPack } from "../sharing/catalo
 import { GOVERNED, lockedPacks } from "../sharing/governed";
 import { isInviteRole, type InviteRole } from "../invite-roles";
 import { roleConflict } from "../team";
-import { GridSchema, autoJoinOn, codeCheckField, type Grid, type RelayRole } from "../relay/protocol";
+import { GridSchema, autoJoinOn, copiesOn, codeCheckField, type Grid, type RelayRole } from "../relay/protocol";
 import { checkGrid, fingerprint, gridBody, gridPublisher, verifyDevice } from "../relay/crypto";
 import { addChanges, applyChanges, diffGrid, earlierRole, nextGrid, readyChanges, type GridChange, type Roster } from "../relay/grid-changes";
 import { DEMO_BLOCKED, DEMO_SCOPE, demoClaims, demoOriginAllowed, demoStorage, splitAudit, type DemoAudit } from "./demo";
@@ -134,14 +134,23 @@ export class VaultService {
   /** The next save has something for the cloud copy although no command of the person's runs: their last save failed, or a save ended an upload. */
   private cloudOwed = false;
   /** After an unlock, or when the licence arrives later. A vault opened from an older save waits for its next change: the pointer still names the damaged one. */
-  private cloudOpened() { if (this.engine && !this.recovered) void this.cloud()?.opened().catch(() => undefined); }
+  private cloudOpened() { if (this.engine && !this.recovered) void this.noteCopies().then(() => this.cloud()?.opened()).catch(() => undefined); }
+  /**
+   * PR 4.6: the Owner's yes, from the team list this computer verified itself, never from what the server says about it. Kept for uploads that go on
+   * after a lock. A workspace that shares nothing has no list; there the server lets only an Owner keep a copy.
+   */
+  private copiesYes = false;
+  private async noteCopies() {
+    if (this.demo || !this.engine) return; const state = await this.relayStateRead(), yes = !state.epochs.length || copiesOn(this.signedGrid(state)), was = this.copiesYes; this.copiesYes = yes;
+    if (was && !yes) await this.cloud()?.end(); return yes && !was;
+  }
   private saver: CloudSaver | null = null;
   /** The person's own cloud copy, or null in the Playground and before a workspace is chosen. It lives as long as this worker, also while the vault is locked. */
   cloud(): CloudSaver | null {
     if (this.demo || !this.storage) return null;
     if (this.saver) return this.saver;
     const storage = this.storage, { tenantId, userId } = this.identity, lock = "rebatehq-cloud-upload-" + storage.scope;
-    return this.saver = new CloudSaver({ record: recordFile(storage.directory, storage.scope), scope: storage.scope, tenantId, userId, allowed: () => !!this.licence.claims && this.licence.writable && this.licence.tier !== "starter",
+    return this.saver = new CloudSaver({ record: recordFile(storage.directory, storage.scope), scope: storage.scope, tenantId, userId, allowed: () => this.copiesYes && !!this.licence.claims && this.licence.writable && this.licence.tier !== "starter",
       hold: async () => { const head = await storage.readHead().catch(() => null); if (!head) return null; storage.sending = head.current; const file = await storage.file(head.current).catch(() => null); return file && { name: head.current, generation: head.sequence, file }; },
       release: () => { storage.sending = null; }, transport: signal => this.cloudTransport(signal),
       alone: async work => await navigator.locks.request(lock, { ifAvailable: true }, async got => { if (!got) return false;
@@ -1629,7 +1638,9 @@ export class VaultService {
       this.generation = sequence; this.lastSaved = head.savedAt; this.dirty = false; this.snapshotSize = bytes.byteLength;
     } catch (error) { this.cloudOwed ||= own; throw new VaultError("SAVE", saveMessage(classifySaveError(error))); }
     finally { if (bytes.byteLength) bytes.fill(0); }
-    if (own || this.cloudOwed) { this.cloudOwed = false; await cloud?.saved().catch(() => undefined); }
+    // The list may have changed with this save. A yes that has just come sends what was waiting for it.
+    const now = cloud ? await this.noteCopies().catch(() => false) : false;
+    if (own || this.cloudOwed) { this.cloudOwed = false; await cloud?.saved().catch(() => undefined); } else if (now) void cloud!.opened().catch(() => undefined);
     return this.status();
   }
   /** Resolves when the background copy finishes (true) or failed (false); null when not running. */

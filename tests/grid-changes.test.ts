@@ -93,3 +93,12 @@ test("people who left are dropped, the Owner's choices carry forward, and a conf
   assert.deepEqual(next.grid.people.map(p => [p.userId, p.role]), [[owner, "owner"], [ben, "accountant"]]); assert.deepEqual(next.defaulted, []);
   assert.deepEqual([next.grid.namedOwner, next.grid.requireCode, next.grid.autoJoin, next.grid.idleMinutes], [null, true, undefined, 10], "a grid with no explicit choice is signed with the code check");
 });
+
+test("PR 4.6: the Owner's yes to cloud copies is signed, survives every other change and every key renewal, and goes only when an Owner takes it back", () => {
+  const before = grid([[owner, "owner"], [ana, "accountant"]]), yes = applyChanges(before, addChanges([], [{ kind: "copies", allowed: true }])); sound(yes);
+  assert.equal(yes.vaultCopies, true); assert.notDeepEqual(gridBody(yes), gridBody(before), "the signature covers it"); assert.ok(!("vaultCopies" in before), "a list without it is as before");
+  const later = applyChanges(yes, addChanges([], [{ kind: "role", userId: ana, role: "sales_rep" }, { kind: "idle", minutes: 5 }, { kind: "code", required: true }])); assert.equal(later.vaultCopies, true);
+  const renewed = nextGrid(later, [owner, ana, ben], roster([[owner, "owner"], [ana, "rep"], [ben, "rep"]]), [], never).grid; assert.equal(renewed.vaultCopies, true, "someone new came in"); sound(renewed);
+  assert.deepEqual(diffGrid(before, yes).map(c => c.kind), ["copies"]); assert.deepEqual(diffGrid(yes, before), [{ kind: "copies", allowed: false }]);
+  const back = applyChanges(renewed, addChanges([], [{ kind: "copies", allowed: true }, { kind: "copies", allowed: false }])); assert.ok(!("vaultCopies" in back)); assert.equal(GridSchema.safeParse({ ...before, vaultCopies: false }).success, false, "never written as a no");
+});

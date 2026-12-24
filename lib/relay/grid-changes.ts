@@ -6,7 +6,7 @@ import { ALL_PACKS, COST_PACKS, VAULT_ROLES, costRole, publisherRole, type AnyPa
 import { idleField, isIdleMinutes, readIdle, type IdleMinutes } from "../vault/idle";
 import { roleConflict } from "../team";
 import type { InviteRole } from "../invite-roles";
-import { autoJoinOn, codeCheckField, type Epoch, type Grid, type RelayRole } from "./protocol";
+import { autoJoinOn, codeCheckField, copiesField, copiesOn, type Epoch, type Grid, type RelayRole } from "./protocol";
 
 export type GridChange = { id: string; at: string } & (
   | { kind: "role"; userId: string; role: RoleId }
@@ -14,7 +14,8 @@ export type GridChange = { id: string; at: string } & (
   | { kind: "ticks"; role: RoleId; packs: AnyPack[] }
   | { kind: "extras"; userId: string; packs: AnyPack[] }
   | { kind: "code"; required: boolean }
-  | { kind: "idle"; minutes: IdleMinutes });
+  | { kind: "idle"; minutes: IdleMinutes }
+  | { kind: "copies"; allowed: boolean });
 type Edit = GridChange extends infer C ? C extends GridChange ? Omit<C, "id" | "at"> : never : never;
 /** What the server lists for one person: workspace access, and the role label from the invitation or the last role change. */
 export type RosterPerson = { access: RelayRole; hint: InviteRole | null };
@@ -32,16 +33,17 @@ export function addChanges(list: readonly GridChange[], edits: readonly Edit[], 
 
 /** The grid with the edits applied. An edit about someone who is not in the grid changes nothing (it waits for them). */
 export function applyChanges(grid: Grid, list: readonly GridChange[]): Grid {
-  let people = grid.people, ticks = grid.ticks, namedOwner = grid.namedOwner, code = !autoJoinOn(grid), idle = readIdle(grid.idleMinutes);
+  let people = grid.people, ticks = grid.ticks, namedOwner = grid.namedOwner, code = !autoJoinOn(grid), idle = readIdle(grid.idleMinutes), copies = copiesOn(grid);
   for (const c of list) {
     if (c.kind === "role") people = people.map(p => p.userId === c.userId ? { ...p, role: c.role } : p);
     else if (c.kind === "extras") people = people.map(p => p.userId === c.userId ? { ...p, extras: [...c.packs] } : p);
     else if (c.kind === "ticks") ticks = ticks.map(([r, packs]) => [r, r === c.role ? [...c.packs] : packs]) as Grid["ticks"];
     else if (c.kind === "named") { if (people.some(p => p.userId === c.userId)) namedOwner = c.userId; }
     else if (c.kind === "code") code = c.required;
+    else if (c.kind === "copies") copies = c.allowed;
     else idle = c.minutes;
   }
-  return tidy({ v: "1", namedOwner, people, ticks, ...codeCheckField(code), ...idleField(idle) });
+  return tidy({ v: "1", namedOwner, people, ticks, ...codeCheckField(code), ...idleField(idle), ...copiesField(copies) });
 }
 /** The cost lock (decision D18) after a role changed: extras, ticks and the named Pricing Owner follow the role. */
 function tidy(g: Grid): Grid {
@@ -66,6 +68,7 @@ export function diffGrid(before: Grid, after: Grid): Edit[] {
   if (after.namedOwner && after.namedOwner !== before.namedOwner) out.push({ kind: "named", userId: after.namedOwner });
   if (autoJoinOn(before) !== autoJoinOn(after)) out.push({ kind: "code", required: !autoJoinOn(after) });
   const idle = readIdle(after.idleMinutes); if (idle !== readIdle(before.idleMinutes) && isIdleMinutes(idle)) out.push({ kind: "idle", minutes: idle });
+  if (copiesOn(before) !== copiesOn(after)) out.push({ kind: "copies", allowed: copiesOn(after) });
   return out;
 }
 
