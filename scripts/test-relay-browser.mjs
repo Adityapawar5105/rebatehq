@@ -8,6 +8,7 @@ import {signInLocal,localUrl,localDatabaseUrl} from './vault-test-auth.mjs';
 import {assertNoRelayPlaintext,scanRelayDatabase,RELAY_7A_TABLES} from './relay-privacy-scan.mjs';
 import { seeUploads, unseen } from './readable-scan.mjs';
 import { keepRecoveryCode } from './recovery-step.mjs';
+import { COST_PACKS, COST_SQL } from './cost-packs.mjs';
 const auth=process.argv.includes('--auth'),channel=process.argv.find(v=>v.startsWith('--browser='))?.split('=')[1]??'chrome';
 const base=process.env.VAULT_TEST_URL??'http://localhost:3100',route=auth?'/home':'/lab/vault';
 localUrl(base,'Relay browser app');
@@ -128,13 +129,13 @@ try{
  for(const page of pages)await page.getByTestId('relay-packs').waitFor();
  const ownerPacks=await owner.getByTestId('relay-packs').innerText(),repPacks=await rep.getByTestId('relay-packs').innerText(),costNames=/Item cost|Floors based on cost|Supplier terms|Rules, previews|Competitor|Leak and margin results/;
  assert.ok(ownerPacks.includes('Item cost and cost basis'),'The Owner device lacks the cost pack');assert.ok(repPacks.includes('Book prices')&&!costNames.test(repPacks),'A rep device holds a cost pack key');
- const repCost=(await db.query("SELECT count(*)::integer AS n FROM public.relay_pack_wrap WHERE recipient_device=$1::uuid AND pack IN ('cost','cost_floors','supplier','rules','competitors','results')",[actors[2].deviceId])).rows[0].n;
+ const repCost=(await db.query(`SELECT count(*)::integer AS n FROM public.relay_pack_wrap WHERE recipient_device=$1::uuid AND pack IN ${COST_SQL}`,[actors[2].deviceId])).rows[0].n;
  assert.equal(repCost,0,'The server holds a cost pack wrap for the rep device');await owner.getByTestId('relay-recovery-kit').waitFor();
  checks.packKeysByRole=true;
  // Team sharing S3: starting sharing published every pack; each joiner fetched only the chunks of packs it holds.
  assert.ok(storageRequests.some(x=>!x.read),'The Owner published no pack chunk');
  assert.ok(storageRequests.some(x=>x.read&&x.page===2&&x.pack==='book'),'The rep did not receive the book prices');
- assert.ok(!storageRequests.some(x=>x.page===2&&['cost','cost_floors','supplier','rules','competitors','results'].includes(x.pack)),'decision 16: the rep device requested a cost chunk');
+ assert.ok(!storageRequests.some(x=>x.page===2&&COST_PACKS.includes(x.pack)),'decision 16: the rep device requested a cost chunk');
  // The second device is a Sales Manager under the grid (it approves quotes below), so it may receive cost; the rep may not.
  checks.packsPublishedAndReceived=true;
  // Team sharing S3: a receiving seat shows the shared sections as read-only with who shared them; the publisher does not.

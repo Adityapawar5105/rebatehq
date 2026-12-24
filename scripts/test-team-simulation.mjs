@@ -11,6 +11,7 @@ import { markedData, markedValues, plant, planted } from './marked-data.mjs';
 import { assertSealed, finder, scanDatabase, seeUploads, watch } from './readable-scan.mjs';
 import { emailLink, localDatabaseUrl, localUrl, openEmailLink, signInAgain } from './vault-test-auth.mjs';
 import { keepRecoveryCode } from './recovery-step.mjs';
+import { COST_SQL } from './cost-packs.mjs';
 
 const root = 'tests/fixtures/sharing-sample/', files = ['price-book', 'item-master', 'customer-list', 'vendor-cost'], text = Object.fromEntries(await Promise.all(files.map(async n => [n, await readFile(root + n + '.csv', 'utf8')])));
 const marked = markedData(), secrets = [], markers = [...markedValues(marked), ...new Set(Object.values(text).join(' ').match(/SHAREMARK-[A-Z0-9-]+/g))], look = finder(markers);
@@ -44,7 +45,7 @@ async function run({ ownerPage: a, inviteePage: b, db, owner, device, passphrase
   const person = async id => one('SELECT m.user_id AS "userId", m.email FROM public.licence_device d JOIN public.membership m ON m.tenant_id=d.tenant_id AND m.user_id=d.user_id WHERE d.id=$1::uuid', [id]);
   const copies = async userId => Number((await one('SELECT coalesce(max(sequence),0)::int AS n FROM public.vault_sync_version WHERE tenant_id=$1::uuid AND user_id=$2::uuid', [tenant, userId])).n);
   const deviceOf = (p, userId) => p.evaluate(k => localStorage.getItem(k), `rebatehq-device-v1:${tenant}:${userId}`), inTeam = async id => (await one('SELECT $2::uuid=ANY(device_ids) AS here FROM public.relay_epoch WHERE tenant_id=$1::uuid ORDER BY epoch_number DESC LIMIT 1', [tenant, id]))?.here;
-  const noCost = async id => assert.equal((await db.query("SELECT 1 FROM public.relay_pack_wrap WHERE recipient_device=$1::uuid AND pack IN ('cost','cost_floors')", [id])).rowCount, 0, 'a Sales Rep\'s computer holds a key to cost');
+  const noCost = async id => assert.equal((await db.query(`SELECT 1 FROM public.relay_pack_wrap WHERE recipient_device=$1::uuid AND pack IN ${COST_SQL}`, [id])).rowCount, 0, 'a Sales Rep\'s computer holds a key to cost');
   /** Another computer of someone: signs in, waits, the Owner presses Approve on Home, the vault comes from the cloud copy. Nobody loads a page again. */
   const another = async (who, home) => {
     const context = await a.context().browser().newContext({ viewport: { width: 1365, height: 900 }, serviceWorkers: 'block' }), p = await computer(context);

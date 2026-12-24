@@ -4,6 +4,7 @@ import { observe } from './sharing-privacy.mjs';
 import { seeUploads } from './readable-scan.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
+import { COST_SQL } from './cost-packs.mjs';
 
 const root = 'tests/fixtures/sharing-sample/';
 const raw = await readFile(root+'price-book.csv','utf8');
@@ -193,7 +194,7 @@ async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase,joinAs,
   await priceCheck(b);
   await result.filter({hasText:'120.00'}).waitFor();
   mark('t_b_first_pack');
-  assert.equal((await db.query("SELECT 1 FROM public.relay_pack_wrap WHERE recipient_device=$1 AND pack IN ('cost','cost_floors')",[device.id])).rowCount,0);
+  assert.equal((await db.query(`SELECT 1 FROM public.relay_pack_wrap WHERE recipient_device=$1 AND pack IN ${COST_SQL}`,[device.id])).rowCount,0);
   const head=async()=>Number((await db.query("SELECT max(version) AS v FROM public.relay_pack_version WHERE tenant_id=$1 AND pack='book'",[owner.tenantId])).rows[0].v);
   for(let i=1;i<=10;i++){
     const before=await head();
