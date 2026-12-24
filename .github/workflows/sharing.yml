@@ -9,10 +9,10 @@ on:
   schedule:
     - cron: '25 2 * * *'
   pull_request:
-    paths: ['scripts/*sharing*.mjs', 'scripts/test-invite-browser.mjs', '.github/workflows/sharing.yml', 'tests/fixtures/sharing-sample/**']
+    paths: ['scripts/*sharing*.mjs', 'scripts/test-invite-browser.mjs', 'scripts/test-team-simulation.mjs', '.github/workflows/sharing.yml', 'tests/fixtures/sharing-sample/**']
   push:
     branches: [main]
-    paths: ['scripts/*sharing*.mjs', 'scripts/test-invite-browser.mjs', '.github/workflows/sharing.yml', 'tests/fixtures/sharing-sample/**']
+    paths: ['scripts/*sharing*.mjs', 'scripts/test-invite-browser.mjs', 'scripts/test-team-simulation.mjs', '.github/workflows/sharing.yml', 'tests/fixtures/sharing-sample/**']
 permissions:
   contents: read
 jobs:
@@ -163,6 +163,48 @@ jobs:
         with:
           name: sharing-baseline
           path: test-results/sharing-steps-*.json
+          if-no-files-found: error
+  simulation:
+    # 24 Dec 2026: three people on six computers, with sharing and cloud copies both on.
+    name: Team simulation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+        with:
+          version: 10
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24.22.1
+          cache: pnpm
+      - uses: ./.github/actions/local-stack
+      - name: Three people on six computers
+        timeout-minutes: 30
+        env:
+          RELAY_ENABLED: "true"
+          VAULT_SYNC_ENABLED: "true"
+          UPSTASH_REDIS_REST_URL: http://127.0.0.1:8078
+          UPSTASH_REDIS_REST_TOKEN: ci-srh-token
+          RESEND_API_KEY: ci-resend-key
+          RESEND_API_URL: http://127.0.0.1:3099
+          EMAIL_FROM: RebateHQ CI <ci@example.test>
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm build
+          bash scripts/ci-limiter.sh
+          pnpm start --hostname 0.0.0.0 --port 3000 > "$RUNNER_TEMP/simulation-app.log" 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || :' EXIT
+          node --input-type=module <<'JS'
+          let ready=false;for(let i=0;i<60;i++){try{if((await fetch('http://localhost:3000/login')).ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,1000))}if(!ready)throw Error('App did not start for the simulation');
+          JS
+          node --import tsx scripts/test-team-simulation.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: team-simulation
+          path: test-results/team-simulation.json
           if-no-files-found: error
   sizes:
     # PR 4.8: only when asked for. How long a vault of each size takes to its cloud copy and to a new computer, all on the runner.

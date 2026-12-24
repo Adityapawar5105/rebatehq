@@ -82,6 +82,10 @@ Netlify (`NETLIFY_DEPLOYMENT.md`) stays as the fallback until Vercel is proven.
 
 The project now has exactly the 15 variables listed above.
 
+## The cloud copy on staging (24 December 2026)
+
+`VAULT_SYNC_ENABLED=true` on the project `rebatehq` (staging), for its Production environment only, not for previews. The project `rebatehq-production` does not have it. Checked signed out after the redeploy: `/api/vault-sync/head` answers 401 on staging and 404 on production. To switch it off: delete the variable and redeploy.
+
 ## Test on the vercel.app address first
 
 Run before moving the domain, against staging data:

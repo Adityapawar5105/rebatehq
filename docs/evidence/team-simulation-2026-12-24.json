@@ -1,0 +1,33 @@
+{
+  "run": "https://github.com/Adityapawar5105/rebatehq/actions/runs/51634103531",
+  "commit": "d56229622af1a9d6072acf927e5cf1dd3d20d57f",
+  "date": "2026-12-24",
+  "people": 3,
+  "computers": 6,
+  "lines": "1",
+  "signOutSaid": "unsent",
+  "milliseconds": {
+    "the team is made": 52167,
+    "the Owner allows cloud copies, and each person switches theirs on": 16562,
+    "a second computer of the Sales Rep": 64113,
+    "a second computer of the Owner": 61868,
+    "a price from the Owner's second computer": 14012,
+    "the first computer comes back": 92745,
+    "two people change the same list at the same moment": 28541,
+    "signing out with the vault, and coming back": 26559,
+    "the Sales Rep is removed": 14707,
+    "invited back as an Accountant": 18387,
+    "the Owner takes the permission away": 35410,
+    "searching what the server was sent and keeps": 6324
+  },
+  "note": "The times include waiting on purpose, for example 75 s to see that an old price does not return.",
+  "searched": {
+    "requests": 1888,
+    "answers": 1169,
+    "uploads": 168,
+    "database": {
+      "tables": 77,
+      "rows": 1510
+    }
+  }
+}

@@ -66,7 +66,7 @@ D1 workspace recovery off. D2 code check off, a second device still needs one Ap
 | What | Blocks |
 |---|---|
 | Approval to apply each new Supabase migration to staging and production, after its Restore Drill (none waits now) | Work that reads the new tables |
-| The tests in `docs/TESTS_AFTER_PHASE_8.md`. **Owner's decision, 24 December 2026:** the two-laptop test of Phase 4 and everything like it is done after Phase 8; until then `VAULT_SYNC_ENABLED` stays off on staging too. Every phase adds its own tests to that list when it closes | Full closing of Phase 4, and switching the cloud copy on in production |
+| The tests in `docs/TESTS_AFTER_PHASE_8.md`. **Owner's decision, 24 December 2026:** the two-laptop test of Phase 4 and everything like it is done after Phase 8. **Later the same day:** the cloud copy is switched on for staging, and what can be tested with made-up accounts is simulated (`scripts/test-team-simulation.mjs`). Production stays off. Every phase adds its own tests to that list when it closes | Full closing of Phase 4, and switching the cloud copy on in production |
 | A schedule for `scripts/purge-compacted-pack-chunks.ts` (PR 1.4 makes about ten times more versions) | Nothing yet; Storage grows until it runs |
 
 ## PR 1.1 notes
@@ -152,13 +152,15 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 
 Written after Phase 5 had begun. The closing steps of the handoff's section 8 (the measured run saved, a history row, the statuses of section 6) were skipped when PR 4.9 merged. The run itself had passed on that head.
 
-- **Built and off:** a person's whole vault goes to an encrypted cloud copy, a new computer opens it, one computer writes at a time, and signing out can remove the vault. `VAULT_SYNC_ENABLED` is not set on staging or production; the routes answer 404.
+- **Built and off:** a person's whole vault goes to an encrypted cloud copy, a new computer opens it, one computer writes at a time, and signing out can remove the vault. `VAULT_SYNC_ENABLED` was not set on staging or production; the routes answered 404. Staging has it since later that day (checked signed out: staging 401, production 404).
 - **Sharing is as fast as before:** a single price edit reached the other person's open screen in 6.7 to 6.8 s (target 15 s).
 - **Sizes** (`cloud-copy-sizes-2026-12-24.json`; browser, app and Storage on one GitHub machine, no internet line between them): download and open took 4.1 s for 100,000 lines (27 MB), 12.7 s for 1 million (139 MB) and 31.8 s for 2 million (322 MB). Worked out, not measured, a 50 Mbps line adds about 4, 22 and 52 s. The handoff's targets are 60 s and 3 minutes for the first two.
 - **Nothing readable on the server:** checked in Storage, every table, the logs and the browsers' traffic (PR 4.8).
 - **Forgotten passphrase on a new computer:** a browser opens the cloud copy with the recovery code and sets a new passphrase (`scripts/test-cloud-copy.mjs`, Chrome and Firefox). This is in the lab test, not in the two-account test the handoff names.
 - **Handoff section 6:** R3 (a new laptop starts empty) and the second half of R13 (a laptop dies) are built, and stay open until the rehearsal, because customers do not have them yet.
 - **Open, so the phase's exit rule is not met:** on a second real laptop, sign in, approve, unlock and find the same counts for a vault of 1 million lines. This needs the owner, who set it after Phase 8 (24 December 2026): item B1 of `docs/TESTS_AFTER_PHASE_8.md`.
+
+- **Simulated with sharing and copies both on** (24 December 2026, `team-simulation-2026-12-24.json`): an Owner, a Sales Rep and a Pricing Owner. The rep's second computer opened their vault, was let into the team by the Owner's computer and held no key to cost. A price changed on the Owner's second computer reached everyone, and did not go back when the first computer returned. Two people changed one price each in the same list at the same moment, and both changes stayed. Signing out with the vault and coming back, a removal, an invitation back as an Accountant, and the Owner taking the permission away did what they should. The vault was small, and everything ran on one machine. Runs #76, #79 and #80 failed on the test itself: it took an empty folder for a vault, looked for a button on another page, and opened Price Check as an Accountant, who has none. Run #81 passed.
 
 ## End of Phase 2 (record added 24 December 2026)
 
