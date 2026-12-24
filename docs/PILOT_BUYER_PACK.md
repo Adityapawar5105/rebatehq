@@ -229,7 +229,7 @@ Use fictional data until step B3. Durations are not given: the owner should time
 | "Could not be saved" | Free disk space, close other windows using the app, leave private mode, then Retry Save |
 | Import refused | Read the reason beside the button; rejected rows go to Fix Later. A scanned PDF needs a CSV export instead |
 | Lost or stolen device | The Owner revokes it now; with sharing, rotate keys. Data already on it is not erased |
-| A colleague leaves | Users and invitations › Remove; with sharing, keys renew |
+| A colleague leaves | Settings › Team and roles › Remove; with sharing, keys renew at once |
 
 ### C3. Safe diagnostics
 
