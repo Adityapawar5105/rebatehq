@@ -42,7 +42,8 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 5.3 Plain words | [PR #215](https://github.com/Adityapawar5105/rebatehq/pull/215) | `a78be1b` | CI #696, sharing run #84 (two-account test and team simulation, started by hand), both Vercel: passed; security review: nothing found | `2391c11` (squash) | CI #697, smoke #156, both Vercel, staging and production health on `2391c11d0e3a`, relay 401, sync 404 on production and 401 on staging | Verified |
 | 5.4 When prices last changed, on Pricing and Quotes | [PR #216](https://github.com/Adityapawar5105/rebatehq/pull/216) | `f38d4d4` | CI #701, sharing run #88 (two-account test and team simulation), both Vercel: passed; security review: nothing found. Runs #85 to #87 failed on the new check itself (see End of Phase 5) | `fe9e900` (squash) | CI #702, smoke #157, sharing run #90, both Vercel, staging and production health on `fe9e9003ac89`, relay 401, sync 404 on production and 401 on staging | Verified |
 | 5.5 The file on the team page; closing records of Phase 5 | `claude/5-5-close-phase-5` | | | | | Built, local checks |
-| 6.1 to 6.4 Results, supplier terms, documents, Close month | | | | | | |
+| 6.1 Leak and margin results of the team | `claude/6-1-results` | | | | | Built, local checks |
+| 6.2 to 6.4 Supplier terms, documents, Close month | | | | | | |
 | 7.1 to 7.4 Professional reports and exports log | | | | | | |
 | 8.1 to 8.6 Remaining items rated 7 or lower | | | | | | |
 
@@ -224,6 +225,17 @@ Phase 2 also had no closing record. The two-account test had passed on its last 
 - **A removal** is the server's DELETE and then the worker command `memberLeft`. If the second part is refused (a read-only licence) the person is out all the same, and the page says what is left to do.
 - **Found by the review and by the tests:** with the code check on, a new computer whose code was not typed holds back every new key, so "in a few seconds" would have been untrue (`keysWait`); a renewal that failed once waited five minutes and then longer, also for a removal; a removal on the account page could wait just as long. A computer that is out of the workspace now never waits for a later turn.
 - **Not in it:** "last synced" per person. The server has no such time; it needs a migration, which is the owner's to allow.
+
+## PR 6.1 notes (25 December 2026)
+
+- **Built as designed below,** with one addition: someone who removes all their sales sends an empty copy over their own, or the team would go on reading results of data that is gone.
+- **When it is sent:** the worker compares a short fingerprint of everything the results rest on, once a minute and only after a change in the vault. A scan starts only when nobody has used the app for 20 seconds, or not at all when the pages have just worked the figures out.
+- **The automated security review found three faults, all fixed with a test:** the name shown came from inside the copy, so a sender could put a colleague's name on their own figures; a false copy would have become genuine when that colleague renewed access; a day that does not exist would have stopped the page of everyone who received it.
+- **Left:** whoever may send can share false figures under their own name, and a copy that is passed on carries the signature of the one who passed it on, not of the author. The page then says so.
+- **Found on the way:** three browser checks that a Sales Rep's computer holds no key to cost knew two of the six data sets with cost. They read the app's own list now (`scripts/cost-packs.mjs`).
+- **The unit suite found** that the pages would have loaded the validation library through a one-line list. The list is in `catalog.ts` now, which imports nothing.
+- **Local gates, all passed:** relay (27 checks), join flow in Chrome and Firefox, Playground in Chrome and Firefox, vault gate in Chrome. The two-account test passed on the branch before its pull request (run #89): the Sales Manager had the importer's totals 57 s after their role was changed, the Accountant at once.
+- **Not verified:** a workspace whose results are in another currency than the reader's vault, results of 2 million lines (the size of the copy and the pause of the scan), and the Spanish and French texts.
 
 ## Design of PR 6.1: shared results (25 December 2026, before any code)
 
