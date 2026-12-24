@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { DEMO_HIDDEN, MOVED, SUBTABS, matches, pageOfAnchor, pageOfHash, planOfPage, primarySection, sectionOfHash, sectionPages, visibleSubTabs, teamRoute } from "../components/local/subtabs";
+import { DEMO_HIDDEN, MOVED, SUBTABS, matches, pageOfAnchor, pageOfHash, planOfPage, primarySection, sectionOfHash, sectionPages, visibleSubTabs, teamRoute, withoutTeam } from "../components/local/subtabs";
 import { capsFor } from "../lib/roles/access";
 import { en } from "../lib/i18n/locales/en";
 
@@ -123,6 +123,8 @@ test("the sidebar lists only pages, follows role and tier, and a one-page sectio
   const managers = sectionPages("Settings", { caps: ["backup", "quote", "roles", "collaborate"] as never, tier: "scale", sharing: true });
   assert.deepEqual(["#settings-sharing", "#settings-grid", "#settings-sharing-history", "#settings-team", "#settings-general", "#settings-sharingx"].map(h => teamRoute(h, managers)), ["sharing", "grid", "history", null, null, null]);
   assert.equal(teamRoute("#settings-sharing", repPages), null); assert.equal(pageOfHash("#settings-sharing", repPages), "settings-sharing"); assert.equal(pageOfHash("#settings-sharing-history", repPages), "settings-sharing");
+  assert.deepEqual(["#settings-team", "settings-grid", "#settings-general"].map(h => pageOfHash(withoutTeam(h, repPages), repPages)), ["settings-sharing", "settings-sharing", "settings-general"], "a role that has just lost the team page stays with sharing");
+  assert.equal(withoutTeam("#settings-team", managers), "#settings-team");
   // Each group opens with a page every role can see, so its label is never lost.
   for (const caps of [["audit"], ["backup", "quote", "roles", "collaborate"]]) {
     const pages = sectionPages("Settings", { caps: caps as never, tier: "scale" });

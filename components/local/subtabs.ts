@@ -166,6 +166,9 @@ export function teamRoute(raw: string, pages: readonly { hash: string }[]): Team
   const value = raw.replace(/^#/, ""); if (!pages.some(p => p.hash === "settings-team") || pages.some(p => p.hash === value)) return null;
   return value === "settings-grid" ? "grid" : value === "settings-sharing-history" ? "history" : value === "settings-sharing" ? "sharing" : null;
 }
+/** The way back: someone whose role has no team page (or lost it a moment ago, by joining a team) gets the Sharing page for its address. */
+export const withoutTeam = (raw: string, pages: readonly { hash: string }[]) =>
+  /^#?settings-(team|grid)$/.test(raw) && !pages.some(p => p.hash === "settings-team") && pages.some(p => p.hash === "settings-sharing") ? "settings-sharing" : raw;
 /** The section a hash belongs to ("quotes-open-12" is Quotes, "data-hub" is Data Hub), or null for an unknown hash. */
 export function sectionOfHash(raw: string): Section | null {
   const value = raw.replace(/^#/, "");

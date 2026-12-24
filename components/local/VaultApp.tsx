@@ -19,7 +19,7 @@ import { Icon, type IconName } from "@/components/ui/Icon";
 import { Button, ButtonLink, Card, Field, PassphraseInput, Grid, Notice, PageHeader, StatTile } from "@/components/ui/ui";
 import { SideNav, type SideNavItem } from "./SideNav";
 import { useDrawer } from "./drawer";
-import { MOVED, SECTION_HASH, SUBPAGE_EVENT, pageOfHash, planOfPage, primarySection, sectionOfHash, sectionPages, teamRoute, type TeamPart } from "./subtabs";
+import { MOVED, SECTION_HASH, SUBPAGE_EVENT, pageOfHash, planOfPage, primarySection, sectionOfHash, sectionPages, teamRoute, withoutTeam, type TeamPart } from "./subtabs";
 import { DemoBar, DemoLoading, DemoTour, PlanBadge } from "./Playground";
 import type { AccountLink } from "@/lib/account-nav";
 import { GridTotalsProvider } from "@/components/ui/DataGrid";
@@ -234,7 +234,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
   const sharedLock = (action: import("@/lib/vault/protocol").Action) => lockedPacks(action, access?.shared ?? null).length > 0;
   // PR 5.1b: #settings-sharing and #settings-grid are parts of the team page for whoever has it; the address then says so.
   const [teamPart, setTeamPart] = useState<{ name: TeamPart; n: number } | null>(null);
-  const pages = pagesOf(shown), route = unlocked && shown === "Settings" ? teamRoute(hash, pages) : null, page = route ? "settings-team" : pageOfHash(hash, pages.filter(p => p.hash)) ?? "", pageInfo = pages.length > 1 ? pages.find(p => p.hash === page) : undefined;
+  const pages = pagesOf(shown), route = unlocked && shown === "Settings" ? teamRoute(hash, pages) : null, page = route ? "settings-team" : pageOfHash(withoutTeam(hash, pages), pages.filter(p => p.hash)) ?? "", pageInfo = pages.length > 1 ? pages.find(p => p.hash === page) : undefined;
   const sideItems: SideNavItem[] = navItems.map(item => ({ href: `#${SECTION_HASH[item]}`, label: t(SECTION_LABEL[item]), icon: SECTION_ICON[item], current: shown === item,
     children: pagesOf(item).map(p => ({ href: p.href, label: p.label, testId: p.testId, note: p.note, alert: p.href === "#settings-passphrase" && status?.recoveryEnabled === false ? t("recover.setupTitle") : undefined, group: p.group, current: shown === item && !!p.hash && p.hash === page })) }));
   // Overnight sweep: a status line such as "Audit chain verified" belongs to the page it came from, so it clears when another page opens.

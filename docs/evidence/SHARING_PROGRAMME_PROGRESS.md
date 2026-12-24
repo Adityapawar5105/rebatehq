@@ -36,7 +36,7 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 4.7 Signing out can remove the vault from this computer | [PR #208](https://github.com/Adityapawar5105/rebatehq/pull/208) | `0567c78` | CI #675, two-account test #59, both Vercel: passed; security review: three findings, fixed | `fcdc0dc` (squash) | CI #676, smoke #149, both Vercel, staging and production health: passed | Verified |
 | 4.8 Nothing readable on the server, and times for large vaults | [PR #209](https://github.com/Adityapawar5105/rebatehq/pull/209) | `f151b16` | CI #682, two-account test #67, both Vercel: passed; security review: one finding, fixed | `73c91ba` (squash) | CI #683 failed twice: a race in the new test, and figures that moved on the margin page (both fixed with 4.9, CI #686 passed); smoke #150, both Vercel, staging and production health: passed | Merged; verified with 4.9 |
 | 4.9 Documents: whitepaper, vault recovery, the new-laptop rehearsal; margin figures that stay in place | [PR #210](https://github.com/Adityapawar5105/rebatehq/pull/210) | `4f75351` | CI #685, two-account test #70, both Vercel: passed; security review: nothing found | `189b7f2` (squash) | CI #686, smoke #151, both Vercel, staging and production health: passed | Verified; the rehearsal on two laptops is the owner's |
-| 5.1a Invite, send again, cancel and remove inside People | [PR #211](https://github.com/Adityapawar5105/rebatehq/pull/211) | `a5d2e73` | | | | In CI |
+| 5.1a Invite, send again, cancel and remove inside People | [PR #211](https://github.com/Adityapawar5105/rebatehq/pull/211) | `a5d2e73` | CI #687, two-account test #71 (one page load from the vault to the removal, real sign-in, email and Storage), both Vercel: passed; security review: nothing found | `9802957` (squash) | | Merged, main being checked |
 | 5.1b One Team and sharing page | `claude/5-1b-one-page` | | | | | Built, local checks |
 | 5.2 to 5.4 Who sees what; plain words; sync chip | | | | | | |
 | 6.1 to 6.4 Results, supplier terms, documents, Close month | | | | | | |
@@ -196,6 +196,9 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 - **Several parts now edit one signed list on one page.** Saving the table as it was shown would have taken back a role given above it a moment before. Each part saves only its own choice onto the newest list; the browser test ticks, changes a role, then saves, and both stand.
 - **Found by the automated security review:** a draft that an earlier version left can hold role changes, and the first version of that rule dropped them without a word. A draft is saved whole, and the code check waits until it was looked at.
 - **A check that would have become empty:** the vault gate looked for the old name of the page to prove that a Sales Rep does not have it.
+- **A role can change while the page is open.** A manager who joined a team while on this page landed on General, because their new role has no team page. The address now leads such a person to their Sharing page (`withoutTeam`). Found by the relay gate.
+- **Second review:** closing the table lost ticks that were not saved; the stale-data banner named a button that had moved; Admin / IT read "Sharing is off"; the buttons of the list could lie out of view; a draft was compared with the wrong list and could take back a role change on its way; names people gave themselves stood alone in a table that hands out access.
+- **Differs from the handoff:** sending an invitation again is in the People list, not under Needs you.
 - **For 5.3 (plain words):** "Back to the signed grid", "What changes when this is signed", "This device holds keys for".
 
 ## PR 5.1 design (24 December 2026; built)
