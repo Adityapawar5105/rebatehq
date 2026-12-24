@@ -2,11 +2,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { addChanges, applyChanges, diffGrid, earlierRole, nextGrid, readyChanges, type Roster } from "../lib/relay/grid-changes";
+import { addChanges, applyChanges, diffGrid, earlierRole, nextGrid, ontoNewest, readyChanges, type Roster } from "../lib/relay/grid-changes";
 import { checkGrid, gridBody, personPacks } from "../lib/relay/crypto";
 import { GridSchema, type Grid } from "../lib/relay/protocol";
 import { ACCESS_FOR, INVITE_ROLES, type InviteRole } from "../lib/invite-roles";
-import { COST_PACKS, RECOMMENDED, VAULT_ROLES, costRole, type RoleId } from "../lib/sharing/catalog";
+import { ALL_PACKS, COST_PACKS, RECOMMENDED, VAULT_ROLES, costRole, type RoleId } from "../lib/sharing/catalog";
 
 const [owner, ana, ben, cat] = Array.from({ length: 4 }, () => randomUUID()).sort();
 const ticks = () => VAULT_ROLES.map(r => [r, [...RECOMMENDED[r]]]) as Grid["ticks"];
@@ -101,4 +101,20 @@ test("PR 4.6: the Owner's yes to cloud copies is signed, survives every other ch
   const renewed = nextGrid(later, [owner, ana, ben], roster([[owner, "owner"], [ana, "rep"], [ben, "rep"]]), [], never).grid; assert.equal(renewed.vaultCopies, true, "someone new came in"); sound(renewed);
   assert.deepEqual(diffGrid(before, yes).map(c => c.kind), ["copies"]); assert.deepEqual(diffGrid(yes, before), [{ kind: "copies", allowed: false }]);
   const back = applyChanges(renewed, addChanges([], [{ kind: "copies", allowed: true }, { kind: "copies", allowed: false }])); assert.ok(!("vaultCopies" in back)); assert.equal(GridSchema.safeParse({ ...before, vaultCopies: false }).success, false, "never written as a no");
+});
+
+test("PR 5.1b: saving the sharing table changes only its own choices, on the newest grid", () => {
+  const shown: Grid = { v: "1", namedOwner: "boss", people: [{ userId: "boss", role: "owner", extras: [] }, { userId: "raj", role: "sales_rep", extras: [] }, { userId: "mia", role: "sales_manager", extras: [] }],
+    ticks: VAULT_ROLES.map(r => [r, [...RECOMMENDED[r]]]) as Grid["ticks"], requireCode: true };
+  const tick = (g: Grid, role: string, packs: string[]) => ({ ...g, ticks: g.ticks.map(([r, p]) => [r, r === role ? packs : p]) }) as Grid, of = (g: Grid, role: string) => [...g.ticks.find(([r]) => r === role)![1]].sort();
+  // Since the table was read: Raj became a Sales Manager, the code check went off and the idle lock changed, all elsewhere on the page.
+  const { requireCode: _off, ...rest } = shown; void _off;
+  const newest: Grid = { ...rest, autoJoin: true, idleMinutes: 10, people: shown.people.map(p => p.userId === "raj" ? { ...p, role: "sales_manager" } : p) };
+  const edited = { ...tick(shown, "sales_rep", ["items", "book"]), people: shown.people.map(p => p.userId === "mia" ? { ...p, extras: ["guards"] } : p) } as Grid;
+  const saved = ontoNewest(shown, edited, newest);
+  assert.equal(saved.people.find(p => p.userId === "raj")!.role, "sales_manager", "the role is not taken back"); assert.equal(saved.autoJoin, true); assert.equal(saved.requireCode, undefined); assert.equal(saved.idleMinutes, 10);
+  assert.deepEqual(of(saved, "sales_rep"), ["book", "items"]); assert.deepEqual(saved.people.find(p => p.userId === "mia")!.extras, ["guards"]);
+  // Another Owner changed another role's ticks in between: both choices stand. Nothing edited: nothing changes.
+  const other = tick(newest, "accountant", ["items"]); assert.deepEqual(of(ontoNewest(shown, edited, other), "accountant"), ["items"]);
+  assert.deepEqual(ontoNewest(shown, shown, newest), applyChanges(newest, [])); assert.ok(!of(ontoNewest(shown, tick(shown, "sales_rep", [...ALL_PACKS]), newest), "sales_rep").includes("cost"), "the cost lock holds");
 });

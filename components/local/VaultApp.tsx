@@ -19,7 +19,7 @@ import { Icon, type IconName } from "@/components/ui/Icon";
 import { Button, ButtonLink, Card, Field, PassphraseInput, Grid, Notice, PageHeader, StatTile } from "@/components/ui/ui";
 import { SideNav, type SideNavItem } from "./SideNav";
 import { useDrawer } from "./drawer";
-import { MOVED, SECTION_HASH, SUBPAGE_EVENT, pageOfHash, planOfPage, primarySection, sectionOfHash, sectionPages } from "./subtabs";
+import { MOVED, SECTION_HASH, SUBPAGE_EVENT, pageOfHash, planOfPage, primarySection, sectionOfHash, sectionPages, teamRoute, type TeamPart } from "./subtabs";
 import { DemoBar, DemoLoading, DemoTour, PlanBadge } from "./Playground";
 import type { AccountLink } from "@/lib/account-nav";
 import { GridTotalsProvider } from "@/components/ui/DataGrid";
@@ -40,9 +40,8 @@ import { CleanupView } from "./CleanupView";
 import { CostBasisView } from "./CostBasisView";
 import { RecordsView } from "./RecordsView";
 import { Simulator, VendorsView } from "./VendorsView";
-import { RolesView } from "./RolesView";
+import { TeamSharing } from "./TeamSharing";
 import { ShareHandoff } from "./ShareHandoff";
-import { ShareGrid } from "./ShareGrid";
 import type { TeamDirectory } from "@/lib/team";
 import { loadTeam } from "@/lib/team-client";
 import { SharedBanner } from "./SharedBanner";
@@ -50,7 +49,7 @@ import { SharedLockProvider } from "./sharedLock";
 import { lockedPacks } from "@/lib/sharing/governed";
 /** Team sharing S3: the sections that hold shared packs, for the read-only banner on a receiving seat. */
 const SHARED_SECTIONS: Record<string, readonly string[] | undefined> = { Pricing: ["book", "contracts", "guards", "cost_floors"], "Data Hub": ["items", "customers", "cost"], "Rebates & Contracts": ["contracts"] };
-import { RelayOnboarding, RelayPanel, RelaySetupLine } from './RelayPanel';
+import { RelayOnboarding, RelayPanel } from './RelayPanel';
 import { QuoteBranding } from './QuoteBranding';
 import { AgentsInbox } from './AgentsInbox';
 import { AuditPackButton } from './Templates';
@@ -83,7 +82,7 @@ const SECTION_DESC: Record<Section, MessageKey> = { Home: "shell.desc.home", "Da
 const PAGE_DESC: Record<string, MessageKey> = {
   "settings-general": "pagedesc.settingsGeneral", "settings-currency": "pagedesc.settingsGeneral", "settings-branding": "pagedesc.settingsGeneral", "settings-glossary": "glossary.intro",
   "settings-passphrase": "pagedesc.settingsSecurity", "settings-backup": "pagedesc.settingsSecurity", "settings-storage": "pagedesc.settingsSecurity", "settings-offline": "pagedesc.settingsSecurity",
-  "settings-team": "pagedesc.settingsTeam", "settings-handoff": "pagedesc.settingsTeam", "settings-grid": "pagedesc.settingsTeam",
+  "settings-team": "pagedesc.settingsTeam", "settings-handoff": "share.body",
   "reports-review": "pagedesc.reportsReview", "reports-leak": "pagedesc.reportsLeak", "reports-roi": "pagedesc.reportsRoi", "reports-scorecard": "pagedesc.reportsScorecard",
   "settings-sharing": "pagedesc.settingsSharing", "settings-cloud": "pagedesc.settingsSecurity",
   "margin-health": "monitor.homeHealthHelp", "margin-bridge": "ops.bridgeIntro", "vendors-dead": "dead.intro",
@@ -233,12 +232,16 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
   ];
   // S3c: whether a write is read-only on this receiving seat (the same rule the worker enforces).
   const sharedLock = (action: import("@/lib/vault/protocol").Action) => lockedPacks(action, access?.shared ?? null).length > 0;
-  const pages = pagesOf(shown), page = pageOfHash(hash, pages.filter(p => p.hash)) ?? "", pageInfo = pages.length > 1 ? pages.find(p => p.hash === page) : undefined;
+  // PR 5.1b: #settings-sharing and #settings-grid are parts of the team page for whoever has it; the address then says so.
+  const [teamPart, setTeamPart] = useState<{ name: TeamPart; n: number } | null>(null);
+  const pages = pagesOf(shown), route = unlocked && shown === "Settings" ? teamRoute(hash, pages) : null, page = route ? "settings-team" : pageOfHash(hash, pages.filter(p => p.hash)) ?? "", pageInfo = pages.length > 1 ? pages.find(p => p.hash === page) : undefined;
   const sideItems: SideNavItem[] = navItems.map(item => ({ href: `#${SECTION_HASH[item]}`, label: t(SECTION_LABEL[item]), icon: SECTION_ICON[item], current: shown === item,
     children: pagesOf(item).map(p => ({ href: p.href, label: p.label, testId: p.testId, note: p.note, alert: p.href === "#settings-passphrase" && status?.recoveryEnabled === false ? t("recover.setupTitle") : undefined, group: p.group, current: shown === item && !!p.hash && p.hash === page })) }));
   // Overnight sweep: a status line such as "Audit chain verified" belongs to the page it came from, so it clears when another page opens.
   // Stress test S15 (17 Dec 2026): another page opens at the top, not at the scroll position of the page before.
   const shownPage = useRef(""); useEffect(() => { const key = `${shown}|${page}`; if (unlocked && shownPage.current && shownPage.current !== key) { setMessage(""); openAtTop(); } shownPage.current = key; }, [shown, page, unlocked]);
+  useEffect(() => { if (!route) return; setTeamPart(p => ({ name: route, n: (p?.n ?? 0) + 1 })); history.replaceState(null, "", "#settings-team"); setHash("settings-team"); }, [route]);
+  useEffect(() => { if (page !== "settings-team") setTeamPart(null); }, [page]);
   // UI audit S11 (30 Nov 2026): the browser tab and history name the page, not just the product.
   const pageTitle = !unlocked ? "" : pageInfo ? pageInfo.label : t(SECTION_LABEL[shown]);
   useEffect(() => { document.title = pageTitle ? `${pageTitle} · ${t("app.name")}` : t("app.name"); }, [pageTitle]);
@@ -399,7 +402,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
             {/* PR 3.1: a colleague's change that arrives while this page is open. */}
             {autoSharing && client.current && <LiveUpdate client={client.current} version={`${status.lines}|${status.generation}`}/>}
             {autoSharing && client.current && <ReplacedNotice client={client.current} version={`${status.lines}|${status.generation}`} userId={scope.userId}/>}
-            {autoSharing && client.current && (shown === "Home" || page === "settings-sharing") && <MissingRows client={client.current} version={`${status.lines}|${status.generation}`} onChange={async () => setStatus(await client.current!.call("status", {}))}/>}
+            {autoSharing && client.current && (shown === "Home" || page === "settings-sharing" || page === "settings-team") && <MissingRows client={client.current} version={`${status.lines}|${status.generation}`} onChange={async () => setStatus(await client.current!.call("status", {}))}/>}
             {access?.viewAs && <Notice tone="warn" role="status" data-testid="preview-banner" actions={<Button size="sm" disabled={busy} onClick={() => void operation(async () => { await client.current!.call("rolePreview", { role: null }); setStatus(await client.current!.call("status", {})); })}>{t("shell.returnView")}</Button>}>{t("shell.previewBanner", { role: say(access.roleLabel) })}</Notice>}
             {demo && <DemoBar own={ownFile} viewAs={access?.viewAs ?? null} busy={busy} onView={role => void operation(async () => { await client.current!.call("rolePreview", { role }); setStatus(await client.current!.call("status", {})); })}/>}
             {status.dirty && !demo && <Notice tone="bad" actions={<Button size="sm" onClick={() => void operation(async () => { setStatus(await client.current!.call("save", {})); setMessage(msg("shell.saved")); })}>{t("shell.retrySave")}</Button>}>{t("shell.unsaved")}</Notice>}
@@ -461,11 +464,9 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
           {shown === "Settings" && page === "settings-backup" && client.current && caps.includes("backup") && <BackupView client={client.current} busy={busy} operation={operation} unlocked onStatus={setStatus}/>}
           {shown === "Settings" && page === "settings-passphrase" && client.current && <PassphraseCard enabled={status.recoveryEnabled} client={client.current} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}
           {shown === "Settings" && page === "settings-passphrase" && client.current && <IdleLock client={client.current} status={status} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}
-          {shown === "Settings" && page === "settings-team" && client.current && <RolesView client={client.current} tenantId={scope.tenantId} busy={busy} operation={operation} team={directory} teamChecked={teamChecked} onTeam={readTeam} version={`${status.lines}|${status.generation}`} refresh={async () => setStatus(await client.current!.call("status", {}))}>
-            {caps.includes('collaborate') && status.licence?.tier !== 'starter' && <RelaySetupLine client={client.current} userId={scope.userId} tenantId={scope.tenantId} relayEnabled={relayEnabled}/>}
-          </RolesView>}
+          {shown === "Settings" && page === "settings-team" && client.current && <TeamSharing client={client.current} scope={scope} status={status} caps={caps} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}
+            team={directory} teamChecked={teamChecked} readTeam={readTeam} approves={approvesHere} sharing={sharing} relayEnabled={relayEnabled} part={teamPart} signOutAll={!demo && (!lab || labFlag("signOut")) ? <SignOut only/> : null}/>}
           {shown === "Settings" && page === "settings-handoff" && client.current && status.licence?.tier !== "starter" && <ShareHandoff client={client.current} busy={busy} operation={operation} refresh={async () => setStatus(await client.current!.call("status", {}))}/>}
-          {shown === "Settings" && page === "settings-grid" && client.current && caps.includes("collaborate") && caps.includes("roles") && status.licence?.tier !== "starter" && <ShareGrid client={client.current} busy={busy} operation={operation}/>}
           {shown === "Settings" && page === "settings-branding" && client.current && caps.includes("quote") && status.licence?.tier !== "starter" && <QuoteBranding client={client.current} busy={busy} operation={operation} canEdit={caps.includes("roles")}/>}
           {/* 8.17: used and available space as tiles in MB or GB, not byte counts. */}
           {shown === "Settings" && page === "settings-cloud" && cloudOn && client.current && <CloudSettings client={client.current} busy={busy} operation={operation} setMessage={setMessage}/>}

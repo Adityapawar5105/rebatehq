@@ -172,9 +172,8 @@ export function PeopleView({ client, tenantId, busy, list, team, teamChecked, on
         <span className={p.who}><span className={p.name} translate="no">{r.name}{r.you && <span className={p.you} translate="yes">{t("people.you")}</span>}</span>
           {r.email && r.email !== r.name && <span className={p.email} translate="no">{r.email}</span>}</span></span> },
       { id: "role", name: t("people.col.role"), value: r => r.role, label: v => roleLabel(v as RoleId), cell: r => r.role === null ? <span className={p.muted}>{t("people.noRoleYet")}</span>
-        : <span className={p.role}>{roleLabel(r.role)}{(!r.assigned || !!r.invite) && <span className={p.muted}>{t(r.suggested ? "people.fromInvite" : "people.byDefault")}</span>}</span> },
-      ...(team ? [{ id: "workspace", name: t("people.col.workspace"), value: (r: Row) => r.workspace, label: (v: string) => t(WORKSPACE[v as WorkspaceRole]),
-        cell: (r: Row) => r.workspace ? <span>{t(WORKSPACE[r.workspace])}{r.role && roleConflict(r.role, false, r.workspace) && <Badge tone="warn" icon="alert">{t("people.conflict")}</Badge>}</span> : <span className={p.muted}>—</span> }] : []),
+        : <span className={p.role}>{roleLabel(r.role)}{(!r.assigned || !!r.invite) && <span className={p.muted}>{t(r.suggested ? "people.fromInvite" : "people.byDefault")}</span>}{r.workspace && roleConflict(r.role, false, r.workspace) && <Badge tone="warn" icon="alert">{t("people.conflict")}</Badge>}</span> },
+      ...(team?.devices ? [{ id: "computers", name: t("people.col.computers"), type: "int" as const, value: (r: Row) => r.userId && r.status === "active" ? String(team.devices![r.userId] ?? 0) : null }] : []),
       // Status needs the server's membership; in the lab every person is only on this device, so the column says nothing.
       ...(team ? [{ id: "status", name: t("people.col.status"), value: (r: Row) => r.status, label: (v: string) => t(STATUS[v as Status]), cell: (r: Row) => <span className={p.status} data-tone={TONE[r.status]} title={r.expires ? t("people.expires", { date: fmt.date(r.expires) }) : undefined}><span className={p.dot} aria-hidden="true"/>{t(STATUS[r.status])}</span> }] : []),
       ...(sharing.receives ? [{ id: "receives", name: t("people.col.receives"), value: (r: Row) => r.receives ? String(r.receives.length) : null, type: "int" as const,

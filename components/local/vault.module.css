@@ -170,3 +170,7 @@
 .shell .oneOf{display:grid}
 .shell .oneOf>*{grid-area:1/1}
 .shell .oneOf>[data-shown="no"]{visibility:hidden}
+/* PR 5.1b: a part of a page that is closed at first (Team and sharing). */
+.shell .fold{margin:0 0 var(--space-5)}
+.shell .fold>summary{cursor:pointer;min-height:44px;color:var(--heading);font-weight:600}
+.shell .fold>summary>h2{display:inline;margin:0;font-size:var(--fs-lg)}

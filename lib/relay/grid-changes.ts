@@ -73,6 +73,13 @@ export function diffGrid(before: Grid, after: Grid): Edit[] {
 }
 
 /**
+ * PR 5.1b: what a person changed on the sharing table (`shown` as they saw it, `edited` as they left it), put onto the newest grid. Only the
+ * table's own choices count: a role, the code check or the idle lock changed elsewhere since then is not undone by saving the table.
+ */
+export const ontoNewest = (shown: Grid, edited: Grid, newest: Grid): Grid =>
+  applyChanges(newest, diffGrid(shown, edited).filter(e => e.kind === "ticks" || e.kind === "extras").map((e, i) => ({ ...e, id: String(i), at: "" }) as GridChange));
+
+/**
  * Which edits can be signed now. A role that publishes needs the server to list Owner or Manager access first (the grid
  * verifier refuses it otherwise), so it waits; an edit about a person with no device in the team yet waits silently.
  */

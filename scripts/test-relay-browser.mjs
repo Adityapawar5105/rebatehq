@@ -32,10 +32,14 @@ const roleChange=(u,r)=>r.method()==='PATCH'&&/^\/api\/users\/[0-9a-f-]{36}$/.te
 const cloudLooks=[0,0,0],hasVault=[false,false,false];
 const cloudLook=(u,r,i)=>u.pathname==='/api/vault-sync/head'&&r.method()==='GET'&&!r.postData()&&/^\?device=[0-9a-f-]{36}$/.test(u.search)&&!hasVault[i]&&++cloudLooks[i]===1;
 // The saved choice goes out by itself: the page says it is on its way, then the notice goes.
-async function sentGrid(page){await page.getByTestId('share-grid-save').click();await page.getByTestId('sharing-waiting').waitFor();await page.getByTestId('sharing-waiting').waitFor({state:'detached',timeout:120000});await noAlert(page,'Who receives what');}
+async function sentGrid(page){const table=page.getByTestId('share-grid');await page.getByTestId('share-grid-save').click();await table.getByTestId('sharing-waiting').waitFor();await table.getByTestId('sharing-waiting').waitFor({state:'detached',timeout:120000});await noAlert(page,'Who receives what');}
 async function click(page,name){await page.getByRole('button',{name,exact:true}).click();await settled(page);}
 // Simple sharing (15 Dec 2026): sharing is the Settings › Sharing page itself (no dialog). Opening it always reloads it.
-async function open(page){await page.evaluate(()=>{location.hash='home';});await page.evaluate(()=>{location.hash='settings-sharing';});await page.getByTestId('relay-panel').waitFor();await settled(page);}
+async function open(page){await page.evaluate(()=>{location.hash='home';});await page.evaluate(()=>{location.hash='settings-sharing';});await page.getByTestId('relay-panel').waitFor();await settled(page);
+ // PR 5.1b: codes and technical details are closed at first; for whoever has the team page the address opens it at its sharing part.
+ const support=page.getByTestId('relay-support');if(await support.count()&&!await support.evaluate(d=>d.open))await support.locator('summary').first().click();}
+// The parts of the team page that are closed at first.
+async function part(page,hash,id){await page.evaluate(()=>{location.hash='home';});await page.evaluate(h=>{location.hash=h;},hash);await page.getByTestId(id).waitFor();}
 async function close(){/* the page has no dialog to close */}
 async function noAlert(page,what){const alerts=await page.getByRole('alert').and(page.locator(':not(#__next-route-announcer__)')).filter({hasText:/\S/}).allInnerTexts();assert.equal(alerts.length,0,what+' reported an error (content suppressed)');}
 // A below-floor quote on the Playground's C-0001 (tier T08) and P-00001 (Valves), against the T08/Valves floor of 80.00.
@@ -220,7 +224,7 @@ try{
  // Simple sharing (15 Dec 2026): the Inbox section is gone; every old Inbox address opens Settings › Sharing.
  {for(const hash of ['inbox','inbox-sharing','inbox-team','inbox-for-you']){
    await owner.evaluate(()=>{location.hash='home';});await owner.evaluate(h=>{location.hash=h;},hash);
-   await owner.waitForFunction(()=>location.hash==='#settings-sharing',null,{timeout:30000});
+   await owner.waitForFunction(()=>location.hash==='#settings-team',null,{timeout:30000});
    await owner.getByTestId('relay-panel').waitFor();
    assert.equal(await owner.getByTestId('team-conversation').count(),0,`#${hash} still shows team chat`);
   }
@@ -260,12 +264,12 @@ try{
  {const line=page=>page.getByTestId('history-grid').locator('tbody tr').filter({hasText:'TS4B'}).filter({hasText:'80.00'}).filter({hasText:'81.00'}).first(); // the edit from 80.00 to 81.00; the floor is 82.00 now
   await open(rep);await line(rep).waitFor();assert.equal(await rep.getByTestId('history-restore').count(),0,'A rep can put a value back');
   assert.ok(!/Item cost and cost basis|Floors based on cost|Vendor cost|Cost basis/i.test(await rep.getByTestId('change-history').innerText()),'The history names cost to a rep');
-  await open(owner);const row=line(owner);await row.waitFor();await owner.getByTestId('change-history').screenshot({path:'test-results/relay-change-history.png'});await row.getByTestId('history-restore').click();
+  await part(owner,'settings-sharing-history','history-grid');const row=line(owner);await row.waitFor();await owner.getByTestId('change-history').screenshot({path:'test-results/relay-change-history.png'});await row.getByTestId('history-restore').click();
   await owner.getByTestId('history-status').filter({hasText:'is back'}).waitFor();await noAlert(owner,'Restore');
   await rep.evaluate(()=>{location.hash='#pricing';});await rep.locator('#local-content li').filter({hasText:'TS4B'}).filter({hasText:'80.00'}).waitFor({timeout:180000});checks.changeHistory=true;}
  // Team sharing S3a: the Owner's grid screen shows the cost lock, previews a change, and what is saved
  // goes out by itself (PR 1.2): no draft and no second step.
- await owner.evaluate(()=>{location.hash='settings-grid';});await owner.getByTestId('share-grid').waitFor();
+ await part(owner,'settings-grid','share-grid');
  assert.equal(await owner.getByTestId('share-grid-lock-sales_rep-cost').count(),1,'The cost lock is missing for Sales Reps');
  await owner.getByTestId('share-grid-sales_rep-contracts').uncheck();await owner.getByTestId('share-grid-changes').filter({hasText:'will stop receiving'}).waitFor();
  await sentGrid(owner);
@@ -276,11 +280,11 @@ try{
  await owner.getByTestId('share-sends-itself').waitFor();assert.equal(await owner.getByRole('button',{name:/publish/i}).count(),0,'A publish button is back');
  // Simple sharing, part 2b: the Owner's device code check, ticked and published with new keys. Devices that already hold
  // keys need no code; from now on a new device would wait for its code.
- await owner.getByTestId('share-grid-require-code').check();await owner.getByTestId('share-grid-changes').filter({hasText:'need their device code typed'}).waitFor();
- await sentGrid(owner);
+ // PR 5.1b: it is a choice of its own under Safety, on the same page.
+ await owner.getByTestId('code-check-change').click();await owner.getByTestId('code-check-now').and(owner.locator('[data-on="yes"]')).waitFor();await owner.getByTestId('sharing-waiting').first().waitFor();await owner.getByTestId('sharing-waiting').first().waitFor({state:'detached',timeout:120000});await noAlert(owner,'The code check');
  await open(owner);await owner.getByTestId('relay-device-checks').waitFor();assert.equal(await owner.getByTestId('relay-let-in').count(),0,'With no new device there is nothing to let in');assert.equal(await owner.getByRole('button',{name:/publish|keys/i}).count(),0);
  assert.equal(await owner.getByTestId('relay-device-code').count(),0,'A device that already holds keys asks for its code');assert.equal(await owner.getByTestId('relay-device-list').count(),0);
- await owner.evaluate(()=>{location.hash='settings-grid';});await owner.getByTestId('share-grid-require-code').and(owner.locator(':checked')).waitFor();
+ await owner.getByTestId('code-check-now').and(owner.locator('[data-on="yes"]')).waitFor();
  await owner.evaluate(()=>{location.hash='home';});checks.sharingGridUi=true;
  result.serverRows=await scanRelayDatabase(db,actors[0].tenantId,markers);checks.everyRelayColumnScanned=true;
  // An injected leak must trip the same scanner, including binary and base64.

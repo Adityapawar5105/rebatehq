@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { DEMO_HIDDEN, MOVED, SUBTABS, matches, pageOfAnchor, pageOfHash, planOfPage, primarySection, sectionOfHash, sectionPages, visibleSubTabs } from "../components/local/subtabs";
+import { DEMO_HIDDEN, MOVED, SUBTABS, matches, pageOfAnchor, pageOfHash, planOfPage, primarySection, sectionOfHash, sectionPages, visibleSubTabs, teamRoute } from "../components/local/subtabs";
 import { capsFor } from "../lib/roles/access";
 import { en } from "../lib/i18n/locales/en";
 
@@ -87,7 +87,7 @@ test("every hash in the app and the browser gate resolves to its section and sub
     ["#rebates", "Rebates & Contracts", "rebates-customer"], ["#rebates-purchases", "Rebates & Contracts", "rebates-purchases"], ["#rebates-claims", "Rebates & Contracts", "rebates-claims"],
     ["#vendors", "Vendors", "vendors-review"], ["#vendors-ppv", "Vendors", "vendors-ppv"], ["#vendors-index", "Vendors", "vendors-index"], ["#vendors-dead", "Vendors", "vendors-dead"], ["#pricing-simulator", "Pricing", "pricing-simulator"],
     ["#reports", "Reports", "reports-review"], ["#reports-review", "Reports", "reports-review"], ["#reports-leak", "Reports", "reports-leak"], ["#reports-roi", "Reports", "reports-roi"], ["#reports-roi-runs", "Reports", "reports-roi"], ["#reports-scorecard", "Reports", "reports-scorecard"], ["#reports-audit", "Reports", "reports-audit"], ["#reports-benchmarks", "Reports", "reports-benchmarks"],
-    ["#settings-sharing", "Settings", "settings-sharing"], ["#settings", "Settings", "settings-general"], ["#settings-currency", "Settings", "settings-currency"], ["#settings-passphrase", "Settings", "settings-passphrase"], ["#settings-backup", "Settings", "settings-backup"], ["#settings-storage", "Settings", "settings-storage"], ["#settings-offline", "Settings", "settings-offline"], ["#settings-team", "Settings", "settings-team"], ["#settings-handoff", "Settings", "settings-handoff"], ["#settings-grid", "Settings", "settings-grid"],
+    ["#settings", "Settings", "settings-general"], ["#settings-currency", "Settings", "settings-currency"], ["#settings-passphrase", "Settings", "settings-passphrase"], ["#settings-backup", "Settings", "settings-backup"], ["#settings-storage", "Settings", "settings-storage"], ["#settings-offline", "Settings", "settings-offline"], ["#settings-team", "Settings", "settings-team"], ["#settings-handoff", "Settings", "settings-handoff"],
     ["#nowhere", null, null], ["", null, null],
   ];
   for (const [hash, section, page] of cases) {
@@ -115,10 +115,14 @@ test("the sidebar lists only pages, follows role and tier, and a one-page sectio
   assert.deepEqual(repPages.map(p => [p.hash, p.group ?? null]), [["settings-general", "nav.settings.general"], ["settings-sharing", "nav.group.team"]]);
   assert.deepEqual(sectionPages("Settings", { caps: ["view", "guards", "collaborate", "rebates", "quote"] as never, tier: "scale" }).map(p => p.hash), ["settings-general"], "no Sharing page while sharing is off");
   assert.deepEqual(sectionPages("Settings", { caps: ["backup", "quote", "roles", "collaborate"] as never, tier: "scale", sharing: true }).map(p => [p.hash, p.group ?? null]),
-    [["settings-general", "nav.settings.general"], ["settings-currency", null], ["settings-branding", null], ["settings-glossary", null], ["settings-passphrase", "nav.settings.security"], ["settings-backup", null], ["settings-storage", null], ["settings-offline", null], ["settings-team", "nav.group.team"], ["settings-sharing", null], ["settings-handoff", null], ["settings-grid", null]]);
+    [["settings-general", "nav.settings.general"], ["settings-currency", null], ["settings-branding", null], ["settings-glossary", null], ["settings-passphrase", "nav.settings.security"], ["settings-backup", null], ["settings-storage", null], ["settings-offline", null], ["settings-team", "nav.group.team"], ["settings-handoff", null]], "PR 5.1b: sharing and the table are parts of the team page");
   for (const old of ["inbox", "inbox-sharing", "inbox-team", "inbox-for-you"]) assert.equal(MOVED[old], "settings-sharing", `#${old} opens Settings › Sharing`);
   assert.deepEqual(sectionPages("Settings", { caps: ["backup", "quote", "roles", "collaborate"] as never, tier: "scale" }).map(p => p.hash),
-    ["settings-general", "settings-currency", "settings-branding", "settings-glossary", "settings-passphrase", "settings-backup", "settings-storage", "settings-offline", "settings-team", "settings-handoff", "settings-grid"]);
+    ["settings-general", "settings-currency", "settings-branding", "settings-glossary", "settings-passphrase", "settings-backup", "settings-storage", "settings-offline", "settings-team", "settings-handoff"]);
+  // An old address of a part opens the team page for whoever has it; a Sales Rep's Sharing page is a page of its own.
+  const managers = sectionPages("Settings", { caps: ["backup", "quote", "roles", "collaborate"] as never, tier: "scale", sharing: true });
+  assert.deepEqual(["#settings-sharing", "#settings-grid", "#settings-sharing-history", "#settings-team", "#settings-general", "#settings-sharingx"].map(h => teamRoute(h, managers)), ["sharing", "grid", "history", null, null, null]);
+  assert.equal(teamRoute("#settings-sharing", repPages), null); assert.equal(pageOfHash("#settings-sharing", repPages), "settings-sharing"); assert.equal(pageOfHash("#settings-sharing-history", repPages), "settings-sharing");
   // Each group opens with a page every role can see, so its label is never lost.
   for (const caps of [["audit"], ["backup", "quote", "roles", "collaborate"]]) {
     const pages = sectionPages("Settings", { caps: caps as never, tier: "scale" });
