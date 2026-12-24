@@ -270,7 +270,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
       <div className={sh.sideFoot}>
         <div className={sh.workspace}><strong translate="no">{workspace}</strong><span translate="no">{email}</span></div>
         {/* QA 11 Dec 2026 (trust signals): one short answer to "where does my data go?", always one click away. */}
-        {!collapsed && <details className={sh.privacy} data-testid="privacy-note"><summary><Icon name="shield" size={14}/>{t("shell.privacy.title")}</summary><p>{t(demo ? "shell.privacy.demo" : "shell.privacy.body")}</p></details>}
+        {!collapsed && <details className={sh.privacy} data-testid="privacy-note"><summary><Icon name="shield" size={14}/>{t("shell.privacy.title")}</summary><p>{t(demo ? "shell.privacy.demo" : cloudOn ? "shell.privacy.cloud" : "shell.privacy.body")}</p></details>}
         <button type="button" className={sh.collapse} aria-pressed={collapsed} onClick={toggleNav}><Icon name="sidebar"/><span className={sh.label}>{t(collapsed ? "shell.expandNav" : "shell.collapseNav")}</span></button>
       </div>
     </aside>}

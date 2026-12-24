@@ -2,7 +2,7 @@
 // screens and worker, with the production handler, SQL and Storage rules in PGlite. The lab page has no sign-in, so the licence is answered here.
 // It fetches after a dropped connection, refuses a wrong passphrase, and a third browser opens it with the recovery code. Nothing readable is sent.
 import assert from 'node:assert/strict';
-import { browser, channel, db, failures, finish, keepCopy, locked, markers, net, next, open, scans, secret, seen, count, shot, steps, until } from './cloud-copy-browser.mjs';
+import { browser, channel, cloudPage, cloudState, db, failures, finish, keepCopy, locked, markers, net, next, open, scans, secret, seen, count, shot, steps, until } from './cloud-copy-browser.mjs';
 import { keepRecoveryCode } from './recovery-step.mjs';
 
 let current = 'first computer', at = Date.now(); const step = name => { steps[current] = Date.now() - at; at = Date.now(); current = name; };
@@ -11,9 +11,9 @@ try {
   await a.page.getByLabel('Vault passphrase').fill(secret); await a.page.getByLabel('Type the passphrase again').fill(secret); await a.page.getByLabel('Pricing Owner (name)').fill('Synthetic Cloud Owner');
   const code = (await a.page.getByTestId('recovery-secret').innerText()).trim(); markers.push(code, code.replace(/[^A-F0-9]/gi, '')); await keepRecoveryCode(a.page); await a.page.getByRole('button', { name: 'Create encrypted vault', exact: true }).click(); await locked(a.page).waitFor();
   await a.page.getByTestId('home-start').getByRole('button', { name: 'Try the Playground', exact: true }).click(); await a.page.getByTestId('home-start').waitFor({ state: 'detached', timeout: 240000 }); const lines = await count(a.page); assert.match(lines, /[1-9]/);
-  // Nothing was asked for: there was no copy to find and none is kept. The switch comes with PR 4.6, so the test sets it where the worker keeps it.
+  // Nothing was asked for: there was no copy to find and none is kept.
   assert.deepEqual([...new Set(a.asked)], ['head'], 'only whether there is a copy');
-  await keepCopy(a.page); await until('the first copy was not saved', () => a.asked.includes('advance'), 120000); await a.context.close();
+  await cloudPage(a.page); await a.page.getByTestId('cloudset-copy').filter({ hasText: 'You have no cloud copy.' }).waitFor(); assert.equal(await a.page.getByTestId('cloud-team').count(), 0, 'nobody else is there to allow it'); await shot(a.page, 'settings-off'); await keepCopy(a.page); assert.ok(a.asked.includes('advance')); await a.context.close();
 
   step('waiting for approval'); const second = await db.another(); await db.signIn(second); const b = await open(second); await b.page.getByTestId('cloud-waiting').waitFor(); await shot(b.page, 'waiting');
   assert.ok(!b.asked.length, 'a computer that waits asks for nothing'); await b.page.getByRole('button', { name: 'Create encrypted vault', exact: true }).waitFor(); await db.query("UPDATE public.licence_device SET status='active' WHERE id=$1::uuid", [second.deviceId]);
@@ -34,12 +34,21 @@ try {
 
   step('forgotten passphrase'); const third = await db.another(); await db.query("UPDATE public.licence_device SET status='active' WHERE id=$1::uuid", [third.deviceId]); await db.signIn(third); const c = await open(third); await seen(c.page).waitFor(); await c.page.getByTestId('cloud-download').click(); await c.page.getByTestId('cloud-switch').click({ timeout: 90000 });
   await c.page.getByTestId('cloud-code').fill(code); await c.page.getByTestId('cloud-next').fill(next); await c.page.getByTestId('cloud-again').fill(next); await shot(c.page, 'code'); await c.page.getByTestId('cloud-open').click(); await locked(c.page).waitFor({ timeout: 90000 }); assert.equal(await count(c.page), lines);
-  await until('the vault under the new passphrase did not go up', () => c.asked.includes('advance'), 90000); await c.context.close();
+  await until('the vault under the new passphrase did not go up', () => c.asked.includes('advance'), 90000);
+
+  // PR 4.6: the copies that open with the forgotten passphrase go once the vault under the new one is there.
+  step('settings page'); const kept = async () => Number((await db.query("SELECT count(*) AS n FROM public.vault_sync_version WHERE state='saved'")).rows[0].n), left = () => db.bytes.size;
+  await until('a copy that opens with the earlier passphrase is left', async () => await kept() === 1, 60000); await cloudPage(c.page); await cloudState(c.page, 'saved').waitFor({ timeout: 60000 }); await c.page.locator('[data-testid="cloudset-copy"][data-here="true"]').waitFor(); await shot(c.page, 'settings-on');
+  const sent = c.asked.filter(x => x === 'advance').length; await c.page.getByTestId('cloudset-now').click(); await c.page.getByText('Everything is saved: there is nothing new to send.').waitFor(); assert.equal(c.asked.filter(x => x === 'advance').length, sent, 'it sent a vault that was there');
+  await c.page.getByTestId('cloudset-off').click(); await cloudState(c.page, 'off').waitFor(); await c.page.getByTestId('cloudset-apart').filter({ hasText: 'not updated any more' }).waitFor(); assert.equal(await kept(), 1, 'turning off deleted the copy');
+  const box = c.page.getByTestId('cloudset-delete'), go = c.page.getByTestId('cloudset-delete-go'); await box.locator('summary').click(); assert.ok(await go.isDisabled(), 'one click deletes it'); await c.page.getByTestId('cloudset-delete-word').fill('delete'); await shot(c.page, 'settings-delete'); await go.click();
+  await c.page.getByTestId('cloudset-copy').filter({ hasText: 'You have no cloud copy.' }).waitFor({ timeout: 60000 }); assert.equal(await kept(), 0); await until('pieces of the deleted copy are left', async () => left() === 0, 30000); assert.equal(await count(c.page), lines, 'the vault here is untouched');
+  await keepCopy(c.page); assert.equal(await kept(), 1, 'a new copy, because it was asked for'); await c.context.close();
 
   step('wrong computer'); const fourth = await db.another(); await db.query("UPDATE public.licence_device SET status='active' WHERE id=$1::uuid", [fourth.deviceId]); const d = await open(fourth); await d.page.getByTestId('cloud-signin').waitFor(); await shot(d.page, 'signin'); assert.ok(!d.asked.includes('share') && !d.asked.includes('piece'), 'a sign-in that proved nothing got something'); const was = fourth.deviceId;
   await d.page.getByTestId('cloud-new-device').click(); await until('it did not ask as a new computer', () => d.page.evaluate(o => localStorage.getItem('rebatehq-device-v1:' + o.t + ':' + o.u) !== o.was, { t: fourth.tenantId, u: fourth.userId, was }).catch(() => false), 15000);
   await d.page.getByTestId('cloud-waiting').waitFor(); await db.query("UPDATE public.licence_device SET status='active' WHERE id=$1::uuid", [fourth.deviceId]); await seen(d.page).waitFor({ timeout: 60000 }); await d.context.close();
   step('done'); await finish();
-  console.log(JSON.stringify({ browser: channel, pieces: total, lines, requestsScanned: scans.length, steps, checks: ['waits for approval', 'offered by itself', 'resumes after a reload', 'wrong passphrase fetches nothing', 'same counts', 'opening sends nothing', 'recovery code', 'untied sign-in refused', 'approved again as a new computer', 'asks once', 'stops and goes on'] }));
+  console.log(JSON.stringify({ browser: channel, pieces: total, lines, requestsScanned: scans.length, steps, checks: ['waits for approval', 'offered by itself', 'resumes after a reload', 'wrong passphrase fetches nothing', 'same counts', 'opening sends nothing', 'recovery code', 'untied sign-in refused', 'approved again as a new computer', 'asks once', 'stops and goes on', 'earlier passphrase gone', 'on, off, delete and on again'] }));
 } catch (e) { console.error(`FAILED at "${current}": ${e?.message ?? e}`); if (failures.length) console.error(failures.join('\n')); process.exitCode = 1; }
 finally { await browser.close(); await db.close(); }

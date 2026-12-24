@@ -168,7 +168,16 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 - **In a real browser:** the signed-in test of PR 4.4 (`scripts/test-cloud-copy-auth.mjs`) opens an Owner's vault on a second computer and waits until that computer is in the team's newest keys, with nobody pressing anything.
 - **Still open:** when the lost computer is removed in Licence before the new one was let in, and no other Owner's computer is in the team, nobody can sign any more. The screen now says in which order to do it; undoing it needs a change on the server.
 
-## PR 4.6 design (24 December 2026, reviewed, not built yet)
+## PR 4.6 notes (24 December 2026)
+
+- **Built as designed below**, with these differences: the Start sharing card does not ask about copies; the notice "Your cloud copy has stopped" appears after sharing starts and has a button for the Owner. "Opened on a new computer" and "replaced by a newer copy" have the audit lines a restore has, no names of their own.
+- **Found by the automated security review, both fixed with a test:** a computer without a team list counted as allowed whoever used it; a second tab with a locked vault went on sending after the Owner took the yes back.
+- **Found while writing the records:** the privacy note said "The server never receives vault files", and two import texts "only in this browser". That would be untrue with a copy on. The note has a second text where the server keeps copies; the import texts are right either way.
+- **The server's token rule changed** (no migration): an approved computer gets its Storage token also without a paid plan or the Owner's yes, or nobody could delete the pieces then. What the token may do is up to the Storage rule.
+- **The browser tests use the real switches now;** nothing writes to the record or the signed list from outside any more.
+- **Not verified:** two physical computers and hosted Storage; the texts in Spanish and French by a native speaker; how it feels with a very large vault (PR 4.8).
+
+## PR 4.6 design (24 December 2026, reviewed and built)
 
 - **Three switches:** `VAULT_SYNC_ENABLED` (off everywhere; only the owner of RebateHQ decides), the workspace Owner's yes, and the person's own switch. Each alone turns it off.
 - **The Owner's yes** is `vaultCopies: true` in the signed team list, present only when on. **The worker checks it in its own verified list before it sends**, because `vault_sync_ready` reads the raw JSON on the server; the answer is remembered at unlock, since an upload can run while the vault is locked. Find out whether the server takes a list from a Pricing Owner with a changed field. **Carry the field through every place that makes a list** (`applyChanges`, `autoGridFor`, `rebaseDraft`, the first start; look for `idleField` and `codeCheckField`), or the next key renewal takes the yes back in silence. A workspace that shares nothing has no list; there only an Owner may keep a copy.

@@ -22,7 +22,7 @@ try {
   await db.signIn(db.owner); const a = await open(db.owner);
   await a.page.getByLabel('Vault passphrase').fill(secret); await a.page.getByLabel('Type the passphrase again').fill(secret); await a.page.getByLabel('Pricing Owner (name)').fill('Synthetic Cloud Owner'); await keepRecoveryCode(a.page); await a.page.getByRole('button', { name: 'Create encrypted vault', exact: true }).click(); await locked(a.page).waitFor();
   await a.page.getByTestId('home-start').getByRole('button', { name: 'Try the Playground', exact: true }).click(); await a.page.getByTestId('home-start').waitFor({ state: 'detached', timeout: 240000 }); const lines = await count(a.page);
-  await keepCopy(a.page); await until('the first copy was not saved', async () => await newest() === 1, 120000);
+  await keepCopy(a.page); assert.equal(await newest(), 1);
 
   step('every page'); // A page that writes by itself would make two idle computers overtake each other for ever.
   const pages = [...new Set([...(await readFile('components/local/subtabs.ts', 'utf8')).matchAll(/hash: *"([a-z0-9-]+)"/g)].map(m => m[1]))]; assert.ok(pages.length > 40, pages.length + ' pages'); const before = await edits(a.page);

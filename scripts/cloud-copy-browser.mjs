@@ -1,7 +1,7 @@
 // Sharing programme PR 4.4 and 4.5: browsers of one person on the production screens and worker, with the production handler, SQL and Storage rules in
 // PGlite. The lab page has no sign-in, so the licence is answered here. Every request and stored piece is scanned for readable text.
 import assert from 'node:assert/strict';
-import { createHash, createPrivateKey, randomUUID, sign } from 'node:crypto';
+import { createPrivateKey, randomUUID, sign } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium, firefox } from '@playwright/test';
@@ -32,11 +32,11 @@ export async function open(actor) {
 }
 export const until = async (what, ok, ms = 60000) => { const t = Date.now(); while (!await ok()) { if (Date.now() - t > ms) throw new Error(what); await new Promise(r => setTimeout(r, 200)); } };
 export const shot = async (p, name) => { if (shots) await p.screenshot({ path: `test-results/cloud-copy-${channel}-${name}.png`, fullPage: true }); }, count = p => p.getByTestId('line-count').innerText(), seen = p => p.getByTestId('cloud-copy'), locked = p => p.getByRole('button', { name: 'Lock vault', exact: true });
-/** Nothing keeps a copy before PR 4.6 brings the switch, so a test sets it where the worker keeps it, and unlocks again. */
+/** Settings › Cloud copy, as the person sees it. */
+export const cloudPage = async p => { await p.evaluate(() => { location.hash = 'settings-cloud'; }); await p.getByTestId('cloud-settings').waitFor(); }, cloudState = (p, state) => p.locator(`[data-testid="cloud-settings"][data-state="${state}"]`);
+/** Turns the cloud copy on for this computer and waits until the vault is there. */
 export async function keepCopy(p) {
-  const folder = createHash('sha256').update(JSON.stringify([db.owner.userId, db.owner.tenantId])).digest('hex');
-  await p.evaluate(async f => { const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('rebatehq-vaults')).getDirectoryHandle(f), head = JSON.parse(await (await (await d.getFileHandle('head.json')).getFile()).text()), w = await (await d.getFileHandle('cloud.json', { create: true })).createWritable(); await w.write(JSON.stringify({ v: 1, on: true, agreed: null, sent: null, edit: head.sequence, pending: null, fetching: null })); await w.close(); }, folder);
-  await locked(p).click(); await unlock(p);
+  await cloudPage(p); await cloudState(p, 'off').waitFor(); await p.getByTestId('cloudset-on').click(); await cloudState(p, 'saved').waitFor({ timeout: 120000 }); await p.locator('[data-testid="cloudset-copy"][data-here="true"]').waitFor(); await p.evaluate(() => { location.hash = 'home'; });
 }
 export async function unlock(p) { await p.getByLabel('Vault passphrase').fill(secret); await p.getByRole('button', { name: 'Unlock vault', exact: true }).click(); await locked(p).waitFor(); }
 export async function finish() { await Promise.all(scans); for (const x of db.bytes.values()) assertNoRelayPlaintext([x], markers, 'stored piece'); assert.deepEqual(failures, []); }
