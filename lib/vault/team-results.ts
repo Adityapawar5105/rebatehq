@@ -9,7 +9,7 @@ import { checkResults, resultsText, sameResults, type SharedResults } from "../s
 /** `sender`: whose signature stands behind what the copy says. For a copy passed on after access was renewed that is the author only when this vault
  *  already held the same copy from them; otherwise it is the person who passed it on, and the page says so. The name inside a copy proves nothing. */
 export type TeamCopy = { results: SharedResults; at: string; version: string; epoch: string; sender: string };
-export const vouchedBy = (got: { results: SharedResults; sender: string }, held: TeamCopy | null) => held && got.sender !== got.results.by.userId && resultsText(got.results) === resultsText(held.results) ? held.sender : got.sender;
+export const vouchedBy = (got: { results: SharedResults; sender: string }, held: TeamCopy | null) => held && resultsText(got.results) === resultsText(held.results) ? held.sender : got.sender;
 export type OwnCopy = { results: SharedResults; at: string; fingerprint: string; /** The version of the team's copy this person chose to replace. */ over: string | null };
 const row = async (e: Engine, kind: "team" | "own") => (await e.conn.query(`SELECT * FROM shared_results WHERE kind=${Q(kind)}`)).toArray()[0] as Record<string, unknown> | undefined;
 /** A stored copy that this version can no longer read counts as none: the next one from the team or from the own sales takes its place. */
@@ -51,13 +51,19 @@ export type Choice = { send: SharedResults; why: "first" | "changed" | "chosen" 
  * - The team's are someone else's: nothing, until this person chooses theirs over exactly that version.
  * - Access was renewed: the computer that did it sends the team's copy again as it is, with the first person's name, so that newcomers can read
  *   it. A sender without sales of their own therefore never replaces results with nothing.
+ * - The team's carry this person's name and this computer, but someone else's signature: they are never signed again from here, which would make a
+ *   false copy genuine. This person's real results take their place, or nothing goes out.
  */
 export function owed(x: { team: TeamCopy | null; own: OwnCopy | null; me: { userId: string; deviceId: string }; devices: readonly string[]; epoch: string; signer: boolean; again: boolean }): Choice {
-  const { team, own } = x;
+  const { team, own } = x, renew = !!team && (x.again || (x.signer && team.epoch !== x.epoch));
+  if (team && team.results.by.userId === x.me.userId && team.sender !== x.me.userId) {
+    const here = team.results.by.deviceId === x.me.deviceId || !x.devices.includes(team.results.by.deviceId);
+    return own && (here || own.over === team.version) && (renew || !sameResults(own.results, team.results)) ? { send: own.results, why: here ? "changed" : "chosen" } : null;
+  }
   if (own && !team) return { send: own.results, why: "first" };
   if (own && team && !sameResults(own.results, team.results)) {
     if (isMine(team, x.me, x.devices)) return { send: own.results, why: "changed" };
     if (own.over === team.version) return { send: own.results, why: "chosen" };
   }
-  return team && (x.again || (x.signer && team.epoch !== x.epoch)) ? { send: team.results, why: "access" } : null;
+  return team && renew ? { send: team.results, why: "access" } : null;
 }

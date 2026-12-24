@@ -16,7 +16,8 @@ export type WholeId = typeof WHOLE_IDS[number];
 /** Findings are one per customer and rule at most; the limit only keeps a damaged or hostile copy from filling a vault. */
 export const MAX_FINDINGS = 50_000;
 const count = z.string().regex(/^(0|[1-9][0-9]{0,17})$/), cents = z.string().regex(/^(0|-?[1-9][0-9]{0,29})$/), text = z.string().max(2000);
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable();
+// Real days only, in years a page can draw: a copy with "2026-02-31" would stop the page of everyone who receives it.
+const day = z.iso.date().refine(d => d >= "1900-01-01" && d <= "2999-12-31").nullable();
 const LEAKS = ["small_order_loss", "free_delivery_loss", "below_floor", "discount_outlier", "unrecovered_freight", "negative_margin", "below_lower_tier", "below_cost"] as const satisfies readonly LeakResult["findings"][number]["type"][];
 const STEPS = ["list", "discount", "rebate", "freight", "salesPocket", "credits", "netPocket", "uncostedPocket", "costedPocket", "cost", "margin"] as const satisfies readonly Waterfall["steps"][number]["key"][];
 const Finding = z.object({ id: z.string().min(1).max(600), type: z.enum(LEAKS), label: text, title: text, scope: z.array(z.tuple([z.string().max(60), z.string().max(400)])).max(6), lines: count, cents, formula: text, detail: text }).strict();
@@ -26,7 +27,7 @@ const Leaks = z.object({
 }).strict();
 const Comp = z.object({ lines: count, list: cents, discount: cents, rebate: cents, freight: cents, pocket: cents }).strict();
 const Margin = z.object({
-  lines: count, sales: Comp, credits: Comp, netPocket: cents, costedLines: count, costedPocket: cents, cost: cents, margin: cents, rate: z.string().max(20), uncostedLines: count, uncostedPocket: cents,
+  lines: count, sales: Comp, credits: Comp, netPocket: cents, costedLines: count, costedPocket: cents, cost: cents, margin: cents, rate: z.string().regex(/^(n\/a|-?\d{1,12}(\.\d{1,4})?%)$/), uncostedLines: count, uncostedPocket: cents,
   steps: z.array(z.object({ key: z.enum(STEPS), label: text, cents, kind: z.enum(["start", "minus", "plus", "subtotal", "excluded", "end"]) }).strict()).length(STEPS.length),
 }).strict();
 const Shared = z.object({

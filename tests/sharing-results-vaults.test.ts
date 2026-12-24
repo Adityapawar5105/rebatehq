@@ -79,8 +79,18 @@ test("6.1: nobody can put a colleague's name on figures of their own: only a cop
     const x = second.session(); await x.sync(); const { version: _v, ...real } = row(second), forged = structuredClone(real); for (const l of [forged.all, forged.recent]) { l.findings = []; Object.assign(l, { totalCents: "0", overlapCents: "0", dedupedCents: "0" }); } forged.by.name = "Person 9";
     await x.wholePublish("results", forged); await accountant.tick(); await owner.tick(); s = await accountant.s.resultsState();
     assert.equal(s.team.all.totalCents, "0"); assert.equal(s.team.passedBy, named(accountant, second), "a forged copy is shown as the author's own"); assert.ok(!JSON.stringify(s).includes("Person 9"), "a name from inside the copy is shown");
-    // Nor does the Owner's vault take it for its own.
-    assert.deepEqual([(await owner.s.resultsState()).team.mine, (await owner.s.resultsState()).canUseMine], [false, true]);
+    // The Owner's vault neither takes it for its own nor signs it again: it puts the real results back, and everyone sees them as the Owner's.
+    await accountant.tick(); s = await accountant.s.resultsState(); assert.deepEqual([s.team.all.totalCents, s.team.by, s.team.passedBy], [await screen(owner), named(accountant, owner), null]);
+  } finally { await w.close(); }
+});
+test("6.1: a false copy in the Owner's name does not become genuine when the Owner renews access", async () => {
+  const w = await workspace(["owner", "pricing_owner", "accountant"]); try {
+    const [owner, second, accountant] = w.people; sales(owner); await owner.tick(); await second.tick(); const x = second.session(); await x.sync(); const { version: _v, ...forged } = row(second);
+    for (const l of [forged.all, forged.recent]) { l.findings = []; Object.assign(l, { totalCents: "0", overlapCents: "0", dedupedCents: "0" }); } await x.wholePublish("results", forged);
+    // The Owner's vault holds the false copy and has no results of its own to send: the worst case.
+    owner.c.query("DELETE FROM shared_results WHERE kind='own'"); owner.s.lastActive = Date.now(); const o = owner.session(); await o.sync(); await owner.s.receiveAll(o, undefined, true); await owner.s.resultsTurn(o); assert.equal(total(owner), "0");
+    const view = await o.view(); await o.rotate(view.devices.map((d: any) => ({ deviceId: d.deviceId, fingerprint: d.fingerprint })), (_: string[], prev: any) => prev); await owner.s.publishAll(o, true); const sent = (await versions(w)).at(-1); await owner.s.resultsTurn(o); assert.equal((await versions(w)).at(-1), sent, "the Owner signed the false copy");
+    await accountant.tick(); assert.notEqual((await accountant.s.resultsState()).team?.passedBy, null, "the false copy counts as the Owner's own");
   } finally { await w.close(); }
 });
 test("6.1: a role that loses cost loses the results with it", async () => {

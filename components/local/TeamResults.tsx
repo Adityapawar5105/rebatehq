@@ -16,7 +16,7 @@ import styles from "./vault.module.css";
 export type ResultsView = Results["resultsState"]; type Team = NonNullable<ResultsView["team"]>; type Found = Results["resultsFindings"]; type Row = Found["rows"][number];
 const PAGE = 25;
 /** The day before: the 90 days are kept with the first day that no longer counts. */
-const before = (day: string) => new Date(Date.parse(day) - 86_400_000).toISOString().slice(0, 10);
+const before = (day: string) => { const at = Date.parse(day); return Number.isNaN(at) ? day : new Date(at - 86_400_000).toISOString().slice(0, 10); };
 const range = (l: Team["recent"], open: boolean) => l.from && l.to ? t("results.range", { from: fmt.date(l.from), to: fmt.date(open ? before(l.to) : l.to) }) : "";
 
 /** Who worked it out and when; and who passed it on, when only their signature stands behind it. */

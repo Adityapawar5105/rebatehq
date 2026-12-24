@@ -271,6 +271,14 @@ try{
   // PR 5.4: Pricing and Quotes say when somebody last changed a price, and who.
   const label=/^Prices updated (just now|\d+ minutes? ago) by \S/;for(const hash of ['pricing','quotes-check']){await rep.evaluate(h=>{location.hash=h;},hash);await rep.getByTestId('price-label').waitFor();assert.match(await rep.getByTestId('price-label').innerText(),label);}await rep.screenshot({path:'test-results/relay-price-label.png'});
   await owner.evaluate(()=>{location.hash='pricing';});await owner.getByTestId('price-label').filter({hasText:/by you$/}).waitFor();checks.priceLabel=true;}
+ // PR 6.1: the Sales Manager, who imported nothing, reads the Owner's results: the same totals to the cent, on Margin and on Home. The rep has no
+ // page for them, and no invoice number of the Owner's sales has left the Owner's browser (requests are scanned below).
+ {await owner.evaluate(()=>{location.hash='margin';});const shown=(await owner.getByTestId('leak-total').innerText()).trim();assert.match(shown,/^\$[1-9]/);await owner.evaluate(()=>{location.hash='home';});const recent=(await owner.getByTestId('cash-leak-value').innerText()).trim();
+  await manager.evaluate(()=>{location.hash='margin';});await manager.getByTestId('team-results').waitFor({timeout:240000});assert.equal((await manager.getByTestId('results-leak').innerText()).trim(),shown,'The Sales Manager sees another leak total than the Owner');assert.equal((await manager.getByTestId('results-leak-recent').innerText()).trim(),recent);
+  await manager.getByTestId('results-findings').locator('tbody tr').first().waitFor();await manager.getByTestId('results-tab-recent').click();await manager.getByTestId('results-findings').locator('tbody tr').first().locator('button').last().click();await manager.locator('dialog[open]').getByText('The invoices behind these figures are not shared.').waitFor();await manager.screenshot({path:'test-results/relay-team-results.png',fullPage:true});await manager.keyboard.press('Escape');
+  await manager.evaluate(()=>{location.hash='home';});assert.equal((await manager.getByTestId('team-leak-value').innerText()).trim(),recent);await manager.screenshot({path:'test-results/relay-team-leak.png'});
+  await owner.evaluate(()=>{location.hash='margin';});await owner.getByTestId('results-mine').waitFor();assert.equal(await rep.getByRole('link',{name:'Margin',exact:true}).count(),0);assert.equal(await rep.getByTestId('team-leak').count(),0);
+  await assert.rejects(rep.evaluate(()=>window.__vaultClient?.call?.('resultsState',{})??Promise.reject(new Error('no direct access'))));checks.teamResults=true;}
  // Team sharing S3a: the Owner's grid screen shows the cost lock, previews a change, and what is saved
  // goes out by itself (PR 1.2): no draft and no second step.
  await part(owner,'settings-grid','share-grid');
@@ -294,7 +302,7 @@ try{
  // An injected leak must trip the same scanner, including binary and base64.
  for(const value of [{ciphertext:Buffer.from(marker)}, {content:Buffer.from(marker).toString('base64')}])assert.throws(()=>assertNoRelayPlaintext(value,markers),/Private fixture content/);checks.scannerNegativeControls=true;
  for(let i=0;i<inspections.length;i++)await inspections[i];assert.deepEqual(failures,[]);checks.requestsHeadersBodiesConsole=true;
- assert.equal(Object.keys(checks).length,26,'Relay privacy check count changed; update the gate record');
+ assert.equal(Object.keys(checks).length,27,'Relay privacy check count changed; update the gate record');
  relayTraffic();
  // 23 Dec 2026: two CI runs failed because the Owner went over the read limit (245 of 240 in a minute). A refusal can also pass unseen, so any one fails the gate.
  assert.deepEqual(relayCalls.filter(c=>c.status===429).map(c=>[c.person,c.kind]),[],'The server refused a request: too many in a minute');

@@ -62,6 +62,8 @@ test('6.1: a copy that does not add up, or holds anything more, is refused', asy
   refused(altered(copy, r => { r.sources = ['sales.csv']; }), 'an extra field');
   refused(altered(copy, r => { r.all.findings[0].cents = '1.5'; }), 'money that is not whole cents');
   refused(altered(copy, r => { r.v = '2'; }), 'a format this version does not know');
+  for (const d of ['2026-02-31', '2026-13-01', '0000-01-01', '9999-12-31', '2026-1-1', 'x']) { refused(altered(copy, r => { r.recent.to = d; }), 'a day that does not exist: ' + d); refused(altered(copy, r => { r.all.from = d; }), d); }
+  refused(altered(copy, r => { r.margin.rate = 'abc'; }), 'a rate that is no number');
   for (const v of [null, undefined, [], 'x', {}, 5]) refused(v, 'not a copy at all');
 });
 test('6.1: a filtered margin is never shared as the whole', async () => {
