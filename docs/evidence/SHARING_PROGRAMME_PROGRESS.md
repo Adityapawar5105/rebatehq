@@ -36,7 +36,8 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 4.7 Signing out can remove the vault from this computer | [PR #208](https://github.com/Adityapawar5105/rebatehq/pull/208) | `0567c78` | CI #675, two-account test #59, both Vercel: passed; security review: three findings, fixed | `fcdc0dc` (squash) | CI #676, smoke #149, both Vercel, staging and production health: passed | Verified |
 | 4.8 Nothing readable on the server, and times for large vaults | [PR #209](https://github.com/Adityapawar5105/rebatehq/pull/209) | `f151b16` | CI #682, two-account test #67, both Vercel: passed; security review: one finding, fixed | `73c91ba` (squash) | CI #683 failed twice: a race in the new test, and figures that moved on the margin page (both fixed with 4.9); smoke #150, both Vercel, staging and production health: passed | Merged; verified with 4.9 |
 | 4.9 Documents: whitepaper, vault recovery, the new-laptop rehearsal | `claude/4-9-documents` | | | | | In CI; the rehearsal on two laptops is the owner's |
-| 5.1 to 5.4 Team and sharing page; who sees what | | | | | | |
+| 5.1 One Team and sharing page | `claude/5-1-team-page` | | | | | Design |
+| 5.2 to 5.4 Who sees what; plain words; sync chip | | | | | | |
 | 6.1 to 6.4 Results, supplier terms, documents, Close month | | | | | | |
 | 7.1 to 7.4 Professional reports and exports log | | | | | | |
 | 8.1 to 8.6 Remaining items rated 7 or lower | | | | | | |
@@ -181,6 +182,27 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 - **Checked:** `tests/start-again.test.ts` on the real relay store (refused each time; as a new computer today's prices and no cost), and the browser flow (`scripts/test-invite-flow.mjs`): delete the vault, make a new one, ask, one Approve, prices there.
 - **Not solved:** a sole Owner who starts again. Nobody else can sign keys for their new computer; that needs a change on the server (the known gap for sole Owners).
 - **One run of the browser flow ended with a crashed page** while four vaults were open on this 7 GB machine; with two of them closed it passed twice. The cause of the crash was not looked into further.
+
+## PR 5.1 design (24 December 2026, not built)
+
+**Goal:** an Owner invites, approves a computer, changes a role and checks who receives what without leaving one page of the vault. No new server route, no migration, no new worker command unless noted.
+
+**The page:** Settings › Team and sharing, address `#settings-team` (kept). From top to bottom:
+
+1. **One line:** people, computers, and the state of sharing (`shareHealth`, `deviceList`, the members the page has). With sharing off: what it is and "Start sharing" (`relayRotate` as today, inside `RelayPanel`).
+2. **Needs you:** the waiting computers (`NeedsYou`, also on Home) and open invitations with Send again and Cancel (`POST /api/invites`, `DELETE /api/invites/:id`, both exist).
+3. **People:** `PeopleView` with Invite as a dialog in the page (email and one of the six roles; the access is set from the role, `accessFor`), Change role (exists), Remove from the workspace (`DELETE /api/users/:id`, after a confirm that says what happens), the number of computers and when they last synced where known, and what each person receives. "Workspace access" moves under Details: one vocabulary, the seven roles.
+4. **Who receives what:** `ShareGrid`, closed at first.
+5. **Safety:** device code check (now inside the grid screen), idle lock (`IdleLock`, also stays on Passphrase), sign out all devices (link to the workspace menu's action).
+6. **Details for support**, closed: codes, technical details, the last update, the setting-up steps of this computer (`RelayPanel`'s lower half).
+
+**Addresses:** `#settings-sharing` and `#settings-grid` open the same page at their part (`MOVED` and an anchor). People who do not manage the workspace keep Settings › Sharing as it is, because they have no team page. `#settings-handoff` stays a page of its own.
+
+**Account pages:** Users and Licence stay for what the vault page cannot do (seats by hand, the audit, a locked vault), but nothing in the flow above needs them.
+
+**The list after an invitation:** members and invitations come from the server page as props. `router.refresh()` asks for them again and leaves the vault and its worker as they are; the vault gate's list of allowed requests gets exactly this one.
+
+**Open questions for the review:** does `router.refresh()` really keep the worker and the unlocked state; is "last synced" per person known to the server (the relay page's device list has no such time) or left out; how much of this is one pull request.
 
 ## PR 4.8 notes (24 December 2026)
 
