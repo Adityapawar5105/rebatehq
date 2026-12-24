@@ -47,6 +47,37 @@ is not remote wipe and cannot erase data already opened or exported.
 [Tests](https://github.com/Adityapawar5105/rebatehq/blob/ade310e/tests/licence.test.ts)
 · [CI #75](https://github.com/Adityapawar5105/rebatehq/actions/runs/41989796464).
 
+**A cloud copy of the vault is optional, and off today (24 Dec 2026).** It needs
+three yeses: the server's switch, the Owner's setting for a team that shares, and
+the person's own setting on that computer. Professional and Scale only. When it is
+on, this computer sends the vault as it already encrypts it for its own disk, in
+pieces of 1 MiB, each encrypted once more under a key made from a random half that
+our server keeps. The person's other computers can fetch it after an Owner approves
+them; the last three copies are kept, and the person can delete them at any time.
+
+*What we hold:* the encrypted copy, and the server's half of the outer key. So we
+could remove the outer layer, never the inner one: that takes the person's
+passphrase or recovery code, which never reach us. *What each half is worth alone:*
+somebody who steals only the stored pieces has nothing to try passphrases against.
+Somebody who has both the pieces and our half still has to guess the passphrase, at
+600,000 PBKDF2 rounds a try; a short or common one can be guessed, a long unique one
+cannot in practice. *What we also see:* who keeps a copy, from which computer, how
+large it is and when it was saved. *What nobody can undo:* without the passphrase
+and the recovery code the copy opens for no one, us included.
+
+Tests plant marked customers, prices, costs and a note in a vault, open it on a
+second computer from the copy, and search every stored piece, every database table,
+the logs of the app and of each local Supabase service, and the browsers' traffic
+for them. This ran on a **local** stack; the hosted services' own logs are not
+covered, and an independent review is still owed.
+[Search](scripts/readable-scan.mjs) · [signed-in test](scripts/test-cloud-copy-auth.mjs)
+· [rules and open points: R39, R43, R44](./SECURITY_REVIEW.md).
+
+**Signing out can take the vault along.** On a borrowed computer, Sign out offers to
+remove the vault. Without a confirmed cloud copy it asks for the workspace name first.
+Files a person downloaded stay, and the browser may keep deleted, encrypted blocks on
+the disk for a while.
+
 **Engine assets are checked before use.** The vault verifies embedded hashes
 before running its self-hosted DuckDB child worker and WASM. Browser tests reject modified
 assets; unit tests also check that authentication logs discard arbitrary and

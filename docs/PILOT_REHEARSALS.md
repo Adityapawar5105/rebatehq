@@ -1,6 +1,6 @@
 # Pilot rehearsals (stress test plan F11)
 
-15 Dec 2026. Four checks the stress test and fix plan puts before a pilot. Each needs something CI cannot provide: a real inbox, a second physical laptop, a 16 GB laptop, or a person with a screen reader. Run each once on production (app.rebatehq.app) with fictional data only, and record the result in the table at the end. Nothing here has been run yet.
+15 Dec 2026, the fifth added on 24 Dec 2026. Five checks the stress test and fix plan puts before a pilot. Each needs something CI cannot provide: a real inbox, a second physical laptop, a 16 GB laptop, or a person with a screen reader. Run each once on production (app.rebatehq.app; the fifth on staging) with fictional data only, and record the result in the table at the end. Nothing here has been run yet.
 
 ## 1. A real invitation email
 
@@ -42,6 +42,24 @@ Proves: the accessibility work in PR 117 (Margin controls and the tour) and the 
 3. In the open Playground (try.rebatehq.app), check a file with a bad row. Record that the refusal is read out when it appears beside the Check button.
 4. Open the command palette (Ctrl+K) and run one command. Record whether results are announced.
 
+## 5. New laptop via vault sync
+
+Proves: a person's whole vault comes to a second physical laptop from their cloud copy, with the same counts, and nothing has to be carried over. CI proves it with two browsers on one machine (`scripts/test-cloud-copy-auth.mjs`), and the times below have no internet line in them.
+
+Before: cloud copies are off everywhere. Switch them on for **staging only** (`VAULT_SYNC_ENABLED=true` on the staging project, then redeploy; the operator does this) and use a test workspace on Professional or Scale there. Switch them off again afterwards unless decided otherwise.
+
+1. On laptop A, sign in at staging.rebatehq.app, create a vault, keep the recovery code, and load a synthetic file of 1,000,000 lines. Note the line, product and customer counts, and the upload speed of the connection.
+2. If the workspace shares with a team, the Owner allows copies under Settings › Cloud copy. Then turn the copy on for this computer. Record the size shown and the time until it says that the vault is saved.
+3. Change one thing (for example the idle lock), wait until it is saved again, and lock the vault.
+4. On laptop B (another machine, not another browser profile), sign in as the same person. Record that it waits for approval and offers no empty vault as the first choice.
+5. Approve laptop B as the Owner. On B choose Download your vault. Close the lid or switch the Wi-Fi off once during the download, and record that it goes on where it stopped.
+6. Enter the passphrase. Record the time for the download and for the opening, that all counts match laptop A, and that the change of step 3 is there.
+7. On B change something and wait until it is saved. On A, record that it says another computer has a newer copy, takes no changes, and has the change after the download.
+8. On B sign out with "Also remove this vault from this computer". Record that the box was ticked by itself, that signing in again offers the download without a new approval, and that the counts match.
+9. With a second test person, forget the passphrase on purpose and open the copy on B with the recovery code.
+
+Measured without a line, on GitHub's machines ([evidence](evidence/cloud-copy-sizes-2026-12-24.json)): 1,000,000 lines are 139 MB, uploaded in 5 s, downloaded in 3 s and opened in 10 s; 2,000,000 lines are 322 MB, 16 s, 8 s and 23 s. At 20 Mbit/s, 139 MB alone take about 55 s.
+
 ## Results
 
 | Rehearsal | Date | Who | Devices and browser | Result | Notes |
@@ -50,6 +68,7 @@ Proves: the accessibility work in PR 117 (Margin controls and the tour) and the 
 | 2. Restore on a second laptop | | | | Not run | |
 | 3. Two million lines, 16 GB laptop | | | | Not run | |
 | 4. Screen reader pass | | | | Not run | |
+| 5. New laptop via vault sync | | | | Not run | |
 
 ## Automated supplemental checks
 

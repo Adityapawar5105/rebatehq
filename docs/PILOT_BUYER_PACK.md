@@ -130,7 +130,7 @@ Use the wording in `docs/MARKETING_SITE_BRIEF.md`. The privacy gate runs in CI o
 - **We cannot restore a customer's vault.** Only the customer's own encrypted backup can (`OPERATIONS.md`).
 - **Lost passphrase:** an optional offline recovery code resets access, but only if it was enrolled and confirmed *before* the loss, and only for backups made while that code was active. Without an enrolled code, a working passphrase or an unlocked copy, email cannot recover the data (`docs/VAULT_RECOVERY.md`).
 - A person holding both an encrypted file and its recovery code can decrypt it offline. Protect the code like a password; never send it to support.
-- No server-held key, no escrow, no automatic cloud backup, no remote wipe.
+- No key that opens a vault is on our server, no escrow, no remote wipe. An encrypted cloud copy of a person's own vault is built but switched off (24 Dec 2026); if it is offered later, the Owner and each person decide, and we would hold the encrypted copy and half of an outer key, never the passphrase ([whitepaper](../SECURITY_WHITEPAPER.md)).
 - Revoking a device stops new licence checks and, with sharing, key rotation stops it reading new shared data. It does not erase data already on the device or exported. The offline allowance can last up to 24 hours.
 - A passphrase change does not reach backups already made; they keep the old passphrase.
 - Crash, full-disk and folder-picker recovery are tested by automation only; physical checks remain manual (R05).

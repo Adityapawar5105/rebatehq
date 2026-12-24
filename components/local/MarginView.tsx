@@ -63,23 +63,27 @@ function WaterfallView({ client, busy, operation, setMessage, onStatus, status }
   }, []);
   const open = (metric: Metric, title: string, f: Filters = filters) => setTarget({ metric, filters: f, title });
   if (status.lines === "0") return <Card headingId="waterfall-heading" title={t("margin.waterfall")}><EmptyState icon="chart" title={t("margin.waterfall")} body={t("margin.empty")} action={<ButtonLink variant="primary" href="#data-hub" icon="database">{t("margin.openDataHub")}</ButtonLink>}/></Card>;
+  // The leaks come a moment after the other figures, and the page can be used by then. Their tile keeps the place of the text it will have (main CI #683: it was
+  // reserved for the sample's long text, so with a company's own data the figures below moved up from under the pointer).
+  const found = (count: number) => t((leaks ? leaks.sample : status.sample === "only") ? "margin.acrossFindingsSample" : "margin.acrossFindings", { count });
+  const leakHint = <span className={styles.oneOf}>{[leaks ? found(leaks.result.findings.length) : t("margin.calculating"), t("margin.calculating"), found(88)].map((x, i) => <span key={i} data-shown={i ? "no" : "yes"} aria-hidden={i ? true : undefined}>{x}</span>)}</span>;
   const bars = w ? waterfallBars(w) : [], list = w?.steps.find(s => s.key === "list");
   return <>
     {target && <MathView client={client} target={target} onClose={() => setTarget(null)}/>}
     {/* Stress test S28 (17 Dec 2026): each part keeps roughly its loaded size while it is calculating, so the cards
         below do not jump down when the figures arrive. */}
-    {!w && !failed.waterfall && <Grid min={200} className={`${ui.kpis} ${ui.kpisPending}`} aria-busy="true">
+    {!w && !failed.waterfall && <Grid min={200} className={ui.kpis} aria-busy="true">
       <StatTile icon="tag" label={t("margin.col.list")} value="…"/>
       <StatTile icon="coins" label={t("margin.col.netPocket")} value="…"/>
       <StatTile icon="trend" label={t("margin.col.margin")} value="…"/>
-      <StatTile icon="alert" label={t("margin.leaksAllSales")} value="…" hint={t("margin.calculating")}/>
+      <StatTile icon="alert" label={t("margin.leaksAllSales")} value="…" hint={leakHint}/>
     </Grid>}
-    {w && <Grid min={200} className={!leaks && !failed.leaks ? `${ui.kpis} ${ui.kpisPending}` : ui.kpis}>
+    {w && <Grid min={200} className={ui.kpis}>
       {list && <StatTile icon="tag" label={<Term id="listPrice">{t("margin.col.list")}</Term>} value={$(list.cents)}/>}
       <StatTile icon="coins" label={<Term id="netPocket">{t("margin.col.netPocket")}</Term>} value={$(w.netPocket)}/>
       <StatTile icon="trend" tone={w.margin.startsWith("-") ? "bad" : "ok"} label={<Term id="pocketMargin">{t("margin.col.margin")}</Term>} value={$(w.margin)} hint={fmt.percent(w.rate)}/>
-      {!leaks && !failed.leaks && <StatTile icon="alert" label={<Term id="leak">{t("margin.leaksAllSales")}</Term>} value="…" hint={t("margin.calculating")}/>}
-      {leaks && <StatTile icon="alert" tone={leaks.result.findings.length ? "warn" : "ok"} label={<Term id="leak">{t("margin.leaksAllSales")}</Term>} value={$(leaks.result.dedupedCents)} hint={t(leaks.sample ? "margin.acrossFindingsSample" : "margin.acrossFindings", { count: leaks.result.findings.length })}/>}
+      {!leaks && !failed.leaks && <StatTile icon="alert" label={<Term id="leak">{t("margin.leaksAllSales")}</Term>} value="…" hint={leakHint}/>}
+      {leaks && <StatTile icon="alert" tone={leaks.result.findings.length ? "warn" : "ok"} label={<Term id="leak">{t("margin.leaksAllSales")}</Term>} value={$(leaks.result.dedupedCents)} hint={leakHint}/>}
     </Grid>}
     <Card headingId="waterfall-heading" title={<Term id="waterfall">{t("margin.waterfall")}</Term>} description={t("margin.waterfallIntro")}>
       {filters.by.length > 0 && <div className={ui.row} role="group" aria-label={t("margin.activeFilters")}>{filters.by.map(x => <button key={x.dim} className={ui.chip} aria-label={t("margin.filterChip", { dim: dimName(x.dim), value: x.value }) + " · " + t("margin.removeFilter", { dim: dimName(x.dim), value: x.value })} onClick={() => setFilters(f => ({ ...f, by: f.by.filter(y => y.dim !== x.dim) }))}>{t("margin.filterChip", { dim: dimName(x.dim), value: x.value })} <span aria-hidden="true">✕</span></button>)}<Button size="sm" variant="ghost" onClick={() => setFilters(NONE)}>{t("margin.clearFilters")}</Button></div>}
