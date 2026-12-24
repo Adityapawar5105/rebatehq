@@ -69,6 +69,7 @@ D1 workspace recovery off. D2 code check off, a second device still needs one Ap
 
 | What | Blocks |
 |---|---|
+| Whether an Accountant may record a supplier payment for the whole team (6.2 shares claims to read; today they tell the person who keeps the claims) | Nothing; a later PR if wanted |
 | Approval to apply each new Supabase migration to staging and production, after its Restore Drill (none waits now) | Work that reads the new tables |
 | The tests in `docs/TESTS_AFTER_PHASE_8.md`. **Owner's decision, 24 December 2026:** the two-laptop test of Phase 4 and everything like it is done after Phase 8. **Later the same day:** the cloud copy is switched on for staging, and what can be tested with made-up accounts is simulated (`scripts/test-team-simulation.mjs`). Production stays off. Every phase adds its own tests to that list when it closes | Full closing of Phase 4, and switching the cloud copy on in production |
 | A schedule for `scripts/purge-compacted-pack-chunks.ts` (PR 1.4 makes about ten times more versions) | Nothing yet; Storage grows until it runs |
@@ -225,6 +226,41 @@ Phase 2 also had no closing record. The two-account test had passed on its last 
 - **A removal** is the server's DELETE and then the worker command `memberLeft`. If the second part is refused (a read-only licence) the person is out all the same, and the page says what is left to do.
 - **Found by the review and by the tests:** with the code check on, a new computer whose code was not typed holds back every new key, so "in a few seconds" would have been untrue (`keysWait`); a renewal that failed once waited five minutes and then longer, also for a removal; a removal on the account page could wait just as long. A computer that is out of the workspace now never waits for a later turn.
 - **Not in it:** "last synced" per person. The server has no such time; it needs a migration, which is the owner's to allow.
+
+## Design of PR 6.2: supplier terms and claims (25 December 2026, before any code)
+
+**Goal** (handoff): the Accountant can chase a supplier claim without importing a file.
+
+**It is a copy to read, not a list that everybody edits.** Decision D5 (SHARING_DESIGN.md) gives the Accountant supplier terms to read, and the handoff's table 5.4 says the same. Two reasons besides:
+- Only a role that sends can sign a version of a data set, and the Accountant's does not.
+- The rules that stop a remittance from being recorded twice, or a claim from being overpaid, look into one vault. Two vaults could each allow a payment, and joined they would hold a claim that is overpaid.
+
+An Accountant who hears of a payment tells the person who keeps the claims; the page names them. Letting the Accountant record it for the team is a decision for the owner, listed under "Waiting on the owner". It does not hold up 6.2.
+
+**Checked first, read-only:** the server's tables, Storage rule and live signal already accept `supplier`, and every team's keys cover it. No Supabase migration.
+
+**What travels** (one whole copy, like the results):
+- Claims: reference, supplier, programme, kind, period, due date, status, terms and tiers, items in and out, authorization reference, amount claimed.
+- Payments, write-offs and voids: date, amount, reference, method, reason code, who.
+- For a draft, and for progress toward a tier: the amounts as the sender's vault worked them out, because the reader has no purchases.
+- Customer rebate agreements with their tiers: the design lists them beside the supplier terms.
+
+**What never travels:** purchase lines, receipt numbers, file names, the frozen evidence of a claim, and the free-text notes on payments and voids.
+
+**Rules:**
+1. The copy must add up: for each claim, claimed = received + written off + open, worked out again from the payment rows by the one balance formula. A copy that does not is refused whole.
+2. Days past due are worked out on the reader's day. A number that was sent would be wrong the next morning.
+3. A recorded payment goes out like a price does, within seconds, and not with the results after a pause. Otherwise the Accountant chases a claim that is paid.
+4. The author is the person who signed the copy, and names come from the team list.
+5. The same rule as for the results decides whose copy the team has: a second person with claims of their own does not replace the first one's without choosing to.
+6. The copy stands apart from the reader's own claims and never enters their exceptions, finance exports or review packs.
+7. A claim of the Playground is marked as sample data wherever it is shown.
+8. Whoever loses this data set, or cost, loses the copy on their computer. The Owner can take away this data set alone.
+9. Receiving a copy is not the reader's own change.
+
+**The code of 6.1 is made general first:** sealing, sending, receiving, asking again and the rule on whose copy goes out know a data set by its name and its own check.
+
+**Done when:** in the two-account test the Owner records a part payment, and the Accountant, who has imported nothing, sees the new open amount without loading the page again. A Sales Rep and Admin / IT hold no key to it, and neither does a Sales Manager until the Owner ticks it.
 
 ## PR 6.1 notes (25 December 2026)
 
