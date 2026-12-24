@@ -65,7 +65,7 @@ D1 workspace recovery off. D2 code check off, a second device still needs one Ap
 | What | Blocks |
 |---|---|
 | Approval to apply each new Supabase migration to staging and production, after its Restore Drill (none waits now) | Work that reads the new tables |
-| The rehearsal "5. New laptop via vault sync" (`docs/PILOT_REHEARSALS.md`) on two real laptops; it needs `VAULT_SYNC_ENABLED=true` on staging first | Full closing of Phase 4, and switching the cloud copy on in production |
+| The tests in `docs/TESTS_AFTER_PHASE_8.md`. **Owner's decision, 24 December 2026:** the two-laptop test of Phase 4 and everything like it is done after Phase 8; until then `VAULT_SYNC_ENABLED` stays off on staging too. Every phase adds its own tests to that list when it closes | Full closing of Phase 4, and switching the cloud copy on in production |
 | A schedule for `scripts/purge-compacted-pack-chunks.ts` (PR 1.4 makes about ten times more versions) | Nothing yet; Storage grows until it runs |
 
 ## PR 1.1 notes
@@ -157,7 +157,7 @@ Written after Phase 5 had begun. The closing steps of the handoff's section 8 (t
 - **Nothing readable on the server:** checked in Storage, every table, the logs and the browsers' traffic (PR 4.8).
 - **Forgotten passphrase on a new computer:** a browser opens the cloud copy with the recovery code and sets a new passphrase (`scripts/test-cloud-copy.mjs`, Chrome and Firefox). This is in the lab test, not in the two-account test the handoff names.
 - **Handoff section 6:** R3 (a new laptop starts empty) and the second half of R13 (a laptop dies) are built, and stay open until the rehearsal, because customers do not have them yet.
-- **Open, so the phase's exit rule is not met:** on a second real laptop, sign in, approve, unlock and find the same counts for a vault of 1 million lines. This needs the owner.
+- **Open, so the phase's exit rule is not met:** on a second real laptop, sign in, approve, unlock and find the same counts for a vault of 1 million lines. This needs the owner, who set it after Phase 8 (24 December 2026): item B1 of `docs/TESTS_AFTER_PHASE_8.md`.
 
 ## End of Phase 2 (record added 24 December 2026)
 

@@ -1,6 +1,6 @@
 # Pilot rehearsals (stress test plan F11)
 
-15 Dec 2026, the fifth added on 24 Dec 2026. Five checks the stress test and fix plan puts before a pilot. Each needs something CI cannot provide: a real inbox, a second physical laptop, a 16 GB laptop, or a person with a screen reader. Run each once on production (app.rebatehq.app; the fifth on staging) with fictional data only, and record the result in the table at the end. Nothing here has been run yet.
+15 Dec 2026, the fifth added on 24 Dec 2026. Five checks the stress test and fix plan puts before a pilot. Each needs something CI cannot provide: a real inbox, a second physical laptop, a 16 GB laptop, or a person with a screen reader. Run each once on production (app.rebatehq.app; the fifth on staging) with fictional data only, and record the result in the table at the end. Nothing here has been run yet. They are part of the list of tests to do after Phase 8 ([TESTS_AFTER_PHASE_8.md](TESTS_AFTER_PHASE_8.md)).
 
 ## 1. A real invitation email
 
