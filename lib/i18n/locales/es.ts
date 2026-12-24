@@ -3920,6 +3920,7 @@ export const es: Catalog = {
   "cloudset.team.stop": "Dejar de permitir copias en la nube",
   "cloudset.stopped": "Su copia en la nube se ha detenido",
   "cloudset.open": "Ajustes de la copia en la nube",
+  "leave.saving": "Guardando su copia en la nube antes de quitar la bóveda",
   "cloud.size": "{size} MB",
   "cloud.fetching": "Descargando su bóveda",
   "cloud.cancel": "Detener la descarga",

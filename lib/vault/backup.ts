@@ -19,6 +19,11 @@ export async function backupConfig(scope: string): Promise<BackupConfig> {
   return defaults();
 }
 export async function storeBackupConfig(scope: string, value: BackupConfig) {const d=await db();try{await new Promise<void>((resolve,reject)=>{const tx=d.transaction('handles','readwrite');tx.objectStore('handles').put(value,scope);tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});}finally{d.close();}}
+/** PR 4.7: forgets the backup folder of this vault, also where the app kept it before it was renamed: from there it would come back. */
+export async function forgetBackupConfig(scope: string) {
+  await storeBackupConfig(scope,defaults());if(!await legacyBackupConfig(scope))return;
+  await new Promise<void>(resolve=>{const r=indexedDB.open('margindesk-backup-handles',1);r.onerror=r.onblocked=()=>resolve();r.onsuccess=()=>{const d=r.result,done=()=>{d.close();resolve();};try{const tx=d.transaction('handles','readwrite');tx.objectStore('handles').delete(scope);tx.oncomplete=done;tx.onerror=tx.onabort=done;}catch{done();}};});
+}
 
 type Queryable = FileSystemDirectoryHandle & {queryPermission?:(options:{mode:'readwrite'})=>Promise<PermissionState>};
 export async function folderPermission(directory:Queryable|null) {

@@ -254,6 +254,8 @@ async function run(service: VaultService, request: Request, hooks: Hooks): Promi
     case "cloudAllow": return service.cloudAllow(request.data?.allowed === true);
     case "cloudSend": return service.cloudSend();
     case "cloudDelete": await service.cloudDelete(hooks.signal()); return service.cloudState("check");
+    case "leaveCheck": return service.leaveCheck(hooks.signal());
+    case "leaveRemove": return service.leaveRemove(request.data?.lose === true, hooks.signal(), progress);
     case "cloudLook": return service.cloudLook(hooks.signal());
     case "cloudFetch": return service.cloudFetch(hooks.signal(), progress);
     case "cloudOpen": { const d = request.data, result = await service.cloudOpen("code" in d ? { code: d.code, next: d.next } : { passphrase: d.passphrase }, progress); hooks.unlocked?.(); return result; }

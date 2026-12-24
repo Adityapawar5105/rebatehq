@@ -57,6 +57,11 @@ export class CloudSaver {
     const r = await this.d.record.read(); if (!this.d.allowed() || !r.on || !r.yes || !unsent(r)) return false;
     this.failures = 0; this.free = 0; if (this.running) this.rush = true; else this.arm(this.clock()); return true;
   }
+  /** Sends what is not in the copy now and waits for it: before the vault goes from this computer (PR 4.7). How the upload ended, or null when there was none. */
+  async complete(): Promise<UploadResult | null> {
+    if (this.running) await this.running.done; if (!await this.now()) return null;
+    this.due?.cancel(); this.due = null; if (this.running) await (this.running as { done: Promise<void> }).done; else await this.run(); return this.last;
+  }
   async turn(on: boolean, generation: string) {
     this.last = null; if (on) { const yes = await this.d.permitted(); await this.d.record.update(r => ({ ...r, on: true, yes, edit: generation })); this.arm(this.clock()); }
     else await this.without(async () => { await this.d.record.update(r => ({ ...r, on: false })); });

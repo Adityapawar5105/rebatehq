@@ -464,6 +464,7 @@ const roles = {
   "cloudset.team.stop": "Stop allowing cloud copies",
   "cloudset.stopped": "Your cloud copy has stopped",
   "cloudset.open": "Cloud copy settings",
+  "leave.saving": "Saving your cloud copy before the vault is removed",
   "cloud.size": "{size} MB",
   "cloud.fetching": "Downloading your vault",
   "cloud.cancel": "Stop the download",

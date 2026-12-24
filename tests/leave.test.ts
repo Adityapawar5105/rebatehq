@@ -1,0 +1,20 @@
+// Sharing programme PR 4.7: a vault with something still waiting for the team does not go from a computer by itself.
+import "./helpers/locks";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { folder } from "./helpers/folder";
+import { stored, workspace } from "./helpers/send-workspace";
+
+const roles = ["owner", "pricing_owner", "sales_rep"] as [any, any, any], signal = () => new AbortController().signal;
+
+test("a role change or a price that has not gone out keeps the vault; once it is out the vault may go; a rep who sends nothing is free", async () => {
+  const w = await workspace(roles);
+  try {
+    const gone = new Set<unknown>(); for (const p of w.people) { const head = { current: "s1", sequence: "1" }; p.s.storage = { directory: folder(), scope: crypto.randomUUID(), activeHead: head, readHead: async () => head, clear: async () => { gone.add(p); } }; p.s.copyHolds = async () => "safe"; p.s.dispose = async () => undefined; p.s.lease = async () => undefined; p.s.withoutUpload = (f: any) => f(); p.s.cloud = () => ({ end: async () => undefined, complete: async () => null, progress: null }); }
+    const [boss, po, rep] = w.people, state = async (p: any) => (await p.s.leaveCheck(signal())).state; for (const p of w.people) await p.sync(); assert.equal(await state(rep), "safe");
+    w.net.down = true; await boss.s.gridChange([{ kind: "role", userId: rep.actor.userId, role: "admin" }]); assert.equal(await state(boss), "team"); assert.deepEqual(await boss.s.leaveRemove(false, signal()), { removed: false, state: "team" }); assert.equal(gone.size, 0); assert.equal(stored(boss.c).gridChanges?.length, 1);
+    await w.edit(po, 9999); assert.deepEqual(await po.s.leaveRemove(false, signal()), { removed: false, state: "team" }, "nobody else sends this price"); assert.equal(gone.size, 0);
+    w.net.down = false; assert.deepEqual(await po.s.leaveRemove(false, signal()), { removed: true, state: "safe" }, "it went out first"); await rep.sync(); assert.equal(rep.price(), "9999");
+    assert.deepEqual(await boss.s.leaveRemove(true, signal()), { removed: true, state: "team" }, "said on purpose"); assert.equal(gone.size, 2);
+  } finally { await w.close(); }
+});
