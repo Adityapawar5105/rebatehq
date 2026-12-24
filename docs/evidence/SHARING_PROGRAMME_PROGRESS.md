@@ -31,8 +31,9 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 4.4a An Owner's backup works as a recovery kit on a new computer (found while preparing 4.4) | [PR #202](https://github.com/Adityapawar5105/rebatehq/pull/202) | `cf017d3` | CI #660, two-account test #50, both Vercel: passed; security review: nothing found | `6853b6c` (squash) | CI #661, smoke #143, both Vercel, staging and production health: passed | Verified |
 | 4.4 A new computer opens the person's cloud copy (off) | [PR #203](https://github.com/Adityapawar5105/rebatehq/pull/203) | `610bec5` | CI #664, two-account test #53, both Vercel: passed; security review: nothing found. CI #662 and #663 failed on earlier heads (see the notes) | `2699afb` (squash) | CI #665, smoke #144, both Vercel, staging and production health: passed | Verified |
 | 4.5 One computer writes at a time (off) | [PR #204](https://github.com/Adityapawar5105/rebatehq/pull/204) | `fa8780b` | CI #667, two-account test #55, both Vercel: passed; security review: nothing open. CI #666 failed on Node 22 only (see the notes) | `8ed15e1` (squash) | CI #668 failed in the sharing gate: a race in the test (see the notes); smoke #145, both Vercel, staging and production health: passed. The gate was fixed in [PR #205](https://github.com/Adityapawar5105/rebatehq/pull/205) (`b886779`, CI #669, two-account test #56; merged as `038fd08`): CI #670, smoke #146, both Vercel, staging and production health: passed | Verified |
-| 4.6 Settings for the cloud copy, and the Owner's yes (off) | `claude/4-6-cloud-settings` | | | | | In CI |
-| 4.7 to 4.9 Whole-vault sync to a person's own devices | | | | | | |
+| 4.6 Settings for the cloud copy, and the Owner's yes (off) | [PR #206](https://github.com/Adityapawar5105/rebatehq/pull/206) | `72f01a3` | | | | In CI |
+| 4.7 Signing out can remove the vault from this computer | `claude/4-7-sign-out-removes-vault` | | | | | Design |
+| 4.8 to 4.9 Whole-vault sync to a person's own devices | | | | | | |
 | 5.1 to 5.4 Team and sharing page; who sees what | | | | | | |
 | 6.1 to 6.4 Results, supplier terms, documents, Close month | | | | | | |
 | 7.1 to 7.4 Professional reports and exports log | | | | | | |
@@ -167,6 +168,20 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 - **It happens by itself:** the background check sets a moved vault up for this computer and sends its key again when the first try failed. An edit that was unsent in the backup loses against a later one (`tests/recovery-kit-vault.test.ts`, on real vault services).
 - **In a real browser:** the signed-in test of PR 4.4 (`scripts/test-cloud-copy-auth.mjs`) opens an Owner's vault on a second computer and waits until that computer is in the team's newest keys, with nobody pressing anything.
 - **Still open:** when the lost computer is removed in Licence before the new one was let in, and no other Owner's computer is in the team, nobody can sign any more. The screen now says in which order to do it; undoing it needs a change on the server.
+
+## PR 4.7 design (24 December 2026, draft: not reviewed, not built)
+
+- **What:** Sign out asks "Also remove this vault from this computer". It is ticked by itself only when it costs nothing.
+- **When it costs nothing:** the server has just confirmed that the newest cloud copy is the one this vault agrees with, and nothing is unsent. "The copy is on" is not enough: it may have stopped, be days old, or have been deleted elsewhere. In every other case it is not ticked.
+- **When it would cost something** (no cloud copy, or changes that are in no copy), ticking it says what is lost, and needs the typed word of "Delete this device's vault". Unsent changes are offered to be sent first, or saved as a file.
+- **Offline:** nothing can be confirmed, so it is not ticked.
+- **Order:** lock (which saves and sends what is waiting for the team), send the copy if one is due, ask the server, remove, and only then end the session: without the session nothing can be sent or confirmed any more. If a step fails, the vault stays and the person hears it.
+- **Removing** is `vaultReset`: snapshots, pointer, cloud record and a half-fetched download. It needs the vault locked and not open in another tab; with another tab open it says so and signs out without removing.
+- **"Sign out of every device" never removes vaults** on the other computers, and does not claim to.
+- **The approved computer stays approved.** Somebody who signs in there again downloads the vault again. Removing the computer itself is on the Licence page.
+- **To find out:** what else of the person stays in this browser (saved licence, this computer's id, the offline copy, the remembered folder), and which of it goes. Where the question is asked: the workspace menu and the account pages both sign out, and on an account page a vault may be open in the background or locked.
+- **Where cloud copies are off** (everywhere now), the box is there too, never ticked: somebody at a borrowed computer needs it just as much.
+- **Tests:** OPFS is empty afterwards (Chrome and Firefox); not ticked with an unsent change, offline, with a stopped or deleted copy; a second tab; the session ends in every case; the next sign-in on that computer is offered the cloud copy, with the same counts.
 
 ## PR 4.6 notes (24 December 2026)
 
