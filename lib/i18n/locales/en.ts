@@ -21,7 +21,7 @@ const common = {
 } as const;
 
 const shell = {
-  "shell.privacy.title": "How your data stays in your browser",
+  "shell.privacy.title": "How your data is protected",
   "shell.privacy.body": "Your files are converted in this browser and kept inside your encrypted vault; RebateHQ does not receive them. If your team shares prices, what is shared is encrypted before it leaves this computer. Your passphrase stays on this device.",
   "shell.privacy.cloud": "Your files are converted in this browser and kept inside your encrypted vault. If your team shares prices, or you turn on the cloud copy, that data is saved on the server, encrypted before it leaves this computer. Your passphrase stays on this device.",
   "shell.privacy.demo": "This sample is built in this browser tab. Nothing is saved or sent to RebateHQ's servers, and closing the tab clears everything.",

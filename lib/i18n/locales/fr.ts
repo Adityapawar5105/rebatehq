@@ -1065,7 +1065,7 @@ export const fr: Catalog = {
   "nav.group.team": "Équipe",
   "nav.group.account": "Compte et espace de travail",
   "vendor.modelChange": "Modéliser un changement de prix ou de coût dans le simulateur de scénarios",
-  "shell.privacy.title": "Comment vos données restent dans votre navigateur",
+  "shell.privacy.title": "Comment vos données sont protégées",
   "shell.privacy.body": "Vos fichiers sont convertis dans ce navigateur et conservés dans votre coffre chiffré ; RebateHQ ne les reçoit pas. Si votre équipe partage des prix, ce qui est partagé est chiffré avant de quitter cet ordinateur. Votre phrase secrète reste sur cet appareil.",
   "shell.privacy.cloud": "Vos fichiers sont convertis dans ce navigateur et conservés dans votre coffre chiffré. Si votre équipe partage des prix, ou si vous activez la copie dans le cloud, ces données sont enregistrées sur le serveur, chiffrées avant de quitter cet ordinateur. Votre phrase secrète reste sur cet appareil.",
   "shell.privacy.demo": "Cet exemple est créé dans cet onglet du navigateur. Rien n'est enregistré ni envoyé aux serveurs de RebateHQ, et la fermeture de l'onglet efface tout.",

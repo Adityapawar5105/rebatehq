@@ -1065,7 +1065,7 @@ export const es: Catalog = {
   "nav.group.team": "Equipo",
   "nav.group.account": "Cuenta y espacio de trabajo",
   "vendor.modelChange": "Modelar un cambio de precio o costo en el simulador de escenarios",
-  "shell.privacy.title": "Cómo sus datos se quedan en su navegador",
+  "shell.privacy.title": "Cómo se protegen sus datos",
   "shell.privacy.body": "Sus archivos se convierten en este navegador y se guardan dentro de su bóveda cifrada; RebateHQ no los recibe. Si su equipo comparte precios, lo que se comparte se cifra antes de salir de este ordenador. Su frase de contraseña se queda en este dispositivo.",
   "shell.privacy.cloud": "Sus archivos se convierten en este navegador y se guardan dentro de su bóveda cifrada. Si su equipo comparte precios, o si activa la copia en la nube, esos datos se guardan en el servidor, cifrados antes de salir de este ordenador. Su frase de contraseña se queda en este dispositivo.",
   "shell.privacy.demo": "Este ejemplo se crea en esta pestaña del navegador. No se guarda ni se envía nada a los servidores de RebateHQ, y al cerrar la pestaña se borra todo.",
