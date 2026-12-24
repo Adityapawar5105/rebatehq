@@ -217,6 +217,7 @@ Phase 2 also had no closing record. The two-account test had passed on its last 
 - **A role can change while the page is open.** A manager who joined a team while on this page landed on General, because their new role has no team page. The address now leads such a person to their Sharing page (`withoutTeam`). Found by the relay gate.
 - **Second review:** closing the table lost ticks that were not saved; the stale-data banner named a button that had moved; Admin / IT read "Sharing is off"; the buttons of the list could lie out of view; a draft was compared with the wrong list and could take back a role change on its way; names people gave themselves stood alone in a table that hands out access.
 - **Differs from the handoff:** sending an invitation again is in the People list, not under Needs you.
+- **CI #689 failed in the Playground gate (Firefox).** The page had imported two small functions from the relay's protocol file, and with them the validation library, which tries to compile code; the page's security policy blocks that. The functions have a file of their own now (`lib/relay/grid-fields.ts`), and `tests/page-imports.test.ts` follows the imports of every page. The local runs before the push had left out the Playground gate; it belongs in them whenever a page changes.
 - **For 5.3 (plain words):** "Back to the signed grid", "What changes when this is signed", "This device holds keys for".
 
 ## PR 5.1 design (24 December 2026; built)

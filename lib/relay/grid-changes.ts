@@ -6,7 +6,8 @@ import { ALL_PACKS, COST_PACKS, VAULT_ROLES, costRole, publisherRole, type AnyPa
 import { idleField, isIdleMinutes, readIdle, type IdleMinutes } from "../vault/idle";
 import { roleConflict } from "../team";
 import type { InviteRole } from "../invite-roles";
-import { autoJoinOn, codeCheckField, copiesField, copiesOn, type Epoch, type Grid, type RelayRole } from "./protocol";
+import { autoJoinOn, codeCheckField, copiesField, copiesOn } from "./grid-fields";
+import type { Epoch, Grid, RelayRole } from "./protocol";
 
 export type GridChange = { id: string; at: string } & (
   | { kind: "role"; userId: string; role: RoleId }

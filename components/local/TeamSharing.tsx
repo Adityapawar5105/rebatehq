@@ -8,7 +8,7 @@ import type { VaultClient } from "@/lib/vault/client";
 import type { Results, VaultStatus } from "@/lib/vault/protocol";
 import type { TeamDirectory } from "@/lib/team";
 import type { Cap } from "@/lib/roles/access";
-import { codeCheckField, autoJoinOn } from "@/lib/relay/protocol";
+import { codeCheckField, autoJoinOn } from "@/lib/relay/grid-fields";
 import { Badge, Button, Card } from "@/components/ui/ui";
 import { msg, say, t, type MessageKey } from "@/lib/i18n";
 import styles from "./vault.module.css";
