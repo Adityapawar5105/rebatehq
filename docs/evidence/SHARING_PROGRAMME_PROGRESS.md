@@ -213,6 +213,11 @@ Phase 2 also had no closing record. The two-account test had passed on its last 
 - **Found by the review and by the tests:** with the code check on, a new computer whose code was not typed holds back every new key, so "in a few seconds" would have been untrue (`keysWait`); a renewal that failed once waited five minutes and then longer, also for a removal; a removal on the account page could wait just as long. A computer that is out of the workspace now never waits for a later turn.
 - **Not in it:** "last synced" per person. The server has no such time; it needs a migration, which is the owner's to allow.
 
+## PR 5.5 notes (24 and 25 December 2026)
+
+- **The handoff asked in PR 5.1 that the encrypted file move under Safety** (section 6, R7). It was found missing when Phase 5 was closed. It is a closed part after Safety, not inside it, because a Pricing Manager and an Accountant have the page and no Safety card.
+- **A slow disk makes an approval slow.** The local join test in Firefox failed once on its 10 s limit (17.5 s). It was repeated 18 times: 16 took 5 to 9 s, two took about 25 s. In a slow run the Owner's page sent nothing while the vault was being saved. The disk had a queue of 4 to 9 for 18 s, the processor was at 2 to 10% and memory was as free as in the fast runs. A save is waited for on purpose. Not proven: why it was seen in Firefox only.
+
 ## PR 5.4 notes (24 December 2026)
 
 - **From the change history, not from the last copy.** The time a copy was sent would say "just now" after every renewal of access, when no price had changed. The test renews access and expects the label to stay.
