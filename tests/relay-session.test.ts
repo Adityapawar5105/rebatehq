@@ -27,8 +27,8 @@ test('worker session performs share/request/two approvals/comment, retains encry
   let view=await client(c).share({objectKind:'quote',title:'RELAY-PRIVATE-SUBJECT-UNIQUE',reference:'PRIVATE-REFERENCE-UNIQUE',amountMinor:'987654321098765432',currency:'USD',preset:'standard'});
   const id=view.objects[0].id;
   await client(c).request(id,[a.actor.userId,b.actor.userId]);
-  await assert.rejects(client(c).decide(id,'approve'),/invalid shared operation/);
-  await assert.rejects(client(b).decide(id,'approve'),/invalid shared operation/);
+  await assert.rejects(client(c).decide(id,'approve'),/A shared item was refused because it was not valid/);
+  await assert.rejects(client(b).decide(id,'approve'),/A shared item was refused because it was not valid/);
   view=await client(a).decide(id,'approve');assert.equal(view.objects[0].approval!.status,'pending');
   view=await client(b).decide(id,'approve');assert.equal(view.objects[0].approval!.status,'approved');
   await client(c).comment(id,'@Owner RELAY-PRIVATE-COMMENT-UNIQUE',[a.actor.userId]);
