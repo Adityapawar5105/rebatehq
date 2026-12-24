@@ -1657,7 +1657,7 @@ export class VaultService {
   }
   /** Something this person changed for the team that has not gone out. It would be lost: another computer never sends it for this one. */
   private async teamWaits(): Promise<boolean> {
-    const state = await this.relayStateRead(); if (!state.epochs.length) return false; if (state.gridChanges?.length || state.pending || state.pendingEpoch || this.publishDueAt || this.republishAt) return true;
+    const state = await this.relayStateRead(); if (!state.epochs.length) return false; if (state.gridChanges?.length || state.confirmed?.length || state.pending || state.pendingEpoch || this.publishDueAt || this.republishAt) return true;
     const signed = this.signedGrid(state); if (!signed) return true; // nobody can tell
     if (!gridPublisher(signed, this.identity.userId)) return false;
     // `findUnsent` looks closely, but only where it could also send; without that nobody knows, and "no" would lose a price.
@@ -1679,7 +1679,10 @@ export class VaultService {
     let state: Leaving = this.engine ? "safe" : "locked"; const cloud = this.cloud()!, stop = () => { void cloud.end(); }; signal.addEventListener("abort", stop, { once: true });
     try {
       if (this.engine) {
-        if (this.dirty) await this.save(); if (await this.teamWaits()) { await this.sendBeforeLock(); if (await this.teamWaits()) state = "team"; } if (this.dirty) await this.save();
+        if (this.dirty) await this.save();
+        // The same rounds as the minute's check, now: a role change or an approval is signed, prices are sent.
+        for (let round = 0; round < 3 && !signal.aborted && await this.teamWaits(); round++) { this.lastBackground = 0; this.autoRotateAt = 0; if (this.publishDueAt) this.publishDueAt = Math.min(this.publishDueAt, Date.now()); await this.relayBackground().catch(() => false); }
+        if (await this.teamWaits()) { await this.sendBeforeLock(); if (await this.teamWaits()) state = "team"; } if (this.dirty) await this.save();
         if (state === "team" && !lose) return { removed: false, state };
         const record = recordFile(this.storage.directory, this.storage.scope), r = await record.read(), now = this.storage.activeHead!.current;
         if (r.on && !r.behind && r.sent?.snapshot !== now) {
@@ -1687,14 +1690,16 @@ export class VaultService {
           await record.update(x => ({ ...x, edit: this.generation, sent: null })); const watch = setInterval(() => { const p = cloud.progress; if (p) progress?.(msg("leave.saving"), String(p.done), String(p.total)); }, 500);
           try { await cloud.complete(); } finally { clearInterval(watch); }
         }
-        signal.throwIfAborted(); await this.dispose();
+        // Looked at while the vault is still open, so that "Try again" can send once more.
+        if (!lose) { const holds = await this.copyHolds(signal); if (signal.aborted || holds !== "safe") return { removed: false, state: holds === "safe" ? "unknown" : holds }; }
+        if (signal.aborted) return { removed: false, state: "unknown" }; await this.dispose();
       }
       if (state === "locked" && !lose) return { removed: false, state };
       await this.lease();
       try {
         return await this.withoutUpload(async () => {
           const holds = await this.copyHolds(signal); if (holds !== "safe") state = holds; if (state !== "safe" && !lose) return { removed: false, state };
-          signal.throwIfAborted(); await this.storage.clear(); this.recovered = false; this.lastSaved = null; this.generation = "0"; this.fetched = null; this.seen = { known: "none", head: null };
+          if (signal.aborted) return { removed: false, state: state === "safe" ? "unknown" : state }; await this.storage.clear(); this.recovered = false; this.lastSaved = null; this.generation = "0"; this.fetched = null; this.seen = { known: "none", head: null };
           for (const forget of [forgetImportFolder, forgetBackupConfig]) await forget(this.storage.scope).catch(() => undefined); return { removed: true, state };
         });
       } finally { this.releaseLease?.(); this.releaseLease = null; }

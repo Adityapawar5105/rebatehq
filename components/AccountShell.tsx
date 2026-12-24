@@ -13,16 +13,17 @@ import { SignOut } from "@/components/SignOut";
 import { LeaveDialog, LeaveElsewhere } from "@/components/local/LeaveDialog";
 import { vaultHere } from "@/lib/vault/storage";
 import { runningVault } from "@/lib/vault/shared-client";
+import type { Scope } from "@/lib/vault/protocol";
 import sh from "@/components/local/shell.module.css";
 import vault from "@/components/local/vault.module.css";
 
 export type AccountNavItem = { href: string; label: string; icon: IconName; children?: { href: string; label: string }[] };
 export type AccountShellText = { brand: string; brandMark: string; sidebar: string; mainNav: string; menu: string; closeMenu: string };
 
-export function AccountShell({ text, nav, workspace, email, tools, footer, children }: { text: AccountShellText; nav: AccountNavItem[]; workspace: string; email: string; tools?: ReactNode; footer?: ReactNode; children: ReactNode }) {
+export function AccountShell({ scope, text, nav, workspace, email, tools, footer, children }: { scope: Scope; text: AccountShellText; nav: AccountNavItem[]; workspace: string; email: string; tools?: ReactNode; footer?: ReactNode; children: ReactNode }) {
   // PR 4.7: this computer keeps the vault unless the person takes it along.
   const [leaving, setLeaving] = useState<ReturnType<typeof runningVault> | "elsewhere">(null);
-  const ask = async () => { const v = runningVault(); if (v && (await v.client.call("status", {}).catch(() => null))?.exists) { setLeaving(v); return true; } if (!v && await vaultHere()) { setLeaving("elsewhere"); return true; } return false; };
+  const ask = async () => { const v = runningVault(); if (v && await vaultHere(v.scope)) { setLeaving(v); return true; } if (!v && await vaultHere(scope)) { setLeaving("elsewhere"); return true; } return false; };
   const path = usePathname(), menu = useDrawer(), drawer = menu.open; // a modal drawer on phones (UI audit I01)
   const items = nav.map(item => { const kids = item.children ?? []; return { ...item, current: item.href === path || kids.some(c => c.href === path), children: kids.map(c => ({ ...c, current: c.href === path })) }; });
   return <div className={`${vault.shell} ${sh.frame}`} data-nav="open" data-drawer={drawer ? "open" : "closed"}>

@@ -132,14 +132,11 @@ export async function storageStatus(): Promise<StorageStatus> {
   const estimate = await navigator.storage.estimate();
   return { persistent, usage: String(estimate.usage || 0), quota: String(estimate.quota || 0), namedOpfsBytes: String(bytes), files: String(files) };
 }
-/** PR 4.7: is any vault kept in this browser? For a page where no vault can run. */
-export async function vaultHere(): Promise<boolean> {
+/** PR 4.7: is this person's vault kept in this browser (not a colleague's)? For a page where no vault can run. */
+export async function vaultHere(scope: Scope): Promise<boolean> {
   try {
-    const root = await navigator.storage.getDirectory();
-    for (const name of [VAULTS_DIR, LEGACY_VAULTS_DIR]) {
-      const all = await root.getDirectoryHandle(name).catch(() => null); if (!all) continue;
-      for await (const h of (all as unknown as { values(): AsyncIterable<FileSystemHandle> }).values()) if (h.kind === "directory" && await (h as FileSystemDirectoryHandle).getFileHandle("head.json").then(() => true, () => false)) return true;
-    }
+    const root = await navigator.storage.getDirectory(), mine = await digest(JSON.stringify([scope.userId, scope.tenantId]));
+    for (const name of [VAULTS_DIR, LEGACY_VAULTS_DIR]) if (await root.getDirectoryHandle(name).then(d => d.getDirectoryHandle(mine)).then(d => d.getFileHandle("head.json")).then(() => true, () => false)) return true;
   } catch { /* no such storage */ }
   return false;
 }

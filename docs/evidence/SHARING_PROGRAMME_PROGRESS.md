@@ -186,8 +186,12 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 - **Built as designed below, with the review's corrections.** One of them was wrong in the design and is not built: "being behind with nothing unsent is no loss". A newer copy of the other computer need not hold what is here, because that computer may have gone on with its own vault over a damaged copy. Found by the automated security review; a newer copy elsewhere now keeps the vault, too.
 - **Also found by that review:** the check for changes that wait for the team said "none" without looking when the licence was not active.
 - **Found by a test:** after a successful send before a lock, the worker still thought that something was waiting.
+- **Not behind the server's switch:** the dialog is there for everybody who has a vault on the computer, also with cloud copies off. Then it always asks for the workspace name.
+- **Found by the review before the push, each fixed with a test:** a refused removal had already locked the vault, so "Try again" could send nothing; a role change was never signed, although the dialog said that it would be sent; a safe removal took the computer's approval along, which would have shut a rep out at every sign-out (the id stays now, its key is in the copy); and the removal without a cloud copy, the only one people have today, had no whole browser test.
+- **Found by the automated security review of the second commit:** on a shared browser the clean-up also matched the workspace alone, and would have deleted a colleague's saved computer id.
+- **The Spanish and French texts of PR 4.6** called the Settings section by another name than the menu; corrected here.
 - **It is a dialog, not part of the menu:** removing the vault locks it, and the menu closes with the open screen.
-- **Not verified:** the dialog on the account pages (`LeaveElsewhere`) in a browser; a borrowed computer in real life; the Spanish and French texts.
+- **Not verified:** the short dialog of an account page that was opened by itself (`LeaveElsewhere`) in a browser; that somebody in a sharing team is still in it after a safe removal and a return (the copy carries the key; the parts are tested, not the whole way); a borrowed computer in real life; the Spanish and French texts.
 
 ## PR 4.7 design (24 December 2026, reviewed; the corrections come first)
 

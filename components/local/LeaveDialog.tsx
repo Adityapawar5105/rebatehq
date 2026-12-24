@@ -16,9 +16,16 @@ export async function signOutHere() {
   try { forgetInviteRoles(localStorage); } catch { /* storage blocked */ } await clearOfflineCopy();
   const form = document.createElement("form"); form.method = "post"; form.action = "/api/auth/logout"; document.body.append(form); form.submit();
 }
-/** What this browser keeps beside the vault for this person and workspace: the saved licence, this computer's id (its sharing key went with the vault, so it has to be approved again), recent searches and what was seen. Theme, language and layout stay. */
-export function forgetPerson(scope: Scope) {
-  try { for (const key of Object.keys(localStorage)) if (/^rebatehq/.test(key) && !key.startsWith("rebatehq.lab.") && (key.includes(scope.userId) || key.includes(scope.tenantId))) localStorage.removeItem(key); } catch { /* storage blocked */ }
+/**
+ * What this browser keeps beside the vault for this person: the saved licence, recent searches and what was seen; never anything of a colleague who uses the
+ * same browser (the automated review of the commit found a match on the workspace alone). Theme, language and layout stay. This computer's id stays too when
+ * the cloud copy holds the vault, because its sharing key is in there: it opens here again without a new approval. Otherwise that key is lost and the id with it.
+ */
+export function forgetPerson(scope: Scope, keepComputer: boolean) {
+  try {
+    const both = `${scope.tenantId}:${scope.userId}`;
+    for (const key of Object.keys(localStorage)) if (key.startsWith("rebatehq") && (key.includes(both) || key === "rebatehq.replacedSeen:" + scope.userId) && !(keepComputer && key.startsWith("rebatehq-device-v1:"))) localStorage.removeItem(key);
+  } catch { /* storage blocked */ }
 }
 const SAYS: Record<Exclude<Leaving, "none">, MessageKey> = { safe: "leave.safe", unsent: "leave.unsent", team: "leave.team", behind: "leave.behind", noCopy: "leave.noCopy", unknown: "leave.unknown", locked: "leave.locked" };
 /** These lose something unless the person first unlocks, or connects. What is only waiting to be sent is sent. */
@@ -26,15 +33,15 @@ const LOSES: readonly Leaving[] = ["behind", "noCopy", "unknown", "locked"];
 
 export function LeaveDialog({ client, scope, workspace, onStatus, onClose }: { client: VaultClient; scope: Scope; workspace: string; onStatus?: (s: VaultStatus) => void; onClose: () => void }) {
   useLocale();
-  const [state, setState] = useState<Leaving | null>(null), [remove, setRemove] = useState(false), [typed, setTyped] = useState(""), [working, setWorking] = useState(false), [refused, setRefused] = useState(false), [error, setError] = useState("");
+  const [state, setState] = useState<Leaving | null>(null), [remove, setRemove] = useState(false), [typed, setTyped] = useState(""), [working, setWorking] = useState(false), [refused, setRefused] = useState(false), [error, setError] = useState(""), [owner, setOwner] = useState(false);
   const touched = useRef(false), alive = useRef(true);
-  useEffect(() => { alive.current = true; void client.call("leaveCheck", {}).then(r => { if (!alive.current) return; setState(r.state); if (r.state === "safe" && !touched.current) setRemove(true); }, () => { if (alive.current) setState("unknown"); }); return () => { alive.current = false; }; }, [client]);
+  useEffect(() => { alive.current = true; void client.call("status", {}).then(s => { if (alive.current) setOwner(s.access?.role === "owner"); }, () => undefined); void client.call("leaveCheck", {}).then(r => { if (!alive.current) return; setState(r.state); if (r.state === "safe" && !touched.current) setRemove(true); }, () => { if (alive.current) setState("unknown"); }); return () => { alive.current = false; }; }, [client]);
   // After a removal that did not go through, what is still missing is known: then only the workspace name lets it go anyway.
   const loses = !!state && state !== "safe" && state !== "none" && (refused || LOSES.includes(state)), named = typed.trim() === workspace.trim() && !!workspace.trim();
   const leave = async () => {
     setError(""); setWorking(true);
     try {
-      if (remove) { const r = await client.call("leaveRemove", { lose: loses && named }); if (!r.removed && r.state !== "none") { setState(r.state); setRefused(true); setTyped(""); onStatus?.(await client.call("status", {})); return; } forgetPerson(scope); }
+      if (remove) { const r = await client.call("leaveRemove", { lose: loses && named }); if (!r.removed && r.state !== "none") { setState(r.state); setRefused(true); setTyped(""); onStatus?.(await client.call("status", {})); return; } forgetPerson(scope, r.state === "safe"); }
       await signOutHere();
     } catch (e) { setError(e instanceof Error ? e.message : ""); await client.call("status", {}).then(s => onStatus?.(s), () => undefined); }
     finally { if (alive.current) setWorking(false); }
@@ -44,8 +51,8 @@ export function LeaveDialog({ client, scope, workspace, onStatus, onClose }: { c
     <Checkbox data-testid="leave-remove" label={t("leave.remove")} checked={remove} disabled={working} onChange={e => { touched.current = true; setRemove(e.target.checked); }}/>
     {!remove ? <p>{t("leave.stays")}</p> : <>
       <p role="status" data-testid="leave-says">{working ? t("leave.saving") : !state ? t("leave.asking") : state !== "none" && t(refused && (state === "unsent" || state === "team") ? state === "team" ? "leave.teamStill" : "leave.unsentStill" : SAYS[state])}</p>
-      <p>{t("leave.after")}</p>
-      {loses && !working && <Notice tone="warn"><p>{t("leave.lose")}</p><Field label={t("shell.reset.confirmLabel", { workspace })}><input value={typed} autoComplete="off" data-testid="leave-name" onChange={e => setTyped(e.target.value)}/></Field></Notice>}
+      <p>{t("leave.files")}{loses && <> {t("leave.approval")}</>}</p>
+      {loses && !working && <Notice tone="warn">{owner && <p data-testid="leave-owner">{t("leave.owner")}</p>}<p>{t("leave.lose")}</p><Field label={t("shell.reset.confirmLabel", { workspace })}><input value={typed} autoComplete="off" data-testid="leave-name" onChange={e => setTyped(e.target.value)}/></Field></Notice>}
     </>}
     {error && <Notice tone="bad" role="alert" data-testid="leave-error">{say(error)}</Notice>}
     <p className={ui.row}>

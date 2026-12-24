@@ -137,10 +137,18 @@ try {
     await unlock(); await OUT.sidebar(PAGES[0]); await onPath(PAGES[0]);
     await page.getByTestId("sign-out").click();
     // PR 4.7: a vault is kept here, so signing out asks what becomes of it. Without a cloud copy the box is not ticked, and the vault stays.
-    await page.getByTestId("leave").waitFor(); assert.equal(await page.getByTestId("leave-remove").isChecked(), false, "it would remove a vault that is saved nowhere"); await page.getByTestId("leave-go").click(); await onPath("/login");
+    await page.locator('[data-testid="leave"][data-state="noCopy"]').waitFor(); assert.equal(await page.getByTestId("leave-remove").isChecked(), false, "it would remove a vault that is saved nowhere"); await page.getByTestId("leave-go").click(); await onPath("/login");
     await page.goBack().catch(() => undefined); await page.waitForTimeout(1500);
     assert.equal(await page.locator("#app-sidebar").count(), 0, "Back after signing out showed an unlocked vault");
     results.checks.signOutLocks = true;
+  } else {
+    // PR 4.7 where cloud copies are off, as on every server now: the vault is saved nowhere else. From the locked screen it stays unless asked for; with the workspace name typed it goes.
+    let signedOut = 0; await context.route("**/api/auth/logout", async r => { signedOut++; await r.fulfill({ status: 303, headers: { location: PAGES[0] } }); }); await page.evaluate(() => localStorage.setItem("rebatehq.lab.signOut", "1"));
+    const files = () => page.evaluate(async () => { const out = [], root = await navigator.storage.getDirectory(); for await (const d of (await root.getDirectoryHandle("rebatehq-vaults")).values()) for await (const f of d.values()) out.push(f.name); return out; }), dialog = page.locator('[data-testid="leave"][data-state="noCopy"]'), box = page.getByTestId("leave-remove"), leaveNow = page.getByTestId("leave-go");
+    await page.reload(); await passphrase().waitFor({ timeout: 60000 }); await page.getByTestId("sign-out").click(); await dialog.waitFor(); assert.equal(await box.isChecked(), false, "it would remove a vault that is saved nowhere"); await leaveNow.click(); await onPath(PAGES[0]); assert.equal(signedOut, 1); assert.ok((await files()).length > 0, "the vault went although nobody asked");
+    await page.goto(base + home); await passphrase().waitFor({ timeout: 60000 }); await unlock(); await page.getByTestId("account-menu").click(); await page.getByTestId("sign-out").click(); await dialog.waitFor(); await box.check(); await page.getByTestId("leave-owner").waitFor(); assert.ok(await leaveNow.isDisabled(), "one click loses the vault");
+    const label = await page.getByTestId("leave").locator("label").last().innerText(), name = /^Type (.+) to confirm/.exec(label.trim())[1]; await page.getByTestId("leave-name").fill(name + "x"); assert.ok(await leaveNow.isDisabled(), "a wrong name"); await page.getByTestId("leave-name").fill(name); await leaveNow.click(); await onPath(PAGES[0]); assert.equal(signedOut, 2); assert.deepEqual(await files(), [], "left on the disk");
+    assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).filter(k => /^rebatehq-(device|licence)/.test(k))), [], "left in the browser"); await page.goto(base + home); await page.getByRole("button", { name: "Create encrypted vault", exact: true }).waitFor({ timeout: 60000 }); results.checks.signOutTakesTheVault = true;
   }
   assert.deepEqual(pageErrors, [], "The navigation gate saw page errors");
   await writeFile(`test-results/settings-navigation-${channel}${auth ? "-auth" : ""}.json`, JSON.stringify(results, null, 2));
