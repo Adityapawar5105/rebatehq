@@ -1,14 +1,15 @@
 // Sharing programme PR 4.8: business data that exists nowhere else, put into a vault the way a person does it (files, a note), so that a search of the
 // server for it means something. `planted` shows that it came along to another computer: what is not in the copy cannot be missed there.
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 
 export function markedData() {
-  const id = randomBytes(5).toString('hex').toUpperCase();
-  return { customer: 'MARK-CUST-' + id, sku: 'MARK-SKU-' + id, description: 'Marked relief valve ' + id, vendor: 'Marked Mills ' + id, note: 'Marked note, call before noon ' + id, file: 'marked-sales-' + id + '.csv', price: '9876543.21', cost: '8765432.19' };
+  // Amounts too are drawn anew: a number like 987654321 may stand in the data of another test.
+  const id = randomBytes(5).toString('hex').toUpperCase(), amount = (from, to) => `${randomInt(from, to)}.${randomInt(11, 99)}`;
+  return { customer: 'MARK-CUST-' + id, sku: 'MARK-SKU-' + id, description: 'Marked relief valve ' + id, vendor: 'Marked Mills ' + id, note: 'Marked note, call before noon ' + id, file: 'marked-sales-' + id + '.csv', price: amount(7_000_001, 9_999_999), cost: amount(3_000_001, 6_999_999) };
 }
 /** The same amounts also as the app stores and shows them. */
-export const markedValues = d => [d.customer, d.sku, d.description, d.vendor, d.note, d.file, ...[d.price, d.cost].flatMap(x => [x, x.replace('.', ''), Number(x).toLocaleString('en-US')])];
+export const markedValues = d => [d.customer, d.sku, d.description, d.vendor, d.note, d.file, ...[d.price, d.cost].flatMap(x => [x, x.replace('.', ''), Number(x).toLocaleString('en-US', { minimumFractionDigits: 2 })])];
 const page$ = (p, hash) => p.evaluate(h => { location.hash = h; }, hash);
 
 async function customerRow(p, d) {

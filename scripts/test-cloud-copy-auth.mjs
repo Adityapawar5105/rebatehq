@@ -5,7 +5,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { chromium } from "@playwright/test";
 import pg from "pg";
 import { localDatabaseUrl, localUrl, signInAgain, signInLocal } from "./vault-test-auth.mjs";
@@ -42,11 +44,20 @@ try {
   }
   // PR 4.8: before the copy is deleted, everything the server has is searched.
   step = "searching Storage"; const stored = { "vault-sync": 0, "relay-packs": 0 }; {
-    const objects = (await db.query("SELECT bucket_id AS b, name, (metadata->>'size')::int AS size FROM storage.objects WHERE name LIKE $1::text||'/%'", [me.tenantId])).rows, mine = await b.page.evaluate(k => localStorage.getItem(k), `rebatehq-device-v1:${me.tenantId}:${me.userId}`);
-    // With nothing but the person's own token, as the app reads them.
+    const objects = (await db.query("SELECT o.bucket_id AS b, o.name, (o.metadata->>'size')::int AS size, o.bucket_id='vault-sync' OR EXISTS(SELECT 1 FROM public.relay_pack_version v WHERE v.id::text=split_part(o.name,'/',3)) AS listed FROM storage.objects o WHERE o.name LIKE $1::text||'/%'", [me.tenantId])).rows, mine = await b.page.evaluate(k => localStorage.getItem(k), `rebatehq-device-v1:${me.tenantId}:${me.userId}`);
+    // With nothing but the person's own token, as the app reads them. Shared data that a fresh full copy replaced is no longer listed, and no token reads
+    // it; its pieces stay until the operator's clean-up (scripts/purge-compacted-pack-chunks.ts). They are searched on the disk below.
     const r = await b.context.request.get(`${base}/api/vault-sync/token?device=${mine}`); assert.equal(r.status(), 200); const t = await r.json(), url = localUrl(process.env.NEXT_PUBLIC_SUPABASE_URL, "Supabase");
-    for (const o of objects) { const got = await fetch(new URL(`/storage/v1/object/authenticated/${o.b}/${o.name}`, url), { headers: { apikey: t.apikey, authorization: "Bearer " + t.token }, signal: AbortSignal.timeout(20_000) }); assert.ok(got.ok, `a piece in ${o.b} answered ${got.status}`); const bytes = Buffer.from(await got.arrayBuffer()); assert.equal(bytes.length, o.size); look.none(bytes, "Storage, " + o.b); assertSealed(bytes, "a piece in " + o.b); stored[o.b]++; }
+    for (const o of objects.filter(x => x.listed)) { const got = await fetch(new URL(`/storage/v1/object/authenticated/${o.b}/${o.name}`, url), { headers: { apikey: t.apikey, authorization: "Bearer " + t.token }, signal: AbortSignal.timeout(20_000) }); assert.ok(got.ok, `a piece in ${o.b} answered ${got.status}`); const bytes = Buffer.from(await got.arrayBuffer()); assert.equal(bytes.length, o.size); look.none(bytes, "Storage, " + o.b); assertSealed(bytes, "a piece in " + o.b); stored[o.b]++; }
     assert.ok(stored["vault-sync"] > 2 && stored["relay-packs"] > 0, "too little was stored to look into: " + JSON.stringify(stored));
+    // What lies on Storage's own disk, whoever may read it. No admin key is needed for that.
+    step = "searching Storage's disk"; const box = execFileSync("docker", ["ps", "--format", "{{.Names}}"], { encoding: "utf8" }).split("\n").find(n => n.startsWith("supabase_storage_")); assert.ok(box, "the Storage service is not here");
+    const root = /^(?:FILE_STORAGE_BACKEND_PATH|STORAGE_FILE_BACKEND_PATH)=(.+)$/m.exec(execFileSync("docker", ["inspect", "--format", "{{range .Config.Env}}{{println .}}{{end}}", box], { encoding: "utf8" }))?.[1] ?? "/mnt", disk = mkdtempSync(join(tmpdir(), "storage-"));
+    try {
+      execFileSync("sh", ["-c", 'docker cp "$1:$2" - | tar -xf - -C "$3"', "sh", box, root, disk]); let own = 0;
+      for (const f of readdirSync(disk, { recursive: true })) { const at = join(disk, f); if (!statSync(at).isFile()) continue; const bytes = readFileSync(at); look.none(bytes, "Storage's disk"); if (f.includes("/" + me.tenantId + "/")) { assertSealed(bytes, "a file on Storage's disk"); own++; } }
+      stored.disk = own; stored.replaced = objects.filter(x => !x.listed).length; assert.ok(own >= objects.length, `${own} of ${objects.length} pieces were found on the disk`);
+    } finally { rmSync(disk, { recursive: true, force: true }); }
   }
   // As the database's own administrator, so that no table can be hidden from the search. The person's email is certainly in it.
   step = "searching the database"; let database; { const all = new URL(localDatabaseUrl(process.env.SEED_DATABASE_URL, "SEED_DATABASE_URL").href); all.username = "supabase_admin"; const admin = new pg.Client({ connectionString: all.href }); await admin.connect(); try { database = await scanDatabase(admin, look, me.email); } finally { await admin.end(); } }
