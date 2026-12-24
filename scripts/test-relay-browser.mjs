@@ -288,6 +288,16 @@ try{
  {const held=async on=>{await open(rep);return (await rep.getByTestId('relay-packs').innerText()).includes('Customer contract prices')===on;};
   await until('The rep still holds the contract prices the Owner stopped sending',()=>held(false),120000);
   await owner.getByTestId('share-grid-sales_rep-contracts').check();await sentGrid(owner);await until('The rep did not get the contract prices back',()=>held(true),120000);}
+ // PR 6.2: the Owner keeps the sample's supplier claims. The Sales Manager sees cost and still not these, until the Owner ticks them; then the
+ // claims with what is owed, read only; and when the tick is taken away, the copy goes from their computer. The rep never has them.
+ {await owner.evaluate(()=>{location.hash='rebates-claims';});await owner.getByTestId('claims-mine').waitFor({timeout:120000});
+  await manager.evaluate(()=>{location.hash='rebates-claims';});await manager.getByTestId('supplier-section').waitFor();assert.equal(await manager.getByTestId('team-claims').count(),0,'A Sales Manager reads supplier claims nobody ticked');
+  await part(owner,'settings-grid','share-grid');await owner.getByTestId('share-grid-sales_manager-supplier').check();await sentGrid(owner);await manager.getByTestId('team-claims').waitFor({timeout:240000});
+  assert.equal((await manager.getByTestId('team-claims-open').innerText()).trim(),'$1,450.00');const grid=manager.getByTestId('team-claims-grid');await grid.getByRole('row').filter({hasText:'HAR-2026-Q3'}).filter({hasText:'$350.00'}).filter({hasText:'days past due'}).waitFor();
+  await grid.getByRole('button',{name:'Open claim HAR-2026-Q3'}).click();await manager.getByTestId('team-claim').getByText('CM-3098').waitFor();assert.equal(await manager.getByTestId('team-claim').getByRole('textbox').count(),0,'A claim to read has a field to fill in');await manager.screenshot({path:'test-results/relay-team-claim.png'});await manager.keyboard.press('Escape');await manager.screenshot({path:'test-results/relay-team-claims.png',fullPage:true});
+  await noAlert(manager,'The shared claims');assert.ok(await manager.getByTestId('team-claims').getByText('Sample data').first().isVisible(),'Made-up claims without their label');
+  await owner.getByTestId('share-grid-sales_manager-supplier').uncheck();await sentGrid(owner);await manager.getByTestId('team-claims').waitFor({state:'detached',timeout:240000});
+  await rep.evaluate(()=>{location.hash='rebates-claims';});await rep.waitForTimeout(500);assert.equal(await rep.getByTestId('team-claims').count(),0);checks.teamClaims=true;}
  // PR 1.4: nothing to press here either; the page says that edits go out by themselves.
  await owner.getByTestId('share-sends-itself').waitFor();assert.equal(await owner.getByRole('button',{name:/publish/i}).count(),0,'A publish button is back');
  // Simple sharing, part 2b: the Owner's device code check, ticked and published with new keys. Devices that already hold
