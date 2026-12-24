@@ -1,0 +1,173 @@
+{
+  "source": "Workflow \"Sharing baseline\" run 51105500527 (#28) on PR #191 head b4f863f, the last of Phase 2: two local accounts, real local Supabase, Chromium, synthetic data. Copied from the run log; the click-by-click list is reduced to counts and the seven data sets of each role to right and wrong. Saved on 24 December 2026, after the phase.",
+  "stepsByStage": {
+    "A setup": 12,
+    "A invite": 9,
+    "B invite": 11,
+    "B join": 4,
+    "A spaced": 31,
+    "B spaced": 25,
+    "A backToBack": 30,
+    "B backToBack": 25,
+    "A lock": 8,
+    "B lock": 4
+  },
+  "times": {
+    "t_invite_sent": 1797956005375,
+    "t_link_received": 1797956005375,
+    "t_b_signed_in": 1797956005994,
+    "t_b_vault_ready": 1797956009134,
+    "t_approve_clicked": 1797956012361,
+    "t_device_approved": 1797956013403,
+    "t_b_let_in": 1797956016981,
+    "t_b_first_pack": 1797956017048,
+    "t_lock_edit_seen": 1797956230852
+  },
+  "measurements": [
+    {
+      "mode": "spaced",
+      "t_edit_saved": 1797956033587,
+      "t_published_observed": 1797956038878,
+      "t_b_screen_shows": 1797956040977
+    },
+    {
+      "mode": "spaced",
+      "t_edit_saved": 1797956057490,
+      "t_published_observed": 1797956062774,
+      "t_b_screen_shows": 1797956064839
+    },
+    {
+      "mode": "spaced",
+      "t_edit_saved": 1797956081340,
+      "t_published_observed": 1797956086624,
+      "t_b_screen_shows": 1797956088689
+    },
+    {
+      "mode": "spaced",
+      "t_edit_saved": 1797956105207,
+      "t_published_observed": 1797956110498,
+      "t_b_screen_shows": 1797956112571
+    },
+    {
+      "mode": "spaced",
+      "t_edit_saved": 1797956129089,
+      "t_published_observed": 1797956134382,
+      "t_b_screen_shows": 1797956136488
+    },
+    {
+      "mode": "backToBack",
+      "t_edit_saved": 1797956137140,
+      "t_published_observed": 1797956149478,
+      "t_b_screen_shows": 1797956151570
+    },
+    {
+      "mode": "backToBack",
+      "t_edit_saved": 1797956152236,
+      "t_published_observed": 1797956164577,
+      "t_b_screen_shows": 1797956166654
+    },
+    {
+      "mode": "backToBack",
+      "t_edit_saved": 1797956167316,
+      "t_published_observed": 1797956179904,
+      "t_b_screen_shows": 1797956181972
+    },
+    {
+      "mode": "backToBack",
+      "t_edit_saved": 1797956182637,
+      "t_published_observed": 1797956194724,
+      "t_b_screen_shows": 1797956196855
+    },
+    {
+      "mode": "backToBack",
+      "t_edit_saved": 1797956197534,
+      "t_published_observed": 1797956209870,
+      "t_b_screen_shows": 1797956211968
+    }
+  ],
+  "summary": {
+    "spaced": {
+      "medianMs": 7364,
+      "maxMs": 7399
+    },
+    "backToBack": {
+      "medianMs": 14430,
+      "maxMs": 14656
+    },
+    "lock": {
+      "ms": 2384
+    },
+    "join": {
+      "approveToDataMs": 4687,
+      "approveToLetInMs": 4620
+    }
+  },
+  "matrix": [
+    {
+      "role": "sales_rep",
+      "saved": 1797956233634,
+      "observed": 1797956235332,
+      "appliedMs": 1698,
+      "dataSetsRight": 7,
+      "dataSetsWrong": 0,
+      "Margin": false,
+      "Data Hub": false,
+      "Vendors & inventory": false
+    },
+    {
+      "role": "sales_manager",
+      "saved": 1797956239088,
+      "observed": 1797956246464,
+      "appliedMs": 7376,
+      "dataSetsRight": 7,
+      "dataSetsWrong": 0,
+      "Margin": true,
+      "Data Hub": false,
+      "Vendors & inventory": true
+    },
+    {
+      "role": "accountant",
+      "saved": 1797956250966,
+      "observed": 1797956257768,
+      "appliedMs": 6802,
+      "dataSetsRight": 7,
+      "dataSetsWrong": 0,
+      "Margin": true,
+      "Data Hub": false,
+      "Vendors & inventory": true
+    },
+    {
+      "role": "pricing_manager",
+      "saved": 1797956261849,
+      "observed": 1797956268631,
+      "appliedMs": 6782,
+      "dataSetsRight": 7,
+      "dataSetsWrong": 0,
+      "Margin": true,
+      "Data Hub": true,
+      "Vendors & inventory": true
+    },
+    {
+      "role": "pricing_owner",
+      "saved": 1797956273116,
+      "observed": 1797956274803,
+      "appliedMs": 1687,
+      "dataSetsRight": 7,
+      "dataSetsWrong": 0,
+      "Margin": true,
+      "Data Hub": true,
+      "Vendors & inventory": true
+    },
+    {
+      "role": "admin",
+      "saved": 1797956278735,
+      "observed": 1797956285558,
+      "appliedMs": 6823,
+      "dataSetsRight": 7,
+      "dataSetsWrong": 0,
+      "Margin": false,
+      "Data Hub": false,
+      "Vendors & inventory": false
+    }
+  ]
+}

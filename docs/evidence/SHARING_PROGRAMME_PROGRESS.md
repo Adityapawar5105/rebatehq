@@ -52,8 +52,9 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 2026-12-22 | 7c42a70 | Not counted | 60 s after the vault was ready | 7.383 s median, 7.387 s max; straight after another edit 14.449 s max; edit then lock 2.374 s | No | 6 of 6, each in 1.7 to 7.4 s after one confirm | None in Settings (PR 1.1) |
 | 2026-12-22 | 20b754a | 5 / 5 / 0 | 6.445 s from the click on Approve to a readable shared price | 7.158 s median, 7.176 s max; straight after another edit 13.961 s max; edit then lock 2.401 s | No | 6 of 6, each in 1.7 to 8.5 s after one confirm | None in Settings (PR 1.1) |
 | 2026-12-22 | 9266cf3 (end of Phase 1, `sharing-phase1-2026-12-22.json`) | 5 / 5 / 0 | 6.947 s from the click on Approve to a readable shared price | 7.131 s median, 7.144 s max; straight after another edit 13.945 s max; edit then lock 2.363 s | No | 6 of 6, each in 1.7 to 8.5 s after one confirm | None in Settings (PR 1.1) |
-
+| 2026-12-22 | b4f863f (end of Phase 2, `sharing-phase2-2026-12-22.json`) | Not counted | 4.687 s from the click on Approve to a readable shared price | 7.364 s median, 7.399 s max; straight after another edit 14.656 s max; edit then lock 2.384 s | No | 6 of 6, each in 1.7 to 7.4 s after one confirm | None in Settings (PR 1.1) |
 | 2026-12-23 | 07a91e1 (end of Phase 3, `sharing-phase3-2026-12-23.json`) | 5 / 5 / 0 | 4.910 s from the click on Approve to a readable shared price | 6.750 s median, 6.882 s max; straight after another edit 14.467 s max; edit then lock 2.153 s; a second price editor's change 7.313 s | No | 6 of 6, each in 1.7 to 7.3 s after one confirm | None in Settings (PR 1.1) |
+| 2026-12-24 | 4f75351 (end of Phase 4, `sharing-phase4-2026-12-24.json`) | Not counted | 4.446 s from the click on Approve to a readable shared price | 6.724 s median, 6.834 s max; straight after another edit 14.017 s max; edit then lock 2.141 s; a second price editor's change 7.302 s | No | 6 of 6, each in 1.7 to 7.4 s after one confirm | None in Settings (PR 1.1) |
 
 ## Defaults in use until the owner decides
 
@@ -63,7 +64,8 @@ D1 workspace recovery off. D2 code check off, a second device still needs one Ap
 
 | What | Blocks |
 |---|---|
-| Approval to apply each new Supabase migration to staging and production, after its Restore Drill (next: PR 4.1's, `20261226120000_vault_sync.sql`) | Work that reads the new tables |
+| Approval to apply each new Supabase migration to staging and production, after its Restore Drill (none waits now) | Work that reads the new tables |
+| The rehearsal "5. New laptop via vault sync" (`docs/PILOT_REHEARSALS.md`) on two real laptops; it needs `VAULT_SYNC_ENABLED=true` on staging first | Full closing of Phase 4, and switching the cloud copy on in production |
 | A schedule for `scripts/purge-compacted-pack-chunks.ts` (PR 1.4 makes about ten times more versions) | Nothing yet; Storage grows until it runs |
 
 ## PR 1.1 notes
@@ -144,6 +146,22 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 - **Room under the read limit.** The relay gate on GitHub reached 218 of the 240 reads a minute for the Owner on PR 3.5's head. A sender synced again before each list it sent. It now syncs once for the whole send; the server refuses a version under old keys, and then the round is repeated (`tests/sharing-sender-reads.test.ts`).
 - **Handoff section 6:** R8 (role changes) and R11 (speed of a price change) are done. R5 (approving a computer) is done but for the page of its own in PR 5.1. R10 (passphrase in Settings) is done, with the one remaining case in the PR 1.1 notes. R13 is done for the recovery code; the second computer is Phase 4.
 - **Not verified:** two real people on two real computers in production (handoff section 5.2).
+
+## End of Phase 4 (closed on paper 24 December 2026; one step is open)
+
+Written after Phase 5 had begun. The closing steps of the handoff's section 8 (the measured run saved, a history row, the statuses of section 6) were skipped when PR 4.9 merged. The run itself had passed on that head.
+
+- **Built and off:** a person's whole vault goes to an encrypted cloud copy, a new computer opens it, one computer writes at a time, and signing out can remove the vault. `VAULT_SYNC_ENABLED` is not set on staging or production; the routes answer 404.
+- **Sharing is as fast as before:** a single price edit reached the other person's open screen in 6.7 to 6.8 s (target 15 s).
+- **Sizes** (`cloud-copy-sizes-2026-12-24.json`; browser, app and Storage on one GitHub machine, no internet line between them): download and open took 4.1 s for 100,000 lines (27 MB), 12.7 s for 1 million (139 MB) and 31.8 s for 2 million (322 MB). Worked out, not measured, a 50 Mbps line adds about 4, 22 and 52 s. The handoff's targets are 60 s and 3 minutes for the first two.
+- **Nothing readable on the server:** checked in Storage, every table, the logs and the browsers' traffic (PR 4.8).
+- **Forgotten passphrase on a new computer:** a browser opens the cloud copy with the recovery code and sets a new passphrase (`scripts/test-cloud-copy.mjs`, Chrome and Firefox). This is in the lab test, not in the two-account test the handoff names.
+- **Handoff section 6:** R3 (a new laptop starts empty) and the second half of R13 (a laptop dies) are built, and stay open until the rehearsal, because customers do not have them yet.
+- **Open, so the phase's exit rule is not met:** on a second real laptop, sign in, approve, unlock and find the same counts for a vault of 1 million lines. This needs the owner.
+
+## End of Phase 2 (record added 24 December 2026)
+
+Phase 2 also had no closing record. The two-account test had passed on its last head (`b4f863f`, run #28); its measurements are now in the history above. Section 6: R13 done for the recovery code. PR 2.4 is deferred until decisions D1 and D4.
 
 ## PR 4.1 notes
 
