@@ -58,7 +58,7 @@ export const NOT_GOVERNED: Readonly<Partial<Record<Action, string>>> = {
   currencySet: "currency settings", idleSet: "the idle lock time", competitorAdd: "competitor log", priceGridDraft: "a draft that needs approval",
   priceLandedCheck: "export receipts", serviceFlag: "cost-to-serve flags", pricePlan: "a draft that needs approval",
   priceRollback: "a draft that needs approval", priceLetter: "a generated file", quoteOutcome: "quotes", auditPack: "a generated file",
-  negotiationSheet: "a generated file", rebateAgreement: "a generated file", relayView: "relay state", relayRegister: "relay state",
+  whoSeesPdf: "a generated file", negotiationSheet: "a generated file", rebateAgreement: "a generated file", relayView: "relay state", relayRegister: "relay state",
   relayJoin: "relay state", relayRotate: "relay state", relaySync: "relay state", relayShare: "relay state", relayRequest: "relay state",
   relayDecide: "relay state", relayRetry: "relay state", relayDiscard: "relay state", relayAuto: "relay state",
   deviceWait: "this computer's own sharing key", deviceApprove: "who is in the team; no shared table", deviceDecline: "who is in the team; no shared table",

@@ -134,17 +134,18 @@ export class Doc {
    * A table with a shaded heading row that repeats on every new page, alternating row tint, right-aligned numbers,
    * cells wrapped to at most `maxLines` lines, and optional ruled total rows at the end (kept with the last row).
    */
-  table(cols: Column[], rows: Cell[][], o: { totals?: Cell[][]; size?: number; maxLines?: number; zebra?: boolean; light?: boolean; compact?: boolean } = {}) {
+  table(cols: Column[], rows: Cell[][], o: { totals?: Cell[][]; size?: number; maxLines?: number; zebra?: boolean; light?: boolean; compact?: boolean; /** Headings wrap at this size instead of being cut to one line (many narrow columns). */ wrapHead?: number } = {}) {
     const size = o.size ?? 8.5, lead = size + 3.5, pad = 5, gap = o.compact ? 2 : 6, maxLines = o.maxLines ?? 3, { pdf, L } = this;
     const xs: number[] = []; let x = L; for (const c of cols) { xs.push(x); x += c.width; }
     const text = (c: Cell) => typeof c === "string" ? c : c.text;
     // A right-aligned cell is a number or an amount: it is never wrapped or cut, so the full figure is always printed.
     const wrapCell = (c: Cell, i: number) => { if (cols[i].align === "right") return [text(c)]; const ls = Pdf.wrap(text(c), size, cols[i].width - pad * 2); return ls.length > maxLines ? [...ls.slice(0, maxLines - 1), Pdf.fit(ls.slice(maxLines - 1).join(" "), size, cols[i].width - pad * 2)] : ls; };
-    const headH = o.compact ? lead + 4 : lead + 8;
+    const hs = o.wrapHead ?? 7.5, heads = cols.map(c => o.wrapHead ? Pdf.wrap(c.label, hs, c.width - pad * 2) : [Pdf.fit(c.label, hs, c.width - pad * 2)]);
+    const headH = (o.compact ? lead + 4 : lead + 8) + (Math.max(...heads.map(h => h.length)) - 1) * (hs + 2);
     const head = () => {
       pdf.rect(L, this.y - headH + lead, this.W, headH, o.light ? PANEL : BRAND);
       if (o.light) pdf.line(L, this.y - headH + lead, this.R, this.y - headH + lead, RULE, 0.6);
-      cols.forEach((c, i) => pdf.text(c.align === "right" ? xs[i] + c.width - pad : xs[i] + pad, this.y + (o.compact ? 0 : 1), Pdf.fit(c.label, 7.5, c.width - pad * 2), 7.5, true, o.light ? MUTED : WHITE, c.align ?? "left"));
+      cols.forEach((c, i) => heads[i].forEach((line, j) => pdf.text(c.align === "right" ? xs[i] + c.width - pad : xs[i] + pad, this.y + (o.compact ? 0 : 1) - j * (hs + 2), line, hs, true, o.light ? MUTED : WHITE, c.align ?? "left")));
       this.y -= headH;
     };
     const draw = (cells: Cell[], k: number, total: boolean) => {

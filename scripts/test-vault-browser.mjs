@@ -1375,6 +1375,8 @@ try {
   await openSub("data-hub-cleanup"); await page.getByTestId("cleanup").waitFor({ timeout: 60000 }); await page.getByTestId("cost-basis").waitFor({ timeout: 60000 });
   await page.getByRole("table", { name: "Margin by cost basis" }).waitFor();
   await openSub("settings-team"); await page.getByTestId("roles").waitFor();
+  // PR 5.2: without sharing the plain table shows the standard settings and says so.
+  await page.getByTestId("who-sees-table").and(page.locator('[data-own="no"]')).waitFor(); assert.equal(await page.getByTestId("who-sees-cost-sales_rep").getAttribute("data-state"), "never"); await page.getByTestId("who-sees").getByText("standard settings").waitFor();
   await page.getByLabel("Preview as").selectOption("sales_rep"); await page.getByTestId("preview-banner").waitFor();
   for (const hidden of ["Margin", "Data Hub"]) assert.equal(await page.getByRole("link", { name: hidden, exact: true }).count(), 0, `${hidden} is visible in the Sales Rep preview`);
   // Simple sharing (15 Dec 2026): sharing is on in the lab, so a Sales Rep opens Settings for General and Sharing only.
