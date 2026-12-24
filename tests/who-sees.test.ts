@@ -1,9 +1,9 @@
 // Sharing programme PR 5.2 (24 Dec 2026): the "Who sees what" table (lib/roles/who-sees.ts) against one written out by hand, and its PDF.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SEES_ROWS, whoSees, type SeesCell } from "../lib/roles/who-sees";
+import { SEES_ROWS, labelsFor, whoSees, type SeesCell } from "../lib/roles/who-sees";
 import { whoSeesPdf, HEAD_SIZE, ROLE_COL } from "../lib/reports/who-sees";
-import { BUILT_PACKS } from "../lib/roles/matrix";
+import { BUILT_PACKS, packCell } from "../lib/roles/matrix";
 import { ROLE_LABEL } from "../lib/roles/access";
 import { ALL_PACKS, RECOMMENDED, VAULT_ROLES, type AnyPack, type RoleId } from "../lib/sharing/catalog";
 import type { Grid } from "../lib/relay/protocol";
@@ -47,6 +47,20 @@ test("the table follows this workspace's ticks and names the people it does not 
     { userId: "e", role: "accountant", extras: ["items", "documents"] }, { userId: "f", role: "sales_rep", extras: [] }] as Grid["people"], "b");
   assert.deepEqual(whoSees(g).people.map(p => [p.userId, p.named, p.more]), [["a", false, ["guards"]], ["b", true, []]], "only what a person really receives on top of the role");
   assert.deepEqual(whoSees({ ...g, namedOwner: "f" }).people.map(p => p.userId), ["a"], "naming a Sales Rep gives them nothing");
+});
+
+test("the table says of every data set what the matrix and the cost lock say", () => {
+  const { rows } = whoSees(signed());
+  for (const p of BUILT_PACKS) for (const role of ROLES) {
+    const c = rows.find(r => r.packs.includes(p))!.cells[role], m = packCell(role, p), where = `${role} ${p}`;
+    if (m === "locked") assert.equal(c.state, "never", where); else if (m === "yes") assert.ok(["yes", "read"].includes(c.state) && !c.without.includes(p), where); else { assert.equal(m, "off", where); assert.ok(c.state === "off" || c.without.includes(p), where); }
+  }
+});
+
+test("the PDF calls people what the page calls them, and only people of the signed list", () => {
+  const g = signed({}, [{ userId: "a", role: "accountant", extras: ["guards"] }, { userId: "b", role: "sales_rep", extras: [] }, { userId: "c", role: "admin", extras: [] }] as Grid["people"]), stored = new Map([["a", "Ana"], ["b", "Ben"]]);
+  assert.deepEqual([...labelsFor(g, stored, { a: "Ana (ana@example.invalid)\n", b: 7, z: "Stranger" })], [["a", "Ana (ana@example.invalid)"], ["b", "Ben"], ["c", "c"]]);
+  for (const bad of [null, undefined, "x", ["a"], { a: " " }, { a: "x".repeat(401) }]) assert.equal(labelsFor(g, stored, bad).get("a"), "Ana"); assert.equal(labelsFor(null, stored, { a: "A" }).size, 0);
 });
 
 test("every data set this release sends stands in exactly one row", () => {

@@ -212,7 +212,7 @@ Phase 2 also had no closing record. The two-account test had passed on its last 
 
 ## PR 5.2 notes (24 December 2026)
 
-- **The table follows the workspace, not only the defaults.** The handoff's rehearsal compares it with what a colleague really sees, so it uses the ticks in force. Without sharing it shows the standard settings and says so.
+- **The table follows the workspace, not only the defaults.** The handoff's rehearsal compares it with what a colleague really sees, so it uses the ticks in force. A computer that holds no signed list shows the standard settings and says so; it does not say that nobody shares, because it cannot know that.
 - **A fifth word, "Off".** The handoff names four (yes, read only, never, not shared yet). Customers for Admin / IT is none of them: it is not received, and an Owner can turn it on.
 - **Differs from the matrix on purpose:** supplier terms for a Sales Manager is "off" in `packCell`, but this release cannot send it, so the table says "Not shared yet".
 - **A Pricing Manager reads "Read only"** for shared data. The role may edit a vault of its own, but on a computer that receives the team's data the worker refuses it.

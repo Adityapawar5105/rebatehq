@@ -32,11 +32,19 @@ function cell(role: RoleId, row: typeof SEES_ROWS[number], ticks: Ticks): SeesCe
 }
 
 export type WhoSees = {
-  /** The workspace's own settings, as signed; false: the standard settings, because sharing has not started. */ own: boolean;
+  /** The workspace's own settings, as signed; false: the standard settings, because this computer holds no signed list (the team may share all the same). */ own: boolean;
   rows: { id: SeesRow; packs: readonly AnyPack[]; cells: Record<RoleId, SeesCell> }[];
   /** People for whom the table does not tell all: data of their own on top of the role, or the named Pricing Owner. */
   people: { userId: string; role: RoleId; named: boolean; more: AnyPack[] }[];
 };
+/** The labels a page sends for the people of the PDF. They are only words beside a person the signed list names: anything else is left out. */
+export function labelsFor(signed: Grid | null, stored: ReadonlyMap<string, string>, sent: unknown): Map<string, string> {
+  const given = sent && typeof sent === "object" && !Array.isArray(sent) ? sent as Record<string, unknown> : {};
+  return new Map((signed?.people ?? []).map(({ userId }) => {
+    const v = Object.hasOwn(given, userId) ? given[userId] : null, clean = typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]+/g, " ").trim() : "";
+    return [userId, clean && clean.length <= 400 ? clean : stored.get(userId) ?? userId];
+  }));
+}
 /** `signed`: the list in force, never one with changes that are still on their way. */
 export function whoSees(signed: Grid | null): WhoSees {
   const ticks: Ticks = signed ? Object.fromEntries(signed.ticks) : RECOMMENDED;
