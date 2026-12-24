@@ -15,6 +15,8 @@ test("a role change or a price that has not gone out keeps the vault; once it is
     w.net.down = true; await boss.s.gridChange([{ kind: "role", userId: rep.actor.userId, role: "admin" }]); assert.equal(await state(boss), "team"); assert.deepEqual(await boss.s.leaveRemove(false, signal()), { removed: false, state: "team" }); assert.equal(gone.size, 0); assert.equal(stored(boss.c).gridChanges?.length, 1);
     await w.edit(po, 9999); assert.deepEqual(await po.s.leaveRemove(false, signal()), { removed: false, state: "team" }, "nobody else sends this price"); assert.equal(gone.size, 0);
     w.net.down = false; assert.deepEqual(await po.s.leaveRemove(false, signal()), { removed: true, state: "safe" }, "it went out first"); await rep.sync(); assert.equal(rep.price(), "9999");
+    // Without an active licence nothing can be sent, so nobody may say that nothing waits.
+    po.s.licence.writable = false; assert.equal(await state(po), "team"); po.s.licence.writable = true; assert.equal(await state(po), "safe");
     assert.deepEqual(await boss.s.leaveRemove(true, signal()), { removed: true, state: "team" }, "said on purpose"); assert.equal(gone.size, 2);
   } finally { await w.close(); }
 });

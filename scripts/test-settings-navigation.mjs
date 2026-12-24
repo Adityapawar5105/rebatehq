@@ -135,7 +135,9 @@ try {
   results.checks.reloadLocks = true;
   if (auth) {
     await unlock(); await OUT.sidebar(PAGES[0]); await onPath(PAGES[0]);
-    await page.getByRole("button", { name: "Sign out", exact: true }).click(); await onPath("/login");
+    await page.getByTestId("sign-out").click();
+    // PR 4.7: a vault is kept here, so signing out asks what becomes of it. Without a cloud copy the box is not ticked, and the vault stays.
+    await page.getByTestId("leave").waitFor(); assert.equal(await page.getByTestId("leave-remove").isChecked(), false, "it would remove a vault that is saved nowhere"); await page.getByTestId("leave-go").click(); await onPath("/login");
     await page.goBack().catch(() => undefined); await page.waitForTimeout(1500);
     assert.equal(await page.locator("#app-sidebar").count(), 0, "Back after signing out showed an unlocked vault");
     results.checks.signOutLocks = true;

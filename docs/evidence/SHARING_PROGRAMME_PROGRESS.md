@@ -33,7 +33,7 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 4.5 One computer writes at a time (off) | [PR #204](https://github.com/Adityapawar5105/rebatehq/pull/204) | `fa8780b` | CI #667, two-account test #55, both Vercel: passed; security review: nothing open. CI #666 failed on Node 22 only (see the notes) | `8ed15e1` (squash) | CI #668 failed in the sharing gate: a race in the test (see the notes); smoke #145, both Vercel, staging and production health: passed. The gate was fixed in [PR #205](https://github.com/Adityapawar5105/rebatehq/pull/205) (`b886779`, CI #669, two-account test #56; merged as `038fd08`): CI #670, smoke #146, both Vercel, staging and production health: passed | Verified |
 | 4.6 Settings for the cloud copy, and the Owner's yes (off) | [PR #206](https://github.com/Adityapawar5105/rebatehq/pull/206) | `72f01a3` | CI #671 (the signed-in test with the Owner's yes and a delete from real Storage), two-account test #57, both Vercel: passed; security review: two findings, fixed | `5c35638` (squash) | CI #672, smoke #147, both Vercel, staging and production health: passed | Verified |
 | 4.7a Someone who starts again on the same computer can get back into the team (found while preparing 4.7) | `claude/4-7a-start-again` | | | | | In CI |
-| 4.7 Signing out can remove the vault from this computer | `claude/4-7-sign-out-removes-vault` | | | | | Design |
+| 4.7 Signing out can remove the vault from this computer | `claude/4-7-sign-out-removes-vault` | | | | | In progress |
 | 4.8 to 4.9 Whole-vault sync to a person's own devices | | | | | | |
 | 5.1 to 5.4 Team and sharing page; who sees what | | | | | | |
 | 6.1 to 6.4 Results, supplier terms, documents, Close month | | | | | | |
@@ -181,7 +181,15 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 - **Not solved:** a sole Owner who starts again. Nobody else can sign keys for their new computer; that needs a change on the server (the known gap for sole Owners).
 - **One run of the browser flow ended with a crashed page** while four vaults were open on this 7 GB machine; with two of them closed it passed twice. The cause of the crash was not looked into further.
 
-## PR 4.7 design (24 December 2026, reviewed, corrections below come first; not built)
+## PR 4.7 notes (24 December 2026)
+
+- **Built as designed below, with the review's corrections.** One of them was wrong in the design and is not built: "being behind with nothing unsent is no loss". A newer copy of the other computer need not hold what is here, because that computer may have gone on with its own vault over a damaged copy. Found by the automated security review; a newer copy elsewhere now keeps the vault, too.
+- **Also found by that review:** the check for changes that wait for the team said "none" without looking when the licence was not active.
+- **Found by a test:** after a successful send before a lock, the worker still thought that something was waiting.
+- **It is a dialog, not part of the menu:** removing the vault locks it, and the menu closes with the open screen.
+- **Not verified:** the dialog on the account pages (`LeaveElsewhere`) in a browser; a borrowed computer in real life; the Spanish and French texts.
+
+## PR 4.7 design (24 December 2026, reviewed; the corrections come first)
 
 **Corrections from the review**
 

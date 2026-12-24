@@ -132,3 +132,14 @@ export async function storageStatus(): Promise<StorageStatus> {
   const estimate = await navigator.storage.estimate();
   return { persistent, usage: String(estimate.usage || 0), quota: String(estimate.quota || 0), namedOpfsBytes: String(bytes), files: String(files) };
 }
+/** PR 4.7: is any vault kept in this browser? For a page where no vault can run. */
+export async function vaultHere(): Promise<boolean> {
+  try {
+    const root = await navigator.storage.getDirectory();
+    for (const name of [VAULTS_DIR, LEGACY_VAULTS_DIR]) {
+      const all = await root.getDirectoryHandle(name).catch(() => null); if (!all) continue;
+      for await (const h of (all as unknown as { values(): AsyncIterable<FileSystemHandle> }).values()) if (h.kind === "directory" && await (h as FileSystemDirectoryHandle).getFileHandle("head.json").then(() => true, () => false)) return true;
+    }
+  } catch { /* no such storage */ }
+  return false;
+}

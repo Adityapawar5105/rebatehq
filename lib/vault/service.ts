@@ -1650,14 +1650,19 @@ export class VaultService {
     const r = await recordFile(directory, scope).read(); if (!r.on) return "noCopy"; if (!this.licence.claims) return "unknown";
     let head: VaultHead; try { head = await this.cloudHead(AbortSignal.any([signal, AbortSignal.timeout(10_000)])); } catch (e) { if (!(e instanceof SyncError)) throw e; return e.code === "OFF" || e.code === "ACCESS" ? "noCopy" : "unknown"; }
     const newest = head.ready ? newestOf(head) : null; if (!newest || !r.agreed) return "noCopy";
-    // Another computer's newer copy was made from the one this vault agrees with, so nothing of this vault is missing in it.
-    if (newest.version !== r.agreed.version && newest.sequence <= r.agreed.sequence) return "noCopy";
+    // Only the very copy this vault agrees with. A newer one of another computer need not hold what is here: that computer may have gone on with its own vault
+    // over a damaged copy (cloudKeep), or started again after a delete.
+    if (newest.version !== r.agreed.version) return "behind";
     return unsent(r) || r.sent?.snapshot !== saved.current ? "unsent" : "safe";
   }
   /** Something this person changed for the team that has not gone out. It would be lost: another computer never sends it for this one. */
   private async teamWaits(): Promise<boolean> {
     const state = await this.relayStateRead(); if (!state.epochs.length) return false; if (state.gridChanges?.length || state.pending || state.pendingEpoch || this.publishDueAt || this.republishAt) return true;
-    const signed = this.signedGrid(state); return !!signed && gridPublisher(signed, this.identity.userId) && await this.findUnsent();
+    const signed = this.signedGrid(state); if (!signed) return true; // nobody can tell
+    if (!gridPublisher(signed, this.identity.userId)) return false;
+    // `findUnsent` looks closely, but only where it could also send; without that nobody knows, and "no" would lose a price.
+    if (!this.licence.claims || !this.licence.writable || this.licence.tier === "starter") return true;
+    return await this.findUnsent() || Number((await this.requireEngine().conn.query("SELECT count(*) AS n FROM shared_edits WHERE kind<>'kept'")).toArray()[0].n) > 0;
   }
   /** Before anything is done: what the box at sign-out may promise. An open vault that only has to be sent first says `unsent`. */
   async leaveCheck(signal: AbortSignal): Promise<{ state: Leaving }> {

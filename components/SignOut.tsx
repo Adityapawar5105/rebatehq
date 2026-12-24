@@ -8,9 +8,10 @@ import { forgetInviteRoles } from "@/lib/invite-roles";
 
 /** Sign out of this browser; or, asked for on purpose and confirmed, of every device (PR 2.2). Either way this browser forgets its
  *  offline copy first. Vaults stay on their devices, encrypted. */
-export function SignOut({ everywhere = false }: { everywhere?: boolean }) {
+export function SignOut({ everywhere = false, ask }: { everywhere?: boolean;
+  /** PR 4.7: a vault is kept on this computer, so signing out first asks what becomes of it. True when it asks. */ ask?: () => boolean | Promise<boolean> }) {
   const [asking, setAsking] = useState(false);
-  const form = (all: boolean, button: React.ReactNode) => <form className={sh.signout} method="post" action="/api/auth/logout" onSubmit={e => { const self = e.currentTarget; e.preventDefault(); try { forgetInviteRoles(localStorage); } catch { /* storage blocked */ } void clearOfflineCopy().finally(() => self.submit()); }}>{all && <input type="hidden" name="everywhere" value="yes"/>}{button}</form>;
+  const form = (all: boolean, button: React.ReactNode) => <form className={sh.signout} method="post" action="/api/auth/logout" onSubmit={async e => { const self = e.currentTarget; e.preventDefault(); if (!all && ask && await ask()) return; try { forgetInviteRoles(localStorage); } catch { /* storage blocked */ } void clearOfflineCopy().finally(() => self.submit()); }}>{all && <input type="hidden" name="everywhere" value="yes"/>}{button}</form>;
   const here = form(false, <Button type="submit" variant="ghost" size="sm" icon="logout" data-testid="sign-out">{t("shell.signOut")}</Button>);
   if (!everywhere) return here;
   return <>{here}{asking

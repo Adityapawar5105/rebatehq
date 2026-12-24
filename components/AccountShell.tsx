@@ -3,13 +3,16 @@
 // "Sign out" wording and phone drawer. Every string arrives already translated from the server page.
 // Since 23 Nov 2026 (blueprint section 22, item 36, A1) the sidebar is the vault's own tree: the account pages sit under
 // Settings next to its General, Security and storage, and Team and roles pages.
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { SideNav } from "@/components/local/SideNav";
 import { useDrawer } from "@/components/local/drawer";
 import { AppLink } from "@/components/ui/AppLink";
 import { SignOut } from "@/components/SignOut";
+import { LeaveDialog, LeaveElsewhere } from "@/components/local/LeaveDialog";
+import { vaultHere } from "@/lib/vault/storage";
+import { runningVault } from "@/lib/vault/shared-client";
 import sh from "@/components/local/shell.module.css";
 import vault from "@/components/local/vault.module.css";
 
@@ -17,6 +20,9 @@ export type AccountNavItem = { href: string; label: string; icon: IconName; chil
 export type AccountShellText = { brand: string; brandMark: string; sidebar: string; mainNav: string; menu: string; closeMenu: string };
 
 export function AccountShell({ text, nav, workspace, email, tools, footer, children }: { text: AccountShellText; nav: AccountNavItem[]; workspace: string; email: string; tools?: ReactNode; footer?: ReactNode; children: ReactNode }) {
+  // PR 4.7: this computer keeps the vault unless the person takes it along.
+  const [leaving, setLeaving] = useState<ReturnType<typeof runningVault> | "elsewhere">(null);
+  const ask = async () => { const v = runningVault(); if (v && (await v.client.call("status", {}).catch(() => null))?.exists) { setLeaving(v); return true; } if (!v && await vaultHere()) { setLeaving("elsewhere"); return true; } return false; };
   const path = usePathname(), menu = useDrawer(), drawer = menu.open; // a modal drawer on phones (UI audit I01)
   const items = nav.map(item => { const kids = item.children ?? []; return { ...item, current: item.href === path || kids.some(c => c.href === path), children: kids.map(c => ({ ...c, current: c.href === path })) }; });
   return <div className={`${vault.shell} ${sh.frame}`} data-nav="open" data-drawer={drawer ? "open" : "closed"}>
@@ -29,13 +35,14 @@ export function AccountShell({ text, nav, workspace, email, tools, footer, child
         {footer}
       </div>
     </aside>
+    {leaving === "elsewhere" ? <LeaveElsewhere onClose={() => setLeaving(null)}/> : leaving && <LeaveDialog client={leaving.client} scope={leaving.scope} workspace={workspace} onClose={() => setLeaving(null)}/>}
     {drawer && <div className={sh.scrim} aria-hidden="true" onClick={menu.close}/>}
     <div className={sh.main} {...menu.backgroundProps}>
       <header className={sh.topbar}>
         <button type="button" ref={menu.menuRef} className={sh.menuButton} aria-label={text.menu} aria-expanded={drawer} aria-controls="account-sidebar" onClick={menu.openDrawer}><Icon name="menu"/></button>
         <div className={sh.tools}>
           {tools}
-          <SignOut/>
+          <SignOut ask={ask}/>
         </div>
       </header>
       <main id="account-content" className={sh.content} tabIndex={-1}>{children}</main>

@@ -66,6 +66,7 @@ import { NeedsYou, Waiting } from "./TeamAccess";
 import { CloudCopy } from "./CloudCopy";
 import { NewerCopy } from "./NewerCopy";
 import { CloudSettings, CloudStopped } from "./CloudSettings";
+import { LeaveDialog } from "./LeaveDialog";
 import { openAtTop, scrollToHeading } from "./scroll";
 import { Badge } from "@/components/ui/ui";
 import { tierName } from "./labels";
@@ -91,7 +92,7 @@ const SECTION_ICON: Record<Section, IconName> = { Home: "home", "Data Hub": "dat
 export const sectionHash = (s: Section) => s === "Rebates & Contracts" ? "rebates" : s.toLowerCase().replace(" ", "-");
 const NAV_KEY = "rebatehq.nav";
 /** Switches that only the lab page reads, for the local browser gates (the relay and the invite flow have no sign-in there). */
-const labFlag = (name: "relayAuto" | "invited" | "cloudCopies") => { try { return localStorage.getItem("rebatehq.lab." + name) === "1"; } catch { return false; } };
+const labFlag = (name: "relayAuto" | "invited" | "cloudCopies" | "signOut") => { try { return localStorage.getItem("rebatehq.lab." + name) === "1"; } catch { return false; } };
 export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = false, demo = false, relayEnabled = false, cloudCopies = false, account = [], team = null, workspaceRole = null }: { verifiedUntil?: number; scope: Scope; email: string; workspace: string; lab?: boolean; /** The open Playground (blueprint item 44): sample data in memory, no sign-in, nothing saved. */ demo?: boolean; relayEnabled?: boolean; /** PR 4.4: this server keeps cloud copies of people's own vaults (VAULT_SYNC_ENABLED). */ cloudCopies?: boolean; account?: AccountLink[]; /** Members and invitations for Team and roles (null in the lab). */ team?: TeamDirectory | null; /** The server membership role, to recognise an invited colleague (review R2). */ workspaceRole?: string | null }) {
   useLocale(); // re-render every screen when the language changes
   const client = useRef<VaultClient | null>(null);
@@ -197,7 +198,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
   useEffect(() => { if (unlocked && awaiting && relayOn && status?.licence?.tier !== "starter") setJoining(true); if (!unlocked) setJoining(false); }, [unlocked, awaiting, relayOn, status?.licence?.tier]);
   const [syncWarning, setSyncWarning] = useState(false);
   // PR 4.7a: the vault was deleted and made again on this computer. Its sharing key went with it, and the server rightly takes no second key for a computer it knows.
-  const [keyLost, setKeyLost] = useState(false);
+  const [keyLost, setKeyLost] = useState(false), [leaving, setLeaving] = useState(false);
   useEffect(() => {
     const c = client.current;
     let active = true;
@@ -245,7 +246,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
   useEffect(() => { setError(""); }, [shown]);
   const locked = !unlocked;
   // PR 2.2: both ways to sign out, also on the unlock screen, which has no workspace menu.
-  const signOut = !lab && !demo && <SignOut everywhere/>;
+  const signOut = !demo && (!lab || labFlag("signOut")) && <SignOut everywhere ask={() => { if (!status?.exists || !client.current) return false; setLeaving(true); return true; }}/>;
   const lock = () => void operation(async () => { setStatus(s => s && { ...s, state: "locked" as const, phase: "locked" as const }); setStatus(await client.current!.call("lock", {})); setPassphrase(""); setMessage(msg("shell.locked")); });
   // Settings links only for roles that can open Settings; every role gets the theme and language pickers in the menu.
   const accountMenuLinks: AccountMenuLink[] = [
@@ -472,5 +473,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
         </>}
       </SharedLockProvider></main>
     </div>
+    {/* PR 4.7: outside the locked and the unlocked screen, because removing the vault goes from one to the other. */}
+    {leaving && client.current && <LeaveDialog client={client.current} scope={scope} workspace={workspace} onStatus={setStatus} onClose={() => setLeaving(false)}/>}
   </div></GridTotalsProvider>;
 }

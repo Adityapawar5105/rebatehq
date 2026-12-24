@@ -80,10 +80,10 @@ export type CloudState = { on: boolean; checking: boolean; known: "none" | "ok" 
   state: "off" | "saved" | "waiting" | "sending" | "behind" | "blocked" | "plan" | "notHere" | "signin" | "full" | "later" | "deleted"; done: number; total: number; oldKey: boolean; team: boolean; owner: boolean; allowed: boolean; asked: boolean | null };
 /**
  * PR 4.7: may the vault go from this computer without losing anything? `safe`: the cloud copy holds this very vault, and the person can open it. `unsent`:
- * there are changes it does not have. `team`: something still waits to be sent to the team. `noCopy`: there is no copy the person can open. `unknown`: the
+ * there are changes it does not have. `team`: something still waits to be sent to the team. `behind`: the newest copy is another computer's, and need not hold what is here. `noCopy`: there is no copy the person can open. `unknown`: the
  * server cannot be asked now. `locked`: a locked vault cannot say whether something waits for the team. `none`: there is no vault here.
  */
-export type Leaving = "none" | "safe" | "unsent" | "team" | "noCopy" | "unknown" | "locked";
+export type Leaving = "none" | "safe" | "unsent" | "team" | "behind" | "noCopy" | "unknown" | "locked";
 export type CloudFetched = { state: "ready" | "none" | "signin" | "later" | "stopped" | "full" | "damaged" };
 export type SharingWait = { count: number; people: string[]; reason: "sending" | "device" | "lost" | "access" | "offline" };
 export type RoleSharing = { joined: boolean; canSign: boolean; receives: Record<string, string[]> | null; waiting: SharingWait | null; oldDraft: boolean; defaulted: string[] };
