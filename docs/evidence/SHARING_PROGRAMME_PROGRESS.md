@@ -225,6 +225,34 @@ Phase 2 also had no closing record. The two-account test had passed on its last 
 - **Found by the review and by the tests:** with the code check on, a new computer whose code was not typed holds back every new key, so "in a few seconds" would have been untrue (`keysWait`); a renewal that failed once waited five minutes and then longer, also for a removal; a removal on the account page could wait just as long. A computer that is out of the workspace now never waits for a later turn.
 - **Not in it:** "last synced" per person. The server has no such time; it needs a migration, which is the owner's to allow.
 
+## Design of PR 6.1: shared results (25 December 2026, before any code)
+
+**Goal** (handoff): the Accountant and the Sales Manager see the same leak total as the person who imported the sales, to the cent. Decision D17 is option 2: results are shared, invoice lines never.
+
+**Checked first, read-only:**
+- The server already accepts the data set `results` in its tables, the Storage rule and the live signal, so there is no Supabase migration.
+- The keys of existing teams already cover it (`packWraps` runs over `ALL_PACKS`). Nobody has to renew access.
+- A tab from before this version goes over its own list of data sets and never asks for this one.
+- A finding holds counts, amounts, customer IDs and categories. It has no invoice or line number, and its texts are message keys, so each reader gets their own language.
+
+**It is a whole snapshot and not rows that are merged.** The way prices travel since PR 3.5 joins the rows of two senders. Joined findings would add up to a total that nobody calculated. So `results` uses the same keys, signed versions, pieces and checksum, and none of the edit times, history or merging. 6.3 and 6.4 need the same kind, so it is built once.
+
+**Rules:**
+1. The numbers are sent as the importer's screen shows them (`leakFor`) and are never worked out again on the other side.
+2. Both totals travel: the 90 days of Home and the whole history, each with its dates. Uncosted lines, rejected rows and "sample data" travel too.
+3. How long a scan took is left out, or every look would be a change.
+4. Sending never starts a scan (10 s at 2 million lines). The last finished result goes; a new one is worked out when the app is idle after sales, prices or costs changed.
+5. A sender without sales never sends an empty result. When access is renewed they pass the team's copy on unchanged, with the first person's name and time in it.
+6. A second importer never replaces the first one's results without choosing to.
+7. The received copy has a table of its own (vault v30) and never mixes with the person's own findings, recovery, checks or reports. Someone with sales of their own sees both, named.
+8. What needs invoice lines (evidence, filters, going deeper) is not offered on a received result.
+9. Working out or receiving a result is not the person's own change, or two computers with cloud copies would overtake each other.
+10. "Share with a file" does not get it.
+
+**Cost:** the data set is locked like cost. The tests that a Sales Rep's computer holds no key to cost name two data sets by hand (two-account test, team simulation, join flow) and would miss this one: they go over `COST_PACKS` instead. Losing cost deletes the received results.
+
+**Done when:** the two-account test imports a sales file, and the total on the Owner's screen equals the one on the Accountant's and the Sales Manager's.
+
 ## PR 5.5 notes (24 and 25 December 2026)
 
 - **The handoff asked in PR 5.1 that the encrypted file move under Safety** (section 6, R7). It was found missing when Phase 5 was closed. It is a closed part after Safety, not inside it, because a Pricing Manager and an Accountant have the page and no Safety card.
