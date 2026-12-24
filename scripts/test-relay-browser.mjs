@@ -73,6 +73,10 @@ try{
    await context.route('**/api/relay**',async r=>{try{const value=await local.handle(actor,r.request().method(),r.request().url(),r.request().method()==='POST'?r.request().postDataJSON():null);await r.fulfill({status:200,json:value});}catch(e){await r.fulfill({status:400,json:{code:e.code??'NETWORK',error:'Local relay harness rejected the operation'}});}});
   }
  }
+ // CI #668 (24 Dec 2026): the page a person signed in on asks for a cloud copy too, and once it asked so late that it was counted with the page that
+ // makes the vault. It gives way to a page of the app that runs nothing before anything is counted. The local run loads a page first as well, so that it goes the same way.
+ if(!auth)for(const page of pages)await page.goto(base+route,{waitUntil:'commit'});
+ for(const page of pages)await page.goto(base+'/api/health');
  active=true;
  // Simple sharing, part 2b (15 Dec 2026): a device sets up its own sharing key when its vault opens; nobody presses Set up.
  const createVault=async page=>{await page.goto(base+route);await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel(/^(Pricing Owner \(name\)|Your name)$/).fill('Synthetic local owner');await keepRecoveryCode(page); await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();
