@@ -79,7 +79,7 @@ import { DEFAULT_IDLE_MINUTES, idleField, isIdleMinutes, readIdle, type IdleMinu
 import { download, newestOf, vaultBytes } from "../vault-sync/download";
 import { openPart, partFile, removePart } from "../vault-sync/part";
 import { PIECE_BYTES } from "../vault-sync/limits";
-import { SyncError } from "../vault-sync/upload";
+import { SyncError, cleanUp } from "../vault-sync/upload";
 import { WARM_QUIET_MS, WARM_LATEST_MS, LOCK_WARNING_MS, LEASE_WAIT_MS, VaultError, vaultPhase, type CloudFetched, type CloudLook, type CloudNewer, type LeaksView, type Scope, type Tier, type VaultStatus } from "./protocol";
 import { RECON_PREVIEW, REBUILD_SQL, differencesChanged, effectiveRebuildSql, findDifferences, reconSummary, recordSql } from "../margin/aggregate";
 import { drill, math, waterfall, whale, type Dim, type Filters, type Metric } from "../margin/views";
@@ -134,7 +134,7 @@ export class VaultService {
   /** The next save has something for the cloud copy although no command of the person's runs: their last save failed, or a save ended an upload. */
   private cloudOwed = false;
   /** After an unlock, or when the licence arrives later. A vault opened from an older save waits for its next change: the pointer still names the damaged one. */
-  private cloudOpened() { if (this.engine && !this.recovered) void this.noteCopies().then(() => this.cloud()?.opened()).catch(() => undefined); }
+  private cloudOpened() { if (this.engine && !this.recovered) void this.noteCopies().then(() => this.cloud()?.opened()).then(() => this.cloudCleanup(new AbortController().signal)).catch(() => undefined); }
   /**
    * PR 4.6: the Owner's yes, from the team list this computer verified itself, never from what the server says about it. Without a list there is nobody
    * to say yes but an Owner themselves; a computer that has not joined its team yet waits for the list.
@@ -216,6 +216,35 @@ export class VaultService {
     // Nobody knew the old passphrase any more: the vault under the new one takes the copy's place at once.
     if (recovered) await this.cloud()?.turn(true, head.sequence);
     return status;
+  }
+  /**
+   * PR 4.6: the person's switch, for this computer. On asks the server first: a copy that was deleted is started again only here, by this click, and a
+   * computer that finds another one's copy is behind and takes that first (PR 4.5). Off always works, and leaves the copy that is there.
+   */
+  async cloudSet(on: boolean, signal: AbortSignal): Promise<void> {
+    this.requireEngine(); if (this.demo) return; const { directory, scope } = this.storage, record = recordFile(directory, scope), cloud = this.cloud()!;
+    if (!on) { if (!(await record.read()).on) return; await cloud.turn(false, this.generation); this.arriving?.stop.abort(); await this.cloudAudit("backup.cloud_off"); return; }
+    if (!await this.ownersYes()) throw new VaultError("CLOUD", msg("cloud.askOwner"));
+    const head = await this.cloudTransport(signal).head().catch(e => { if (!(e instanceof SyncError)) throw e; throw new VaultError("CLOUD", msg(e.code === "SIGNIN" ? "cloud.signin" : e.code === "OFF" || e.code === "ACCESS" ? "cloud.notHere" : "cloud.tryLater")); });
+    if (!head.ready) throw new VaultError("CLOUD", msg("cloud.notHere")); if (this.dirty) await this.save();
+    await this.cloudAudit("backup.cloud_on");
+    // What this vault holds is in no copy as far as anyone knows: if another computer has a copy, this vault is kept as a file before that one takes its place.
+    await record.update(r => ({ ...r, on: true, yes: true, edit: this.generation, sent: null, restart: head.sequence > 0 && !newestOf(head) ? head.sequence : null }));
+    if (!await checkBehind({ head: async () => head }, record)) await cloud.turn(true, this.generation);
+  }
+  /** Noted in the vault's log where it can be; a vault that is read-only now must not keep anybody from switching off or deleting. */
+  private async cloudAudit(action: string) { if (this.licence.writable && this.engine) await this.pricingWrite(action, async () => {}).catch(() => undefined); }
+  /** The server forgets its half of the key first: from then on nobody can open a piece that is left somewhere. Then the pieces go. */
+  async cloudDelete(signal: AbortSignal): Promise<void> {
+    this.requireEngine(); if (this.demo) return; const { directory, scope } = this.storage, record = recordFile(directory, scope); await this.cloud()!.turn(false, this.generation); this.arriving?.stop.abort();
+    try { await this.withoutUpload(async () => { await this.cloudTransport(signal).drop(true); await record.update(r => ({ ...EMPTY_RECORD, yes: r.yes, cleanup: true })); }); }
+    catch (e) { if (!(e instanceof SyncError)) throw e; throw new VaultError("CLOUD", msg(e.code === "SIGNIN" ? "cloud.signin" : e.code === "OFF" || e.code === "ACCESS" ? "cloud.notHere" : "cloud.tryLater")); }
+    this.fetched = null; await removePart(directory); await this.cloudAudit("backup.cloud_deleted"); await this.cloudCleanup(signal);
+  }
+  /** What a lost connection left after a delete. Tried again at every unlock, also with the switch off. */
+  async cloudCleanup(signal: AbortSignal): Promise<void> {
+    if (this.demo || !this.storage || !this.licence.claims) return; const record = recordFile(this.storage.directory, this.storage.scope); if (!(await record.read()).cleanup) return;
+    try { const t = this.cloudTransport(signal); await cleanUp(t, await t.head(), this.identity.tenantId, this.identity.userId); await record.update(r => ({ ...r, cleanup: false })); } catch (e) { if (!(e instanceof SyncError)) throw e; }
   }
   /** PR 4.5: the newer copy this computer's vault has to take before it takes changes again. Read from the record each time: another tab may have noted it. */
   async cloudBehind(): Promise<Newer | null> { if (this.demo || !this.storage) return null; const r = await recordFile(this.storage.directory, this.storage.scope).read(); return r.on ? r.behind : null; }

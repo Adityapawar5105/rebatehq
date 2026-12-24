@@ -48,6 +48,7 @@ export function syncHttp(deviceId: string, signal: AbortSignal): SyncTransport {
     share: async version => { const { share } = await ask("share", z.object({ share: z.string().length(44) }).strict(), { version }), b = Uint8Array.from(atob(share), c => c.charCodeAt(0)); if (b.length !== 32) throw new SyncError("NETWORK"); return b; },
     begin: async (expected, chunks, bytes) => (await post("begin", z.object({ version: z.uuid() }).strict(), { expected, chunks, bytes })).version,
     advance: async (version, expected, manifestHash) => (await post("advance", z.object({ sequence: z.number().int().min(1) }).strict(), { version, expected, manifestHash })).sequence,
+    drop: async all => (await post("drop", z.object({ dropped: z.number().int().min(0) }).strict(), { all })).dropped,
     tidy: async () => (await post("tidy", z.object({ left: z.number().int().min(0) }).strict(), {})).left,
     put: async (path, bytes) => { await storage(`${BUCKET}/${checked(path)}`, { method: "POST", headers: { "Content-Type": "application/octet-stream", "x-upsert": "false" }, body: new Blob([bytes]) }); },
     get: async path => { const r = await storage(`authenticated/${BUCKET}/${checked(path)}`, { method: "GET" }), b = await r.arrayBuffer().catch(() => { throw new SyncError("NETWORK"); }); if (b.byteLength > PIECE_STORED) throw new SyncError("MISSING"); return new Uint8Array(b); },

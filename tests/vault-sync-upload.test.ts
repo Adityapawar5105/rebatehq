@@ -6,7 +6,7 @@ import { cloud, dropped, snapshot } from "./helpers/vault-cloud";
 import { PIECE_BYTES, piecePath } from "../lib/vault-sync/limits";
 import { copyKey, manifestHash, openPiece, sliceHash, wrapPiece } from "../lib/vault-sync/pieces";
 import { EMPTY_RECORD, unsent } from "../lib/vault-sync/record";
-import type { Snapshot } from "../lib/vault-sync/upload";
+import { cleanUp, type Snapshot } from "../lib/vault-sync/upload";
 
 /** Opens the newest copy as another computer of the person will (PR 4.4), and says whether it is this saved vault. */
 async function same(c: ReturnType<Awaited<ReturnType<typeof cloud>>["computer"]>, s: Snapshot & { bytes: Uint8Array }) {
@@ -98,4 +98,15 @@ test("told to stop, it never becomes the newest copy; a deleted cloud copy stays
 
 test("what counts as something to send", () => {
   const sent = { snapshot: "s", generation: "9" }; assert.equal(unsent(EMPTY_RECORD), false, "team data that arrived is no edit"); assert.equal(unsent({ ...EMPTY_RECORD, edit: "3" }), true); assert.equal(unsent({ ...EMPTY_RECORD, edit: "9", sent }), false); assert.equal(unsent({ ...EMPTY_RECORD, edit: "10", sent }), true, "numbers, not text");
+});
+
+test("PR 4.6: deleted, a copy cannot be opened by anyone and its pieces go, also after a lost connection; a new one starts only where it is asked for", async () => {
+  const w = await cloud(); try {
+    const c = w.computer(w.owner); assert.equal((await c.send(snapshot())).state, "sent"); const version = c.record().agreed!.version; assert.equal((await c.transport.share(version)).length, 32); assert.ok(w.bytes.size > 0);
+    await c.transport.drop(true); await assert.rejects(c.transport.share(version), "the server still gives its half of the key"); assert.ok(w.bytes.size > 0, "the connection broke before the pieces went");
+    c.store.update(r => ({ ...r, agreed: null, sent: null })); assert.equal((await c.send(snapshot())).state, "deleted", "it came back by itself");
+    await cleanUp(c.transport, await c.transport.head(), w.owner.tenantId, w.owner.userId); assert.equal(w.bytes.size, 0); assert.deepEqual((await c.transport.head()).replaced, []);
+    const seen = (await c.transport.head()).sequence; await c.store.update(r => ({ ...r, restart: seen - 1 })); assert.equal((await c.send(snapshot())).state, "deleted", "asked for before the last delete");
+    await c.store.update(r => ({ ...r, restart: seen })); assert.deepEqual(await c.send(snapshot()), { state: "sent", sequence: seen + 1 }); assert.equal(c.record().restart, null, "once");
+  } finally { await w.close(); }
 });

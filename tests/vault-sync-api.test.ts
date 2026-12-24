@@ -91,7 +91,9 @@ test("without a paid licence or the Owner's yes nothing is saved or opened, but 
   try {
     const v = await w.save(0); await w.db.query("UPDATE public.workspace_licence SET valid_until=now()-interval '1 minute'");
     const head = (await w.get("head", { device: w.owner.deviceId })).body; assert.equal(head.ready, false); assert.equal(head.copies.length, 1);
-    for (const [name, ask] of all(w, w.owner.deviceId, v)) if (!["head", "drop"].includes(name)) assert.equal((await ask()).status, 403, name);
+    for (const [name, ask] of all(w, w.owner.deviceId, v)) if (!["head", "drop", "token"].includes(name)) assert.equal((await ask()).status, 403, name);
+    // PR 4.6: the token is needed to delete the pieces. It saves and opens nothing: no upload can begin and no key half is given (above), and the Storage rule lets only pieces of dropped copies go.
+    assert.equal((await w.get("token", { device: w.owner.deviceId })).status, 200);
     assert.deepEqual((await w.post("drop", { deviceId: w.owner.deviceId, all: true })).body, { dropped: 1 }); assert.deepEqual((await w.get("head", { device: w.owner.deviceId })).body, { ready: false, sequence: 1, copies: [], replaced: [{ version: v, chunks: SIZE.chunks }] });
     await w.db.query("UPDATE public.workspace_licence SET valid_until=now()+interval '9 days'"); w.set.who = w.rep; assert.equal((await w.get("head", { device: w.rep.deviceId })).body.ready, false, "the Owner has not allowed it"); assert.equal((await w.begin(0)).status, 403);
   } finally { await w.db.close(); }

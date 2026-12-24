@@ -30,7 +30,7 @@ export async function cloud() {
     const rule = (e: any): never => { throw e?.code === '42501' ? new SyncError('ACCESS') : e; };
     const raw: SyncTransport = {
       head: async () => HeadSchema.parse(await get('head')), share: async version => new Uint8Array(Buffer.from((await get('share', { version })).share, 'base64')),
-      begin: async (expected, chunks, size) => (await post('begin', { expected, chunks, bytes: size })).version, advance: async (version, expected, manifestHash) => (await post('advance', { version, expected, manifestHash })).sequence, tidy: async () => (await post('tidy', {})).left,
+      begin: async (expected, chunks, size) => (await post('begin', { expected, chunks, bytes: size })).version, advance: async (version, expected, manifestHash) => (await post('advance', { version, expected, manifestHash })).sequence, tidy: async () => (await post('tidy', {})).left, drop: async all => (await post('drop', { all })).dropped,
       async put(path, b) { await storage(a, "SELECT 1 AS ok", []); if (bytes.has(path) && (await storage(a, "SELECT rebatehq_storage.vault_sync_allowed($1,'write') AS ok", [path]))[0].ok) throw new SyncError('EXISTS'); await storage(a, 'INSERT INTO storage.objects(bucket_id,name,metadata) VALUES($1,$2,$3::jsonb)', [BUCKET, path, JSON.stringify({ size: b.length })]).catch(rule); bytes.set(path, b); },
       async get(path) { if (!(await storage(a, 'SELECT name FROM storage.objects WHERE bucket_id=$1 AND name=$2', [BUCKET, path])).length) throw new SyncError('MISSING'); return bytes.get(path)!; },
       async remove(paths) { for (const r of await storage(a, 'DELETE FROM storage.objects WHERE bucket_id=$1 AND name=ANY($2::text[]) RETURNING name', [BUCKET, paths])) bytes.delete(r.name); },
