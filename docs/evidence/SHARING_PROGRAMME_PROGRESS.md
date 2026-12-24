@@ -32,6 +32,7 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 4.4 A new computer opens the person's cloud copy (off) | [PR #203](https://github.com/Adityapawar5105/rebatehq/pull/203) | `610bec5` | CI #664, two-account test #53, both Vercel: passed; security review: nothing found. CI #662 and #663 failed on earlier heads (see the notes) | `2699afb` (squash) | CI #665, smoke #144, both Vercel, staging and production health: passed | Verified |
 | 4.5 One computer writes at a time (off) | [PR #204](https://github.com/Adityapawar5105/rebatehq/pull/204) | `fa8780b` | CI #667, two-account test #55, both Vercel: passed; security review: nothing open. CI #666 failed on Node 22 only (see the notes) | `8ed15e1` (squash) | CI #668 failed in the sharing gate: a race in the test (see the notes); smoke #145, both Vercel, staging and production health: passed. The gate was fixed in [PR #205](https://github.com/Adityapawar5105/rebatehq/pull/205) (`b886779`, CI #669, two-account test #56; merged as `038fd08`): CI #670, smoke #146, both Vercel, staging and production health: passed | Verified |
 | 4.6 Settings for the cloud copy, and the Owner's yes (off) | [PR #206](https://github.com/Adityapawar5105/rebatehq/pull/206) | `72f01a3` | CI #671 (the signed-in test with the Owner's yes and a delete from real Storage), two-account test #57, both Vercel: passed; security review: two findings, fixed | `5c35638` (squash) | | Merged |
+| 4.7a Someone who starts again on the same computer can get back into the team (found while preparing 4.7) | | | | | | Reproduced, not fixed |
 | 4.7 Signing out can remove the vault from this computer | `claude/4-7-sign-out-removes-vault` | | | | | Design |
 | 4.8 to 4.9 Whole-vault sync to a person's own devices | | | | | | |
 | 5.1 to 5.4 Team and sharing page; who sees what | | | | | | |
@@ -169,7 +170,29 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 - **In a real browser:** the signed-in test of PR 4.4 (`scripts/test-cloud-copy-auth.mjs`) opens an Owner's vault on a second computer and waits until that computer is in the team's newest keys, with nobody pressing anything.
 - **Still open:** when the lost computer is removed in Licence before the new one was let in, and no other Owner's computer is in the team, nobody can sign any more. The screen now says in which order to do it; undoing it needs a change on the server.
 
-## PR 4.7 design (24 December 2026, draft: not reviewed, not built)
+## PR 4.7a (24 December 2026: reproduced, not fixed)
+
+- **The fault, in the app as it is now:** "Start again" on the unlock screen (forgotten passphrase) deletes the vault, and with it this computer's private sharing key. The computer keeps its id, and the server still lists the old key under it. The new vault makes a new key, which the server refuses ("This device has different sharing keys. Enrol a new approved device instead."), and no screen offers to do that. The person cannot get back into the team on that computer. Reproduced with the production relay store: `register` answers `DEVICE`.
+- **The rule on the server is right:** a second key for a known computer must not be accepted on its word.
+- **Fix:** this computer registers as a new one (`newDevice`, as in PR 4.4) and is approved again. At "Start again" when the server says that it has a sharing key for this computer; and for people who are in this state already, a button where the refusal is shown. Without sharing nothing changes: no new approval.
+- **Test first:** start again, be approved, receive the team's data; a workspace that shares nothing keeps its computer; a sole Owner with one computer can approve themselves on the Licence page.
+
+## PR 4.7 design (24 December 2026, reviewed, corrections below come first; not built)
+
+**Corrections from the review**
+
+- **"It costs nothing" needs all of these, or the only good vault can be deleted:** the switch is on (with it off, changes are not noted as unsent); the server says `ready` (without a licence or the Owner's yes the copy is there but cannot be opened); the newest copy is the agreed one and nothing is unsent; and the saved vault on disk is the very one that was sent (`sent.snapshot` equals the pointer; a save goes on when its note fails). If only the last is missing, it is sent once more first.
+- **Locking alone leaves a gap:** it gives up the lease, and another tab could unlock and save. So reading the pointer and the record again, asking the server, comparing and deleting happen inside one lease and `withoutUpload`.
+- **If removing fails, nobody is signed out:** the panel stays with the reason, "Try again" and "Sign out and keep the vault". The same with another tab open, and as the way out of a long upload, which shows its progress.
+- **The sharing key goes with the vault** (PR 4.7a), so this computer has to be approved again afterwards; the panel says so. That also suits a borrowed computer. The server keeps listing the old one until an Owner removes it.
+- **What waits for the team** (confirmed role changes, shared edits) is lost too: an open vault sends it first; a locked one cannot say, so the person is asked to unlock.
+- **Account pages cannot run the vault** when loaded directly: their Content-Security-Policy allows no worker and no WebAssembly, on purpose (`proxy.ts`). There the panel says that this computer has a vault and links to the vault page, where the question is asked. A page reached from inside the app still has its worker.
+- **A new worker has no licence yet;** until it has, the answer is `unknown`.
+- **The panel** opens at once with the box unticked; an answer that comes after the person touched it changes nothing. It asks for the workspace name, as "Start again" does, not for a word. Being behind with nothing unsent is no loss. It says that downloaded backups and exports stay on the computer. Only this person's folder handles go, and the older `margindesk-backup-handles` with them.
+- **The lab shows no sign-out;** it has to, with the request answered by the test. `tests/sign-in-code.test.ts` pins that line and changes on purpose. Both commands join the Playground's block list and the tables; malformed input never removes anything.
+
+**The design**
+
 
 - **What:** Sign out asks "Also remove this vault from this computer". It is ticked by itself only when it costs nothing.
 - **When it costs nothing:** the server has just confirmed that the newest cloud copy is the one this vault agrees with, and nothing is unsent. "The copy is on" is not enough: it may have stopped, be days old, or have been deleted elsewhere. In every other case it is not ticked.
