@@ -31,7 +31,7 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 4.4a An Owner's backup works as a recovery kit on a new computer (found while preparing 4.4) | [PR #202](https://github.com/Adityapawar5105/rebatehq/pull/202) | `cf017d3` | CI #660, two-account test #50, both Vercel: passed; security review: nothing found | `6853b6c` (squash) | CI #661, smoke #143, both Vercel, staging and production health: passed | Verified |
 | 4.4 A new computer opens the person's cloud copy (off) | [PR #203](https://github.com/Adityapawar5105/rebatehq/pull/203) | `610bec5` | CI #664, two-account test #53, both Vercel: passed; security review: nothing found. CI #662 and #663 failed on earlier heads (see the notes) | `2699afb` (squash) | CI #665, smoke #144, both Vercel, staging and production health: passed | Verified |
 | 4.5 One computer writes at a time (off) | [PR #204](https://github.com/Adityapawar5105/rebatehq/pull/204) | `fa8780b` | CI #667, two-account test #55, both Vercel: passed; security review: nothing open. CI #666 failed on Node 22 only (see the notes) | `8ed15e1` (squash) | CI #668 failed in the sharing gate: a race in the test (see the notes); smoke #145, both Vercel, staging and production health: passed | Merged |
-| 4.6 Settings for the cloud copy, and the Owner's yes (off) | `claude/4-6-cloud-settings` | | | | | Design |
+| 4.6 Settings for the cloud copy, and the Owner's yes (off) | `claude/4-6-cloud-settings` | | | | | In progress |
 | 4.7 to 4.9 Whole-vault sync to a person's own devices | | | | | | |
 | 5.1 to 5.4 Team and sharing page; who sees what | | | | | | |
 | 6.1 to 6.4 Results, supplier terms, documents, Close month | | | | | | |
