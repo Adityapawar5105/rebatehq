@@ -6,7 +6,7 @@
 // The manifest itself is encrypted under the pack key and signed inside the pack version (lib/relay/crypto.ts).
 import { scanPack, type PackData, type PackId } from "./packs";
 import { checkDelta, type DeltaData } from "./delta";
-import { checkResults, type SharedResults } from "./results";
+import { checkWhole, wholeRows, type WholeData } from "./whole";
 import type { WholeId } from "./catalog";
 import { RelayError, type Manifest } from "../relay/protocol";
 import { msg } from "../i18n/core";
@@ -50,8 +50,8 @@ export async function sealPack(pack: PackId, data: PackData | DeltaData, packKey
   return sealJson(pack, data, rows, packKey, versionId);
 }
 /** 6.1: seal one whole copy, checked as strictly as a pack: the fields it may have, and that it adds up. */
-export async function sealWhole(pack: WholeId, value: SharedResults, packKey: string, versionId: string) {
-  const v = checkResults(value); return sealJson(pack, v, v.recent.findings.length + v.all.findings.length, packKey, versionId);
+export async function sealWhole<K extends WholeId>(pack: K, value: WholeData[K], packKey: string, versionId: string) {
+  const v = checkWhole(pack, value); return sealJson(pack, v, wholeRows(pack, v), packKey, versionId);
 }
 async function sealJson(pack: string, data: unknown, rows: number, packKey: string, versionId: string): Promise<{ chunks: EncryptedChunk[]; manifest: Manifest }> {
   const json = enc.encode(JSON.stringify(data));
@@ -84,10 +84,10 @@ export async function openDelta(pack: PackId, manifest: Manifest, chunks: Encryp
   return d;
 }
 /** 6.1: open one whole copy. */
-export async function openWhole(pack: WholeId, manifest: Manifest, chunks: EncryptedChunk[], packKey: string, versionId: string): Promise<SharedResults> {
-  const json = await openPackJson(pack, manifest, chunks, packKey, versionId); let v: SharedResults;
-  try { v = checkResults(json); } catch { return fail(); }
-  if (String(v.recent.findings.length + v.all.findings.length) !== manifest.rows) fail();
+export async function openWhole<K extends WholeId>(pack: K, manifest: Manifest, chunks: EncryptedChunk[], packKey: string, versionId: string): Promise<WholeData[K]> {
+  const json = await openPackJson(pack, manifest, chunks, packKey, versionId); let v: WholeData[K];
+  try { v = checkWhole(pack, json); } catch { return fail(); }
+  if (String(wholeRows(pack, v)) !== manifest.rows) fail();
   return v;
 }
 async function openPackJson(pack: string, manifest: Manifest, chunks: EncryptedChunk[], packKey: string, versionId: string): Promise<unknown> {

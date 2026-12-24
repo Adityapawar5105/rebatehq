@@ -32,6 +32,12 @@ export function settlementLabel(status:string,open:bigint,adjusted:bigint,receiv
 export const OPEN_SQL = `(CASE WHEN c.status IN ('submitted','approved','paid') AND c.amount_claimed IS NOT NULL
  THEN greatest(c.amount_claimed-coalesce(s.received,0)-coalesce(s.adjusted,0),0) ELSE 0 END)`;
 
+/** The same balance as OPEN_SQL, for a claim that is not in this vault (a copy shared by a colleague). */
+export function openCents(status: string, claimed: bigint | null, received: bigint, adjusted: bigint): bigint {
+  if (!(OWED_STATUSES as readonly string[]).includes(status) || claimed === null) return BigInt(0);
+  const open = claimed - received - adjusted; return open > BigInt(0) ? open : BigInt(0);
+}
+
 /** Same comparison as statement matching: a remittance reference ignoring case and surrounding spaces. */
 export const normRef = (text: string) => text.trim().toLowerCase();
 

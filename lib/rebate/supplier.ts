@@ -28,6 +28,8 @@ function code(v:string,max=100){if(typeof v!=='string'||!v.trim()||v.length>max|
 const SELECT_CLAIM=`SELECT id,reference,supplier,program,claim_type,period_start::VARCHAR lo,period_end::VARCHAR hi,due_date::VARCHAR due,mode,tiers_json,eligible_skus,excluded_skus,requested_cents::VARCHAR requested,authorization_ref,status,amount_claimed::VARCHAR claimed,snapshot_json,updated_at FROM supplier_claims`;
 const asClaim=(r:Record<string,any>):Claim=>({id:r.id,reference:r.reference,supplier:r.supplier,program:r.program,type:r.claim_type,from:r.lo,to:r.hi,due:r.due,mode:r.mode,eligible:skuList(r.eligible_skus),excluded:skuList(r.excluded_skus),requested:r.requested,authorization:r.authorization_ref,tiers:JSON.parse(r.tiers_json),status:r.status,claimed:r.claimed,snapshot:r.snapshot_json,updated:r.updated_at});
 export async function get(e:Engine,id:string){const r=(await rows(e,`${SELECT_CLAIM} WHERE id=${Q(code(id))}`))[0];if(!r)bad();return asClaim(r);}
+/** Every claim of this vault (6.2: the copy for the team). */
+export const allClaims=async(e:Engine)=>(await rows(e,`${SELECT_CLAIM} ORDER BY supplier,period_start,id`)).map(asClaim);
 export const eligibleWhere=(c:Claim,alias='p')=>`${alias}.supplier=${Q(c.supplier)} AND ${alias}.receipt_date BETWEEN DATE ${Q(c.from)} AND DATE ${Q(c.to)} ${c.eligible.length?`AND ${alias}.product_id IN(${c.eligible.map(Q).join(',')})`:''} ${c.excluded.length?`AND ${alias}.product_id NOT IN(${c.excluded.map(Q).join(',')})`:''}`;
 export async function live(e:Engine,c:Claim){
  const a=(await rows(e,`SELECT count(*)::VARCHAR n,coalesce(sum(CAST(p.amount_cents AS HUGEINT)),0)::VARCHAR spend FROM purchases p WHERE ${eligibleWhere(c)}`))[0];

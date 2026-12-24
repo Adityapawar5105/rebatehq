@@ -88,8 +88,8 @@ test("6.1: a false copy in the Owner's name does not become genuine when the Own
     const [owner, second, accountant] = w.people; sales(owner); await owner.tick(); await second.tick(); const x = second.session(); await x.sync(); const { version: _v, ...forged } = row(second);
     for (const l of [forged.all, forged.recent]) { l.findings = []; Object.assign(l, { totalCents: "0", overlapCents: "0", dedupedCents: "0" }); } await x.wholePublish("results", forged);
     // The Owner's vault holds the false copy and has no results of its own to send: the worst case.
-    owner.c.query("DELETE FROM shared_copies WHERE kind='own'"); owner.s.lastActive = Date.now(); const o = owner.session(); await o.sync(); await owner.s.receiveAll(o, undefined, true); await owner.s.resultsTurn(o); assert.equal(total(owner), "0");
-    const view = await o.view(); await o.rotate(view.devices.map((d: any) => ({ deviceId: d.deviceId, fingerprint: d.fingerprint })), (_: string[], prev: any) => prev); await owner.s.publishAll(o, true); const sent = (await versions(w)).at(-1); await owner.s.resultsTurn(o); assert.equal((await versions(w)).at(-1), sent, "the Owner signed the false copy");
+    owner.c.query("DELETE FROM shared_copies WHERE kind='own'"); owner.s.lastActive = Date.now(); const o = owner.session(); await o.sync(); await owner.s.receiveAll(o, undefined, true); await owner.s.wholeTurn(o, 'results'); assert.equal(total(owner), "0");
+    const view = await o.view(); await o.rotate(view.devices.map((d: any) => ({ deviceId: d.deviceId, fingerprint: d.fingerprint })), (_: string[], prev: any) => prev); await owner.s.publishAll(o, true); const sent = (await versions(w)).at(-1); await owner.s.wholeTurn(o, 'results'); assert.equal((await versions(w)).at(-1), sent, "the Owner signed the false copy");
     await accountant.tick(); assert.notEqual((await accountant.s.resultsState()).team?.passedBy, null, "the false copy counts as the Owner's own");
   } finally { await w.close(); }
 });

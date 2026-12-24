@@ -1,10 +1,10 @@
 import {admin,DirectorySchema,PageSchema,RelayError,ShareInputSchema,ZERO_HASH,levelsFor,fail,type Content,type Directory,type Epoch,type Grid,type RelayEvent,type ShareInput} from './protocol';
-import {ALL_PACKS,WHOLE_IDS,packsFor,type WholeId} from '../sharing/catalog';
+import {ALL_PACKS,WHOLE_IDS,isWhole,packsFor,type WholeId} from '../sharing/catalog';
 import {PACK_IDS} from '../sharing/packs';
 import {generateIdentity,verifyDevice,fingerprint,newEpoch,verifyEpoch,unwrapEpoch,unwrapPacks,encryptEvent,verifyEvent,decryptEvent,encryptPackVersion,verifyPackVersion,decryptPackVersion,gridPublisher,gridPerson,base64,unbase64,type Identity} from './crypto';
 import {PackHeadsSchema,PackPageSchema,autoJoinOn,type PackVersion} from './protocol';
 import {sealPack,openPack,openDelta,sealWhole,openWhole} from '../sharing/publish';
-import type {SharedResults} from '../sharing/results';
+import type {WholeData} from '../sharing/whole';
 const BUILT=[...PACK_IDS,...WHOLE_IDS];
 import type {DeltaData} from '../sharing/delta';
 import type {PackData,PackId} from '../sharing/packs';
@@ -372,7 +372,7 @@ export class RelaySession{
   return this.publish(pack,(key,id)=>sealPack(pack,delta?delta.data:data,key,id),delta?{base:delta.data.base,hash:delta.baseHash}:null,over);
  }
  /** 6.1: a data set that travels as one whole copy: always a snapshot. Refused as CONFLICT when someone else's newer copy was not taken in first. */
- wholePublish(pack:WholeId,value:SharedResults,over:{version:string;hash:string}|null=null){return this.publish(pack,(key,id)=>sealWhole(pack,value,key,id),null,over);}
+ wholePublish<K extends WholeId>(pack:K,value:WholeData[K],over:{version:string;hash:string}|null=null){return this.publish(pack,(key,id)=>sealWhole(pack,value,key,id),null,over);}
  private async publish(pack:PackId|WholeId,seal:(key:string,id:string)=>ReturnType<typeof sealPack>,delta:{base:string;hash:string}|null,over:{version:string;hash:string}|null){
   // Several packs go out in a row, right after this session synced: it does not sync again before each one, which was most of a busy sender's
   // reads. The server refuses a version under old keys, and then the caller looks again and repeats the round.
@@ -407,11 +407,11 @@ export class RelaySession{
   */
  packReceive(pack:PackId,upTo:string|null=null):Promise<Received<PackStep>|null>{return this.receive(pack,upTo,(v,key,refused)=>this.packContent(pack,v,key,refused));}
  /** 6.1: the newest whole copy, or null when there is nothing new. A small change of one cannot exist and is refused. */
- async wholeReceive(pack:WholeId,upTo:string|null=null):Promise<(Omit<Received<unknown>,'steps'>&{data:SharedResults})|null>{
+ async wholeReceive<K extends WholeId>(pack:K,upTo:string|null=null):Promise<(Omit<Received<unknown>,'steps'>&{data:WholeData[K]})|null>{
   const got=await this.receive(pack,upTo,(v,key,refused)=>this.wholeContent(pack,v,key,refused));
   if(!got)return null;const {steps,...rest}=got;if(steps.length!==1)fail();return {...rest,data:steps[0].data};
  }
- private async wholeContent(pack:WholeId,v:PackVersion,key:string,refused?:(error:unknown)=>unknown){if(v.kind!=='snapshot')fail();return {data:await openWhole(pack,await decryptPackVersion(v,key),await this.packChunks(pack,v,key,refused),key,v.id)};}
+ private async wholeContent<K extends WholeId>(pack:K,v:PackVersion,key:string,refused?:(error:unknown)=>unknown){if(v.kind!=='snapshot')fail();return {data:await openWhole(pack,await decryptPackVersion(v,key),await this.packChunks(pack,v,key,refused),key,v.id)};}
  private async receive<T extends object>(pack:PackId|WholeId,upTo:string|null,content:(v:PackVersion,key:string,refused:(error:unknown)=>unknown)=>Promise<T>):Promise<Received<T&StepOf>|null>{
   const t=this.packTransport(),start=this.state.packHeads?.[pack]??null;let head=start,after=head?.version??'0';const seen:Array<{v:PackVersion;key:string|null}>=[];
   // Review R2 (R26): when the server says when it received each version and what time it is now, the not-ready window
@@ -499,7 +499,7 @@ export class RelaySession{
    if(!page.versions.length)return null;
   }
   for(let i=own.length-1;i>=0;i--){const {v,key}=own[i];if(!key)return null;
-   try{await(pack==='results'?this.wholeContent(pack,v,key):this.packContent(pack,v,key));return i===own.length-1?null:{upTo:v.version};}
+   try{await(isWhole(pack)?this.wholeContent(pack,v,key):this.packContent(pack,v,key));return i===own.length-1?null:{upTo:v.version};}
    catch(error){this.signal.throwIfAborted();if(!(error instanceof RelayError&&['MISSING','CONTENT','DECRYPT'].includes(error.code)))return null;}
   }
   return own.length?{over:newest!}:null;
