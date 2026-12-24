@@ -10,9 +10,9 @@ import type { UploadResult } from "../lib/vault-sync/upload";
 
 const settle = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
 function setup(over: Partial<SaverDeps> = {}, on = true) {
-  let now = 1_000_000, record: CloudRecord = { ...EMPTY_RECORD, on }, generation = 0; const timers = new Set<{ at: number; work: () => void }>();
+  let now = 1_000_000, record: CloudRecord = { ...EMPTY_RECORD, on, yes: true }, generation = 0; const timers = new Set<{ at: number; work: () => void }>();
   const sent: string[] = [], log = { released: 0, records: 0, others: 0 }, server: { answer: () => Promise<UploadResult> | UploadResult } = { answer: () => ({ state: "sent", sequence: 1 }) };
-  const saver = new CloudSaver({ record: { read: async () => { log.records++; return structuredClone(record); }, update: async change => (record = change(record)) }, scope: "s", tenantId: "t", userId: "u", allowed: () => true,
+  const saver = new CloudSaver({ record: { read: async () => { log.records++; return structuredClone(record); }, update: async change => (record = change(record)) }, scope: "s", tenantId: "t", userId: "u", allowed: () => true, permitted: async () => record.yes,
     hold: async () => ({ name: "snapshot-" + generation, generation: String(generation), file: new Blob() }), release: () => { log.released++; }, transport: () => ({}) as never, alone: async work => { await work(); return true; }, exclusive: work => { log.others++; return work(); },
     now: () => now, timer: (work, ms) => { const t = { at: now + ms, work }; timers.add(t); return () => timers.delete(t); },
     send: async (s, d) => { sent.push(s.generation); const r = await Promise.race([Promise.resolve(server.answer()), new Promise<UploadResult>(done => d.signal.addEventListener("abort", () => done({ state: "stopped" })))]); if (r.state === "sent") await d.record.update(x => ({ ...x, sent: { snapshot: s.name, generation: s.generation } })); return r; }, ...over });
@@ -78,4 +78,10 @@ test("an upload ends before the vault it sends stops being the right one, and a 
   const s = readFileSync("lib/vault/service.ts", "utf8").replace(/\r\n/g, "\n"), part = (from: string, to: string) => s.slice(s.indexOf(from), s.indexOf(to, s.indexOf(from)));
   for (const [from, to] of [["  async vaultReset() {", "this.storage.clear()"], ["  async passphraseChange(", "this.key = key"], ["  async recoverVault(", "this.key = fresh"], ["  backupReplace(", "private async backupReplaceNow("]]) assert.match(part(from, to), /this\.withoutUpload\(/, from);
   const save = part("  async save() {", "  /** Resolves when the background copy"); assert.ok(save.indexOf(".edited(sequence)") < save.indexOf("await publish()"), "noted before it is written"); assert.match(save, /classifySaveError\(error\) !== "quota"/);
+});
+
+test("PR 4.6: without the Owner's yes nothing is sent, whoever asks; taken back in another tab, this one stops at its next try; given, what waited goes up", async () => {
+  const w = setup(), set = (yes: boolean) => { Object.assign(w.record(), { yes }); }; set(false); await w.edit(); w.saver.soon(true); await w.saver.opened(); await w.saver.turn(true, "1"); await w.pass(9 * QUIET_MS); assert.deepEqual(w.sent, []); assert.equal(w.record().edit, "1", "the change is still known");
+  set(true); await w.saver.opened(); await w.pass(RESUME_MS); assert.deepEqual(w.sent, ["1"]);
+  await w.edit(); assert.notEqual(w.left(), null); set(false); await w.pass(9 * QUIET_MS); assert.deepEqual(w.sent, ["1"], "a tab that was already waiting reads the answer again");
 });

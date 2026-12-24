@@ -9,6 +9,8 @@ export type SaverDeps = {
   record: RecordStore; scope: string; tenantId: string; userId: string;
   /** May this vault have a cloud copy at all (signed in, a paid plan)? The server decides again. */
   allowed(): boolean;
+  /** PR 4.6: does the open vault's own team list say that the Owner allows copies? */
+  permitted(): Promise<boolean>;
   /** The newest saved vault, kept on disk until `released`. Null when there is none. */
   hold(): Promise<Snapshot | null>; release(): void;
   transport(signal: AbortSignal): SyncTransport;
@@ -38,18 +40,18 @@ export class CloudSaver {
     sent: r.sent && BigInt(r.sent.generation) >= BigInt(generation) ? null : r.sent })); }
   /** That change is on disk. */
   async saved() {
-    if (!this.d.allowed()) return; const r = await this.d.record.read(); if (!r.on || !unsent(r)) return;
+    if (!this.d.allowed()) return; const r = await this.d.record.read(); if (!r.on || !r.yes || !unsent(r)) return;
     const now = this.now(); this.first ||= now; this.failures = 0; this.arm(Math.max(Math.min(now + QUIET_MS, this.first + LATEST_MS), this.free));
   }
   /** After an unlock: a change that did not go out before, or an upload that was not finished. */
-  async opened() { if (!this.d.allowed()) return; const r = await this.d.record.read(); if (r.on && unsent(r) && !this.due && !this.running) this.arm(this.now() + RESUME_MS); }
+  async opened() { if (!this.d.allowed()) return; const r = await this.d.record.read(); if (r.on && r.yes && unsent(r) && !this.due && !this.running) this.arm(this.now() + RESUME_MS); }
   /** The vault is locked (`force`), or the page is hidden. Returns at once. A hidden page still keeps the pause after a large upload. */
   soon(force: boolean) {
     if (this.running) { this.rush ||= force && !!this.due; return; }
     if (this.due) this.arm(force ? this.now() : Math.max(this.now(), this.free));
   }
   async turn(on: boolean, generation: string) {
-    if (on) { await this.d.record.update(r => ({ ...r, on: true, edit: generation })); this.arm(this.now()); }
+    if (on) { const yes = await this.d.permitted(); await this.d.record.update(r => ({ ...r, on: true, yes, edit: generation })); this.arm(this.now()); }
     else await this.without(async () => { await this.d.record.update(r => ({ ...r, on: false })); });
   }
   /** Runs work after which an earlier saved vault must not become the newest copy (a new passphrase, a restored backup, starting again): every tab's upload has then either finished or never will, and none starts before the work is done. */
@@ -67,7 +69,7 @@ export class CloudSaver {
     let next: number | null = null; const started = this.now();
     try {
       const mine = await this.d.alone(async () => {
-        const r = await this.d.record.read(); if (!r.on || !unsent(r) || stop.signal.aborted) return;
+        const r = await this.d.record.read(); if (!r.on || !r.yes || !unsent(r) || stop.signal.aborted) return;
         this.first = 0; const snapshot = await this.d.hold(); if (!snapshot) return;
         const result = this.last = await (this.d.send ?? upload)(snapshot, { transport: this.d.transport(stop.signal), record: this.d.record, scope: this.d.scope, tenantId: this.d.tenantId, userId: this.d.userId, signal: stop.signal, progress: (done, total) => { this.progress = { done, total }; } });
         const now = this.now();

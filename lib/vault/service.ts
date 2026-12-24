@@ -136,13 +136,19 @@ export class VaultService {
   /** After an unlock, or when the licence arrives later. A vault opened from an older save waits for its next change: the pointer still names the damaged one. */
   private cloudOpened() { if (this.engine && !this.recovered) void this.noteCopies().then(() => this.cloud()?.opened()).catch(() => undefined); }
   /**
-   * PR 4.6: the Owner's yes, from the team list this computer verified itself, never from what the server says about it. Kept for uploads that go on
-   * after a lock. A workspace that shares nothing has no list; there the server lets only an Owner keep a copy.
+   * PR 4.6: the Owner's yes, from the team list this computer verified itself, never from what the server says about it. Without a list there is nobody
+   * to say yes but an Owner themselves; a computer that has not joined its team yet waits for the list.
    */
-  private copiesYes = false;
-  private async noteCopies() {
-    if (this.demo || !this.engine) return; const state = await this.relayStateRead(), yes = !state.epochs.length || copiesOn(this.signedGrid(state)), was = this.copiesYes; this.copiesYes = yes;
-    if (was && !yes) await this.cloud()?.end(); return yes && !was;
+  private async ownersYes(): Promise<boolean> {
+    const state = await this.relayStateRead(); if (state.epochs.length) return copiesOn(this.signedGrid(state));
+    const roles = (await this.requireEngine().conn.query("SELECT user_id,role FROM role_assignments")).toArray(); return !roles.length || roles.some(r => String(r.user_id) === this.identity.userId && String(r.role) === "owner");
+  }
+  /** Writes that answer where every tab reads it before it sends. True when the yes has just come. */
+  private async noteCopies(): Promise<boolean> {
+    if (this.demo || !this.engine || !this.storage) return false; const record = recordFile(this.storage.directory, this.storage.scope), r = await record.read(); if (!r.on) return false;
+    const yes = await this.ownersYes(); if (yes === r.yes) return false; await record.update(x => ({ ...x, yes }));
+    // Taken back: an upload that runs now stops, in whichever tab it runs. Not waited for, because a save may already hold the upload lock.
+    if (!yes) void this.cloud()?.without(async () => undefined).catch(() => undefined); return yes;
   }
   private saver: CloudSaver | null = null;
   /** The person's own cloud copy, or null in the Playground and before a workspace is chosen. It lives as long as this worker, also while the vault is locked. */
@@ -150,7 +156,7 @@ export class VaultService {
     if (this.demo || !this.storage) return null;
     if (this.saver) return this.saver;
     const storage = this.storage, { tenantId, userId } = this.identity, lock = "rebatehq-cloud-upload-" + storage.scope;
-    return this.saver = new CloudSaver({ record: recordFile(storage.directory, storage.scope), scope: storage.scope, tenantId, userId, allowed: () => this.copiesYes && !!this.licence.claims && this.licence.writable && this.licence.tier !== "starter",
+    return this.saver = new CloudSaver({ record: recordFile(storage.directory, storage.scope), scope: storage.scope, tenantId, userId, permitted: () => this.ownersYes(), allowed: () => !!this.licence.claims && this.licence.writable && this.licence.tier !== "starter",
       hold: async () => { const head = await storage.readHead().catch(() => null); if (!head) return null; storage.sending = head.current; const file = await storage.file(head.current).catch(() => null); return file && { name: head.current, generation: head.sequence, file }; },
       release: () => { storage.sending = null; }, transport: signal => this.cloudTransport(signal),
       alone: async work => await navigator.locks.request(lock, { ifAvailable: true }, async got => { if (!got) return false;
@@ -206,6 +212,7 @@ export class VaultService {
     // Only now, with the vault saved here: noted earlier, a crash could let an empty vault made next go over the copy.
     const head = this.storage.activeHead!, recovered = "code" in key; this.fetched = null;
     await recordFile(directory, scope).update(() => ({ ...EMPTY_RECORD, on: true, agreed: { version: got.version, sequence: got.sequence }, sent: recovered ? null : { snapshot: head.current, generation: head.sequence } }));
+    await this.noteCopies();
     // Nobody knew the old passphrase any more: the vault under the new one takes the copy's place at once.
     if (recovered) await this.cloud()?.turn(true, head.sequence);
     return status;
@@ -258,7 +265,7 @@ export class VaultService {
     if (this.dirty) await this.save(); await this.sendBeforeLock();
     const { status } = await this.withoutUpload(() => this.backupReplaceNow(file, key, this.generation, progress, async () => {
       const head = this.storage.activeHead!; this.cloudOwed = false; this.fetched = null;
-      await record.update(() => ({ ...EMPTY_RECORD, on: true, agreed: { version: got.version, sequence: got.sequence }, sent: { snapshot: head.current, generation: head.sequence } })).catch(() => undefined); // the vault is in place; without the note this computer only asks again
+      await record.update(() => ({ ...EMPTY_RECORD, on: true, agreed: { version: got.version, sequence: got.sequence }, sent: { snapshot: head.current, generation: head.sequence } })).then(() => this.noteCopies()).catch(() => undefined); // the vault is in place; without the note this computer only asks again
     }));
     await removePart(directory); return status;
   }
