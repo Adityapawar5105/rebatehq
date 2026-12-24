@@ -35,6 +35,7 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 4.7a Someone who starts again on the same computer can get back into the team (found while preparing 4.7) | [PR #207](https://github.com/Adityapawar5105/rebatehq/pull/207) | `70433f1` | CI #673, two-account test #58, both Vercel: passed; security review: nothing found | `2eeb399` (squash) | CI #674, smoke #148, both Vercel, staging and production health: passed | Verified |
 | 4.7 Signing out can remove the vault from this computer | [PR #208](https://github.com/Adityapawar5105/rebatehq/pull/208) | `0567c78` | CI #675, two-account test #59, both Vercel: passed; security review: three findings, fixed | `fcdc0dc` (squash) | CI #676, smoke #149, both Vercel, staging and production health: passed | Verified |
 | 4.8 Nothing readable on the server, and times for large vaults | `claude/4-8-privacy-and-size` | | | | | In CI |
+| 4.9 Documents: whitepaper, vault recovery, the new-laptop rehearsal | `claude/4-9-documents` | | | | | Written; the rehearsal on two laptops is the owner's |
 | 5.1 to 5.4 Team and sharing page; who sees what | | | | | | |
 | 6.1 to 6.4 Results, supplier terms, documents, Close month | | | | | | |
 | 7.1 to 7.4 Professional reports and exports log | | | | | | |
