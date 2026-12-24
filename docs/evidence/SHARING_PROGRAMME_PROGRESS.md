@@ -34,9 +34,11 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 4.6 Settings for the cloud copy, and the Owner's yes (off) | [PR #206](https://github.com/Adityapawar5105/rebatehq/pull/206) | `72f01a3` | CI #671 (the signed-in test with the Owner's yes and a delete from real Storage), two-account test #57, both Vercel: passed; security review: two findings, fixed | `5c35638` (squash) | CI #672, smoke #147, both Vercel, staging and production health: passed | Verified |
 | 4.7a Someone who starts again on the same computer can get back into the team (found while preparing 4.7) | [PR #207](https://github.com/Adityapawar5105/rebatehq/pull/207) | `70433f1` | CI #673, two-account test #58, both Vercel: passed; security review: nothing found | `2eeb399` (squash) | CI #674, smoke #148, both Vercel, staging and production health: passed | Verified |
 | 4.7 Signing out can remove the vault from this computer | [PR #208](https://github.com/Adityapawar5105/rebatehq/pull/208) | `0567c78` | CI #675, two-account test #59, both Vercel: passed; security review: three findings, fixed | `fcdc0dc` (squash) | CI #676, smoke #149, both Vercel, staging and production health: passed | Verified |
-| 4.8 Nothing readable on the server, and times for large vaults | [PR #209](https://github.com/Adityapawar5105/rebatehq/pull/209) | `f151b16` | CI #682, two-account test #67, both Vercel: passed; security review: one finding, fixed | `73c91ba` (squash) | CI #683 failed twice: a race in the new test, and figures that moved on the margin page (both fixed with 4.9); smoke #150, both Vercel, staging and production health: passed | Merged; verified with 4.9 |
-| 4.9 Documents: whitepaper, vault recovery, the new-laptop rehearsal | `claude/4-9-documents` | | | | | In CI; the rehearsal on two laptops is the owner's |
-| 5.1 to 5.4 Team and sharing page; who sees what | | | | | | |
+| 4.8 Nothing readable on the server, and times for large vaults | [PR #209](https://github.com/Adityapawar5105/rebatehq/pull/209) | `f151b16` | CI #682, two-account test #67, both Vercel: passed; security review: one finding, fixed | `73c91ba` (squash) | CI #683 failed twice: a race in the new test, and figures that moved on the margin page (both fixed with 4.9, CI #686 passed); smoke #150, both Vercel, staging and production health: passed | Merged; verified with 4.9 |
+| 4.9 Documents: whitepaper, vault recovery, the new-laptop rehearsal; margin figures that stay in place | [PR #210](https://github.com/Adityapawar5105/rebatehq/pull/210) | `4f75351` | CI #685, two-account test #70, both Vercel: passed; security review: nothing found | `189b7f2` (squash) | CI #686, smoke #151, both Vercel, staging and production health: passed | Verified; the rehearsal on two laptops is the owner's |
+| 5.1a Invite, send again, cancel and remove inside People | `claude/5-1-team-page` | | | | | Built, local checks |
+| 5.1b One Team and sharing page | | | | | | Design |
+| 5.2 to 5.4 Who sees what; plain words; sync chip | | | | | | |
 | 6.1 to 6.4 Results, supplier terms, documents, Close month | | | | | | |
 | 7.1 to 7.4 Professional reports and exports log | | | | | | |
 | 8.1 to 8.6 Remaining items rated 7 or lower | | | | | | |
@@ -181,6 +183,44 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 - **Checked:** `tests/start-again.test.ts` on the real relay store (refused each time; as a new computer today's prices and no cost), and the browser flow (`scripts/test-invite-flow.mjs`): delete the vault, make a new one, ask, one Approve, prices there.
 - **Not solved:** a sole Owner who starts again. Nobody else can sign keys for their new computer; that needs a change on the server (the known gap for sole Owners).
 - **One run of the browser flow ended with a crashed page** while four vaults were open on this 7 GB machine; with two of them closed it passed twice. The cause of the crash was not looked into further.
+
+## PR 5.1a notes (24 December 2026)
+
+- **The list needed no new route:** `GET /api/users` and `GET /api/invites` were there. `VaultApp` keeps the list and asks for it again when the Team page opens, every minute while it is open, after each action and after an Approve.
+- **A removal** is the server's DELETE and then the worker command `memberLeft`. If the second part is refused (a read-only licence) the person is out all the same, and the page says what is left to do.
+- **Found by the review and by the tests:** with the code check on, a new computer whose code was not typed holds back every new key, so "in a few seconds" would have been untrue (`keysWait`); a renewal that failed once waited five minutes and then longer, also for a removal; a removal on the account page could wait just as long. A computer that is out of the workspace now never waits for a later turn.
+- **Not in it:** "last synced" per person. The server has no such time; it needs a migration, which is the owner's to allow.
+
+## PR 5.1 design (24 December 2026; 5.1a is built)
+
+**Goal:** an Owner invites, approves a computer, changes a role and checks who receives what without leaving one page of the vault. No new server route, no migration, no new worker command unless noted.
+
+**The page:** Settings › Team and sharing, address `#settings-team` (kept). From top to bottom:
+
+1. **One line:** people, computers, and the state of sharing (`shareHealth`, `deviceList`, the members the page has). With sharing off: what it is and "Start sharing" (`relayRotate` as today, inside `RelayPanel`).
+2. **Needs you:** the waiting computers (`NeedsYou`, also on Home) and open invitations with Send again and Cancel (`POST /api/invites`, `DELETE /api/invites/:id`, both exist).
+3. **People:** `PeopleView` with Invite as a dialog in the page (email and one of the six roles; the access is set from the role, `accessFor`), Change role (exists), Remove from the workspace (`DELETE /api/users/:id`, after a confirm that says what happens), the number of computers and when they last synced where known, and what each person receives. "Workspace access" moves under Details: one vocabulary, the seven roles.
+4. **Who receives what:** `ShareGrid`, closed at first.
+5. **Safety:** device code check (now inside the grid screen), idle lock (`IdleLock`, also stays on Passphrase), sign out all devices (link to the workspace menu's action).
+6. **Details for support**, closed: codes, technical details, the last update, the setting-up steps of this computer (`RelayPanel`'s lower half).
+
+**Addresses:** `#settings-sharing` and `#settings-grid` open the same page at their part (`MOVED` and an anchor). People who do not manage the workspace keep Settings › Sharing as it is, because they have no team page. `#settings-handoff` stays a page of its own.
+
+**Account pages:** Users and Licence stay for what the vault page cannot do (seats by hand, the audit, a locked vault), but nothing in the flow above needs them.
+
+**The list after an invitation:** members and invitations come from the server page as props. `router.refresh()` asks for them again and leaves the vault and its worker as they are; the vault gate's list of allowed requests gets exactly this one.
+
+**After the review (these replace what is said above):**
+
+- **Two pull requests.** 5.1a: Invite, Send again, Cancel and Remove inside People, with a list that is asked for again; addresses stay. 5.1b: the one page, the redirects and the support fold.
+- **No `router.refresh()`:** the vault's pages change through `location.hash`, which Next's router does not know, so it could put an old address back; and the lab has no server page to ask. One read-only GET with the fields of `teamDirectory` instead, the page's props are its first value, and the gates allow exactly that method and path. The list is kept in `VaultApp`, or a removed person comes back with the next visit of the page.
+- **Someone who was just approved** is in the old list still an invitation, and in the vault a row without a membership. `setAccess` returns without a word then, so the signed list would change and the server's access would not. The list is asked for again after every Approve and whenever the waiting computers change, and a row without its membership offers no Change role.
+- **One Remove.** Today's takes only the role away, which is the same as Sales Rep; it goes. The one that stays removes from the workspace: the server first (DELETE), then the worker renews the keys at once, `WaitingNotice` until that is done, no Undo.
+- **Missing above:** `ChangeHistory` and `MissingRows` (on Sharing) and "Preview as" (on Team) need a place.
+- **`MOVED` for `#settings-sharing` depends on the person:** whoever has no team page keeps the Sharing page.
+- People and the grid stand on one page, so a change in one reloads the other. Sign out of all devices is the real button and says that it is about one's own. Each action follows its own right (`canInvite`, `approvesHere`, `canManage`, `canSign`); Starter, sharing off, Admin/IT and Pricing Owner are looked at one by one. Invite sends what the account page sends, with the role label. The blueprint notes that this replaces "one card per page" of 11 Dec for Team.
+- **"Last synced":** only if the server has such a time already; otherwise left out and said so, because a new one needs a migration.
+- **The test that decides:** signed in, in one go: invite, approve, change that person's role to one with another workspace access, look at what they receive, remove them. The path stays `/home`, no passphrase, one worker; the server's access and the newest signed list are checked after the change and after the removal. The same in the lab in both browsers.
 
 ## PR 4.8 notes (24 December 2026)
 

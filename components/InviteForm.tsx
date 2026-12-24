@@ -1,9 +1,10 @@
 "use client";
 import { useState } from "react";
-import { t, msg, useLocale, say } from "@/lib/i18n";
+import { t, useLocale, say } from "@/lib/i18n";
 import type { MessageKey } from "@/lib/i18n";
 import { ROLE_LABEL } from "@/lib/roles/access";
-import { ACCESS_FOR, INVITE_ROLES, isInviteRole, rememberInviteRole, type InviteRole } from "@/lib/invite-roles";
+import { ACCESS_FOR, INVITE_ROLES, isInviteRole, type InviteRole } from "@/lib/invite-roles";
+import { sendInvite } from "@/lib/team-client";
 
 const ACCESS_LABEL: Record<string, MessageKey> = { manager: "users.manager", analyst: "users.analyst", rep: "users.rep" };
 
@@ -16,11 +17,8 @@ export function InviteForm({ tenantId }: { tenantId: string }) {
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setMessage(""); setInviteUrl(""); setError(false);
     try {
-      const r = await fetch("/api/invites", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, role: ACCESS_FOR[role], rebatehqRole: role }) });
-      const x = await r.json();
-      if (!r.ok) throw new Error(x.error || msg("invite.invitationCouldNotBe2"));
-      if (!x.roleStored) rememberInviteRole(window.localStorage, tenantId, email, role);
-      setInviteUrl(x.inviteUrl || ""); setMessage(x.developmentOnly ? t("invite.invitationCreatedCopyThis") : t("invite.invitationSentToIt", { email })); setEmail("");
+      const x = await sendInvite(tenantId, email, role);
+      setInviteUrl(x.inviteUrl); setMessage(x.developmentOnly ? t("invite.invitationCreatedCopyThis") : t("invite.invitationSentToIt", { email })); setEmail("");
     } catch (e) { setError(true); setMessage(e instanceof Error ? e.message : t("invite.invitationCouldNotBe")); }
     finally { setBusy(false); }
   }

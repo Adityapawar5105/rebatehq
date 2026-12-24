@@ -803,11 +803,14 @@ export class VaultService {
     // Already so in the newest signed grid (another Owner made the same change, or it was undone): nothing to send.
     if (same && sorted.ready.length) await this.gridChangesDone(sorted.ready);
     this.changesWait = sorted.access.length ? "access" : null;
-    if (same && Date.now() < this.autoRotateAt) return false;
+    // PR 5.1a: a computer that is out of the workspace does not wait for the next turn, nor for longer after each failure.
+    const gone = (state.epochs.at(-1)?.epoch.members ?? []).some(m => !view.devices.some(d => d.deviceId === m.deviceId));
+    if (same && !gone && Date.now() < this.autoRotateAt) return false;
     let defaulted: string[] = [];
     const build: GridFor = (users, previous, roster) => { const next = this.ownerGrid(users, previous, roster, same ? [] : sorted.ready, earlierRole(state.epochs)); defaulted = next.defaulted; return next.grid; };
     try {
-      if (!await session.autoRotate(build, !same, state.confirmed ?? [])) { if (!same) this.changesWait = session.waiting ?? "sending"; return false; }
+      if (!await session.autoRotate(build, !same, state.confirmed ?? [])) { if (!same) this.changesWait = session.waiting ?? "sending"; this.keysWait = session.waiting; return false; }
+      this.keysWait = null;
       this.autoRotateAt = Date.now() + 300_000; this.autoRotateWait = 300_000;
       await this.gridChangesDone(same ? [] : sorted.ready, defaulted);
       if (state.confirmed?.length) await this.gridStateWrite("sharing.devices_added", s => { const left = (s.confirmed ?? []).filter(c => !s.epochs.at(-1)?.epoch.members.some(m => m.deviceId === c.deviceId)); if (left.length) s.confirmed = left; else delete s.confirmed; });
@@ -815,6 +818,7 @@ export class VaultService {
       await this.publishAll(session, true).catch(() => undefined);
       return true;
     } catch (error) {
+      this.keysWait = notSent(error);
       if (!same) this.changesWait = notSent(error);
       else { this.autoRotateAt = Date.now() + this.autoRotateWait; this.autoRotateWait = Math.min(this.autoRotateWait * 2, 3_600_000); }
       return false;
@@ -822,6 +826,8 @@ export class VaultService {
   }
   /** PR 1.2: why confirmed changes have not gone out yet. Kept in memory; every try works it out again. */
   private changesWait: "sending" | "device" | "lost" | "access" | "offline" | null = null;
+  /** PR 5.1a: why new keys could not be made after someone left or a computer joined, for the People page. */
+  private keysWait: "sending" | "device" | "lost" | "offline" | null = null;
   private changesHook: (() => void) | null = null;
   /** The worker passes how to queue a sync soon after a confirmed change, so several quick ones go out as one signed grid. */
   onGridChange(hook: () => void) { this.changesHook = hook; }
@@ -2641,7 +2647,7 @@ export class VaultService {
     const canSign = !!signed && signed.people.some(p => p.userId === this.identity.userId && p.role === "owner"), built = new Set<string>(sharing.PACK_IDS);
     const receives = grid && canManage ? Object.fromEntries(grid.people.map(p => [p.userId,
       packsFor(p.role, grid.namedOwner === p.userId, Object.fromEntries(grid.ticks) as Partial<Record<typeof p.role, readonly AnyPack[]>>, p.extras).filter(x => built.has(x))])) : null;
-    return { joined: state.epochs.length > 0, canSign, receives, waiting: canSign ? this.waitingChanges(state, grid) : null, oldDraft: canSign && !!this.oldDraft(state, signed),
+    return { joined: state.epochs.length > 0, canSign, receives, waiting: canSign ? this.waitingChanges(state, grid) : null, oldDraft: canSign && !!this.oldDraft(state, signed), keysWait: !canSign ? null : this.licence.writable ? this.keysWait : "licence",
       defaulted: canSign ? (state.gridDefaulted ?? []).filter(u => grid?.people.some(p => p.userId === u && p.role === "sales_rep")) : [] };
   }
   async roleSet(userId: string, name: string, role: RoleId) {
@@ -2654,6 +2660,25 @@ export class VaultService {
     const sql = await roles.removeSql(this.requireEngine(), await this.actor(), userId);
     await this.write("roles.removed", { actor: this.identity.userId, user: userId }, async w => { await w.conn.query(sql); });
     this.accessCache = null; await this.gridChange([{ kind: "role", userId, role: "sales_rep" }]); return this.roleList();
+  }
+  /**
+   * PR 5.1a: someone was removed from the workspace. The server has shut them out already; here everyone else gets new keys at once
+   * instead of on a later tick, and nothing decided about this person earlier is left to come back with them. If the keys cannot go
+   * out now, the background tick makes them as soon as it can, because the server no longer lists the person.
+   */
+  async memberLeft(userId: string, signal: AbortSignal): Promise<RoleList> {
+    if (typeof userId !== "string" || !userId || userId === this.identity.userId) throw new VaultError("ROLES", msg("err.roles.youCannotRemoveYour"));
+    const state = await this.relayStateRead(), about = (c: GridChange) => "userId" in c && c.userId === userId;
+    if (state.gridChanges?.some(about)) await this.gridStateWrite("sharing.member_left", s => { s.gridChanges = (s.gridChanges ?? []).filter(c => !about(c)); if (!s.gridChanges.length) delete s.gridChanges; });
+    if (!state.epochs.length) {
+      // Without sharing this vault keeps the roles itself. The named Pricing Owner stays until another one is named.
+      const sql = await roles.removeSql(this.requireEngine(), await this.actor(), userId).catch((e: unknown) => { if (e instanceof VaultError) return null; throw e; });
+      if (sql) await this.write("roles.removed", { actor: this.identity.userId, user: userId }, async w => { await w.conn.query(sql); });
+      this.accessCache = null; return this.roleList();
+    }
+    try { const session = await this.relaySession(signal); await this.renewKeys(session, await session.sync()); }
+    catch (error) { if (signal.aborted) throw error; this.keysWait = notSent(error); this.lookAgain(true); }
+    return this.roleList();
   }
   /** The person's own role, whatever they are previewing. */
   private async ownRole() { return (await roles.accessFor(this.requireEngine(), this.identity.userId, null)).role; }

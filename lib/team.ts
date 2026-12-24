@@ -1,12 +1,13 @@
 // Team and roles (25 Nov 2026): the workspace's members and open invitations, read by the server page and passed to the
-// vault as props, so Settings › Team and roles can show one list of people without any new request from the vault page.
+// vault as props, so Settings › Team and roles can show one list of people at once. PR 5.1a: that page asks for the same two
+// lists again (GET /api/users and /api/invites), because people are now invited and removed without leaving the vault.
 // Control-plane identity data only (sign-in email, workspace role, status, dates): no business data.
 import { isInviteRole, type InviteRole } from "./invite-roles";
 export type WorkspaceRole = "owner" | "manager" | "analyst" | "rep";
 export type TeamMember = { userId: string; email: string; role: WorkspaceRole; status: string; joinedAt: string;
   /** PR 1.2: the RebateHQ role this person was invited or last given (a label, membership.rebatehq_role_hint), and their name. */
   hint: InviteRole | null; displayName: string | null };
-export type TeamInvite = { email: string; role: WorkspaceRole; expiresAt: string; sentAt: string; hint: InviteRole | null };
+export type TeamInvite = { id: string; email: string; role: WorkspaceRole; expiresAt: string; sentAt: string; hint: InviteRole | null };
 export type TeamDirectory = { members: TeamMember[]; invites: TeamInvite[]; canInvite: boolean };
 
 const WORKSPACE_ROLES: readonly string[] = ["owner", "manager", "analyst", "rep"];
@@ -17,7 +18,7 @@ const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v ?? "
 export function teamDirectory(members: Record<string, unknown>[], invites: Record<string, unknown>[], canInvite: boolean): TeamDirectory {
   return {
     members: members.map(m => ({ userId: String(m.user_id), email: String(m.email ?? ""), role: role(m.role), status: String(m.status ?? ""), joinedAt: iso(m.created_at), hint: hint(m.rebatehq_role_hint), displayName: typeof m.display_name === "string" ? m.display_name : null })),
-    invites: invites.map(i => ({ email: String(i.email ?? ""), role: role(i.role), expiresAt: iso(i.expires_at), sentAt: iso(i.created_at), hint: hint(i.rebatehq_role) })),
+    invites: invites.map(i => ({ id: String(i.id ?? ""), email: String(i.email ?? ""), role: role(i.role), expiresAt: iso(i.expires_at), sentAt: iso(i.created_at), hint: hint(i.rebatehq_role) })),
     canInvite,
   };
 }

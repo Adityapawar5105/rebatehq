@@ -118,7 +118,7 @@ export const ACTIONS: Record<Action, { cap: Cap | null; mode: Mode }> = {
   capacityUpgrade:w("roles"), licenceSet:r(null), init:r(null), demoStart:r(null), create:w(null), unlock:r(null), vaultReset:always(null), leaveCheck:r(null), leaveRemove:always(null), passphraseChange:w(null), lock:r(null), touch:r(null), cancel:r(null), save:r(null), storage:r(null),
   status:r(null), search:r("view"), home:r("view"), checklist:r("view"), checklistMark:w("roles"), roleList:r("view"),
   // Previewing a role can only remove capabilities (see accessFor), so anyone may use it, which also lets an Owner leave a preview.
-  roleSet:w("roles"), roleRemove:w("roles"), rolePreview:r("view"),
+  roleSet:w("roles"), roleRemove:w("roles"), memberLeft:w("roles"), rolePreview:r("view"),
   pricingState:r("guards"), pricingOwner:w("roles"), guardSet:w("pricing"), ruleSave:w("pricing"), ruleSimulate:w("pricing"), rulePreview:r("pricing"), ruleApprove:w("approve"), priceExport:w("export"), exportLayouts:r("export"), exportLayoutSave:w("export"), exportLayoutDelete:w("export"),
   backupStatus:r("backup"), backupConfigure:r("backup"), backupNow:r("backup"), backupExport:r("backup"), backupSaved:r("backup"), backupRestore:w(null), cloudLook:r(null), cloudNewer:r(null), cloudFile:r(null), cloudTake:w(null), cloudKeep:w(null), cloudState:r(null), cloudSet:r(null), cloudSend:r(null), cloudDelete:r(null), cloudAllow:w("roles"), cloudFetch:r(null), cloudOpen:w(null), backupReplace:w("backup"),
   verify:r("audit"),

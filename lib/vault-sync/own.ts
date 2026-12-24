@@ -11,5 +11,6 @@ export const NOT_OWN: Readonly<Partial<Record<Action, string>>> = {
   cloudOpen: "opens the copy that is there; with a recovery code the service sends the vault itself",
   cloudTake: "takes the newer copy that is there", cloudKeep: "the service sends the vault itself",
   deviceWait: "this computer waits for approval",
+  memberLeft: "the server removed someone already; the team's keys follow, also on a computer that is behind",
 };
 export const isOwnChange = (action: Action) => ACTIONS[action]?.mode === "write" && !(action in NOT_OWN);

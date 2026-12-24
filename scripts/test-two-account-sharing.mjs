@@ -150,7 +150,35 @@ async function thirdPerson(a,b,joinAs,head){
   await sharing(a,'A');await a.getByTestId('history-grid').getByText('Invite gate pricing owner').first().waitFor();
   return {editToOtherScreenMs:seen};
 }
-async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase,joinAs}){
+// PR 5.1a: the rest of what an Owner does with people, on the page that has not been loaded again since the vault was made.
+async function peoplePage(a,b,{db,owner,device,base,mails}) {
+  const tenant=owner.tenantId,line=text=>a.locator('tr[data-person]',{hasText:text}),row=async(sql,args)=>(await db.query(sql,args)).rows[0];
+  await go(a,'A','settings-team');
+  const member="SELECT m.user_id,m.role,m.status,m.rebatehq_role_hint AS hint FROM public.membership m JOIN public.licence_device d ON d.user_id=m.user_id AND d.tenant_id=m.tenant_id WHERE d.id=$1::uuid";
+  const now=await row(member,[device.id]);if(now.role!=='manager'||now.hint!=='admin') throw Error('The workspace access did not follow the role');
+  // An invitation that is sent again: a new link by email, and the earlier one no longer works.
+  const email='people-page-'+device.id.slice(0,8)+'@example.test',open="SELECT id FROM public.invite WHERE tenant_id=$1::uuid AND email=$2 AND revoked_at IS NULL AND accepted_at IS NULL";
+  const wait=async(what,ok)=>{const t=Date.now();while(!await ok()){if(Date.now()-t>60000) throw Error(what);await a.waitForTimeout(250);}};
+  await a.getByTestId('people-invite').click();await a.getByTestId('people-invite-email').fill(email);await a.getByTestId('people-invite-role').selectOption('accountant');await a.getByTestId('people-invite-send').click();
+  await line(email).filter({hasText:'Invited'}).waitFor();await wait('No invitation email',()=>mails(email).length===1);const first=await row(open,[tenant,email]);
+  await line(email).getByTestId('people-send-again').click();await wait('No second invitation email',()=>mails(email).length===2);
+  const [one,two]=mails(email);if(!one||!two||one===two) throw Error('The second email has no new link');
+  const second=await row(open,[tenant,email]);if(!second||second.id===first.id) throw Error('The first invitation still works');
+  await line(email).getByTestId('people-cancel-invite').click();await line(email).waitFor({state:'detached'});if(await row(open,[tenant,email])) throw Error('The invitation was not cancelled');
+  // Removing: shut out by the server, and no key made from now on is for that computer.
+  const reach=async()=>{const u=new URL('/api/relay',base);u.searchParams.set('mode','directory');u.searchParams.set('device',device.id);const r=await b.request.get(u.href);try{return r.status();}finally{await r.dispose();}};
+  if(await reach()!==200) throw Error('The colleague was out before the removal');
+  await line('Invite gate colleague').getByTestId('people-remove').click();const began=Date.now();await a.getByTestId('people-remove-yes').click();
+  await line('Invite gate colleague').filter({hasText:'Removed'}).waitFor();await a.getByTestId('people-toast').filter({hasText:'Removed '}).waitFor();const ms=Date.now()-began;
+  if((await row(member,[device.id])).status!=='suspended') throw Error('The membership is still active');
+  const newest=await row('SELECT device_ids::text[] AS ids,grid FROM public.relay_epoch WHERE tenant_id=$1::uuid ORDER BY epoch_number DESC LIMIT 1',[tenant]);
+  if(newest.ids.includes(device.id)||newest.grid.people.some(p=>p.userId===now.user_id)) throw Error('The newest keys are still for the removed person');
+  if(await reach()!==401) throw Error('The removed colleague still reaches the team');
+  if(await a.getByTestId('people-finishing').count()) throw Error('The page says that something is left to do');
+  if(!await a.evaluate(()=>window.__samePage===1&&location.pathname==='/home')) throw Error('The Owner had to load a page again');
+  return {removedMs:ms,oneLoad:true,sentAgain:true,cancelled:true};
+}
+async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase,joinAs,base,mails}){
   stage='join';
   // PR 1.5: Approve on Home was the last step for both people; B's screen lets them in when the data is there.
   await b.getByTestId('waiting').waitFor({state:'detached',timeout:90000});
@@ -205,13 +233,14 @@ async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase,joinAs}
   await button(a,'Lock vault').waitFor();
   const editors=await thirdPerson(a,b,joinAs,head);
   console.log('Stage roles');await roles(a,b,db,{id:device.id,tenantId:owner.tenantId});
+  stage='people';console.log('Stage',stage);const people=await peoplePage(a,b,{db,owner,device,base,mails});
   stage='privacy';console.log('Stage',stage);for(const verify of scans) await verify(db,owner.tenantId);
   const summary={};
   for(const mode of ['spaced','backToBack']){
     const ms=measurements.filter(x=>x.mode===mode).map(x=>x.t_b_screen_shows-x.t_edit_saved).sort((a,b)=>a-b);
     summary[mode]={medianMs:ms[2],maxMs:ms[4]};
   }
-  summary.lock={ms:lockMs};summary.secondEditor=editors;
+  summary.lock={ms:lockMs};summary.secondEditor=editors;summary.people=people;
   // PR 1.5: from the click on Approve until the new person reads a shared price on their screen, as the handoff asks.
   summary.join={approveToDataMs:times.t_b_first_pack-times.t_approve_clicked,approveToLetInMs:times.t_b_let_in-times.t_approve_clicked};
   const evidence={steps,times,measurements,summary,matrix};
@@ -227,7 +256,7 @@ try {
   await inviteGate({mark,run,async page(ctx,actor){
     scans.push(observe(ctx,markers)); await seeUploads(ctx);
     return wrap(await ctx.newPage(),actor);
-  },async seed(a){await load(a,'120.00');stage='invite'}});
+  },async seed(a){await a.evaluate(()=>{window.__samePage=1;});await load(a,'120.00');stage='invite'}});
 } catch (error) {
   const location=String(error.stack).match(/test-(?:two-account-sharing|invite-browser)\.mjs:\d+:\d+/)?.[0];
   // Our own short messages are safe to print; a browser error may quote the page, so only its kind is.
