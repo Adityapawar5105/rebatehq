@@ -144,7 +144,9 @@ async function thirdPerson(a,b,joinAs,head){
   await load(c,'141.00','C',true);const saved=Date.now();
   await price(b,'141.00').waitFor({timeout:60000});const seen=Date.now()-saved;
   // PR 5.4: the label names the person who changed the price last, on every computer, with nobody pressing anything.
-  await b.getByTestId('price-label').filter({hasText:/^Prices updated (just now|\d+ minutes? ago) by Invite gate pricing owner$/}).waitFor({timeout:20000});await c.getByTestId('price-label').filter({hasText:/ by you$/}).waitFor({timeout:20000});await price(a,'141.00').waitFor({timeout:60000});
+  const label=(p,text,why)=>p.getByTestId('price-label').filter({hasText:text}).waitFor({timeout:20000}).catch(()=>{throw Error(why);});
+  await label(b,/^Prices updated (just now|\d+ minutes? ago) by Invite gate pricing owner$/,'The label does not name the second editor');
+  await priceCheck(c,'C');await label(c,/ by you$/,'The label does not say by you');await price(a,'141.00').waitFor({timeout:60000});
   const before=await head();
   await go(a,'A','settings-team');await a.locator('tr[data-person]',{hasText:'Invite gate colleague'}).getByTestId('people-edit').click();
   await a.getByTestId('people-dialog-role').selectOption('sales_manager');await a.getByTestId('people-dialog-save').click();await a.getByTestId('people-toast').waitFor();
