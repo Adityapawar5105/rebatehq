@@ -36,7 +36,8 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 4.7 Signing out can remove the vault from this computer | [PR #208](https://github.com/Adityapawar5105/rebatehq/pull/208) | `0567c78` | CI #675, two-account test #59, both Vercel: passed; security review: three findings, fixed | `fcdc0dc` (squash) | CI #676, smoke #149, both Vercel, staging and production health: passed | Verified |
 | 4.8 Nothing readable on the server, and times for large vaults | [PR #209](https://github.com/Adityapawar5105/rebatehq/pull/209) | `f151b16` | CI #682, two-account test #67, both Vercel: passed; security review: one finding, fixed | `73c91ba` (squash) | CI #683 failed twice: a race in the new test, and figures that moved on the margin page (both fixed with 4.9); smoke #150, both Vercel, staging and production health: passed | Merged; verified with 4.9 |
 | 4.9 Documents: whitepaper, vault recovery, the new-laptop rehearsal | `claude/4-9-documents` | | | | | In CI; the rehearsal on two laptops is the owner's |
-| 5.1 One Team and sharing page | `claude/5-1-team-page` | | | | | Design |
+| 5.1a Invite, send again, cancel and remove inside People | `claude/5-1-team-page` | | | | | Design |
+| 5.1b One Team and sharing page | | | | | | Design |
 | 5.2 to 5.4 Who sees what; plain words; sync chip | | | | | | |
 | 6.1 to 6.4 Results, supplier terms, documents, Close month | | | | | | |
 | 7.1 to 7.4 Professional reports and exports log | | | | | | |
@@ -202,7 +203,17 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 
 **The list after an invitation:** members and invitations come from the server page as props. `router.refresh()` asks for them again and leaves the vault and its worker as they are; the vault gate's list of allowed requests gets exactly this one.
 
-**Open questions for the review:** does `router.refresh()` really keep the worker and the unlocked state; is "last synced" per person known to the server (the relay page's device list has no such time) or left out; how much of this is one pull request.
+**After the review (these replace what is said above):**
+
+- **Two pull requests.** 5.1a: Invite, Send again, Cancel and Remove inside People, with a list that is asked for again; addresses stay. 5.1b: the one page, the redirects and the support fold.
+- **No `router.refresh()`:** the vault's pages change through `location.hash`, which Next's router does not know, so it could put an old address back; and the lab has no server page to ask. One read-only GET with the fields of `teamDirectory` instead, the page's props are its first value, and the gates allow exactly that method and path. The list is kept in `VaultApp`, or a removed person comes back with the next visit of the page.
+- **Someone who was just approved** is in the old list still an invitation, and in the vault a row without a membership. `setAccess` returns without a word then, so the signed list would change and the server's access would not. The list is asked for again after every Approve and whenever the waiting computers change, and a row without its membership offers no Change role.
+- **One Remove.** Today's takes only the role away, which is the same as Sales Rep; it goes. The one that stays removes from the workspace: the server first (DELETE), then the worker renews the keys at once, `WaitingNotice` until that is done, no Undo.
+- **Missing above:** `ChangeHistory` and `MissingRows` (on Sharing) and "Preview as" (on Team) need a place.
+- **`MOVED` for `#settings-sharing` depends on the person:** whoever has no team page keeps the Sharing page.
+- People and the grid stand on one page, so a change in one reloads the other. Sign out of all devices is the real button and says that it is about one's own. Each action follows its own right (`canInvite`, `approvesHere`, `canManage`, `canSign`); Starter, sharing off, Admin/IT and Pricing Owner are looked at one by one. Invite sends what the account page sends, with the role label. The blueprint notes that this replaces "one card per page" of 11 Dec for Team.
+- **"Last synced":** only if the server has such a time already; otherwise left out and said so, because a new one needs a migration.
+- **The test that decides:** signed in, in one go: invite, approve, change that person's role to one with another workspace access, look at what they receive, remove them. The path stays `/home`, no passphrase, one worker; the server's access and the newest signed list are checked after the change and after the removal. The same in the lab in both browsers.
 
 ## PR 4.8 notes (24 December 2026)
 
