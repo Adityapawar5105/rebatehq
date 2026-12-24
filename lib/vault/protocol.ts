@@ -70,6 +70,14 @@ export type Person = { userId: string; name: string; role: RoleId; roleLabel: st
 export type CloudLook = { state: "none" | "signin" | "later" } | { state: "copy"; bytes: number; savedAt: string };
 /** PR 4.5: a newer copy that another computer saved, and how far it is on its way here. `unsent` names the last change made here that is not in any copy; `passphrase`: it opens with another one than this vault; `checking`: the server is being asked now. */
 export type CloudNewer = { state: "none"; checking: boolean } | { checking: boolean; state: "newer" | "fetching" | Exclude<CloudFetched["state"], "none">; savedAt: string; bytes: number; done: number; total: number; unsent: string | null; passphrase: boolean };
+/**
+ * PR 4.6: the person's cloud copy, for the settings page and the notice. `on`: kept from this computer. `state`: how it stands; `blocked` the Owner does not
+ * allow copies, `plan` the plan or the licence does not, `notHere` the server refuses this computer. `allowed` is the Owner's yes in the team list, with
+ * `asked` the answer they gave that is not in force yet. `copy` is the newest one, as the server last said (`known`). `oldKey`: copies there still open with
+ * the earlier passphrase. `here`: this computer saved it. `later`: the server could not be reached for the last try.
+ */
+export type CloudState = { on: boolean; checking: boolean; known: "none" | "ok" | "signin" | "off" | "later"; copy: { savedAt: string; bytes: number; here: boolean } | null;
+  state: "off" | "saved" | "waiting" | "sending" | "behind" | "blocked" | "plan" | "notHere" | "signin" | "full" | "later" | "deleted"; done: number; total: number; oldKey: boolean; team: boolean; owner: boolean; allowed: boolean; asked: boolean | null };
 export type CloudFetched = { state: "ready" | "none" | "signin" | "later" | "stopped" | "full" | "damaged" };
 export type SharingWait = { count: number; people: string[]; reason: "sending" | "device" | "lost" | "access" | "offline" };
 export type RoleSharing = { joined: boolean; canSign: boolean; receives: Record<string, string[]> | null; waiting: SharingWait | null; oldDraft: boolean; defaulted: string[] };
@@ -175,7 +183,7 @@ export type Commands = {
   backupSaved: Record<string, never>;
   backupRestore: { file:Blob; passphrase:string };
   /** PR 4.4: a computer without a vault: is there a cloud copy, fetch it, open it. */
-  cloudNewer: { act?: "check" | "start" | "stop" }; cloudFile: Record<string, never>; cloudTake: { unsent: string | null; passphrase?: string }; cloudKeep: Record<string, never>; cloudLook: Record<string, never>; cloudFetch: Record<string, never>; cloudOpen: { passphrase: string } | { code: string; next: string };
+  cloudNewer: { act?: "check" | "start" | "stop" }; cloudFile: Record<string, never>; cloudTake: { unsent: string | null; passphrase?: string }; cloudKeep: Record<string, never>; cloudState: { act?: "check" }; cloudSet: { on: boolean }; cloudAllow: { allowed: boolean }; cloudSend: Record<string, never>; cloudDelete: Record<string, never>; cloudLook: Record<string, never>; cloudFetch: Record<string, never>; cloudOpen: { passphrase: string } | { code: string; next: string };
   backupReplace: { file:Blob; passphrase:string; generation:string };
   init: { scope: Scope };
   /** Open Playground: start the in-memory demo vault with the sample data (allow-listed origins only). */
@@ -340,7 +348,7 @@ export type Results = {
   backupExport: Awaited<ReturnType<VaultService['backupExport']>>;
   backupSaved: Awaited<ReturnType<VaultService['backupSaved']>>;
   backupRestore: Awaited<ReturnType<VaultService['backupRestore']>>;
-  cloudNewer: CloudNewer; cloudFile: { name: string; blob: Blob; generation: string }; cloudTake: VaultStatus; cloudKeep: CloudNewer; cloudLook: CloudLook; cloudFetch: CloudFetched; cloudOpen: VaultStatus;
+  cloudNewer: CloudNewer; cloudFile: { name: string; blob: Blob; generation: string }; cloudTake: VaultStatus; cloudKeep: CloudNewer; cloudState: CloudState; cloudSet: CloudState; cloudAllow: CloudState; cloudSend: CloudState; cloudDelete: CloudState; cloudLook: CloudLook; cloudFetch: CloudFetched; cloudOpen: VaultStatus;
   backupReplace: Awaited<ReturnType<VaultService['backupReplace']>>;
   init: VaultStatus; demoStart: VaultStatus; create: VaultStatus; unlock: VaultStatus; lock: VaultStatus; status: VaultStatus;
   touch: { ok: boolean }; shareFlush: { ok: boolean };

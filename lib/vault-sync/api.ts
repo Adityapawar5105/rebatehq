@@ -6,7 +6,7 @@ import { HttpError, errorResponse } from "../authz";
 import { crossSiteFetch, readJsonLimited } from "../request";
 import { msg } from "../i18n/core";
 import { WRITES, type SyncErrorCode, type Write, type WriteAction } from "./protocol";
-import { SignInAgain, requireReady, vaultHead, vaultShare, vaultWrite, type SyncActor } from "./store";
+import { SignInAgain, requireHere, vaultHead, vaultShare, vaultWrite, type SyncActor } from "./store";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** A save asks for each of these once or twice. The key half is asked for once for each copy that is saved or opened. */
@@ -55,7 +55,8 @@ export async function vaultSyncGet(request: Request, action: string, deps: SyncD
     const actor: SyncActor = { ...who, deviceId: q.get("device")! };
     if (action === "head") return json(await deps.database(request, db => vaultHead(db, actor)));
     if (action === "share") return json(await deps.database(request, db => vaultShare(db, actor, q.get("version")!)));
-    await deps.database(request, db => requireReady(db, actor));
+    // PR 4.6: also when copies are no longer allowed, so that a person can always delete theirs. What the token may do is decided by the Storage rule.
+    await deps.database(request, db => requireHere(db, actor));
     const token = await deps.token(who.userId); if (!token) throw new HttpError(401, msg("api.vaultSync.signIn")); return json(token);
   } catch (e) { return failure(e); }
 }

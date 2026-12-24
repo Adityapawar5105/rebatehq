@@ -22,8 +22,8 @@ export async function vaultHead(db: Db, a: SyncActor): Promise<VaultHead> {
 }
 
 /** May this computer talk to Storage now? Its own token says who the person is, not which computer asks. */
-export async function requireReady(db: Db, a: SyncActor): Promise<void> {
-  if ((await db.query("SELECT public.vault_sync_ready($1::uuid,$2::uuid,$3::uuid) AS ok", [a.tenantId, a.deviceId, a.sessionId])).rows[0].ok !== true) throw denied();
+export async function requireHere(db: Db, a: SyncActor): Promise<void> {
+  if ((await db.query("SELECT public.control_member($1::uuid,false) AND public.vault_sync_here($1::uuid,$2::uuid,$3::uuid) AS ok", [a.tenantId, a.deviceId, a.sessionId])).rows[0].ok !== true) throw denied();
 }
 
 export async function vaultShare(db: Db, a: SyncActor, version: string): Promise<{ share: string }> {

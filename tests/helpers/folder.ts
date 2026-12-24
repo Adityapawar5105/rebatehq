@@ -1,0 +1,2 @@
+/** Just enough of a folder for the record. */
+export function folder() { const files = new Map<string, string>(); return { files, getFileHandle: async (name: string, o?: { create?: boolean }) => { if (!files.has(name) && !o?.create) throw new DOMException("none", "NotFoundError"); return { getFile: async () => new Blob([files.get(name) ?? ""]), createWritable: async () => { let text = ""; return { write: async (x: string) => { text += x; }, close: async () => { files.set(name, text); }, abort: async () => undefined }; } }; } } as never as FileSystemDirectoryHandle; }
