@@ -4088,6 +4088,7 @@ export const fr: Catalog = {
   "prices.agoYou": "Prix mis à jour {when} par vous",
   "prices.on": "Dernière mise à jour des prix : {when}, par {name}",
   "prices.onYou": "Dernière mise à jour des prix : {when}, par vous",
+  "prices.behind": "Dernière synchronisation de cet ordinateur : {when}.",
   "live.now": "{packs} : mis à jour par {name} à l'instant.",
   "live.at": "{packs} : mis à jour par {name} à {time}.",
   "live.see": "Voir ce qui a changé",

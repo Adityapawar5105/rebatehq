@@ -374,9 +374,9 @@ export class VaultService {
     return {books,changes,receiving,lastSyncedAt,awaited,missing,prices:await this.pricesChanged(),replaced:await this.replacedHere(cost),tier:this.licence.tier,canExport:a.caps.includes('share')&&this.licence.tier!=='starter',
       roles:ROLE_IDS.map(role=>({role,locked:!capsFor(role,false).includes('cost')}))};
   }
-  /** PR 5.4: who last changed a price or a price limit, from the history of the team's data; null without sharing. Never a cost. */
+  /** PR 5.4: who last changed a price or a price limit, from the history of the team's data and the edits here that still wait to be sent; null without sharing. Never a cost. */
   private async pricesChanged(){
-    const e=this.requireEngine(),lines:history.Line[]=[];for(const p of history.PRICE_PACKS)lines.push(...await team.historyLines(e,p));
+    const e=this.requireEngine(),lines:history.Line[]=[];for(const p of history.PRICE_PACKS)lines.push(...await team.historyLines(e,p),...(await team.edits(e,p)).filter(x=>x.kind!=='kept').map(history.waitingLine));
     return history.latest(lines,this.identity.userId,await this.historyNames());
   }
   private async historyNames(){return new Map((await this.requireEngine().conn.query('SELECT user_id,display_name FROM role_assignments')).toArray().map(r=>[String(r.user_id),String(r.display_name)] as [string,string]).filter(([,n])=>n));}

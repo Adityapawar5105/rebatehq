@@ -76,6 +76,8 @@ async function adminHolds(b,db,device) {
   if(!(await b.getByTestId('role-banner').innerText()).includes('Admin / IT')) return 'not yet';
   await go(b,'B','settings-sharing');
   await b.waitForTimeout(800);
+  // PR 5.2: an Admin's own computer shows this workspace's settings, not the standard ones.
+  await go(b,'B','settings-team');await b.getByTestId('who-sees-table').and(b.locator('[data-own="yes"]')).waitFor({timeout:20000});await go(b,'B','settings-sharing');await b.waitForTimeout(800);
   if(await b.getByTestId('relay-panel').count() || await b.getByTestId('settings-tab-sharing').count()) throw Error('Admin sees sharing');
   const held=(await db.query('SELECT pack FROM public.relay_pack_wrap WHERE recipient_device=$1 AND epoch_id=(SELECT id FROM public.relay_epoch WHERE tenant_id=$2 ORDER BY epoch_number DESC LIMIT 1)',[device.id,device.tenantId])).rows.map(r=>r.pack);
   return names.filter((n,i)=>held.includes(packs[i])).join(', ');
@@ -140,7 +142,9 @@ async function thirdPerson(a,b,joinAs,head){
   await priceCheck(b);await price(b,'131.00').waitFor({timeout:60000});await priceCheck(a,'A');
   await c.waitForTimeout(16000);
   await load(c,'141.00','C',true);const saved=Date.now();
-  await price(b,'141.00').waitFor({timeout:60000});const seen=Date.now()-saved;await price(a,'141.00').waitFor({timeout:60000});
+  await price(b,'141.00').waitFor({timeout:60000});const seen=Date.now()-saved;
+  // PR 5.4: the label names the person who changed the price last, on every computer, with nobody pressing anything.
+  await b.getByTestId('price-label').filter({hasText:/^Prices updated (just now|\d+ minutes? ago) by Invite gate pricing owner$/}).waitFor({timeout:20000});await c.getByTestId('price-label').filter({hasText:/ by you$/}).waitFor({timeout:20000});await price(a,'141.00').waitFor({timeout:60000});
   const before=await head();
   await go(a,'A','settings-team');await a.locator('tr[data-person]',{hasText:'Invite gate colleague'}).getByTestId('people-edit').click();
   await a.getByTestId('people-dialog-role').selectOption('sales_manager');await a.getByTestId('people-dialog-save').click();await a.getByTestId('people-toast').waitFor();
@@ -211,6 +215,8 @@ async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase,joinAs,
       await b.waitForTimeout(100);
     }
     if(!/Book prices updated by .+ (?:just now|at )/.test(await b.getByTestId('live-update').innerText())) throw Error('No notice of the change');
+    // PR 5.4: the label beside the title says who, by the name in the notice, and not a sign-in ID.
+    const by=/updated by (.+?) (?:just now|at )/.exec(await b.getByTestId('live-update').innerText())[1];await b.getByTestId('price-label').filter({hasText:' by '+by}).waitFor({timeout:20000});if(/[0-9a-f]{8}-/.test(by)) throw Error('A sign-in ID stands for a person');
     measurements.push({mode:stage,t_published_observed:published,t_edit_saved:saved,t_b_screen_shows:Date.now()});
     await go(a,'A','home');
     await a.getByTestId('after-import').waitFor({state:'detached'});

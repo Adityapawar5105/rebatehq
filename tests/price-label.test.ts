@@ -5,7 +5,7 @@ import { ago } from "../lib/i18n/core";
 import { PACKS } from "../lib/sharing/packs";
 import { PRICE_PACKS, latest, type Line } from "../lib/sharing/history";
 import { workspace } from "./helpers/send-workspace";
-import { send } from "./helpers/two-publishers";
+import { send, setPrice } from "./helpers/two-publishers";
 
 test("how long ago, in words, up to a week", () => {
   const now = Date.parse("2026-12-24T12:00:00Z"), at = (min: number) => new Date(now - min * 60_000).toISOString();
@@ -29,6 +29,8 @@ test("the label follows the last price change on both computers, and sending the
     const from = Date.now(); await w.edit(owner, 9900); await send(owner); await rep.sync(); assert.equal(rep.price(), "9900");
     const told = await prices(rep), own = await prices(owner);
     assert.ok(told && Math.abs(Date.parse(told.at) - from) < 60_000); assert.equal(told.you, false); assert.ok(told.name); assert.equal(own!.you, true); assert.equal(own!.at, told.at);
+    // A change that has not been sent yet counts on the computer where it was made (the person may be offline); the others do not know it.
+    const later = JSON.stringify(told); await setPrice(po, "P1", 9800); const waiting = (await prices(po))!; assert.equal(waiting.you, true); assert.ok(waiting.at > told.at, "the edit counts before it is sent"); assert.equal(JSON.stringify(await prices(rep)), later);
     // New access for everyone sends every price again. Nobody changed one, so the label stays.
     const version = async () => (await rep.s.shareState()).books.find((b: { pack: string }) => b.pack === "book").version, before = await version();
     await owner.s.gridChange([{ kind: "ticks", role: "sales_rep", packs: ["items", "book", "guards"] }]); await owner.tick(); await rep.sync();

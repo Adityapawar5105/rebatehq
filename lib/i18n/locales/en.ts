@@ -3891,6 +3891,7 @@ const share = {
   "prices.agoYou": "Prices updated {when} by you",
   "prices.on": "Prices last updated on {when} by {name}",
   "prices.onYou": "Prices last updated on {when} by you",
+  "prices.behind": "This computer last synced {when}.",
   "live.now": "{packs} updated by {name} just now.",
   "live.at": "{packs} updated by {name} at {time}.",
   "live.see": "See what changed",

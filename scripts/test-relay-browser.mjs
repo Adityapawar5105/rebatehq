@@ -268,7 +268,7 @@ try{
   await owner.getByTestId('history-status').filter({hasText:'is back'}).waitFor();await noAlert(owner,'Restore');
   await rep.evaluate(()=>{location.hash='#pricing';});await rep.locator('#local-content li').filter({hasText:'TS4B'}).filter({hasText:'80.00'}).waitFor({timeout:180000});checks.changeHistory=true;
   // PR 5.4: Pricing and Quotes say when somebody last changed a price, and who.
-  const label=/^Prices updated (just now|\d+ minutes? ago) by \S/;for(const hash of ['pricing','quotes-check']){await rep.evaluate(h=>{location.hash=h;},hash);await rep.getByTestId('price-label').waitFor();assert.match(await rep.getByTestId('price-label').innerText(),label);}
+  const label=/^Prices updated (just now|\d+ minutes? ago) by \S/;for(const hash of ['pricing','quotes-check']){await rep.evaluate(h=>{location.hash=h;},hash);await rep.getByTestId('price-label').waitFor();assert.match(await rep.getByTestId('price-label').innerText(),label);}await rep.screenshot({path:'test-results/relay-price-label.png'});
   await owner.evaluate(()=>{location.hash='pricing';});await owner.getByTestId('price-label').filter({hasText:/by you$/}).waitFor();checks.priceLabel=true;}
  // Team sharing S3a: the Owner's grid screen shows the cost lock, previews a change, and what is saved
  // goes out by itself (PR 1.2): no draft and no second step.
