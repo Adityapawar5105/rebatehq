@@ -930,7 +930,8 @@ async function reportsUi(){
  await page.locator('nav a[href="#quotes"]').click();await page.getByTestId('quotes-tab-new').click();await page.getByTestId('quote-customer').fill(customer);await page.getByTestId('quote-customer').press('Enter');await page.getByTestId('add-sku').fill(sku);
  // 23 Dec 2026: suggestions that loaded after a line was added pushed Submit away from under the pointer, and the click did nothing (CI on PR #196).
  await page.evaluate(()=>{const seen=[];window.__submitAt=seen;const look=()=>{const e=document.querySelector('[data-testid="quote-submit"]');if(e&&!e.disabled)seen.push(Math.round(e.getBoundingClientRect().top+scrollY));if(window.__submitAt===seen)requestAnimationFrame(look);};look();});
- await page.getByTestId('add-sku').press('Enter');await page.getByTestId('quote-total').filter({hasText:'CA$120.00'}).waitFor();await page.getByTestId('cross-sell').waitFor();{const row=page.getByTestId('quote-lines').locator('tbody tr').first(),tall=async()=>Math.round((await row.boundingBox()).height),loading=page.locator('[data-testid^="guidance-"][data-basis]');assert.equal(await loading.count(),0,'The suggestion came too early to see the row without it');const before=await tall();await loading.first().waitFor();assert.equal(await tall(),before,'The row grew when its suggestion came');}
+ await page.getByTestId('add-sku').press('Enter');await page.getByTestId('quote-total').filter({hasText:'CA$120.00'}).waitFor();
+ {const row=page.getByTestId('quote-lines').locator('tbody tr').first(),tall=async()=>Math.round((await row.boundingBox()).height),loading=page.locator('[data-testid^="guidance-"][data-basis]');assert.equal(await loading.count(),0,'The suggestion came too early to see the row without it');const before=await tall();await loading.first().waitFor();assert.equal(await tall(),before,'The row grew when its suggestion came');}await page.getByTestId('cross-sell').waitFor();
  {const at=await page.evaluate(()=>{const seen=window.__submitAt;window.__submitAt=null;return [...new Set(seen)];});assert.ok(at.length>0&&Math.max(...at)-Math.min(...at)<=1,'Submit moved after it could be pressed: '+at.join(', '));}
  await page.getByRole('button',{name:'Submit quote',exact:true}).click();
  // Wait for the submit to land before checking the scorecard (CI on PR #19, Firefox: the check read 0 quotes).
@@ -1157,6 +1158,7 @@ try {
   if(process.argv.includes('--pricing-only')){console.log(JSON.stringify(await worker('pricing',{},600000),null,2));process.exit(0);}
   await ready();assert.equal(await page.getByTestId('browser-support-notice').count(),0,'Supported browser is incorrectly flagged unsupported');results.checks.browserSupport=true;
   if(process.argv.includes('--activation-only')){await activationUi();console.log(JSON.stringify(results.checks));process.exit(0);}
+  if(process.argv.includes('--reports-only')){await reportsUi();console.log(JSON.stringify(results.checks));process.exit(0);}
   results.checks.pricingTools=await worker("pricingTools",{},180000);console.log("7C-2 worker transactions, audit, role denial and encrypted reload: PASS");
   results.checks.pricingOps=await worker("pricingOps",{},180000);console.log("7C-1 worker transactions, audit and encrypted reload: PASS");
   if(process.argv.includes("--pricing-ops-only")){console.log(JSON.stringify(results.checks.pricingOps));process.exit(0);}
