@@ -1,7 +1,7 @@
 "use client";
 // Settings › Team and sharing (sharing programme PR 5.1b, 24 Dec 2026): one page for everything an Owner does with the team. From top to
-// bottom: how the team stands, who waits, the people, who sees what, who receives what, sharing on this computer, safety and what changed. It took the
-// place of Team and roles, Sharing and Who receives what; their addresses open the matching part here (teamRoute in subtabs.ts). People who
+// bottom: how the team stands, who waits, the people, who sees what, who receives what, sharing on this computer, safety, sharing with a file and what
+// changed. It took the place of Team and roles, Sharing, Who receives what and Share with a colleague; their addresses open the matching part here (teamRoute in subtabs.ts). People who
 // do not manage the workspace keep a Sharing page of their own, with the same panel.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { VaultClient } from "@/lib/vault/client";
@@ -17,13 +17,14 @@ import { IdleLock } from "./IdleLock";
 import { RelayPanel, RelaySetupLine } from "./RelayPanel";
 import { RolesView } from "./RolesView";
 import { ShareGrid } from "./ShareGrid";
+import { ShareHandoff } from "./ShareHandoff";
 import { WhoSees } from "./WhoSees";
 import { NeedsYou, usePoll } from "./TeamAccess";
 import { scrollToHeading } from "./scroll";
 import { useLiveReload } from "./useLiveReload";
 import type { TeamPart } from "./subtabs";
 
-const HEADING: Record<TeamPart, string> = { sharing: "relay-title", grid: "team-grid-heading", history: "team-history-heading" };
+const HEADING: Record<TeamPart, string> = { sharing: "relay-title", grid: "team-grid-heading", file: "team-file-heading", history: "team-history-heading" };
 
 /** A part that is closed at first. Nothing in it is read before it is opened; closing it again keeps what was ticked and not saved yet. */
 function Fold({ id, title, open, onOpen, testId, children }: { id: string; title: MessageKey; open: boolean; onOpen: (v: boolean) => void; testId: string; children: ReactNode }) {
@@ -73,7 +74,7 @@ export function TeamSharing({ client, scope, status, caps, busy, operation, onSt
   /** Sharing is on, and this role and plan can share. */ sharing: boolean; relayEnabled: boolean;
   /** The part an address asked for; `n` counts, so that the same link works twice. */ part: { name: TeamPart; n: number } | null; signOutAll: ReactNode;
 }) {
-  const version = `${status.lines}|${status.generation}`, [open, setOpen] = useState<Record<"grid" | "history", boolean>>({ grid: part?.name === "grid", history: part?.name === "history" });
+  const version = `${status.lines}|${status.generation}`, [open, setOpen] = useState<Record<"grid" | "file" | "history", boolean>>({ grid: part?.name === "grid", file: part?.name === "file", history: part?.name === "history" });
   // The same names as in the list above: the vault may only know the address someone joined with.
   const names = useMemo(() => new Map((team?.members ?? []).map(m => [m.userId, m])), [team]);
   const refresh = async () => onStatus(await client.call("status", {})), manages = caps.includes("roles");
@@ -93,6 +94,9 @@ export function TeamSharing({ client, scope, status, caps, busy, operation, onSt
       <IdleLock bare client={client} status={status} busy={busy} operation={operation} onStatus={onStatus} setMessage={setMessage}/>
       {signOutAll && <section aria-labelledby="sign-out-heading"><h3 id="sign-out-heading">{t("team.signOutHeading")}</h3><p className={styles.muted}>{t("team.signOutBody")}</p>{signOutAll}</section>}
     </Card>}
+    {/* The older way, for someone who is not on live sharing: everyone who has this page may receive a file, and the worker decides who may make one. */}
+    {status.licence?.tier !== "starter" && <Fold id="team-file-heading" title="share.heading" testId="team-file" open={open.file} onOpen={v => setOpen(o => ({ ...o, file: v }))}>
+      <ShareHandoff client={client} busy={busy} operation={operation} refresh={refresh}/></Fold>}
     {sharing && <Fold id="team-history-heading" title="history.title" testId="team-history" open={open.history} onOpen={v => setOpen(o => ({ ...o, history: v }))}>
       <ChangeHistory client={client} version={version} onChange={refresh}/></Fold>}
   </>;

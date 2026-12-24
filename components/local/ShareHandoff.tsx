@@ -5,12 +5,13 @@ import { useEffect, useState } from "react";
 import type { VaultClient } from "@/lib/vault/client";
 import type { Results } from "@/lib/vault/protocol";
 import { ROLE_LABEL, type RoleId } from "@/lib/roles/access";
-import { Button, Card, Checkbox, Field, Notice } from "@/components/ui/ui";
+import { Button, Checkbox, Field, Notice } from "@/components/ui/ui";
 import { fmt, msg, say, t } from "@/lib/i18n";
 import { download } from "./PricingView";
 import { PACK_IDS, PACK_LABEL, PACKS, type PackId } from "@/lib/sharing/packs";
 import { STALE_DAYS, daysSince } from "@/lib/sharing/stale";
 import { useSharedLock } from "./sharedLock";
+import ui from "@/components/ui/ui.module.css";
 import styles from "./vault.module.css";
 
 type State = Results["shareState"]; type Counts = Results["shareCounts"]; type Preview = Results["shareImportPreview"];
@@ -24,7 +25,6 @@ export function ShareHandoff({ client, busy, operation, refresh }: { client: Vau
   const [file, setFile] = useState<File | null>(null), [typed, setTyped] = useState(""), [preview, setPreview] = useState<Preview | null>(null);
   useEffect(() => { let on = true; void client.call("shareState", {}).then(async s => { if (!on) return; setState(s); if (s.canExport) { const c = await client.call("shareCounts", {}); if (on) setCounts(c); } }).catch(() => { if (on) setNote(msg("share.loadFailed")); }); return () => { on = false; }; }, [client]);
   if (!state) return null;
-  if (state.tier === "starter") return <Card headingId="share-heading" title={t("share.heading")} description={t("share.starter")}/>;
   const lockedRole = state.roles.find(r => r.role === role)?.locked ?? true;
   // Whether a pack carries cost is fixed in the catalog, so the lock holds from the first render: it no longer waits for
   // the row counts, which arrive in a second worker call (CI #353 ticked the box in that gap). The worker refuses a cost
@@ -37,7 +37,8 @@ export function ShareHandoff({ client, busy, operation, refresh }: { client: Vau
   // week: a publisher with nothing new to send does not make it old.
   const relayOnly = state.books.length > 0 && state.books.every(b => b.via === "relay");
   const age = relayOnly ? daysSince(state.lastSyncedAt) : daysSince(newest);
-  return <Card headingId="share-heading" title={t("share.heading")} description={t("share.body")} data-testid="share-card">
+  return <div className={ui.stack} data-testid="share-card">
+    <p className={styles.muted}>{t("share.body")}</p>
     <p role="status">{say(note)}</p>
     {state.books.length > 0 && <Notice tone={age > STALE_DAYS ? "warn" : "info"} title={t("share.received", { name: state.books[0].publisher, date: fmt.date(newest!) })} data-testid="share-received">
       <ul className={styles.guardList}>{state.books.map(b => <li key={b.pack}>{t("share.receivedPack", { pack: packLabel(b.pack), rows: fmt.int(b.rows), date: fmt.date(b.publishedAt) })}</li>)}</ul>
@@ -79,5 +80,5 @@ export function ShareHandoff({ client, busy, operation, refresh }: { client: Vau
         })}>{t("share.importButton")}</Button>
       </Notice>}
     </section>
-  </Card>;
+  </div>;
 }

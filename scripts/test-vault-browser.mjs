@@ -752,7 +752,8 @@ async function shareUi(){
  context=await browserType.launchPersistentContext(await mkdtemp(path.join(os.tmpdir(),'rebatehq-share-')),browserOptions);await configureContext();page=await openPage();
  try{
  dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic sharing owner');await keepRecoveryCode(page); await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
- await openSub('settings-handoff');await page.getByTestId('share-card').waitFor();
+ // The old address opens the part on the team page (sharing programme PR 5.5).
+ await page.evaluate(()=>{location.hash='settings-handoff';});await page.getByTestId('share-card').waitFor();assert.equal(new URL(page.url()).hash,'#settings-team');assert.ok(await page.getByTestId('team-file').evaluate(d=>d.open),'The part for a file is closed');
  await page.getByTestId('share-role').selectOption('sales_rep');
  assert.ok(await page.getByTestId('share-pack-cost').isDisabled(),'Cost can be ticked for a Sales Rep');assert.ok(!await page.getByTestId('share-pack-cost').isChecked(),'Cost is ticked for a Sales Rep');
  const download=page.waitForEvent('download');await page.getByTestId('share-export').click();const file=await(await download).path();
