@@ -3,7 +3,7 @@
 // bottom: how the team stands, who waits, the people, who receives what, sharing on this computer, safety and what changed. It took the
 // place of Team and roles, Sharing and Who receives what; their addresses open the matching part here (teamRoute in subtabs.ts). People who
 // do not manage the workspace keep a Sharing page of their own, with the same panel.
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { VaultClient } from "@/lib/vault/client";
 import type { Results, VaultStatus } from "@/lib/vault/protocol";
 import type { TeamDirectory } from "@/lib/team";
@@ -26,7 +26,7 @@ const HEADING: Record<TeamPart, string> = { sharing: "relay-title", grid: "team-
 
 /** A part that is closed at first. Nothing in it is read before it is opened. */
 function Fold({ id, title, open, onOpen, testId, children }: { id: string; title: MessageKey; open: boolean; onOpen: (v: boolean) => void; testId: string; children: ReactNode }) {
-  return <details className={styles.fold} open={open} data-testid={testId} onToggle={e => { if (e.currentTarget.open !== open) onOpen(e.currentTarget.open); }}>
+  return <details className={`${styles.card} ${styles.fold}`} open={open} data-testid={testId} onToggle={e => { if (e.currentTarget.open !== open) onOpen(e.currentTarget.open); }}>
     <summary><h2 id={id}>{t(title)}</h2></summary>{open && children}</details>;
 }
 
@@ -53,8 +53,10 @@ function CodeCheck({ client, busy, version, operation, refresh }: { client: Vaul
   return <section aria-labelledby="code-check-heading"><h3 id="code-check-heading">{t("team.codeCheck")}</h3>
     <p data-testid="code-check-now" data-on={on ? "yes" : "no"}>{t(on ? "share.grid.codeOn" : "share.grid.codeOff")}</p>
     <p className={styles.muted}>{t("relay.requireCodeHint")}</p>
-    {state.canSign && <Button data-testid="code-check-change" disabled={busy} onClick={() => void operation(async () => {
-      const now = await client.call("shareGrid", {}); if (!now.grid) return;
+    {/* A save closes a draft that an earlier version left, so that one is looked at first (it can hold role changes). */}
+    {state.canSign && state.oldDraft && <p>{t("people.oldDraft")}</p>}
+    {state.canSign && <Button data-testid="code-check-change" disabled={busy || !!state.oldDraft} onClick={() => void operation(async () => {
+      const now = await client.call("shareGrid", {}); if (!now.grid || now.oldDraft) { setState(now); return; }
       const { requireCode: _a, autoJoin: _b, ...rest } = now.grid; void _a; void _b;
       setState(await client.call("shareGridSave", { grid: { ...rest, ...codeCheckField(!on) } })); setNote(msg("share.grid.sent")); await refresh();
     })}>{t(on ? "team.codeCheckOff" : "team.codeCheckOn")}</Button>}
@@ -69,6 +71,8 @@ export function TeamSharing({ client, scope, status, caps, busy, operation, onSt
   /** The part an address asked for; `n` counts, so that the same link works twice. */ part: { name: TeamPart; n: number } | null; signOutAll: ReactNode;
 }) {
   const version = `${status.lines}|${status.generation}`, [open, setOpen] = useState<Record<"grid" | "history", boolean>>({ grid: part?.name === "grid", history: part?.name === "history" });
+  // The same names as in the list above: the vault may only know the address someone joined with.
+  const names = useMemo(() => new Map((team?.members ?? []).map(m => [m.userId, m])), [team]);
   const refresh = async () => onStatus(await client.call("status", {})), manages = caps.includes("roles");
   useEffect(() => { if (!part) return; if (part.name !== "sharing") setOpen(o => ({ ...o, [part.name]: true })); scrollToHeading(HEADING[part.name]); }, [part]);
   return <>
@@ -78,7 +82,7 @@ export function TeamSharing({ client, scope, status, caps, busy, operation, onSt
       {caps.includes("collaborate") && status.licence?.tier !== "starter" && <RelaySetupLine client={client} userId={scope.userId} tenantId={scope.tenantId} relayEnabled={relayEnabled}/>}
     </RolesView>
     {sharing && manages && <Fold id="team-grid-heading" title="share.grid.heading" testId="team-grid" open={open.grid} onOpen={v => setOpen(o => ({ ...o, grid: v }))}>
-      <ShareGrid client={client} busy={busy} operation={operation} version={version} refresh={refresh}/></Fold>}
+      <ShareGrid client={client} busy={busy} operation={operation} version={version} refresh={refresh} names={names}/></Fold>}
     {sharing && <RelayPanel client={client} userId={scope.userId} tenantId={scope.tenantId} relayEnabled={relayEnabled} onChange={refresh}/>}
     {manages && <Card headingId="team-safety-heading" title={t("team.safety")} data-testid="team-safety">
       {sharing && <CodeCheck client={client} busy={busy} version={version} operation={operation} refresh={refresh}/>}

@@ -114,6 +114,9 @@ test("PR 5.1b: saving the sharing table changes only its own choices, on the new
   const saved = ontoNewest(shown, edited, newest);
   assert.equal(saved.people.find(p => p.userId === "raj")!.role, "sales_manager", "the role is not taken back"); assert.equal(saved.autoJoin, true); assert.equal(saved.requireCode, undefined); assert.equal(saved.idleMinutes, 10);
   assert.deepEqual(of(saved, "sales_rep"), ["book", "items"]); assert.deepEqual(saved.people.find(p => p.userId === "mia")!.extras, ["guards"]);
+  // A draft of an earlier version holds a role change: nothing of it is dropped, and what was changed elsewhere still stands.
+  const old = { ...edited, people: edited.people.map(p => p.userId === "mia" ? { ...p, role: "accountant", extras: [] } : p) } as Grid, whole = ontoNewest(shown, old, newest, true);
+  assert.deepEqual(["mia", "raj"].map(u => whole.people.find(p => p.userId === u)!.role), ["accountant", "sales_manager"]); assert.deepEqual(of(whole, "sales_rep"), ["book", "items"]); assert.equal(whole.autoJoin, true);
   // Another Owner changed another role's ticks in between: both choices stand. Nothing edited: nothing changes.
   const other = tick(newest, "accountant", ["items"]); assert.deepEqual(of(ontoNewest(shown, edited, other), "accountant"), ["items"]);
   assert.deepEqual(ontoNewest(shown, shown, newest), applyChanges(newest, [])); assert.ok(!of(ontoNewest(shown, tick(shown, "sales_rep", [...ALL_PACKS]), newest), "sales_rep").includes("cost"), "the cost lock holds");
