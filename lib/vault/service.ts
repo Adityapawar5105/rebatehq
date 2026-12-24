@@ -807,7 +807,8 @@ export class VaultService {
     let defaulted: string[] = [];
     const build: GridFor = (users, previous, roster) => { const next = this.ownerGrid(users, previous, roster, same ? [] : sorted.ready, earlierRole(state.epochs)); defaulted = next.defaulted; return next.grid; };
     try {
-      if (!await session.autoRotate(build, !same, state.confirmed ?? [])) { if (!same) this.changesWait = session.waiting ?? "sending"; return false; }
+      if (!await session.autoRotate(build, !same, state.confirmed ?? [])) { if (!same) this.changesWait = session.waiting ?? "sending"; this.keysWait = session.waiting; return false; }
+      this.keysWait = null;
       this.autoRotateAt = Date.now() + 300_000; this.autoRotateWait = 300_000;
       await this.gridChangesDone(same ? [] : sorted.ready, defaulted);
       if (state.confirmed?.length) await this.gridStateWrite("sharing.devices_added", s => { const left = (s.confirmed ?? []).filter(c => !s.epochs.at(-1)?.epoch.members.some(m => m.deviceId === c.deviceId)); if (left.length) s.confirmed = left; else delete s.confirmed; });
@@ -822,6 +823,8 @@ export class VaultService {
   }
   /** PR 1.2: why confirmed changes have not gone out yet. Kept in memory; every try works it out again. */
   private changesWait: "sending" | "device" | "lost" | "access" | "offline" | null = null;
+  /** PR 5.1a: why new keys could not be made after someone left or a computer joined, for the People page. */
+  private keysWait: "sending" | "device" | "lost" | null = null;
   private changesHook: (() => void) | null = null;
   /** The worker passes how to queue a sync soon after a confirmed change, so several quick ones go out as one signed grid. */
   onGridChange(hook: () => void) { this.changesHook = hook; }
@@ -2641,7 +2644,7 @@ export class VaultService {
     const canSign = !!signed && signed.people.some(p => p.userId === this.identity.userId && p.role === "owner"), built = new Set<string>(sharing.PACK_IDS);
     const receives = grid && canManage ? Object.fromEntries(grid.people.map(p => [p.userId,
       packsFor(p.role, grid.namedOwner === p.userId, Object.fromEntries(grid.ticks) as Partial<Record<typeof p.role, readonly AnyPack[]>>, p.extras).filter(x => built.has(x))])) : null;
-    return { joined: state.epochs.length > 0, canSign, receives, waiting: canSign ? this.waitingChanges(state, grid) : null, oldDraft: canSign && !!this.oldDraft(state, signed),
+    return { joined: state.epochs.length > 0, canSign, receives, waiting: canSign ? this.waitingChanges(state, grid) : null, oldDraft: canSign && !!this.oldDraft(state, signed), keysWait: canSign ? this.keysWait : null,
       defaulted: canSign ? (state.gridDefaulted ?? []).filter(u => grid?.people.some(p => p.userId === u && p.role === "sales_rep")) : [] };
   }
   async roleSet(userId: string, name: string, role: RoleId) {

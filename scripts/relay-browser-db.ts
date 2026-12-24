@@ -3,7 +3,8 @@
 import {testDatabase} from '../tests/helpers/database';
 import {knowsFormat} from '../lib/relay/protocol';
 import {relayFixture,asRelay} from '../tests/helpers/relay-fixtures';
-import {removeMember} from '../lib/team-admin';
+import {cancelInvite,changeRole,mayInviteAgain,removeMember} from '../lib/team-admin';
+import {inviteLabelColumn,memberLabelColumns} from '../lib/member-labels';
 import {senderOpen} from '../lib/sender-open';
 import {authorizeSender,relayDeviceState,relayWaiting,relayPost,relayDirectory,relayPage,relayPackPage,relayPackHeads} from '../lib/relay/store';
 export async function localRelayDatabase(storageUrl:string){
@@ -24,6 +25,14 @@ export async function localRelayDatabase(storageUrl:string){
   /** PR 1.5: the Owner's answer and the person's own name, as their routes run them: the same statements under the same row-level security. */
   setDevice:(actor:typeof fixture.actors[0]['actor'],id:string,status:string)=>serial(()=>asRelay(db,actor,async()=>(await db.query('UPDATE licence_device SET status=$3::text WHERE tenant_id=$1::uuid AND id=$2::uuid',[actor.tenantId,id,status])).affectedRows??0)),
   removeMember:(actor:typeof fixture.actors[0]['actor'],userId:string)=>serial(()=>asRelay(db,actor,()=>removeMember(db,{tenantId:actor.tenantId,userId:actor.userId,actorId:actor.userId} as never,userId))),
+  /** PR 5.1a: what /api/users and /api/invites answer and do, with their statements (the email itself is not sent here). */
+  people:(actor:typeof fixture.actors[0]['actor'])=>serial(()=>asRelay(db,actor,async()=>(await db.query(`SELECT user_id,email,role,status,created_at,${memberLabelColumns(true)} FROM membership WHERE tenant_id=$1 ORDER BY created_at`,[actor.tenantId])).rows)),
+  invites:(actor:typeof fixture.actors[0]['actor'])=>serial(()=>asRelay(db,actor,async()=>(await db.query(`SELECT id,email,role,${inviteLabelColumn(true)},expires_at,created_at FROM invite WHERE tenant_id=$1 AND accepted_at IS NULL AND revoked_at IS NULL ORDER BY created_at DESC`,[actor.tenantId])).rows)),
+  invite:(actor:typeof fixture.actors[0]['actor'],v:{email:string;role:string;rebatehqRole?:string})=>serial(()=>asRelay(db,actor,async()=>{const admin={tenantId:actor.tenantId,userId:actor.userId,actorId:actor.userId} as never;
+   if((await db.query('SELECT 1 FROM invite WHERE tenant_id=$1 AND email=$2 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>now()',[actor.tenantId,v.email])).rows.length||!await mayInviteAgain(db as never,admin,v.email))return false;
+   await db.query("INSERT INTO invite(tenant_id,email,role,token_hash,invited_by,expires_at,rebatehq_role) VALUES($1,$2,$3,$4,$5,now()+interval '7 days',$6)",[actor.tenantId,v.email,v.role,crypto.randomUUID(),actor.userId,v.rebatehqRole??null]);return true;})),
+  cancelInvite:(actor:typeof fixture.actors[0]['actor'],id:string)=>serial(()=>asRelay(db,actor,()=>cancelInvite(db as never,{tenantId:actor.tenantId,userId:actor.userId,actorId:actor.userId} as never,id))),
+  changeRole:(actor:typeof fixture.actors[0]['actor'],userId:string,v:{role:string;rebatehqRole?:string})=>serial(()=>asRelay(db,actor,()=>changeRole(db as never,{tenantId:actor.tenantId,userId:actor.userId,actorId:actor.userId} as never,userId,v.role as never,(v.rebatehqRole??null) as never))),
   /** Whether the person still belongs to the workspace, as every API route asks first (401 when not). */
   member:async(userId:string)=>((await serial(()=>db.query("SELECT 1 FROM public.membership WHERE user_id=$1::uuid AND status='active'",[userId]))) as {rows:unknown[]}).rows.length===1,
   setName:(actor:typeof fixture.actors[0]['actor'],name:string)=>serial(()=>asRelay(db,actor,async()=>{await db.query('SELECT public.set_own_display_name($1::uuid,$2::text)',[actor.tenantId,name]);})),

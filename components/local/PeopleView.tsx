@@ -72,7 +72,9 @@ export function PeopleView({ client, tenantId, busy, list, team, teamChecked, on
   const [asking, setAsking] = useState<{ email: string; role: InviteRole } | null>(null), [leaving, setLeaving] = useState<Row | null>(null), [link, setLink] = useState(""), [after, setAfter] = useState("");
   const all = useMemo(() => rowsOf(list, team, invited), [list, team, invited]), sharing = list.sharing, waiting = sharing.waiting;
   // While a confirmed change is on its way, look again until it has gone out (or say why it has not).
-  useEffect(() => { if (!waiting) return; let on = true; const id = setTimeout(() => void client.call("roleList", {}).then(l => { if (on) onList(l); }).catch(() => undefined), 3000); return () => { on = false; clearTimeout(id); }; }, [waiting, client, onList]);
+  // The same after a removal, until the signed list no longer has the person.
+  const finishing = useMemo(() => all.filter(r => r.status === "suspended" && r.receives), [all]);
+  useEffect(() => { if (!waiting && !finishing.length) return; let on = true; const id = setTimeout(() => void client.call("roleList", {}).then(l => { if (on) onList(l); }).catch(() => undefined), 3000); return () => { on = false; clearTimeout(id); }; }, [waiting, finishing, client, onList]);
   useEffect(() => { if (!toast) return; const id = setTimeout(() => setToast(null), 8000); return () => clearTimeout(id); }, [toast]);
   // With sharing on, the signed grid decides roles: an Owner's change goes out by itself, and anyone else's local edit would be
   // overwritten by the next signed grid, so it is not offered.
@@ -129,7 +131,6 @@ export function PeopleView({ client, tenantId, busy, list, team, teamChecked, on
   const undo = () => { const u = toast?.undo; if (!u) return; setToast(null); act(u, () => ({ title: msg("people.undone") })); };
   // Someone who has just been let in is in the vault before they are in the list: without their workspace access a role change would be half a change.
   const known = (r: Row) => !team || !!r.workspace, stray = (r: Row) => !team || (r.status === "local" && teamChecked === "yes");
-  const finishing = all.filter(r => r.status === "suspended" && r.receives);
   const open = (row: Row) => { setError(""); setForm({ name: row.name, role: row.role ?? "sales_rep" }); setEditing(row); };
 
   return <section className={p.people} aria-labelledby="people-heading" data-testid="people">
@@ -151,7 +152,7 @@ export function PeopleView({ client, tenantId, busy, list, team, teamChecked, on
       // The label comes from the server, so a role with cost waits for this click (lib/relay/grid-changes.ts nextGrid).
       return <Notice key={u} tone="warn" data-testid="people-defaulted" actions={row && <>{hint && <Button size="sm" variant="primary" disabled={busy} data-testid="people-confirm-role" onClick={() => give(row, row.name, hint)}>{t("people.confirmRole", { role: roleLabel(hint) })}</Button>}
         <Button size="sm" disabled={busy} onClick={() => open(row)}>{t("people.changeRole")}</Button></>}>{hint ? t("people.confirmInvited", { name: name(u), role: roleLabel(hint) }) : t("people.defaulted", { name: name(u) })}</Notice>; })}
-    {finishing.map(r => <Notice key={r.key} tone="info" data-testid="people-finishing">{t(sends ? "people.finishing" : "people.finishingOwner", { name: r.name })}</Notice>)}
+    {finishing.map(r => <Notice key={r.key} tone="info" data-testid="people-finishing">{t(!sends ? "people.finishingOwner" : sharing.keysWait === "device" ? "people.finishingCode" : "people.finishing", { name: r.name })}</Notice>)}
     {teamChecked === "failed" && <p className={p.muted} data-testid="people-unchecked">{t("people.unchecked")}</p>}
     {error && <Notice tone="bad" role="alert" data-testid="people-error">{say(error)}{after && <><br/>{say(after)}</>}</Notice>}
     {link && <Field label={t("invite.developmentInviteLink")}><input readOnly value={link} onFocus={e => e.target.select()}/></Field>}

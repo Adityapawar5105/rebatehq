@@ -86,7 +86,7 @@ export type CloudState = { on: boolean; checking: boolean; known: "none" | "ok" 
 export type Leaving = "none" | "safe" | "unsent" | "team" | "behind" | "noCopy" | "unknown" | "locked";
 export type CloudFetched = { state: "ready" | "none" | "signin" | "later" | "stopped" | "full" | "damaged" };
 export type SharingWait = { count: number; people: string[]; reason: "sending" | "device" | "lost" | "access" | "offline" };
-export type RoleSharing = { joined: boolean; canSign: boolean; receives: Record<string, string[]> | null; waiting: SharingWait | null; oldDraft: boolean; defaulted: string[] };
+export type RoleSharing = { joined: boolean; canSign: boolean; receives: Record<string, string[]> | null; waiting: SharingWait | null; oldDraft: boolean; /** PR 5.1a: why the keys after a removal have not gone out. */ keysWait: "sending" | "device" | "lost" | null; defaulted: string[] };
 /** `canPreview` (PR 1.3): this person is an Owner underneath any preview, so they may look through another role. */
 export type RoleList = { canPreview: boolean; people: Person[]; you: Access; pricingOwner: string | null; canManage: boolean; sharing: RoleSharing };
 export type HomeData = {

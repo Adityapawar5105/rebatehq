@@ -71,7 +71,7 @@ test("people: roleList says whether sharing is on, what still waits to be sent, 
     c.query("INSERT INTO role_assignments VALUES('boss','Boss','owner','boss','2025-01-01'),('raj','Raj','sales_rep','boss','2025-01-01'),('sam','Sam','sales_manager','boss','2025-01-01');INSERT INTO pricing_settings VALUES(1,'boss','Boss',7)");
     const boss = service(c, "boss");
     const off = await boss.roleList();
-    assert.deepEqual(off.sharing, { joined: false, canSign: false, receives: null, waiting: null, oldDraft: false, defaulted: [] }, "sharing off: nothing to show");
+    assert.deepEqual(off.sharing, { joined: false, canSign: false, receives: null, waiting: null, oldDraft: false, keysWait: null, defaulted: [] }, "sharing off: nothing to show");
     const grid: Grid = { v: "1", namedOwner: "boss", people: [{ userId: "boss", role: "owner", extras: [] }, { userId: "raj", role: "sales_rep", extras: [] }, { userId: "sam", role: "sales_manager", extras: [] }],
       ticks: ROLE_IDS.map(r => [r, [...RECOMMENDED[r]]]) as Grid["ticks"] };
     c.query(`INSERT INTO relay_state VALUES(1,'${JSON.stringify({ ...emptyRelay(), epochs: [{ epoch: { v: "2", grid } }] }).replace(/'/g, "''")}')`);
