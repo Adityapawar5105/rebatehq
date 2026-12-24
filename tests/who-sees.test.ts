@@ -17,7 +17,7 @@ const ROLES = ["owner", "pricing_owner", "pricing_manager", "sales_manager", "sa
 // Y yes, R read only (with what is left out), o off, # never, - not shared yet. Columns in the order of ROLES.
 const TABLE: Record<string, string[]> = {
   prices: ["Y", "Y", "R", "R", "R", "R guards", "R contracts,guards"], customers: ["Y", "Y", "R", "R", "R", "R", "o"], cost: ["Y", "Y", "R", "R", "#", "R cost_floors", "#"],
-  supplier: ["-", "-", "-", "-", "#", "-", "#"], results: ["-", "-", "-", "-", "#", "-", "#"], quotes: ["Y", "Y", "Y", "Y", "Y", "#", "#"], reports: ["Y", "Y", "Y", "Y", "#", "Y", "#"],
+  supplier: ["-", "-", "-", "-", "#", "-", "#"], results: ["Y", "Y", "R", "R", "#", "R", "#"], quotes: ["Y", "Y", "Y", "Y", "Y", "#", "#"], reports: ["Y", "Y", "Y", "Y", "#", "Y", "#"],
 };
 const CODE: Record<SeesCell["state"], string> = { yes: "Y", read: "R", off: "o", never: "#", later: "-" };
 const written = (c: SeesCell) => CODE[c.state] + (c.without.length ? " " + c.without.join(",") : "");

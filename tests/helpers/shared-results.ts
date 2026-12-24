@@ -1,6 +1,6 @@
 // A small, valid copy of shared results, with one finding of `cents`, for tests that do not need real sales.
 import { checkResults, type SharedResults } from "../../lib/sharing/results";
-export function smallResults(cents: number, by = { userId: "11111111-1111-4111-8111-111111111111", name: "Adi Owner" }, at = "2026-12-25T01:00:00.000Z"): SharedResults {
+export function smallResults(cents: number, by = { userId: "11111111-1111-4111-8111-111111111111", deviceId: "33333333-3333-4333-8333-333333333333", name: "Adi Owner" }, at = "2026-12-25T01:00:00.000Z"): SharedResults {
   const c = String(cents), leaks = (from: string | null, to: string | null) => ({ from, to, findings: [{ id: "below_cost|all", type: "below_cost", label: "Below cost", title: "Lines below cost", scope: [["rule", "net price below cost"]], lines: "2", cents: c, formula: "f", detail: "SECRET-RESULT-MARK" }],
     totalCents: c, overlapCents: "0", overlapLines: "0", dedupedCents: c, affectedLines: "2", checked: { saleLines: "10", creditLines: "0", uncostedLines: "0", untieredLines: "0", tiers: "1" } });
   const zero = { lines: "0", list: "0", discount: "0", rebate: "0", freight: "0", pocket: "0" };

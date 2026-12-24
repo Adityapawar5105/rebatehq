@@ -46,7 +46,7 @@ export const editedPacks = (action: string): readonly PackId[] | null => EDITS[a
 
 /** Writes that never change a shared row, each with the reason. */
 export const NOT_GOVERNED: Readonly<Partial<Record<Action, string>>> = {
-  reportCheck: "report history", reportExport: "a generated file", roiRecord: "ROI records", roiVoid: "ROI records", scorecardOptIn: "own consent",
+  resultsUse: "whose results the team sees; only a person who sends may choose (vault service)", reportCheck: "report history", reportExport: "a generated file", roiRecord: "ROI records", roiVoid: "ROI records", scorecardOptIn: "own consent",
   simSave: "saved simulations", simSavedDelete: "saved simulations", shareExport: "a file for a colleague", shareGridSave: "the grid draft",
   shareGridDiscard: "the grid draft", sharePublish: "publishers only", agentRun: "agent findings", agentMark: "agent findings",
   agentSettingsSave: "agent settings", indexTriggerSave: "cost index triggers", indexTriggerDelete: "cost index triggers",

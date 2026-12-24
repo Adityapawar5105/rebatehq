@@ -11,7 +11,7 @@ import { buildResults, checkResults, resultsText, sameResults, type SharedResult
 import { COST_PACKS, packsFor, RECOMMENDED, VAULT_ROLES } from '../lib/sharing/catalog';
 import { say, isRef } from '../lib/i18n/core';
 
-const by = { userId: '11111111-1111-4111-8111-111111111111', name: 'Adi Owner' }, at = '2026-12-25T01:00:00.000Z';
+const by = { userId: '11111111-1111-4111-8111-111111111111', deviceId: '33333333-3333-4333-8333-333333333333', name: 'Adi Owner' }, at = '2026-12-25T01:00:00.000Z';
 const ready = (async () => {
   const { c, e, file } = await playgroundSales(); c.query(REBUILD_SQL);
   const lastDay = String(c.query("SELECT max(sale_date)::VARCHAR AS d FROM sales_lines").toArray()[0].d);
@@ -45,7 +45,7 @@ test('6.1: every reader gets the findings in their own language', async () => {
 });
 test('6.1: the same content is the same, whoever looked and when, and one cent is a difference', async () => {
   const { copy, x } = await ready, slow = structuredClone(x); slow.all.leaks.ms = 99_999; slow.margin.ms = 99_999;
-  assert.ok(sameResults(copy, buildResults({ ...slow, at: '2026-12-26T09:00:00.000Z', by: { userId: '22222222-2222-4222-8222-222222222222', name: 'Someone else' } })));
+  assert.ok(sameResults(copy, buildResults({ ...slow, at: '2026-12-26T09:00:00.000Z', by: { userId: '22222222-2222-4222-8222-222222222222', deviceId: '33333333-3333-4333-8333-333333333333', name: 'Someone else' } })));
   const mixed = Object.fromEntries(Object.entries(copy).reverse()); assert.equal(resultsText(checkResults(mixed)), resultsText(copy), 'the order of the fields must not matter');
   const cent = altered(copy, r => { r.all.findings[0].cents = String(BigInt(r.all.findings[0].cents) + BigInt(1)); r.all.totalCents = String(BigInt(r.all.totalCents) + BigInt(1)); r.all.dedupedCents = String(BigInt(r.all.dedupedCents) + BigInt(1)); });
   assert.equal(sameResults(copy, cent), false);

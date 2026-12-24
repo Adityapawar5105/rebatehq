@@ -30,7 +30,7 @@ const Margin = z.object({
   steps: z.array(z.object({ key: z.enum(STEPS), label: text, cents, kind: z.enum(["start", "minus", "plus", "subtotal", "excluded", "end"]) }).strict()).length(STEPS.length),
 }).strict();
 const Shared = z.object({
-  v: z.literal("1"), by: z.object({ userId: z.uuid(), name: z.string().trim().min(1).max(320) }).strict(), at: z.iso.datetime(), currency: z.string().regex(/^[A-Z]{3}$/),
+  v: z.literal("1"), by: z.object({ userId: z.uuid(), deviceId: z.uuid(), name: z.string().trim().min(1).max(320) }).strict(), at: z.iso.datetime(), currency: z.string().regex(/^[A-Z]{3}$/),
   /** Only made-up Playground data; rows of the sales files that were left out. */
   sample: z.boolean(), rejected: count, skipped: count,
   /** The 90 days of Home, and everything that was imported. */
@@ -71,11 +71,11 @@ const leaksOf = (l: LeakResult, range: Range): SharedLeaks => ({
 });
 const compOf = (c: Waterfall["sales"]) => ({ lines: c.lines, list: c.list, discount: c.discount, rebate: c.rebate, freight: c.freight, pocket: c.pocket });
 /** The copy one person shares, from the very results their own Home, Margin and Leak Report pages show. */
-export function buildResults(x: { by: { userId: string; name: string }; at: string; currency: string; sample: boolean; rejected: number; skipped: number; recent: { leaks: LeakResult; range: Range }; all: { leaks: LeakResult; range: Range }; margin: Waterfall }): SharedResults {
+export function buildResults(x: { by: { userId: string; deviceId: string; name: string }; at: string; currency: string; sample: boolean; rejected: number; skipped: number; recent: { leaks: LeakResult; range: Range }; all: { leaks: LeakResult; range: Range }; margin: Waterfall }): SharedResults {
   const m = x.margin;
   if (m.filters.by.length || m.filters.from || m.filters.to) throw new VaultError("INPUT", msg("vault.badInput"));
   return checkResults({
-    v: "1", by: { userId: x.by.userId, name: x.by.name }, at: x.at, currency: x.currency, sample: x.sample, rejected: String(x.rejected), skipped: String(x.skipped),
+    v: "1", by: { userId: x.by.userId, deviceId: x.by.deviceId, name: x.by.name }, at: x.at, currency: x.currency, sample: x.sample, rejected: String(x.rejected), skipped: String(x.skipped),
     recent: leaksOf(x.recent.leaks, x.recent.range), all: leaksOf(x.all.leaks, x.all.range),
     margin: { lines: m.lines, sales: compOf(m.sales), credits: compOf(m.credits), netPocket: m.netPocket, costedLines: m.costedLines, costedPocket: m.costedPocket, cost: m.cost, margin: m.margin, rate: m.rate, uncostedLines: m.uncostedLines, uncostedPocket: m.uncostedPocket,
       steps: m.steps.map(s => ({ key: s.key, label: s.label, cents: s.cents, kind: s.kind })) },

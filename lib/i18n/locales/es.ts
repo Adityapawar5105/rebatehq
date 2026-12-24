@@ -3715,6 +3715,7 @@ export const es: Catalog = {
   "share.err.choosePacks": "Elija al menos un elemento para compartir.",
   "share.err.needs": "{pack} necesita {needs} en el mismo archivo.",
   "share.err.costInPack": "Se detuvo el uso compartido: un conjunto de datos que no debe mostrar costos contenía uno.",
+  "results.err.cannotUse": "El equipo ya ve sus resultados, o no hay nada suyo que mostrar en su lugar.",
   "share.err.tier": "Compartir con colegas requiere una licencia Professional o Scale.",
   "share.err.role": "Elija el rol de la persona con quien comparte.",
   "share.err.locked": "{pack} no se puede compartir con este rol, porque no puede ver costos.",

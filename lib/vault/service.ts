@@ -13,7 +13,7 @@ import {claimExport} from '../rebate/claim-export';
 import * as rebates from '../rebate/store';
 import {salesInput} from '../rebate/input';
 import { currencyChangeSql, workspaceCurrency } from './currency';
-import {customerHealth} from '../margin/monitor';
+import {customerHealth,monitoringWindow} from '../margin/monitor';
 import {valuesTotals} from '../grid/sql';
 import * as notes from '../notes/notes';
 import * as vendor from '../vendor/review';
@@ -112,6 +112,8 @@ import * as merge from "../sharing/merge";
 import * as history from "../sharing/history";
 import { gridQuery, memoryPage } from "../grid/sql";
 import * as team from "./team-copy";
+import * as outcome from "./team-results";
+import { buildResults, sameResults, type SharedLeaks } from "../sharing/results";
 import { Timings } from "../sharing/timing";
 import { newCode, openHandoff, packHash, sealHandoff, type Payload } from "../sharing/handoff";
 import { ROLE_IDS } from "./schema";
@@ -770,6 +772,7 @@ export class VaultService {
     const before = await seen(), head = state.head?.sequence ?? "0";
     this.quiet = true;
     try {
+      if (!ring) await this.workOutResults().catch(() => undefined); // tried again a minute later
       const session = await this.relaySession(new AbortController().signal);
       // Its key may not have reached the server the first time; until it does, nobody can let this computer in.
       if (this.relayOn && state.retired.length && !(await session.view()).registered) await session.register();
@@ -786,6 +789,7 @@ export class VaultService {
       }
       else if (this.republishAt && Date.now() >= this.republishAt) await this.publishAll(session, false, true).catch(() => undefined);
       if (owner && session.isPublisher() && await this.renewKeys(session, view)) published = true;
+      if (await this.resultsTurn(session).catch(() => false)) published = true;
       // Last, and never in the way: a fresh copy that cannot be sent must not hold up a role change or a removal.
       if (session.isPublisher() && await this.answerResends(session).catch(() => false)) published = true;
       // PR 3.4: the team can see that new changes will arrive. A miss is made up a minute later.
@@ -894,6 +898,8 @@ export class VaultService {
     // read what follows, and new holders can read it); a sync or join on a receiving seat applies newer packs.
     if(request.action==='relayRotate'&&session.isPublisher())await this.publishAll(session,true);
     if((request.action==='relaySync'||request.action==='relayJoin'||(request.action==='relayAuto'&&(result as RelayView).joined)))await this.receiveAll(session,result as RelayView);
+    // 6.1: the results follow the data; what goes wrong with them alone is tried again by the next look, and never fails this action.
+    await this.resultsTurn(session).catch(error=>{if(error instanceof DOMException&&error.name==='AbortError')throw error;});
     // S4: a device that has just opened, joined, synced or rotated listens at once. Waiting for the first background
     // poll left up to two minutes in which a publish could only arrive by polling (CI runs 238 to 247 of PR #37).
     this.relayListen(session);
@@ -956,17 +962,106 @@ export class VaultService {
    * vault locks; after that the server's chain gives the same answer again.
    */
   private readonly resendDone = new Set<string>();
-  private readonly resendAt = new Map<sharing.PackId, number>();
+  private readonly resendAt = new Map<sharing.PackId|"results", number>();
   private async answerResends(session:RelaySession):Promise<boolean>{
     let sent=false;
     for(const r of session.resends()){
       if(this.resendDone.has(r.id)||!session.heldPacks().includes(r.pack))continue;
       if(!await session.mustResend(r)){this.resendDone.add(r.id);continue;}
       if(Date.now()-(this.resendAt.get(r.pack)??0)<VaultService.RESEND_GAP_MS)continue;
-      await this.publishAll(session,true,false,r.pack);
+      if(r.pack==='results')await this.resultsTurn(session,true);else await this.publishAll(session,true,false,r.pack);
       this.resendAt.set(r.pack,Date.now());this.resendDone.add(r.id);sent=true;
     }
     return sent;
+  }
+  // ---- PR 6.1: the leak and margin results of the team. One whole copy, never merged; the rules on whose goes out are in team-results.ts. ----
+  /** Nobody waits for a scan: it runs once the app has not been used for this long, or uses what the screens have already worked out. */
+  static readonly RESULTS_IDLE_MS = 20_000;
+  /** The state of the vault, and the day, for which the results were last found to be up to date. */
+  private resultsLooked = "";
+  /** Works out this person's own results again when something they rest on has changed. Only on a computer that sends, and never on one that is behind. */
+  private async workOutResults(): Promise<void> {
+    const e = this.requireEngine(), state = await this.relayStateRead(), signed = this.signedGrid(state), look = [this.dataVersion, monitoringWindow().to].join("|");
+    if (look === this.resultsLooked || this.derivedStale || !signed || !gridPublisher(signed, this.identity.userId) || !state.epochs.at(-1)?.packs?.results || await this.cloudBehind()) return;
+    const old = await outcome.ownCopy(e), sent = await outcome.teamCopy(e), me = this.resultsMe(state);
+    // Someone who removed all their sales says so with an empty copy, but only over a copy of their own.
+    if (!await outcome.hasSales(e) && !(sent && outcome.isMine(sent.results, me, me.devices))) { if (old) await this.write("results.removed", {}, async w => { await w.conn.query("DELETE FROM shared_results WHERE kind='own'"); }); this.resultsLooked = [this.dataVersion, monitoringWindow().to].join("|"); return; }
+    const currency = await workspaceCurrency(e), print = await outcome.fingerprint(e, "full", currency);
+    if (old?.fingerprint === print) { this.resultsLooked = look; return; }
+    const window = monitoringWindow(), key = (from: string, to: string) => ["true", from, to].join("|"), cache = this.leakCache;
+    const ready = cache?.engine === e && cache.version === this.dataVersion && cache.results.has(key("", "")) && cache.results.has(key(window.from, window.to));
+    if (!ready && Date.now() - this.lastActive < VaultService.RESULTS_IDLE_MS) return;
+    const recent = await this.leakFor(window), all = await this.leakResult(), margin = await waterfall(e), sales = (await listSources(e)).filter(s => s.role === "sales_history"), who = await this.who(), at = new Date().toISOString();
+    const days = (await e.conn.query("SELECT strftime(min(sale_date),'%Y-%m-%d') AS a, strftime(max(sale_date),'%Y-%m-%d') AS b FROM sales_lines")).toArray()[0], day = (v: unknown) => v === null || v === undefined ? null : String(v);
+    const results = buildResults({ by: { userId: me.userId, deviceId: me.deviceId, name: who.name || msg("role.owner") }, at, currency, sample: await this.isSample(e), rejected: sales.reduce((n, s) => n + Number(s.rowsRejected), 0), skipped: sales.reduce((n, s) => n + Number(s.rowsSkipped), 0),
+      recent: { leaks: recent, range: { from: window.from, to: window.to } }, all: { leaks: all, range: { from: day(days.a), to: day(days.b) } }, margin });
+    await this.write("results.worked_out", { findings: String(results.all.findings.length), sample: String(results.sample) }, async w => { await w.conn.query(outcome.saveOwn({ results, at, fingerprint: print, over: old?.over ?? null })); });
+    this.resultsLooked = [this.dataVersion, monitoringWindow().to].join("|");
+  }
+  private resultsMe(state: Readonly<RelayState>) { return { userId: this.identity.userId, deviceId: state.identity?.device.deviceId ?? "", devices: (state.epochs.at(-1)?.epoch.members ?? []).map(m => m.deviceId) }; }
+  /** After a sync: takes in a newer copy of the results and sends this person's when they owe the team one. Returns whether anything changed. */
+  private resultsTurn(session: RelaySession, again = false) { return this.withOneSave(() => this.resultsTurnOnce(session, again)); }
+  private async resultsTurnOnce(session: RelaySession, again: boolean): Promise<boolean> {
+    const e = this.requireEngine(); let changed = false, over: { version: string; hash: string } | null = null;
+    // A role that no longer receives them loses the copy, as with cost.
+    if (!session.heldPacks().includes("results")) {
+      if (!await outcome.hasResults(e)) return false;
+      await this.write("share.cost_removed", { actor: this.identity.userId, pack: "results" }, async w => { await w.conn.query(outcome.CLEAR_RESULTS); }); session.packReset("results"); await session.packForget(); return true;
+    }
+    if (!session.heads) return false; // what the server has is not known now
+    if (session.applied("results") !== "0" && !await outcome.teamCopy(e)) session.packReset("results"); // noted as taken in, but not here: from the start
+    if (!session.heads.walked("results")) {
+      const stop = (error: unknown) => { if (error instanceof DOMException && error.name === "AbortError") throw error; return error; };
+      let got: Awaited<ReturnType<RelaySession["wholeReceive"]>> = null, trouble: unknown = null;
+      try { got = await session.wholeReceive("results"); } catch (error) { trouble = stop(error); }
+      if (!got && session.isPublisher()) {
+        // Sends of this very computer that broke off can be read by nobody: it goes over exactly those (as for the other data sets).
+        const own = await session.packOwnOnly("results").catch(error => { stop(error); return null; });
+        if (own && "over" in own) over = own.over;
+        else if (own) try { got = await session.wholeReceive("results", own.upTo); trouble = null; } catch (error) { trouble = stop(error); }
+      }
+      if (got) {
+        const copy: outcome.TeamCopy = { results: got.data, at: new Date().toISOString(), version: got.version, epoch: got.epoch, sender: got.sender }, head = got.head;
+        await this.write("share.received", { actor: this.identity.userId, pack: "results", version: got.version, from: got.sender }, async w => { await w.conn.query(outcome.saveTeam(copy)); });
+        await session.packMarkApplied("results", copy.version, head); changed = true;
+      } else if (trouble && !over) {
+        const code = trouble instanceof RelayError ? trouble.code : "";
+        if (code === "NOT_READY") this.lookAgain(true); else if (!["NETWORK", "LIMIT", "ROTATE", "CONFLICT"].includes(code)) await session.requestResend("results");
+        return changed;
+      }
+    }
+    if (!session.isPublisher() || await this.cloudBehind()) return changed;
+    const state = session.held(), me = this.resultsMe(state), signer = state.epochs.at(-1)?.epoch.signerDevice === me.deviceId, mine = await outcome.teamCopy(e);
+    // Only versions under keys this computer never had: the one that made the newest keys may start again, everyone else waits for it.
+    if (!over && !mine && state.packHeads?.results) { if (!signer) return changed; over = state.packHeads.results; }
+    const own = await outcome.ownCopy(e), o = outcome.owed({ team: mine, own, me, devices: me.devices, epoch: session.epochId() ?? "", signer, again });
+    if (!o) return changed;
+    const r = await session.wholePublish("results", o.send, over);
+    await this.write("share.published", { actor: this.identity.userId, pack: "results", version: r.version, kind: r.kind }, async w => { await w.conn.query(outcome.saveTeam({ results: o.send, at: new Date().toISOString(), version: r.version, epoch: r.epoch, sender: me.userId })); });
+    await this.compactPack(session, "results", r.version);
+    return true;
+  }
+  /** What the pages show: the team's results without their findings, whose they are, and whether this person's own say something else. Cost roles only. */
+  async resultsState() {
+    const e = this.requireEngine(), state = await this.relayStateRead(), signed = this.signedGrid(state), sends = !!signed && gridPublisher(signed, this.identity.userId), me = this.resultsMe(state);
+    const got = this.licence.tier === "starter" ? null : await outcome.teamCopy(e), own = await outcome.ownCopy(e), sales = await outcome.hasSales(e);
+    const brief = ({ findings, ...l }: SharedLeaks) => ({ ...l, count: findings.length });
+    return { hasSales: sales, sends, team: got && { by: got.results.by.name, at: got.results.at, receivedAt: got.at, currency: got.results.currency, sample: got.results.sample, rejected: got.results.rejected, skipped: got.results.skipped, recent: brief(got.results.recent), all: brief(got.results.all), margin: got.results.margin, mine: outcome.isMine(got.results, me, me.devices) },
+      // Offered only where it can do something: this person sends, has sales of their own, and the team sees someone else's.
+      canUseMine: sends && sales && !!own && !!got && !outcome.isMine(got.results, me, me.devices) && !sameResults(own.results, got.results), chosen: !!own && !!got && own.over === got.version && !outcome.isMine(got.results, me, me.devices) };
+  }
+  async resultsFindings(view: unknown, offset = 0, query?: unknown) {
+    if (view !== "recent" && view !== "all") throw new VaultError("INPUT", msg("vault.badInput"));
+    const e = this.requireEngine(), got = this.licence.tier === "starter" ? null : await outcome.teamCopy(e), all = got?.results[view].findings ?? [];
+    const spec = { title: "text", label: "text", lines: "int", cents: "money" } as const, cols = (Object.keys(spec) as (keyof typeof spec)[]).map(id => ({ id, type: spec[id], value: (f: typeof all[number]) => f[id] }));
+    return { ...await memoryPage(e, all, cols, spec, gridQuery(spec, query), { limit: 25, offset }), offset };
+  }
+  /** A second person with sales of their own: the team gets theirs instead, over exactly the copy they have seen. */
+  async resultsUse() {
+    if (!(await this.resultsState()).canUseMine) throw new VaultError("INPUT", msg("results.err.cannotUse"));
+    const got = (await outcome.teamCopy(this.requireEngine()))!;
+    await this.write("results.chosen", { over: got.version }, async w => { await w.conn.query(outcome.chooseOwn(got.version)); });
+    this.changesHook?.(); return this.resultsState();
   }
   /**
    * PR 3.5: what goes out is the team's copy with this person's noted edits in it, never this vault's tables. Every path that sends comes
@@ -1022,7 +1117,7 @@ export class VaultService {
    * the snapshot is already published and recorded, so a failure here (a database without the migration answers
    * "nothing removed"; a network error) is left for the next snapshot to retry, and only a cancel stops the publish.
    */
-  private async compactPack(session:RelaySession,p:sharing.PackId,version:string){
+  private async compactPack(session:RelaySession,p:sharing.PackId|"results",version:string){
     try{await session.packCompact(p,version);}
     catch(error){if(error instanceof DOMException&&error.name==='AbortError')throw error;}
   }
@@ -1144,7 +1239,7 @@ export class VaultService {
   /** PR 1.4: packs this device asked a fresh copy of and has not received since, for the note on the shared pages. */
   private async awaitedPacks(state:RelayState):Promise<{pack:sharing.PackId;name:string}[]>{
     const device=state.identity?.device.deviceId,out:{pack:sharing.PackId;name:string}[]=[];
-    for(const p of new Set(resendsOf(state).filter(r=>r.device===device&&BigInt(r.version)>BigInt(state.packHeads?.[r.pack]?.version??'0')).map(r=>r.pack)))
+    for(const p of new Set(resendsOf(state).filter(r=>r.device===device&&BigInt(r.version)>BigInt(state.packHeads?.[r.pack]?.version??'0')).flatMap(r=>r.pack==='results'?[]:[r.pack])))
       out.push({pack:p,name:await this.publisherName(p,this.signedGrid(state))});
     return out;
   }

@@ -4138,6 +4138,7 @@ const share = {
   "share.err.choosePacks": "Choose at least one thing to share.",
   "share.err.needs": "{pack} needs {needs} in the same file.",
   "share.err.costInPack": "Sharing stopped: a data set that must not show cost contained a cost.",
+  "results.err.cannotUse": "The team already sees your results, or there is nothing of yours to show instead.",
   "share.err.tier": "Sharing with colleagues needs a Professional or Scale licence.",
   "share.err.role": "Choose the role of the person you are sharing with.",
   "share.err.locked": "{pack} cannot be shared with this role, because it cannot see cost.",

@@ -231,6 +231,9 @@ async function run(service: VaultService, request: Request, hooks: Hooks): Promi
     case "marginWhale": return service.marginWhale(request.data.filters);
     case "marginMath": return service.marginMath(request.data.metric, request.data.filters, request.data.offset ?? 0, request.data.grid);
     case "leaks": return service.leaks(hooks.signal(), progress);
+    case "resultsState": return service.resultsState();
+    case "resultsFindings": return service.resultsFindings(request.data.view, request.data.offset, request.data.grid);
+    case "resultsUse": return service.resultsUse();
     case "leakRows": return service.leakRows(request.data.id, request.data.offset ?? 0, request.data.grid);
     case "leakReport": return service.leakReport(request.data.locale, request.data.ids);
     case "search": return service.search(request.data.text);
