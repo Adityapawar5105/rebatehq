@@ -32,7 +32,7 @@ export function WhoSees({ client, busy, operation, version, names }: { client: V
     const shown = shownName(stored, m); return shown.toLowerCase() === m.email.toLowerCase() ? m.email : `${shown} (${m.email})`; };
   return <Card headingId="who-sees-heading" title={t("sees.heading")} description={t(sees.own ? "sees.own" : "sees.standard")} data-testid="who-sees"
     actions={<Button size="sm" icon="download" disabled={busy} data-testid="who-sees-pdf" onClick={() => void operation(async () => { const f = await client.call("whoSeesPdf", { locale: getLocale() }); download(f.name, f.blob); })}>{t("sees.pdf")}</Button>}>
-    <div className={styles.tableWrap}><table className={styles.table} data-testid="who-sees-table" data-own={sees.own ? "yes" : "no"}>
+    <div className={styles.tableWrap}><table className={`${styles.table} ${styles.sees}`} data-testid="who-sees-table" data-own={sees.own ? "yes" : "no"}>
       <thead><tr><th scope="col">{t("sees.data")}</th>{VAULT_ROLES.map(r => <th key={r} scope="col">{say(ROLE_LABEL[r])}</th>)}</tr></thead>
       <tbody>{sees.rows.map(row => <tr key={row.id}><th scope="row">{t(ROW[row.id])}{row.packs.length > 1 && <><br/><small className={styles.muted}>{list(row.packs)}</small></>}</th>
         {VAULT_ROLES.map(r => { const c = row.cells[r]; return <td key={r} data-testid={`who-sees-${row.id}-${r}`} data-state={c.state}><span aria-hidden="true">{SIGN[c.state]} </span>{t(CELL[c.state])}

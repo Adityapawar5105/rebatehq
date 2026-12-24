@@ -174,3 +174,8 @@
 .shell .fold{margin:0 0 var(--space-5)}
 .shell .fold>summary{cursor:pointer;min-height:44px;color:var(--heading);font-weight:600}
 .shell .fold>summary>h2{display:inline;margin:0;font-size:var(--fs-lg)}
+/* PR 5.2: all seven roles of Who sees what stand side by side; the text wraps instead of widening the table. */
+.shell .sees{table-layout:fixed;width:100%;min-width:820px}
+.shell .sees th,.shell .sees td{white-space:normal;overflow-wrap:break-word;vertical-align:top;padding-inline:var(--space-2)}
+.shell .sees th:first-child{width:21%}
+.shell .sees small{font-weight:400}
