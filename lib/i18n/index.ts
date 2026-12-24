@@ -65,6 +65,7 @@ export const fmt = {
   date: (iso: string | null | undefined) => core.date(current, iso),
   dateTime: (iso: string | null | undefined) => core.dateTime(current, iso),
   time: (iso: string | null | undefined) => core.time(current, iso),
+  ago: (iso: string, now: number) => core.ago(current, iso, now),
   month: (key: string) => core.month(current, key),
   list: (items: string[]) => core.list(current, items),
   bytes: (value: number) => core.bytes(current, value),

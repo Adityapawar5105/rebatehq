@@ -57,6 +57,13 @@ export function told(pack: PackId, lines: readonly Line[], me: string, names: Re
     return [{ ref: `${l.id}|${by.id}|${l.part}|${l.key}`, pack, what: subject(pack, l.part, by.after[0] ?? l.after[0] ?? l.before[0]), field: f.name, type: f.type, name: nameOf(by, names, false), at: new Date(by.at).toISOString(), before: cell(pack, l.part, l.after[0], f.name), after: cell(pack, l.part, by.after[0], f.name) }];
   }).sort((a, b) => a.at < b.at ? 1 : -1);
 }
+/** The data sets a person means by "prices". None of them holds cost, so everyone may be told. */
+export const PRICE_PACKS = ["book", "contracts", "guards"] as const satisfies readonly PackId[];
+/** Who last changed something in these lines, and when; null when nothing was ever changed. */
+export function latest(lines: readonly Line[], me: string, names: ReadonlyMap<string, string>): { at: string; name: string; you: boolean } | null {
+  const l = lines.reduce<Line | null>((m, x) => !m || x.at > m.at || (x.at === m.at && x.id > m.id) ? x : m, null);
+  return l && { at: new Date(l.at).toISOString(), name: nameOf(l, names, false), you: l.user === me };
+}
 /** The row to put back for one line and field: only that value changes, or the whole row comes back when it was deleted. */
 export function restored(pack: PackId, l: Line, side: "before" | "after", field: string, current: Row[]): Row | null {
   const old = l[side][0], at = editable(pack, l.part).find(c => c.name === field)?.at; if (!old || at === undefined || current.length > 1) return null;

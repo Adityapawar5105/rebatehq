@@ -45,6 +45,7 @@ import { ShareHandoff } from "./ShareHandoff";
 import type { TeamDirectory } from "@/lib/team";
 import { loadTeam } from "@/lib/team-client";
 import { SharedBanner } from "./SharedBanner";
+import { PriceLabel } from "./PriceLabel";
 import { SharedLockProvider } from "./sharedLock";
 import { lockedPacks } from "@/lib/sharing/governed";
 /** Team sharing S3: the sections that hold shared packs, for the read-only banner on a receiving seat. */
@@ -424,6 +425,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
           {shown === "Settings" && client.current && page === "settings-sharing" && sharing && <RelayPanel client={client.current} userId={scope.userId} tenantId={scope.tenantId} relayEnabled={relayEnabled} onChange={async()=>setStatus(await client.current!.call('status',{}))}/>}
           {shown === "Settings" && client.current && page === "settings-sharing" && sharing && <ChangeHistory client={client.current} version={`${status.lines}|${status.generation}`} onChange={async () => setStatus(await client.current!.call("status", {}))}/>}
           {/* D1 (23 Nov 2026): Data Hub's sections are split over four sub-pages picked in the sidebar. */}
+          {client.current && autoSharing && (shown === "Pricing" || shown === "Quotes") && <PriceLabel client={client.current} version={`${status.lines}|${status.generation}`}/>}
           {client.current && SHARED_SECTIONS[shown] && <SharedBanner client={client.current} packs={SHARED_SECTIONS[shown]!} version={`${status.lines}|${status.generation}`}/>}
           {shown === "Data Hub" && client.current && demo && page === "data-hub-import" && <OwnFile client={client.current} busy={busy} own={ownFile} operation={operation} onStatus={setStatus}/>}
           {shown === "Data Hub" && client.current && !(demo && page === "data-hub-import") && (page === "data-hub-import" || page === "data-hub-fix") && <ImportStudio part={page === "data-hub-fix" ? "fix" : "import"} client={client.current} status={status} caps={caps} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}

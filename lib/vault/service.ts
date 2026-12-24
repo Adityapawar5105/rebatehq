@@ -371,8 +371,13 @@ export class VaultService {
     const receiving=!!(await this.receivingPacks()),relay=await this.relayStateRead(),lastSyncedAt=relay.lastSyncedAt??null;
     const awaited=receiving?(await this.awaitedPacks(relay)).filter(x=>cost||!sharing.PACKS[x.pack].cost):[];
     const missing=[...this.missing].filter(([p])=>cost||!sharing.PACKS[p].cost).map(([pack,list])=>({pack,rows:list.length}));
-    return {books,changes,receiving,lastSyncedAt,awaited,missing,replaced:await this.replacedHere(cost),tier:this.licence.tier,canExport:a.caps.includes('share')&&this.licence.tier!=='starter',
+    return {books,changes,receiving,lastSyncedAt,awaited,missing,prices:await this.pricesChanged(),replaced:await this.replacedHere(cost),tier:this.licence.tier,canExport:a.caps.includes('share')&&this.licence.tier!=='starter',
       roles:ROLE_IDS.map(role=>({role,locked:!capsFor(role,false).includes('cost')}))};
+  }
+  /** PR 5.4: who last changed a price or a price limit, from the history of the team's data; null without sharing. Never a cost. */
+  private async pricesChanged(){
+    const e=this.requireEngine(),lines:history.Line[]=[];for(const p of history.PRICE_PACKS)lines.push(...await team.historyLines(e,p));
+    return history.latest(lines,this.identity.userId,await this.historyNames());
   }
   private async historyNames(){return new Map((await this.requireEngine().conn.query('SELECT user_id,display_name FROM role_assignments')).toArray().map(r=>[String(r.user_id),String(r.display_name)] as [string,string]).filter(([,n])=>n));}
   /** PR 3.5: values of this person that someone replaced without having seen them. Cost only for a role that may see it. */
