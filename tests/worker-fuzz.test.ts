@@ -2,6 +2,7 @@
 // or an engine error. Every command in ACTION_CAP gets eight malformed shapes (every field missing, null, a number, text,
 // an array, an object, a negative number, a huge number) as an Owner on Scale, on an empty vault and on one with data.
 // A refusal must be one of our own errors (VaultError, StudioError, RelayError), whose message is fixed text.
+import "./helpers/locks";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { duckdbConnection } from "./helpers/duckdb-node";

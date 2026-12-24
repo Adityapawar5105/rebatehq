@@ -1,4 +1,5 @@
 // Sharing programme PR 4.5: one computer writes at a time. When a computer is behind, what it then refuses, and how that ends.
+import "./helpers/locks";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ACTIONS } from "../lib/roles/access";
