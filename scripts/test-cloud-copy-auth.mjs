@@ -12,12 +12,13 @@ import { chromium } from "@playwright/test";
 import pg from "pg";
 import { localDatabaseUrl, localUrl, signInAgain, signInLocal } from "./vault-test-auth.mjs";
 import { markedData, markedValues, plant, planted } from "./marked-data.mjs";
-import { assertSealed, finder, scanDatabase, scanLogs, watch } from "./readable-scan.mjs";
+import { assertSealed, finder, scanDatabase, scanLogs, seeUploads, watch } from "./readable-scan.mjs";
 import { keepRecoveryCode } from "./recovery-step.mjs";
 
 const base = localUrl(process.env.VAULT_TEST_URL ?? "http://localhost:3000", "App").origin, secret = "cloud-copy-auth-" + randomUUID(), marked = markedData(), markers = [secret, "Synthetic Cloud Owner", ...markedValues(marked)], look = finder(markers), failures = [], watched = [];
 const browser = await chromium.launch({ headless: true }), locked = p => p.getByRole("button", { name: "Lock vault", exact: true }), count = p => p.getByTestId("line-count").innerText();
-const open = async () => { const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: "block" }), page = await context.newPage(); page.setDefaultTimeout(45000); page.on("pageerror", e => failures.push("page error " + e.message.slice(0, 120))); watched.push(watch(context, look)); return { context, page }; };
+const open = async () => { const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: "block" }), page = await context.newPage(); page.setDefaultTimeout(45000); page.on("pageerror", e => failures.push("page error " + e.message.slice(0, 120)));
+  watched.push(watch(context, look)); await seeUploads(context); return { context, page }; };
 const db = new pg.Client({ connectionString: localDatabaseUrl(process.env.SEED_DATABASE_URL, "SEED_DATABASE_URL").href });
 let step = "the first computer";
 try {
@@ -43,12 +44,12 @@ try {
     for (const end = Date.now() + 200_000; ;) { const r = (await db.query("SELECT epoch_number::int AS n, $2::uuid=ANY(device_ids) AS here, signer_device::text AS by FROM public.relay_epoch WHERE tenant_id=$1::uuid ORDER BY epoch_number DESC LIMIT 1", [me.tenantId, mine])).rows[0]; if (r?.here) { assert.equal(r.by, device, "the first computer's key let it in"); break; } assert.ok(Date.now() < end, "the second computer was not let into the team"); await new Promise(x => setTimeout(x, 2000)); }
   }
   // PR 4.8: before the copy is deleted, everything the server has is searched.
-  step = "searching Storage"; const stored = { "vault-sync": 0, "relay-packs": 0 }; {
+  step = "searching Storage"; const stored = { "vault-sync": 0, "relay-packs": 0 }, pieces = new Map(); {
     const objects = (await db.query("SELECT o.bucket_id AS b, o.name, (o.metadata->>'size')::int AS size, o.bucket_id='vault-sync' OR EXISTS(SELECT 1 FROM public.relay_pack_version v WHERE v.id::text=split_part(o.name,'/',3)) AS listed FROM storage.objects o WHERE o.name LIKE $1::text||'/%'", [me.tenantId])).rows, mine = await b.page.evaluate(k => localStorage.getItem(k), `rebatehq-device-v1:${me.tenantId}:${me.userId}`);
     // With nothing but the person's own token, as the app reads them. Shared data that a fresh full copy replaced is no longer listed, and no token reads
     // it; its pieces stay until the operator's clean-up (scripts/purge-compacted-pack-chunks.ts). They are searched on the disk below.
     const r = await b.context.request.get(`${base}/api/vault-sync/token?device=${mine}`); assert.equal(r.status(), 200); const t = await r.json(), url = localUrl(process.env.NEXT_PUBLIC_SUPABASE_URL, "Supabase");
-    for (const o of objects.filter(x => x.listed)) { const got = await fetch(new URL(`/storage/v1/object/authenticated/${o.b}/${o.name}`, url), { headers: { apikey: t.apikey, authorization: "Bearer " + t.token }, signal: AbortSignal.timeout(20_000) }); assert.ok(got.ok, `a piece in ${o.b} answered ${got.status}`); const bytes = Buffer.from(await got.arrayBuffer()); assert.equal(bytes.length, o.size); look.none(bytes, "Storage, " + o.b); assertSealed(bytes, "a piece in " + o.b); stored[o.b]++; }
+    for (const o of objects.filter(x => x.listed)) { const got = await fetch(new URL(`/storage/v1/object/authenticated/${o.b}/${o.name}`, url), { headers: { apikey: t.apikey, authorization: "Bearer " + t.token }, signal: AbortSignal.timeout(20_000) }); assert.ok(got.ok, `a piece in ${o.b} answered ${got.status}`); const bytes = Buffer.from(await got.arrayBuffer()); assert.equal(bytes.length, o.size); look.none(bytes, "Storage, " + o.b); assertSealed(bytes, "a piece in " + o.b); stored[o.b]++; pieces.set(o.b + "/" + o.name, o.size); }
     assert.ok(stored["vault-sync"] > 2 && stored["relay-packs"] > 0, "too little was stored to look into: " + JSON.stringify(stored));
     // What lies on Storage's own disk, whoever may read it. No admin key is needed for that.
     step = "searching Storage's disk"; const box = execFileSync("docker", ["ps", "--format", "{{.Names}}"], { encoding: "utf8" }).split("\n").find(n => n.startsWith("supabase_storage_")); assert.ok(box, "the Storage service is not here");
@@ -72,6 +73,6 @@ try {
   // PR 4.6: deleted on one computer, it is gone from the real Storage, and the server's half of the key with it.
   step = "deleting it"; await cloudPage(b.page); await b.page.getByTestId("cloudset-delete").locator("summary").click(); await b.page.getByTestId("cloudset-delete-word").fill("DELETE"); await b.page.getByTestId("cloudset-delete-go").click();
   for (const end = Date.now() + 90_000; ;) { const r = (await db.query("SELECT (SELECT count(*) FROM storage.objects WHERE bucket_id='vault-sync' AND name LIKE $1::text||'/%')::int AS pieces,(SELECT count(*) FROM public.vault_sync_share WHERE tenant_id=$1::uuid)::int AS shares", [me.tenantId])).rows[0]; if (!r.pieces && !r.shares) break; assert.ok(Date.now() < end, "left after a delete: " + JSON.stringify(r)); await new Promise(x => setTimeout(x, 1000)); }
-  step = "what the browsers sent and were answered"; const seen = { requests: 0, answers: 0, sentBytes: 0, uploads: 0 }; for (const w of watched) { const s = await w.settle(); for (const k of ["requests", "answers", "sentBytes"]) seen[k] += s[k]; seen.uploads += s.uploads.size; }
-  assert.ok(seen.uploads >= stored["vault-sync"], "not every upload was looked into: " + JSON.stringify(seen)); assert.deepEqual(failures, []); process.stdout.write(`PASS a second computer signs in, is approved, opens the vault from the cloud copy and is let into the team: ${lines} lines on both. Nothing readable in ${JSON.stringify({ stored, database, logBytes, ...seen })}.\n`);
+  step = "what the browsers sent and were answered"; const seen = { requests: 0, answers: 0, sentBytes: 0, uploads: 0 }, sent = new Map(); for (const w of watched) { const s = await w.settle(); for (const [k, v] of s.uploads) sent.set(k, v.length); for (const k of ["requests", "answers", "sentBytes"]) seen[k] += s[k]; seen.uploads += s.uploads.size; }
+  for (const [name, size] of pieces) assert.equal(sent.get(name), size, "a stored piece is not the upload that was looked into"); assert.deepEqual(failures, []); process.stdout.write(`PASS a second computer signs in, is approved, opens the vault from the cloud copy and is let into the team: ${lines} lines on both. Nothing readable in ${JSON.stringify({ stored, database, logBytes, ...seen })}.\n`);
 } catch (e) { throw new Error(`${step}: ${e?.message ?? e}${failures.length ? "\n" + failures.join("\n") : ""}`); } finally { await db.end().catch(() => undefined); await browser.close(); }

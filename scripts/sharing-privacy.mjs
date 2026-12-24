@@ -9,6 +9,7 @@
 // from the browser or database are never printed or put into an Error.
 import { gunzipSync, inflateSync, inflateRawSync } from 'node:zlib';
 import { assertNoRelayPlaintext, scanRelayDatabase, RELAY_TABLES } from './relay-privacy-scan.mjs';
+import { unseen } from './readable-scan.mjs';
 
 const FAIL = {
   markers: 'No usable privacy markers were supplied',
@@ -30,6 +31,7 @@ const FAIL = {
   noEvents: 'No relay events were found to scan',
   noDb: 'No database client was supplied',
   inspect: 'A privacy inspection could not complete',
+  upload: 'An upload of shared data could not be looked into',
 };
 
 function isPrivacyHit(error) {
@@ -164,6 +166,7 @@ export function observe(context, markers, limitMs = 30000) {
       track(Promise.race([req.allHeaders().then((headers) => scan(headers, FAIL.headers)), over]));
       let body = null;
       try { body = req.postDataBuffer(); } catch { failures.add(FAIL.inspect); }
+      if (unseen(req)) failures.add(FAIL.upload);
       scanBytes(body, FAIL.body);
     });
     context.on('console', (message) => {

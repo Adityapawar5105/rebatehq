@@ -46,6 +46,11 @@ export function scanLogs(logs, look, present) {
   for (const [name, value] of Object.entries(present)) assert.ok(logs[name] !== undefined && finder([value]).find(logs[name]), `The log ${name} is missing, or not the one that was meant`);
   return Object.values(logs).reduce((n, x) => n + x.length, 0);
 }
+/** Without a route the browser reports an upload without its contents. This lets the uploads through unchanged, but through the test's hands (PR 4.8). A page that
+ *  is closed meanwhile takes its request along: that is no failure of the test. */
+export const seeUploads = context => context.route('**/storage/v1/object/**', r => r.continue().catch(() => undefined));
+/** An upload to Storage whose contents the browser did not hand over. */
+export const unseen = r => r.method() === 'POST' && /\/storage\/v1\/object\/(relay-packs|vault-sync)\//.test(r.url()) && !r.postDataBuffer()?.length;
 /** Watches a browser context: what it sends, what it is answered and what it writes to its console. `settle` waits for the bodies and throws what was found. */
 export function watch(context, look, { own = () => true } = {}) {
   const found = [], work = [], seen = { requests: 0, sentBytes: 0, answers: 0, unread: 0, frames: 0, uploads: new Map() }, check = (data, place) => { try { look.none(data, place); } catch (e) { found.push(e.message); } }, where = url => { const u = new URL(url); return u.pathname.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, 'id'); };

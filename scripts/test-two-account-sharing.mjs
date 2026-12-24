@@ -1,6 +1,7 @@
 // Local authenticated browser measurement. Only static labels, counts and timestamps leave the runner.
 import { inviteGate } from './test-invite-browser.mjs';
 import { observe } from './sharing-privacy.mjs';
+import { seeUploads } from './readable-scan.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 
@@ -224,7 +225,7 @@ async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase,joinAs}
 }
 try {
   await inviteGate({mark,run,async page(ctx,actor){
-    scans.push(observe(ctx,markers));
+    scans.push(observe(ctx,markers)); await seeUploads(ctx);
     return wrap(await ctx.newPage(),actor);
   },async seed(a){await load(a,'120.00');stage='invite'}});
 } catch (error) {
