@@ -26,7 +26,7 @@ const margin = ["margin-waterfall", "margin-health", "margin-bridge", "margin-co
 const pricing = ["pricing-rules", "pricing-grid", "pricing-landed", "pricing-planner", "pricing-versions", "pricing-exceptions", "pricing-expiry", "pricing-simulator"];
 const quotes = ["quotes-check", "quotes-new", "quotes-history", "quotes-winloss"], rebates = ["rebates-customer", "rebates-claims", "rebates-purchases", "rebates-supplier"], vendors = ["vendors-review", "vendors-ppv", "vendors-index", "vendors-dead"];
 const reports = ["reports-review", "reports-leak", "reports-roi", "reports-benchmarks"], own = ["settings-general", "settings-cloud"];
-const manage = ["settings-currency", "settings-glossary", "settings-passphrase", "settings-storage", "settings-offline", "settings-team", "settings-handoff"];
+const manage = ["settings-currency", "settings-glossary", "settings-passphrase", "settings-storage", "settings-offline", "settings-team"];
 const everything = [...data, ...margin, ...pricing, ...quotes, "quotes-inbox", ...rebates, ...vendors, ...reports, "reports-scorecard", "reports-audit", ...own, ...manage, "settings-branding", "settings-backup"];
 /** PR 5.1b: sharing is a part of the team page; only the two roles without that page have Settings › Sharing. */
 /** Every page each role opens on Scale with team sharing on (Home has no sub-page). */

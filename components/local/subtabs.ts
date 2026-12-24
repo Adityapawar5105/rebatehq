@@ -112,7 +112,7 @@ export const SUBTABS: readonly SubTab[] = [
   // moved to Quotes › Approval inbox. Shown while sharing is on to those who can share and have no team page.
   { id: "settings-sharing", section: "Settings", label: "nav.settings.sharing", hash: "settings-sharing", testId: "settings-tab-sharing", group: "nav.group.team", show: c => !admin(c) && !!c.sharing && notStarter(c) && c.caps.includes("collaborate") },
   // Team sharing S1: the encrypted hand-off file (Professional and Scale; the worker checks the tier and role)
-  { id: "settings-handoff", section: "Settings", label: "share.heading", hash: "settings-handoff", show: all(admin, notStarter) },
+  { id: "settings-handoff", section: "Settings", label: "share.heading", hash: "settings-handoff", nav: false, show: all(admin, notStarter) },
   { id: "settings-grid", section: "Settings", label: "share.grid.heading", hash: "settings-grid", nav: false, show: c => !!c.sharing && notStarter(c) && c.caps.includes("roles") && c.caps.includes("collaborate") },
 ];
 
@@ -160,11 +160,11 @@ export function primarySection(caps: readonly Cap[]): Section | null {
 
 /** Pages that moved (UI audit S08, 4 Dec 2026; Settings, 11 Dec 2026): an old link or bookmark opens the new place. */
 export const MOVED: Readonly<Record<string, string>> = { "vendors-sim": "pricing-simulator", "settings-security": "settings-backup", "inbox": "settings-sharing", "inbox-sharing": "settings-sharing", "inbox-for-you": "settings-sharing", "inbox-team": "settings-sharing" };
-export type TeamPart = "sharing" | "grid" | "history";
+export type TeamPart = "sharing" | "grid" | "file" | "history";
 /** PR 5.1b: the part of the team page an address of its own opens, for whoever has that page. Everyone else keeps Settings › Sharing. */
 export function teamRoute(raw: string, pages: readonly { hash: string }[]): TeamPart | null {
   const value = raw.replace(/^#/, ""); if (!pages.some(p => p.hash === "settings-team") || pages.some(p => p.hash === value)) return null;
-  return value === "settings-grid" ? "grid" : value === "settings-sharing-history" ? "history" : value === "settings-sharing" ? "sharing" : null;
+  return value === "settings-grid" ? "grid" : value === "settings-sharing-history" ? "history" : value === "settings-sharing" ? "sharing" : value === "settings-handoff" ? "file" : null;
 }
 /** The way back: someone whose role has no team page (or lost it a moment ago, by joining a team) gets the Sharing page for its address. */
 export const withoutTeam = (raw: string, pages: readonly { hash: string }[]) =>

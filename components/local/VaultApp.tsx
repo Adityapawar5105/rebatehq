@@ -41,7 +41,6 @@ import { CostBasisView } from "./CostBasisView";
 import { RecordsView } from "./RecordsView";
 import { Simulator, VendorsView } from "./VendorsView";
 import { TeamSharing } from "./TeamSharing";
-import { ShareHandoff } from "./ShareHandoff";
 import type { TeamDirectory } from "@/lib/team";
 import { loadTeam } from "@/lib/team-client";
 import { SharedBanner } from "./SharedBanner";
@@ -83,7 +82,7 @@ const SECTION_DESC: Record<Section, MessageKey> = { Home: "shell.desc.home", "Da
 const PAGE_DESC: Record<string, MessageKey> = {
   "settings-general": "pagedesc.settingsGeneral", "settings-currency": "pagedesc.settingsGeneral", "settings-branding": "pagedesc.settingsGeneral", "settings-glossary": "glossary.intro",
   "settings-passphrase": "pagedesc.settingsSecurity", "settings-backup": "pagedesc.settingsSecurity", "settings-storage": "pagedesc.settingsSecurity", "settings-offline": "pagedesc.settingsSecurity",
-  "settings-team": "pagedesc.settingsTeam", "settings-handoff": "share.body",
+  "settings-team": "pagedesc.settingsTeam",
   "reports-review": "pagedesc.reportsReview", "reports-leak": "pagedesc.reportsLeak", "reports-roi": "pagedesc.reportsRoi", "reports-scorecard": "pagedesc.reportsScorecard",
   "settings-sharing": "pagedesc.settingsSharing", "settings-cloud": "pagedesc.settingsSecurity",
   "margin-health": "monitor.homeHealthHelp", "margin-bridge": "ops.bridgeIntro", "vendors-dead": "dead.intro",
@@ -233,7 +232,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
   ];
   // S3c: whether a write is read-only on this receiving seat (the same rule the worker enforces).
   const sharedLock = (action: import("@/lib/vault/protocol").Action) => lockedPacks(action, access?.shared ?? null).length > 0;
-  // PR 5.1b: #settings-sharing and #settings-grid are parts of the team page for whoever has it; the address then says so.
+  // PR 5.1b and 5.5: #settings-sharing, #settings-grid and #settings-handoff are parts of the team page for whoever has it; the address then says so.
   const [teamPart, setTeamPart] = useState<{ name: TeamPart; n: number } | null>(null);
   const pages = pagesOf(shown), route = unlocked && shown === "Settings" ? teamRoute(hash, pages) : null, page = route ? "settings-team" : pageOfHash(withoutTeam(hash, pages), pages.filter(p => p.hash)) ?? "", pageInfo = pages.length > 1 ? pages.find(p => p.hash === page) : undefined;
   const sideItems: SideNavItem[] = navItems.map(item => ({ href: `#${SECTION_HASH[item]}`, label: t(SECTION_LABEL[item]), icon: SECTION_ICON[item], current: shown === item,
@@ -467,7 +466,6 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
           {shown === "Settings" && page === "settings-passphrase" && client.current && <IdleLock client={client.current} status={status} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}
           {shown === "Settings" && page === "settings-team" && client.current && <TeamSharing client={client.current} scope={scope} status={status} caps={caps} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}
             team={directory} teamChecked={teamChecked} readTeam={readTeam} approves={approvesHere} sharing={sharing} relayEnabled={relayEnabled} part={teamPart} signOutAll={!demo && (!lab || labFlag("signOut")) ? <SignOut only/> : null}/>}
-          {shown === "Settings" && page === "settings-handoff" && client.current && status.licence?.tier !== "starter" && <ShareHandoff client={client.current} busy={busy} operation={operation} refresh={async () => setStatus(await client.current!.call("status", {}))}/>}
           {shown === "Settings" && page === "settings-branding" && client.current && caps.includes("quote") && status.licence?.tier !== "starter" && <QuoteBranding client={client.current} busy={busy} operation={operation} canEdit={caps.includes("roles")}/>}
           {/* 8.17: used and available space as tiles in MB or GB, not byte counts. */}
           {shown === "Settings" && page === "settings-cloud" && cloudOn && client.current && <CloudSettings client={client.current} busy={busy} operation={operation} setMessage={setMessage}/>}

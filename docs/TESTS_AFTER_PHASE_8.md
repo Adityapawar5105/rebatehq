@@ -30,7 +30,7 @@ The main test of team sharing. Follow section 5.2 of the handoff where the steps
 | A1 | Invite a real mailbox; note when the email came, and whether it went to spam ([rehearsal 1](PILOT_REHEARSALS.md)) | The link opens the app and the person lands on setting up their vault | Phase 1 | Not run |
 | A2 | The new person makes a vault, the Owner presses Approve | The team's prices are there within 10 seconds, with no key, code or Publish step | Phase 1 | Not run |
 | A3 | The same again with the Owner's RebateHQ closed | The person sees whom they wait for, and the Owner gets one "is waiting" email. That email has never been seen from production | Phase 1 | Not run |
-| A4 | Change a price five times while the other person has Price Check open | Each new price shows within 15 seconds without a reload | Phase 3 | Not run |
+| A4 | Change a price five times while the other person has Price Check open | Each new price shows within 15 seconds without a reload, and the page says who changed it | Phase 3 | Not run |
 | A5 | Change a price and close the window within two seconds | The change arrives | Phase 1 | Not run |
 
 ## Session B: a new or lost laptop
