@@ -190,6 +190,14 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 - **Found by the automated security review:** the watcher was attached after the first page was opened and so never saw its live messages.
 - **Times:** `scripts/time-cloud-copy.mjs`, started by hand with the sharing workflow's option "sizes". All on one machine, so the line is not in the times and the bytes are recorded.
 
+| Lines | Size | Upload | Download | Opening |
+|---|---|---|---|---|
+| 100,000 | 27 MB, 26 pieces | 3.1 s | 0.8 s | 3.3 s |
+| 1,000,000 | 139 MB, 133 pieces | 5.1 s | 2.8 s | 9.9 s |
+| 2,000,000 | 322 MB, 308 pieces | 15.6 s | 8.3 s | 23.5 s |
+
+One run each, on GitHub's machines (the last one on another processor than the first two), with the same counts on the second computer: `cloud-copy-sizes-2026-12-24.json`. On a real line the size decides: at 20 Mbit/s, 139 MB take about 55 seconds and 322 MB about 130 (calculated, not measured). Three kept copies of these vaults fit the plan's room: 416 MB of 1 GiB on Professional, 967 MB of 2 GiB on Scale. No time target was given, so none is claimed.
+
 ## PR 4.7 notes (24 December 2026)
 
 - **Built as designed below, with the review's corrections.** One of them was wrong in the design and is not built: "being behind with nothing unsent is no loss". A newer copy of the other computer need not hold what is here, because that computer may have gone on with its own vault over a damaged copy. Found by the automated security review; a newer copy elsewhere now keeps the vault, too.

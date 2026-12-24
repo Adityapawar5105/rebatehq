@@ -1,0 +1,60 @@
+{
+  "what": "scripts/time-cloud-copy.mjs on GitHub runners, sharing workflow run #60 (51539717053). Synthetic data.",
+  "line": "none: browser, app, database and Storage on one machine",
+  "commit": "0ba7a1143449f09dda39263c21589b87a392e99f",
+  "browser": "Chromium 156.0.8078.4",
+  "runs": [
+    {
+      "lines": 100000,
+      "bytes": 27014819,
+      "pieces": 26,
+      "milliseconds": {
+        "import 1": 4239,
+        "upload": 3113,
+        "download": 800,
+        "open": 3337
+      },
+      "date": "2026-12-24T07:54:31.426Z",
+      "machine": {
+        "processors": 4,
+        "model": "Intel(R) Xeon(R) 6975P-C",
+        "memoryGiB": 15
+      }
+    },
+    {
+      "lines": 1000000,
+      "bytes": 138692872,
+      "pieces": 133,
+      "milliseconds": {
+        "import 1": 16524,
+        "upload": 5104,
+        "download": 2824,
+        "open": 9871
+      },
+      "date": "2026-12-24T07:54:51.094Z",
+      "machine": {
+        "processors": 4,
+        "model": "Intel(R) Xeon(R) 6975P-C",
+        "memoryGiB": 15
+      }
+    },
+    {
+      "lines": 2000000,
+      "bytes": 322463516,
+      "pieces": 308,
+      "milliseconds": {
+        "import 1": 23057,
+        "import 1000001": 25769,
+        "upload": 15594,
+        "download": 8323,
+        "open": 23456
+      },
+      "date": "2026-12-24T07:56:02.852Z",
+      "machine": {
+        "processors": 4,
+        "model": "AMD EPYC 7763 64-Core Processor",
+        "memoryGiB": 16
+      }
+    }
+  ]
+}
