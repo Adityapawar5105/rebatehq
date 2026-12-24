@@ -26,6 +26,8 @@ import * as bench from '../bench/local';
 import { lastCompleteQuarter } from '../bench/payload';
 import * as winloss from '../quotes/winloss';
 import { auditPack } from '../reports/auditpack';
+import { whoSeesPdf } from '../reports/who-sees';
+import { whoSees } from '../roles/who-sees';
 import * as templates from '../reports/templates';
 import { crossSell } from '../quotes/crosssell';
 import { parquetReader } from './parquet-engine';
@@ -2386,6 +2388,13 @@ export class VaultService {
     if (!isLocale(locale)) throw new VaultError('AUDIT', msg('cadence.invalid'));
     const p = await auditPack(this.requireEngine(), locale); await this.exported('audit.pack_exported', { entries: p.verification.entries, valid: String(p.verification.chain_valid) });
     return { name: p.name, blob: new Blob([p.bytes as BlobPart], { type: 'application/zip' }), verification: p.verification };
+  }
+  /** PR 5.2: who sees what, as a file. The page names nothing but the language; the settings are the ones this vault holds, and only those in force. */
+  async whoSeesPdf(locale: unknown) {
+    if (!isLocale(locale)) throw new VaultError('TEMPLATE', msg('templates.invalid'));
+    const { signed, people } = await this.shareGrid(), sees = whoSees(signed), f = await whoSeesPdf(this.requireEngine(), sees, new Map(people.map(p => [p.userId, p.name])), locale);
+    await this.exported('template.who_sees_what', { own: String(sees.own) });
+    return { name: f.name, blob: new Blob([f.bytes as BlobPart], { type: 'application/pdf' }) };
   }
   async templateVendors() { this.opsTier(); return (await this.requireEngine().conn.query("SELECT DISTINCT vendor FROM vendor_costs ORDER BY vendor LIMIT 1000")).toArray().map(r => String(r.vendor)); }
   async negotiationSheet(vendor: unknown, locale: unknown) {

@@ -57,6 +57,7 @@ async function run(service: VaultService, request: Request, hooks: Hooks): Promi
     case "shareImportPreview":return service.shareImportPreview(request.data.file,request.data.code);
     case "shareImport":return service.shareImport(request.data.file,request.data.code);
     case "shareGrid":return service.shareGrid();
+    case "whoSeesPdf":return service.whoSeesPdf(request.data.locale);
     case "shareGridSave":return service.shareGridSave(request.data.grid);
     case "shareGridDiscard":return service.shareGridDiscard();
     case "sharePublish":return service.sharePublish(hooks.signal());

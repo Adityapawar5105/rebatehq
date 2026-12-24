@@ -1,6 +1,6 @@
 "use client";
 // Settings › Team and sharing (sharing programme PR 5.1b, 24 Dec 2026): one page for everything an Owner does with the team. From top to
-// bottom: how the team stands, who waits, the people, who receives what, sharing on this computer, safety and what changed. It took the
+// bottom: how the team stands, who waits, the people, who sees what, who receives what, sharing on this computer, safety and what changed. It took the
 // place of Team and roles, Sharing and Who receives what; their addresses open the matching part here (teamRoute in subtabs.ts). People who
 // do not manage the workspace keep a Sharing page of their own, with the same panel.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -17,6 +17,7 @@ import { IdleLock } from "./IdleLock";
 import { RelayPanel, RelaySetupLine } from "./RelayPanel";
 import { RolesView } from "./RolesView";
 import { ShareGrid } from "./ShareGrid";
+import { WhoSees } from "./WhoSees";
 import { NeedsYou, usePoll } from "./TeamAccess";
 import { scrollToHeading } from "./scroll";
 import { useLiveReload } from "./useLiveReload";
@@ -83,6 +84,7 @@ export function TeamSharing({ client, scope, status, caps, busy, operation, onSt
     <RolesView client={client} tenantId={scope.tenantId} busy={busy} operation={operation} team={team} teamChecked={teamChecked} onTeam={readTeam} version={version} refresh={refresh}>
       {caps.includes("collaborate") && status.licence?.tier !== "starter" && <RelaySetupLine client={client} userId={scope.userId} tenantId={scope.tenantId} relayEnabled={relayEnabled}/>}
     </RolesView>
+    {manages && <WhoSees client={client} busy={busy} operation={operation} version={version} names={names}/>}
     {sharing && manages && <Fold id="team-grid-heading" title="share.grid.heading" testId="team-grid" open={open.grid} onOpen={v => setOpen(o => ({ ...o, grid: v }))}>
       <ShareGrid client={client} busy={busy} operation={operation} version={version} refresh={refresh} names={names}/></Fold>}
     {sharing && <RelayPanel client={client} userId={scope.userId} tenantId={scope.tenantId} relayEnabled={relayEnabled} onChange={refresh}/>}

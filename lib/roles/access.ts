@@ -84,7 +84,7 @@ export const ACTIONS: Record<Action, { cap: Cap | null; mode: Mode }> = {
   shareState:r("view"),senderState:r("view"),shareCounts:r("share"),shareExport:w("share"),shareImportPreview:r("view"),shareImport:w("view"),
   // S3a: the sharing grid (roles and pack ticks only, never business data). Editing it needs the Team and roles capability;
   // the worker also requires the caller to be an Owner under the signed grid.
-  shareGrid:r("roles"),shareGridSave:w("roles"),shareGridDiscard:w("roles"),
+  shareGrid:r("roles"),whoSeesPdf:w("roles"),shareGridSave:w("roles"),shareGridDiscard:w("roles"),
   // S3: publishing data packs to the team through the relay (publishers only; the worker checks the signed grid too).
   sharePublish:w("share"),
   // PR 1.4: the page is being hidden, so an edit that is waiting to be sent goes now. It carries and returns nothing.
