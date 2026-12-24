@@ -1,7 +1,7 @@
 // Team simulation (24 Dec 2026, at the owner's request): a team with sharing and cloud copies both on, in the real app with real sign-in, Postgres, Storage and
-// invitations on the disposable local stack. Three people on five computers: the Owner (two), a Sales Rep (two) and a Pricing Owner. It covers what no other
+// invitations on the disposable local stack. Three people on six computers: the Owner (two), a Sales Rep (two, and a third when they come back as an Accountant) and a Pricing Owner. It covers what no other
 // gate does together: a colleague's second computer, a price changed on the Owner's other computer and the first one coming back, signing out with the vault
-// and coming back, a removed person, and the Owner taking the permission away. Then everything the server was sent, answered and keeps is searched.
+// and coming back, two people changing one list at the same moment, a removed person who is invited back, and the Owner taking the permission away. Then everything the server was sent, answered and keeps is searched.
 // It does not replace the tests on two real laptops (docs/TESTS_AFTER_PHASE_8.md): one machine, no real inbox, no sleep, no bad network.
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';

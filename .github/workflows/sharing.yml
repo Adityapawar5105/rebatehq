@@ -165,7 +165,7 @@ jobs:
           path: test-results/sharing-steps-*.json
           if-no-files-found: error
   simulation:
-    # 24 Dec 2026: three people on five computers, with sharing and cloud copies both on.
+    # 24 Dec 2026: three people on six computers, with sharing and cloud copies both on.
     name: Team simulation
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -179,7 +179,7 @@ jobs:
           node-version: 24.22.1
           cache: pnpm
       - uses: ./.github/actions/local-stack
-      - name: Three people on five computers
+      - name: Three people on six computers
         timeout-minutes: 30
         env:
           RELAY_ENABLED: "true"

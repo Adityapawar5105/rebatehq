@@ -4,6 +4,21 @@ The owner decided on 24 December 2026 to do the real-world tests together, once 
 
 **Rules for all of them:** fictional data only, never a customer's file. Write down what happened, also when it went wrong. A cost or margin visible to a Sales Rep or Admin / IT means stop at once.
 
+**Simulated instead (24 December 2026).** The owner asked for as much as possible to be tested with made-up accounts. GitHub does that with the real app, real sign-in, a real database and real storage, all thrown away afterwards. The rows below left this list, so their numbers are missing further down:
+
+| Was | Proven by |
+|---|---|
+| A6 Two people change the same price list at the same moment | `scripts/test-team-simulation.mjs` |
+| A7 Each of the seven roles, and what it receives | `scripts/test-two-account-sharing.mjs`; every right in `tests/role-matrix.test.ts` |
+| A8 Invite, send again, cancel, change a role, the code check, without leaving the page | `scripts/test-two-account-sharing.mjs`, `scripts/test-invite-flow.mjs --code-check` |
+| A9 Remove a person, then invite them back as an Accountant | `scripts/test-team-simulation.mjs` |
+| A10 Moving between the pages never asks for the passphrase | `scripts/test-settings-navigation.mjs` |
+| B2 The recovery code on a new computer | `scripts/test-cloud-copy.mjs`; once by hand in B1, step 9 |
+| B3 Sign out with the vault, sign in again, still in the team | `scripts/test-team-simulation.mjs`; once by hand in B1, step 8 |
+| B5 Signing in with the 6-digit code | `scripts/test-invite-browser.mjs`; use the code on laptop B in B1 |
+
+What a simulation cannot show, and what is therefore left: a real inbox and its spam filter, two real machines, a laptop that sleeps, a slow or broken line, paper, and people.
+
 **Needed:** two laptops (one with 16 GB of memory), three email inboxes with different providers, a test workspace on the Scale plan, a phone and a tablet, a screen reader (NVDA is free), and for session F the other people named there.
 
 ## Session A: two people, two laptops, production
@@ -17,23 +32,15 @@ The main test of team sharing. Follow section 5.2 of the handoff where the steps
 | A3 | The same again with the Owner's RebateHQ closed | The person sees whom they wait for, and the Owner gets one "is waiting" email. That email has never been seen from production | Phase 1 | Not run |
 | A4 | Change a price five times while the other person has Price Check open | Each new price shows within 15 seconds without a reload | Phase 3 | Not run |
 | A5 | Change a price and close the window within two seconds | The change arrives | Phase 1 | Not run |
-| A6 | Two people change the same price list at the same time | Nothing is lost; the later change of the same price stands | Phase 3 | Not run |
-| A7 | Give the second person each of the six other roles, one after the other | The new role is there within a minute, and what they see is exactly what **Who sees what** says | Phases 1, 5 | Not run |
-| A8 | On **Team and sharing**: invite, send an invitation again, cancel one, change a role, turn the code check on and off | All of it works without leaving the page and without a passphrase | Phase 5 | Not run |
-| A9 | Remove the person, then invite them again as Accountant | They lose access at once; after Approve they have the Accountant's data without another step | Phases 1, 5 | Not run |
-| A10 | Ten minutes of moving between all pages, Settings and Back | The passphrase is never asked for | Phase 1 | Not run |
 
 ## Session B: a new or lost laptop
 
-B1 needs the cloud copy switched on in **staging only**. Claude does that when the owner says so, and switches it off again afterwards. **Phase 4 stays open until B1 has passed.**
+The cloud copy has been on in **staging only** since 24 December 2026, at the owner's word; production has it off. **Phase 4 stays open until B1 has passed.**
 
 | # | Test | Passes when | From | Result |
 |---|---|---|---|---|
 | B1 | A vault of 1 million lines comes to the second laptop from its cloud copy ([rehearsal 5](PILOT_REHEARSALS.md), all nine steps) | The counts match, a broken connection goes on where it stopped, and only one laptop writes at a time | Phase 4 | Not run |
-| B2 | Forget the passphrase on the second laptop and use the recovery code | The vault opens with the same counts | Phases 2, 4 | Not run |
-| B3 | Sign out on a borrowed computer with "Also remove this vault", then sign in there again | Nothing is left on it, the copy comes back, and the person is still in the team. That whole way has never been tested in one go | Phase 4 | Not run |
 | B4 | Restore an encrypted backup file on the second laptop ([rehearsal 2](PILOT_REHEARSALS.md)) | The counts match, and an Owner's laptop can still manage the team | Phase 4 | Not run |
-| B5 | Sign in on the second laptop with the 6-digit code instead of the link | It opens without going back to the first laptop | Phase 2 | Not run |
 
 ## Session C: large files
 
@@ -73,7 +80,7 @@ These follow from the plan. The exact steps are written when each phase closes.
 
 | What | Default until then |
 |---|---|
-| The cloud copy in production, after B1 and B2 pass | Off |
+| The cloud copy in production, after B1 passes | Off |
 | A schedule that clears old encrypted copies out of storage | None; storage grows slowly |
 | "Last synced" for each person on the team page; it needs a database change | Not shown |
 | A way back for a workspace whose only Owner computer was lost and removed too early; it needs a server change | Not possible |

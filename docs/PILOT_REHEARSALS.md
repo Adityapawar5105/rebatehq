@@ -46,7 +46,7 @@ Proves: the accessibility work in PR 117 (Margin controls and the tour) and the 
 
 Proves: a person's whole vault comes to a second physical laptop from their cloud copy, with the same counts, and nothing has to be carried over. CI proves it with two browsers on one machine (`scripts/test-cloud-copy-auth.mjs`), and the times below have no internet line in them.
 
-Before: cloud copies are off everywhere. Switch them on for **staging only** (`VAULT_SYNC_ENABLED=true` on the staging project, then redeploy; the operator does this) and use a test workspace on Professional or Scale there. Switch them off again afterwards unless decided otherwise.
+Before: cloud copies are on in **staging only** (since 24 Dec 2026; `VAULT_SYNC_ENABLED=true` on the staging project). Use a test workspace on Professional or Scale there.
 
 1. On laptop A, sign in at staging.rebatehq.app, create a vault, keep the recovery code, and load a synthetic file of 1,000,000 lines. Note the line, product and customer counts, and the upload speed of the connection.
 2. If the workspace shares with a team, the Owner allows copies under Settings › Cloud copy. Then turn the copy on for this computer. Record the size shown and the time until it says that the vault is saved.
