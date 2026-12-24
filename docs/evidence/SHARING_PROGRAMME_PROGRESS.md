@@ -43,7 +43,8 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 5.4 When prices last changed, on Pricing and Quotes | [PR #216](https://github.com/Adityapawar5105/rebatehq/pull/216) | `f38d4d4` | CI #701, sharing run #88 (two-account test and team simulation), both Vercel: passed; security review: nothing found. Runs #85 to #87 failed on the new check itself (see End of Phase 5) | `fe9e900` (squash) | CI #702, smoke #157, sharing run #90, both Vercel, staging and production health on `fe9e9003ac89`, relay 401, sync 404 on production and 401 on staging | Verified |
 | 5.5 The file on the team page; closing records of Phase 5 | [PR #217](https://github.com/Adityapawar5105/rebatehq/pull/217) | `4f68f36` | CI #703, sharing run #91 (two-account test and team simulation, started by hand), both Vercel: passed; security review: nothing found | `91235c1` (squash) | CI #704, smoke #158, both Vercel, staging and production health on `91235c18e6e2`, relay 401, sync 404 on production and 401 on staging | Verified |
 | 6.1 Leak and margin results of the team | `claude/6-1-results` | | | | | Built, local checks |
-| 6.2 to 6.4 Supplier terms, documents, Close month | | | | | | |
+| 6.2 Supplier claims and rebate agreements of the team, to read | `claude/6-2-supplier` | | | | | Built, local checks |
+| 6.3 and 6.4 Documents, Close month | | | | | | |
 | 7.1 to 7.4 Professional reports and exports log | | | | | | |
 | 8.1 to 8.6 Remaining items rated 7 or lower | | | | | | |
 
@@ -226,6 +227,14 @@ Phase 2 also had no closing record. The two-account test had passed on its last 
 - **A removal** is the server's DELETE and then the worker command `memberLeft`. If the second part is refused (a read-only licence) the person is out all the same, and the page says what is left to do.
 - **Found by the review and by the tests:** with the code check on, a new computer whose code was not typed holds back every new key, so "in a few seconds" would have been untrue (`keysWait`); a renewal that failed once waited five minutes and then longer, also for a removal; a removal on the account page could wait just as long. A computer that is out of the workspace now never waits for a later turn.
 - **Not in it:** "last synced" per person. The server has no such time; it needs a migration, which is the owner's to allow.
+
+## PR 6.2 notes (25 December 2026)
+
+- **Built as designed below.** The code of 6.1 knows a data set by its name now, so 6.3 and 6.4 add a check and a line in a table.
+- **Seen on the screenshots, and changed:** the window of a claim cut off the rate and the payment amounts, which are what one quotes to a supplier; and under the team's list stood an empty card inviting a reader to keep claims nobody else would see. Someone who only reads sees the team's list alone.
+- **When a computer locks,** a payment that has not gone out yet is sent first, as a price is.
+- **Left:** "Export for finance" further down the page still works on the reader's own data, so for someone without imports it is an empty file. That was so before; a finance file of the shared claims was not asked for.
+- **Not verified:** claims in another currency than the reader's vault, a list of thousands of claims, and the Spanish and French texts.
 
 ## Design of PR 6.2: supplier terms and claims (25 December 2026, before any code)
 

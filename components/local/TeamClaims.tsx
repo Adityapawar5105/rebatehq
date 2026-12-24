@@ -20,9 +20,11 @@ const lateBadge = (late: string | null) => late === null ? "" : <Badge tone="war
 /** Totals under a selection are in this workspace's currency, so nothing is added up when the claims are in another. */
 const sameMoney = (currency: string) => fmt.currency("0", currency) === fmt.currency("0");
 
-export function TeamClaims({ client, version }: { client: VaultClient; version: string }) {
+/** `onReader`: told whether this person only reads the team's claims, so that the page does not invite them to keep a list nobody else sees. */
+export function TeamClaims({ client, version, onReader }: { client: VaultClient; version: string; onReader?: (reads: boolean) => void }) {
   const [page, setPage] = useState<Page | null>(null), [query, setQuery] = useState<GridQuery>({}), [offset, setOffset] = useState(0), [failed, setFailed] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(""), [open, setOpen] = useState<string | null>(null);
   useEffect(() => { let on = true; void client.call("teamClaims", { offset, grid: query }).then(p => { if (on) { setPage(p); setFailed(false); } }).catch(e => { if (!on) return; if ((e as { code?: string })?.code === "FORBIDDEN") setPage(null); else setFailed(true); }); return () => { on = false; }; }, [client, version, offset, query]);
+  const reads = !!page?.team && !page.team.mine && !page.sends; useEffect(() => { onReader?.(reads); }, [onReader, reads]);
   if (failed && !page) return <Notice tone="warn" role="alert">{t("claims.failed")}</Notice>;
   const team = page?.team; if (!page || !team) return null;
   if (team.mine) return <p className={styles.muted} data-testid="claims-mine">{t("claims.mine", { when: fmt.dateTime(team.at) })}</p>;
@@ -54,10 +56,8 @@ export function TeamClaims({ client, version }: { client: VaultClient; version: 
 function Pager({ offset, matched, go }: { offset: number; matched: string; go: (n: number) => void }) {
   return Number(matched) <= PAGE && !offset ? null : <div className={styles.row}><Button size="sm" disabled={!offset} onClick={() => go(Math.max(0, offset - PAGE))}>{t("ops.previous")}</Button><Button size="sm" disabled={offset + PAGE >= Number(matched)} onClick={() => go(offset + PAGE)}>{t("ops.next")}</Button></div>;
 }
-function Tiers({ tiers, money }: { tiers: One["tiers"]; money: (c: string) => string }) {
-  return <DataTable label={t("rebate.tiers")}><thead><tr><th scope="col" className={numCell}>{t("rebate.lower")}</th><th scope="col" className={numCell}>{t("rebate.upper")}</th><th scope="col" className={numCell}>{t("rebate.rate")}</th></tr></thead>
-    <tbody>{tiers.map(x => <tr key={x.from}><td className={numCell}>{money(x.from)}</td><td className={numCell}>{x.to === null ? "" : money(x.to)}</td><td className={numCell}>{x.rate}</td></tr>)}</tbody></DataTable>;
-}
+/** The terms as one line for each tier, so that the rate is always in view. */
+const Tiers = ({ tiers, money }: { tiers: One["tiers"]; money: (c: string) => string }) => <ul data-testid="team-claim-tiers">{tiers.map(x => <li key={x.from}>{t("claims.rateFrom", { rate: x.rate, amount: money(x.from) })}</li>)}</ul>;
 /** One claim: what is owed, the terms to quote to the supplier, and every payment so far. */
 function TeamClaim({ client, id, version, onClose }: { client: VaultClient; id: string | null; version: string; onClose: () => void }) {
   const [claim, setClaim] = useState<One | null>(null), [failed, setFailed] = useState(false);
@@ -77,8 +77,8 @@ function TeamClaim({ client, id, version, onClose }: { client: VaultClient; id: 
       {claim.live && <p className={styles.small}>{t("claims.workedOut", { name: say(claim.keeper) })}</p>}
       {claim.tiers.length > 0 && <><h3>{t("rebate.tiers")}</h3><p className={styles.small}>{t(claim.mode === "retroactive" ? "rebate.retroactive" : "rebate.incremental")}</p><Tiers tiers={claim.tiers} money={$}/></>}
       <h3>{t("payment.heading")}</h3>
-      {!claim.payments.length ? <p>{t("payment.none")}</p> : <DataTable label={t("payment.heading")}><thead><tr><th scope="col">{t("payment.received")}</th><th scope="col">{t("payment.reference")}</th><th scope="col">{t("payment.method")}</th><th scope="col" className={numCell}>{t("payment.amount")}</th><th scope="col">{t("payment.recordedBy")}</th></tr></thead>
-        <tbody>{claim.payments.map((p, i) => <tr key={i} data-voided={p.voided ? "yes" : undefined}><td>{fmt.date(p.received)}</td><td translate="no">{p.reference}</td><td>{p.kind === "adjustment" ? <>{t("payment.kind.adjustment")}{p.reason && <>: {t(ADJUST[p.reason])}</>}</> : t(METHODS[p.method])}{p.voided && <> <Badge tone="warn">{t("claims.voided")}{p.voidReason && <>: {t(VOID[p.voidReason])}</>}</Badge></>}</td><td className={numCell}>{p.voided ? <s>{$(p.amount)}</s> : $(p.amount)}</td><td>{say(p.by)}</td></tr>)}</tbody></DataTable>}
+      {!claim.payments.length ? <p>{t("payment.none")}</p> : <DataTable label={t("payment.heading")}><thead><tr><th scope="col">{t("payment.received")}</th><th scope="col" className={numCell}>{t("payment.amount")}</th><th scope="col">{t("payment.reference")}</th><th scope="col">{t("payment.method")}</th><th scope="col">{t("payment.recordedBy")}</th></tr></thead>
+        <tbody>{claim.payments.map((p, i) => <tr key={i} data-voided={p.voided ? "yes" : undefined}><td>{fmt.date(p.received)}</td><td className={numCell}>{p.voided ? <s>{$(p.amount)}</s> : $(p.amount)}</td><td translate="no">{p.reference}</td><td>{p.kind === "adjustment" ? <>{t("payment.kind.adjustment")}{p.reason && <>: {t(ADJUST[p.reason])}</>}</> : t(METHODS[p.method])}{p.voided && <> <Badge tone="warn">{t("claims.voided")}{p.voidReason && <>: {t(VOID[p.voidReason])}</>}</Badge></>}</td><td>{say(p.by)}</td></tr>)}</tbody></DataTable>}
       <p className={styles.small}>{t("claims.readOnly", { name: say(claim.keeper) })}</p>
     </div>}
     <div className={ui.actionRow}><Button onClick={onClose}>{t("common.close")}</Button></div></Dialog>;

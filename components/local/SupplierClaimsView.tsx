@@ -43,15 +43,17 @@ export function SupplierClaimsView({demo,client,tab,manage,data,busy,version,ope
  async function review(id:string){const n=++reviewRequest.current;setPreview(undefined);try{const v=await client.call('supplierClaimPreview',{id});if(n===reviewRequest.current)setPreview(v);}catch{if(n===reviewRequest.current)setFailed(true);}}
  function edit(c:Claim){setPrepared(undefined);setAdding(true);setForm({id:c.id,reference:c.reference,supplier:c.supplier,program:c.program,type:c.type,from:c.from,to:c.to,due:c.due,mode:c.mode,eligible:c.eligible.join('|'),excluded:c.excluded.join('|'),requested:c.requested===null?'':centsText(BigInt(c.requested)),authorization:c.authorization,tiers:c.tiers.length?c.tiers.map(r=>({from:centsText(BigInt(r.from)),to:r.to===null?'':centsText(BigInt(r.to)),rate:r.rate})):[{from:'0',to:'',rate:'2'}],confirmed:false});}
  const update=(k:keyof ClaimInput,v:unknown)=>setForm(f=>({...f,[k]:v,confirmed:false}));
+ // PR 6.2: someone who only reads the team's claims and keeps none of their own sees that list alone.
+ const [reader,setReader]=useState(false),reading=tab==='claims'&&reader&&!!claims&&!claims.rows.length&&!query.filters?.length&&!adding;
  const disabled=busy||loading,paged=tab==='claims'?claims:tab==='purchases'?purchases:progress;
  const onQuery=(q:GridQuery)=>{setQuery(q);void load(0,q);};
  async function exportFile(format:'csv'|'xlsx'){if(!preview)return;setPrepared(undefined);const file=await client.call('supplierClaimExport',{id:preview.claim.id,format,fingerprint:preview.fingerprint});setPrepared({id:preview.claim.id,name:file.name,url:URL.createObjectURL(file.blob),format});await review(preview.claim.id);await refresh();}
  return <>
  {tab==='claims'&&example&&<SupplierGuide demo={demo}/>}
- {tab==='claims'&&!demo&&<TeamClaims client={client} version={version}/>}
- {tab==='claims'&&<SettlementExceptions client={client} version={version} busy={disabled} onReview={id=>{setPrepared(undefined);void review(id);}}/>}
+ {tab==='claims'&&!demo&&<TeamClaims client={client} version={version} onReader={setReader}/>}
+ {tab==='claims'&&!reading&&<SettlementExceptions client={client} version={version} busy={disabled} onReview={id=>{setPrepared(undefined);void review(id);}}/>}
  {/* The page is already titled Supplier claims, so the claims card names its task (pre-pilot audit: repeated labels). */}
- <Card title={t(tab==='claims'?'supplier.claimsList':tab==='purchases'?'supplier.purchases':'supplier.progress')} description={t(tab==='purchases'?'supplier.purchaseHelp':'supplier.intro')} data-testid="supplier-section" aria-busy={loading}
+ {!reading&&<Card title={t(tab==='claims'?'supplier.claimsList':tab==='purchases'?'supplier.purchases':'supplier.progress')} description={t(tab==='purchases'?'supplier.purchaseHelp':'supplier.intro')} data-testid="supplier-section" aria-busy={loading}
   actions={tab==='claims'&&manage&&!adding?<Button variant="primary" icon="plus" data-testid="supplier-add" disabled={busy} onClick={()=>{setPrepared(undefined);setForm(fresh());setAdding(true);}}>{t('supplier.add')}</Button>:undefined}>
  {failed&&<Notice tone="warn" role="alert">{t('supplier.loadFailed')}</Notice>}
  {!paged?<Skeleton/>:!paged.rows.length&&!query.filters?.length?<EmptyState title={t(tab==='claims'?'supplier.emptyClaims':'supplier.empty')} body={t('supplier.purchaseHelp')}/>:<>
@@ -67,7 +69,7 @@ export function SupplierClaimsView({demo,client,tab,manage,data,busy,version,ope
  ]}/>}
  <Button disabled={disabled||!paged.offset} onClick={()=>void load(paged.offset-50)}>{t('ops.previous')}</Button><Button disabled={disabled||paged.offset+50>=Number(paged.grid.matched)} onClick={()=>void load(paged.offset+50)}>{t('ops.next')}</Button>
  </>}{data&&<ButtonLink href="#data-hub">{t('supplier.openImport')}</ButtonLink>}
- </Card>
+ </Card>}
  {tab==='claims'&&manage&&adding&&<div ref={formRef}><Card title={t(form.id?'supplier.edit':'supplier.new')} data-testid="supplier-form"><form onSubmit={e=>{e.preventDefault();void operation(async()=>{setPrepared(undefined);setPreview(await client.call('supplierClaimSave',{input:form}));setForm(fresh());setAdding(false);await refresh();});}}>
  <Grid>{(['reference','supplier','program'] as const).map(k=><Field key={k} label={t(k==='reference'?'supplier.reference':k==='supplier'?'supplier.supplier':'supplier.program')}><input list={k==='supplier'?'receipt-suppliers':undefined} data-testid={'supplier-'+k} value={form[k]} maxLength={k==='supplier'?64:100} required onChange={e=>update(k,e.target.value)}/></Field>)}
  <datalist id="receipt-suppliers">{claims?.suppliers.map(s=><option key={s} value={s}/>)}</datalist>
@@ -83,6 +85,6 @@ export function SupplierClaimsView({demo,client,tab,manage,data,busy,version,ope
  {preview.claim.status!=='draft'&&<ClaimPayments key={version} client={client} claimId={preview.claim.id} status={preview.claim.status} manage={manage} busy={disabled} operation={operation} onChanged={async()=>{setPrepared(undefined);await refresh();await review(preview.claim.id);}}/>}
  {manage&&<>{prepared?.id===preview.claim.id&&<><span role="status" data-testid="claim-file-state">{t(prepared.done?'common.fileDownloaded':'common.fileReady',{name:prepared.name})}</span><ButtonLink variant="primary" href={prepared.url} download={prepared.name} onClick={()=>setPrepared(p=>p&&{...p,done:true})}>{t('supplier.download',{format:prepared.format.toUpperCase()})}</ButtonLink></>}<Button variant={prepared?.id===preview.claim.id?'secondary':'primary'} disabled={disabled||['cancelled','rejected'].includes(preview.claim.status)} onClick={()=>void operation(()=>exportFile('csv'))}>{t('supplier.exportCsv')}</Button><Button disabled={disabled||['cancelled','rejected'].includes(preview.claim.status)} onClick={()=>void operation(()=>exportFile('xlsx'))}>{t('supplier.exportXlsx')}</Button>{preview.claim.status==='draft'&&<Button onClick={()=>edit(preview.claim)}>{t('supplier.edit')}</Button>}{next[preview.claim.status].map(status=><Button key={status} disabled={disabled} onClick={()=>void operation(async()=>{setPrepared(undefined);setPreview(await client.call('supplierClaimStatus',{id:preview.claim.id,status}));await refresh();})}>{t(actionKeys[status])}</Button>)}</>}
  <Button onClick={()=>{reviewRequest.current++;setPrepared(undefined);setPreview(undefined);}}>{t('common.close')}</Button></Card>}
- {tab==='claims'&&manage&&<CreditReconciliation client={client} busy={busy} operation={operation} onChanged={async()=>{setPrepared(undefined);await refresh();if(preview)await review(preview.claim.id);}}/>}
+ {tab==='claims'&&manage&&!reading&&<CreditReconciliation client={client} busy={busy} operation={operation} onChanged={async()=>{setPrepared(undefined);await refresh();if(preview)await review(preview.claim.id);}}/>}
  </>;
 }

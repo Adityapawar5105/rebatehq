@@ -15,7 +15,7 @@
 - rolling or per-tier caps;
 - email notices;
 - "who's viewing";
-- the `supplier`, `rules`, `competitors`, `documents` and `results` packs.
+- the `rules`, `competitors` and `documents` packs (`results` and `supplier` are built in PRs 6.1 and 6.2 of the sharing programme).
 
 The status written before building read: nothing here is built yet, apart from the comments and approvals relay (chunk 7A, `RELAY_DESIGN.md`), which exists and is off by default. Each release in section 9 is its own pull request, with tests and an evidence file in `docs/evidence/`.
 
@@ -79,7 +79,7 @@ The **Cost** column marks a pack that contains cost or can reveal it.
 | `guards` | `price_guardrails`: start, target and floor per tier and category, **except** floors flagged "based on cost" | no |
 | `cost` | `products.current_cost`, `vendor_costs`, `cost_basis_settings` | **yes** |
 | `cost_floors` | guardrail floors flagged "based on cost" | **yes** |
-| `supplier` | supplier terms, rebate agreements and tiers, supplier claims | **yes** |
+| `supplier` | supplier claims with their terms, tiers, payments and write-offs, and customer rebate agreements with tiers; to read, one whole copy; no receipts, files or notes (sharing programme PR 6.2) | **yes** |
 | `rules` | rules, revisions, previews and run history | **yes** |
 | `competitors` | competitor observations (they can reveal target margin) | **yes** |
 | `documents` | shared PDFs: quotes, price lists, review packs (S6) | no |
