@@ -1,0 +1,91 @@
+name: Local stack
+description: Dependencies, disposable keys, a clean local Supabase with every migration, the app's restricted login, and Chromium. The same steps as in ci.yml, for a job that runs once per size.
+runs:
+  using: composite
+  steps:
+    - run: pnpm install --frozen-lockfile
+      shell: bash
+    - name: Generate disposable signing keys (masked)
+      run: node scripts/control-plane-keys.mjs --ci-env
+      shell: bash
+    - name: Start local Supabase services
+      # CI #196 and PR #21's first run (21-22 Nov 2026): the runner's Docker failed to set up container networking
+      # ("driver failed programming external connectivity"), and a plain retry hit the same broken daemon. Each
+      # retry now stops cleanly, prunes leftover networks and restarts Docker before starting again (two retries).
+      # CI #334 (1 Dec 2026): another process on the runner held the database port 54322 ("address already in use"),
+      # which no Docker restart frees. Before each attempt a taken local Supabase port is reported and freed.
+      # PR #187 (22 Dec 2026): port 54324 was held by an outgoing connection, which that check cannot see or free. The local
+      # ports now sit below the range Linux gives to outgoing connections (supabase/config.toml).
+      shell: bash
+      run: |
+        start() { pnpm exec supabase start -x studio,edge-runtime,imgproxy,logflare,vector; }
+        free_ports() {
+          for port in 25320 25321 25322 25323 25324 25327; do
+            held=$(sudo ss -Hltnp "sport = :$port" || true)
+            [ -z "$held" ] && continue
+            echo "::warning::Port $port is already in use on this runner; freeing it: $held"
+            docker ps -q --filter "publish=$port" | xargs -r docker rm -f || true
+            pids=$(sudo ss -Hltnp "sport = :$port" | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u || true)
+            [ -n "$pids" ] && sudo kill $pids || true
+            sleep 1
+          done
+        }
+        for attempt in 1 2 3; do
+          free_ports
+          if start; then exit 0; fi
+          [ "$attempt" = 3 ] && break
+          echo "::warning::Supabase did not start (attempt $attempt); restarting Docker and retrying."
+          pnpm exec supabase stop --no-backup || true
+          docker network prune -f || true
+          sudo systemctl restart docker
+          for i in $(seq 1 30); do docker info >/dev/null 2>&1 && break; sleep 2; done
+          sleep 5
+        done
+        exit 1
+    - name: Apply every migration to the clean local database
+      env:
+        PGOPTIONS: -c client_min_messages=warning
+      run: |
+        set -o pipefail
+        migration_log="$RUNNER_TEMP/migration-reset.log"
+        pnpm exec supabase db reset 2>&1 | tee "$migration_log"
+        if grep -Eiq 'no privileges (were granted|could be revoked|were revoked)' "$migration_log"; then
+          echo "::error::Migration emitted a warning for an ineffective GRANT or REVOKE."
+          exit 1
+        fi
+      shell: bash
+    - name: Export local database URLs for this job
+      shell: bash
+      run: |
+        pnpm exec supabase status --output env > "$RUNNER_TEMP/supabase-status.env"
+        db_url="$(sed -n 's/^DB_URL=//p' "$RUNNER_TEMP/supabase-status.env" | head -n 1 | sed 's/^"//; s/"$//')"
+        if [[ -z "$db_url" ]]; then
+          echo "Supabase CLI status did not return DB_URL." >&2
+          exit 1
+        fi
+        {
+          printf 'SEED_DATABASE_URL=%s\n' "$db_url"
+          printf 'TEST_DATABASE_URL=%s\n' "$db_url"
+        } >> "$GITHUB_ENV"
+    - name: Install private audit signer key
+      run: node scripts/control-plane-keys.mjs --install
+      shell: bash
+    - name: Create restricted app login (pgTAP creates disposable test users)
+      run: pnpm setup:test-db-role
+      shell: bash
+    - name: Verify runtime pool role and missing-auth isolation
+      run: pnpm check:db-role
+      shell: bash
+    - name: Export real local Auth configuration for the required privacy gate
+      shell: bash
+      run: |
+        node --input-type=module <<'JS'
+        import fs from 'node:fs';
+        const text=fs.readFileSync(process.env.RUNNER_TEMP+'/supabase-status.env','utf8');
+        const entries=Object.fromEntries(text.split('\n').filter(l=>l.includes('=')).map(l=>{const i=l.indexOf('=');return [l.slice(0,i),l.slice(i+1).replace(/^"|"$/g,'')]}));
+        const values={NEXT_PUBLIC_SUPABASE_URL:entries.API_URL,NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:entries.PUBLISHABLE_KEY||entries.ANON_KEY,VAULT_MAIL_URL:entries.MAILPIT_URL||entries.INBUCKET_URL,VAULT_TEST_URL:'http://localhost:3000',APP_BASE_URL:'http://localhost:3000'};
+        for(const [key,value] of Object.entries(values)){if(!value)throw Error('Missing local-stack setting '+key);if(key.includes('KEY'))console.log('::add-mask::'+value);fs.appendFileSync(process.env.GITHUB_ENV,key+'='+value+'\n');}
+        JS
+    - name: Install Playwright Chromium and its system packages (bounded, retried)
+      shell: bash
+      run: bash scripts/ci-install-browser.sh chromium

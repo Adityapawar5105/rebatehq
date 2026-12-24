@@ -1,6 +1,11 @@
 name: Sharing baseline
 on:
   workflow_dispatch:
+    inputs:
+      sizes:
+        description: Also time the cloud copy of a vault with 100,000, 1 and 2 million lines (PR 4.8)
+        type: boolean
+        default: false
   schedule:
     - cron: '25 2 * * *'
   pull_request:
@@ -158,4 +163,45 @@ jobs:
         with:
           name: sharing-baseline
           path: test-results/sharing-steps-*.json
+          if-no-files-found: error
+  sizes:
+    # PR 4.8: only when asked for. How long a vault of each size takes to its cloud copy and to a new computer, all on the runner.
+    name: Cloud copy of ${{ matrix.lines }} lines
+    if: inputs.sizes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        lines: [100000, 1000000, 2000000]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+        with:
+          version: 10
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24.22.1
+          cache: pnpm
+      - uses: ./.github/actions/local-stack
+      - name: Time the upload, the download and the opening
+        timeout-minutes: 50
+        env:
+          RELAY_ENABLED: "true"
+          VAULT_SYNC_ENABLED: "true"
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm build
+          pnpm start --hostname 0.0.0.0 --port 3000 > "$RUNNER_TEMP/size-app.log" 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || :' EXIT
+          node --input-type=module <<'JS'
+          let ready=false;for(let i=0;i<60;i++){try{if((await fetch('http://localhost:3000/login')).ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,1000))}if(!ready)throw Error('App did not start for the size run');
+          JS
+          node --import tsx scripts/time-cloud-copy.mjs ${{ matrix.lines }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sync-${{ matrix.lines }}
+          path: test-results/sync-*.json
           if-no-files-found: error
