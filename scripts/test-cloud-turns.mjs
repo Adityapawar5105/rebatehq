@@ -3,7 +3,7 @@
 // saved as a file first. Harness: scripts/cloud-copy-browser.mjs.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { browser, channel, count, db, failures, finish, keepCopy, locked, net, open, scans, secret, shot, steps, unlock, until } from './cloud-copy-browser.mjs';
+import { browser, channel, count, db, failures, finish, keepCopy, locked, net, open, secret, shot, steps, unlock, until } from './cloud-copy-browser.mjs';
 import { keepRecoveryCode } from './recovery-step.mjs';
 
 let current = 'first computer', at = Date.now(); const step = name => { steps[current] = Date.now() - at; at = Date.now(); current = name; };
@@ -45,7 +45,7 @@ try {
   step('switched off'); await change(a.page, 60); await send(a.page); await unlock(b.page); await look(b.page); await b.page.locator('[data-testid="newer-copy"][data-state="newer"]').waitFor(); await refused(b.page, 5);
   // The way back: the server no longer has cloud copies, and the page is not told that it ever had. The computer that was behind works again.
   db.on.value = false; await b.context.addInitScript(() => localStorage.removeItem('rebatehq.lab.cloudCopies')); await b.page.reload(); await unlock(b.page); await banner(b.page).waitFor({ state: 'detached', timeout: 20000 }); await change(b.page, 5); const quiet = b.asked.length; await look(b.page); await b.page.waitForTimeout(1500); assert.ok(b.asked.length - quiet <= 1, 'it keeps asking');
-  await a.context.close(); await b.context.close(); step('done'); await finish();
-  console.log(JSON.stringify({ browser: channel, lines, pagesOpened: pages.length + 1, requestsScanned: scans.length, steps, checks: ['no page changes the vault', 'behind is said on every page and on the locked screen', 'a change is refused', 'stop and go on', 'the newer copy without a passphrase', 'the other way round', 'unsent changes need a saved file', 'a cold start says it', 'switched off lets go'] }));
+  await a.context.close(); await b.context.close(); step('searching the server'); const searched = await finish(); step('done');
+  console.log(JSON.stringify({ browser: channel, lines, pagesOpened: pages.length + 1, searched, steps, checks: ['no page changes the vault', 'behind is said on every page and on the locked screen', 'a change is refused', 'stop and go on', 'the newer copy without a passphrase', 'the other way round', 'unsent changes need a saved file', 'a cold start says it', 'switched off lets go'] }));
 } catch (e) { console.error(`FAILED at "${current}": ${e?.message ?? e}`); if (failures.length) console.error(failures.join('\n')); process.exitCode = 1; }
 finally { await browser.close(); await db.close(); }

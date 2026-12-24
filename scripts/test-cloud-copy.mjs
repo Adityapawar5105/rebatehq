@@ -2,7 +2,8 @@
 // screens and worker, with the production handler, SQL and Storage rules in PGlite. The lab page has no sign-in, so the licence is answered here.
 // It fetches after a dropped connection, refuses a wrong passphrase, and a third browser opens it with the recovery code. Nothing readable is sent.
 import assert from 'node:assert/strict';
-import { base, browser, channel, cloudPage, cloudState, db, failures, finish, keepCopy, locked, markers, net, next, open, scans, secret, seen, count, shot, steps, until } from './cloud-copy-browser.mjs';
+import { base, browser, channel, cloudPage, cloudState, db, failures, finish, keepCopy, locked, markers, net, next, open, secret, seen, count, shot, steps, until } from './cloud-copy-browser.mjs';
+import { markedData, markedValues, plant, planted } from './marked-data.mjs';
 import { keepRecoveryCode } from './recovery-step.mjs';
 
 let current = 'first computer', at = Date.now(); const step = name => { steps[current] = Date.now() - at; at = Date.now(); current = name; };
@@ -10,7 +11,7 @@ try {
   await db.signIn(db.owner); const a = await open(db.owner);
   await a.page.getByLabel('Vault passphrase').fill(secret); await a.page.getByLabel('Type the passphrase again').fill(secret); await a.page.getByLabel('Pricing Owner (name)').fill('Synthetic Cloud Owner');
   const code = (await a.page.getByTestId('recovery-secret').innerText()).trim(); markers.push(code, code.replace(/[^A-F0-9]/gi, '')); await keepRecoveryCode(a.page); await a.page.getByRole('button', { name: 'Create encrypted vault', exact: true }).click(); await locked(a.page).waitFor();
-  await a.page.getByTestId('home-start').getByRole('button', { name: 'Try the Playground', exact: true }).click(); await a.page.getByTestId('home-start').waitFor({ state: 'detached', timeout: 240000 }); const lines = await count(a.page); assert.match(lines, /[1-9]/);
+  await a.page.getByTestId('home-start').getByRole('button', { name: 'Try the Playground', exact: true }).click(); await a.page.getByTestId('home-start').waitFor({ state: 'detached', timeout: 240000 }); const marked = markedData(); markers.push(...markedValues(marked)); await plant(a.page, marked); const lines = await count(a.page); assert.match(lines, /[1-9]/);
   // Nothing was asked for: there was no copy to find and none is kept.
   assert.deepEqual([...new Set(a.asked)], ['head'], 'only whether there is a copy');
   await cloudPage(a.page); await a.page.getByTestId('cloudset-copy').filter({ hasText: 'You have no cloud copy.' }).waitFor(); assert.equal(await a.page.getByTestId('cloud-team').count(), 0, 'nobody else is there to allow it'); await shot(a.page, 'settings-off'); await keepCopy(a.page); assert.ok(a.asked.includes('advance')); await a.context.close();
@@ -28,7 +29,7 @@ try {
   net.after = Infinity; const before = b.asked.filter(x => x === 'piece').length; await b.page.reload(); await seen(b.page).waitFor(); await b.page.getByTestId('cloud-download').click(); await b.page.getByTestId('cloud-passphrase').waitFor({ timeout: 90000 }); const got = b.asked.filter(x => x === 'piece').length; assert.ok(got - before <= 4 && got - before >= 1, `fetched ${got - before} of ${total} again`);
 
   step('opening'); await b.page.getByTestId('cloud-passphrase').fill('not-' + secret); await b.page.getByTestId('cloud-open').click(); await b.page.getByRole('alert').filter({ hasText: 'Wrong passphrase' }).waitFor(); await shot(b.page, 'wrong'); await b.page.getByTestId('cloud-passphrase').fill(secret); await b.page.getByTestId('cloud-open').click();
-  await locked(b.page).waitFor({ timeout: 90000 }); assert.equal(await count(b.page), lines, 'other counts than on the first computer'); assert.equal(b.asked.filter(x => x === 'piece').length, got, 'the wrong passphrase fetched it again'); assert.ok(!b.asked.includes('advance'), 'opening it sent a copy'); await shot(b.page, 'open');
+  await locked(b.page).waitFor({ timeout: 90000 }); assert.equal(await count(b.page), lines, 'other counts than on the first computer'); await planted(b.page, marked); assert.equal(b.asked.filter(x => x === 'piece').length, got, 'the wrong passphrase fetched it again'); assert.ok(!b.asked.includes('advance'), 'opening it sent a copy'); await shot(b.page, 'open');
   // It is the other computer's copy, and the page must not talk the person into deleting it.
   await cloudPage(b.page); await b.page.locator('[data-testid="cloudset-copy"][data-here="false"]').filter({ hasText: 'saved by another computer' }).waitFor(); await b.page.getByTestId('cloudset-off').click(); await b.page.getByTestId('cloudset-apart').filter({ hasText: 'Another computer saved this copy' }).waitFor();
   // The vault is this computer's now: it opens after a reload, and the offer is gone.
@@ -70,7 +71,7 @@ try {
   step('wrong computer'); const fourth = await db.another(); await db.query("UPDATE public.licence_device SET status='active' WHERE id=$1::uuid", [fourth.deviceId]); const d = await open(fourth); await d.page.getByTestId('cloud-signin').waitFor(); await shot(d.page, 'signin'); assert.ok(!d.asked.includes('share') && !d.asked.includes('piece'), 'a sign-in that proved nothing got something'); const was = fourth.deviceId;
   await d.page.getByTestId('cloud-new-device').click(); await until('it did not ask as a new computer', () => d.page.evaluate(o => localStorage.getItem('rebatehq-device-v1:' + o.t + ':' + o.u) !== o.was, { t: fourth.tenantId, u: fourth.userId, was }).catch(() => false), 15000);
   await d.page.getByTestId('cloud-waiting').waitFor(); await db.query("UPDATE public.licence_device SET status='active' WHERE id=$1::uuid", [fourth.deviceId]); await seen(d.page).waitFor({ timeout: 60000 }); await d.context.close();
-  step('done'); await finish();
-  console.log(JSON.stringify({ browser: channel, pieces: total, lines, requestsScanned: scans.length, steps, checks: ['waits for approval', 'offered by itself', 'resumes after a reload', 'wrong passphrase fetches nothing', 'same counts', 'opening sends nothing', 'recovery code', 'untied sign-in refused', 'approved again as a new computer', 'asks once', 'stops and goes on', 'earlier passphrase gone', 'on, off, delete and on again', 'sign out with the vault'] }));
+  step('searching the server'); const searched = await finish(); step('done');
+  console.log(JSON.stringify({ browser: channel, pieces: total, lines, searched, steps, checks: ['waits for approval', 'offered by itself', 'resumes after a reload', 'wrong passphrase fetches nothing', 'same counts', 'opening sends nothing', 'recovery code', 'untied sign-in refused', 'approved again as a new computer', 'asks once', 'stops and goes on', 'earlier passphrase gone', 'on, off, delete and on again', 'sign out with the vault'] }));
 } catch (e) { console.error(`FAILED at "${current}": ${e?.message ?? e}`); if (failures.length) console.error(failures.join('\n')); process.exitCode = 1; }
 finally { await browser.close(); await db.close(); }
