@@ -33,7 +33,7 @@ import { importLimit, LICENCE_LIMITS } from '../licence-policy';
 import { kindOf, StudioError } from '../studio/formats';
 import { financePackage } from "../rebate/finance-package";
 import { fileFingerprint } from '../studio/studio';
-import { importFolder, storeImportFolder, pickupConfig, storePickupConfig, checkPickupSettings, pickupDue, reviewReason, readPermission, folderFiles, type PickupResult } from "./folder";
+import { forgetImportFolder, importFolder, storeImportFolder, pickupConfig, storePickupConfig, checkPickupSettings, pickupDue, reviewReason, readPermission, folderFiles, type PickupResult } from "./folder";
 import * as grid from '../pricing/grid';
 import * as market from '../pricing/market';
 import {whatIf} from '../pricing/whatif';
@@ -43,7 +43,7 @@ import {bridge,type BridgeInput} from "../margin/bridge";
 import { VaultLicence, capacitySql } from "./licence";
 import type { Action } from "./protocol";
 import * as pricing from '../pricing/rules';
-import { folderPermission, paused, backupConfig, storeBackupConfig, writeBackup } from './backup';
+import { folderPermission, paused, backupConfig, forgetBackupConfig, storeBackupConfig, writeBackup } from './backup';
 import { openMemory, bootMemory, attachSnapshot, snapshotBytes, closeMemory, makeWritable, readyToWrite, startWarmup, type Engine } from "./engine";
 import { VaultStorage } from "./storage";
 import { CloudSaver } from "../vault-sync/saver";
@@ -81,7 +81,7 @@ import type { VaultHead } from "../vault-sync/protocol";
 import { openPart, partFile, removePart } from "../vault-sync/part";
 import { PIECE_BYTES } from "../vault-sync/limits";
 import { SyncError, cleanUp, purgeOlder } from "../vault-sync/upload";
-import { WARM_QUIET_MS, WARM_LATEST_MS, LOCK_WARNING_MS, LEASE_WAIT_MS, VaultError, vaultPhase, type CloudFetched, type CloudLook, type CloudNewer, type CloudState, type LeaksView, type Scope, type Tier, type VaultStatus } from "./protocol";
+import { WARM_QUIET_MS, WARM_LATEST_MS, LOCK_WARNING_MS, LEASE_WAIT_MS, VaultError, vaultPhase, type CloudFetched, type CloudLook, type CloudNewer, type CloudState, type Leaving, type LeaksView, type Scope, type Tier, type VaultStatus } from "./protocol";
 import { RECON_PREVIEW, REBUILD_SQL, differencesChanged, effectiveRebuildSql, findDifferences, reconSummary, recordSql } from "../margin/aggregate";
 import { drill, math, waterfall, whale, type Dim, type Filters, type Metric } from "../margin/views";
 import { findLeaks, leakRows, scopeTotals, type LeakResult, type LeakWatch } from "../margin/leaks";
@@ -699,7 +699,8 @@ export class VaultService {
     if (!this.engine || this.demo || !(this.publishDueAt || this.republishAt)) return;
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), VaultService.LOCK_SEND_MS);
     this.quiet = true;
-    try { const session = await this.relaySession(stop.signal); await session.sync(); if (session.isPublisher()) await this.publishAll(session, false, true); }
+    try { const session = await this.relaySession(stop.signal); await session.sync(); if (session.isPublisher()) await this.publishAll(session, false, true);
+      this.publishDueAt = 0; this.unsentSince = 0; this.republishAt = 0; } // it is out: nothing waits any more (PR 4.7 asks)
     catch { /* sent after the next unlock */ }
     finally { clearTimeout(timer); this.quiet = false; }
   }
@@ -1639,6 +1640,72 @@ export class VaultService {
     try { await this.withoutUpload(() => this.storage.clear()); this.recovered = false; this.lastSaved = null; this.generation = "0"; }
     finally { this.releaseLease?.(); this.releaseLease = null; }
     return this.status();
+  }
+  /**
+   * PR 4.7: does the person's cloud copy hold the very vault that is on this disk, in a way they can open? Read from the disk each time: another tab may have
+   * saved. A switch that is off notes no changes, so then there is no telling; and a copy the server gives nobody (no plan, no permission) is no copy.
+   */
+  private async copyHolds(signal: AbortSignal): Promise<Leaving> {
+    const { directory, scope } = this.storage, saved = await this.storage.readHead(); if (!saved) return "none";
+    const r = await recordFile(directory, scope).read(); if (!r.on) return "noCopy"; if (!this.licence.claims) return "unknown";
+    let head: VaultHead; try { head = await this.cloudHead(AbortSignal.any([signal, AbortSignal.timeout(10_000)])); } catch (e) { if (!(e instanceof SyncError)) throw e; return e.code === "OFF" || e.code === "ACCESS" ? "noCopy" : "unknown"; }
+    const newest = head.ready ? newestOf(head) : null; if (!newest || !r.agreed) return "noCopy";
+    // Only the very copy this vault agrees with. A newer one of another computer need not hold what is here: that computer may have gone on with its own vault
+    // over a damaged copy (cloudKeep), or started again after a delete.
+    if (newest.version !== r.agreed.version) return "behind";
+    return unsent(r) || r.sent?.snapshot !== saved.current ? "unsent" : "safe";
+  }
+  /** Something this person changed for the team that has not gone out. It would be lost: another computer never sends it for this one. */
+  private async teamWaits(): Promise<boolean> {
+    const state = await this.relayStateRead(); if (!state.epochs.length) return false; if (state.gridChanges?.length || state.confirmed?.length || state.pending || state.pendingEpoch || this.publishDueAt || this.republishAt) return true;
+    const signed = this.signedGrid(state); if (!signed) return true; // nobody can tell
+    if (!gridPublisher(signed, this.identity.userId)) return false;
+    // `findUnsent` looks closely, but only where it could also send; without that nobody knows, and "no" would lose a price.
+    if (!this.licence.claims || !this.licence.writable || this.licence.tier === "starter") return true;
+    return await this.findUnsent() || Number((await this.requireEngine().conn.query("SELECT count(*) AS n FROM shared_edits WHERE kind<>'kept'")).toArray()[0].n) > 0;
+  }
+  /** Before anything is done: what the box at sign-out may promise. An open vault that only has to be sent first says `unsent`. */
+  async leaveCheck(signal: AbortSignal): Promise<{ state: Leaving }> {
+    if (this.demo || !this.storage) return { state: "none" }; const state = await this.copyHolds(signal); if (state !== "safe") return { state };
+    return { state: !this.engine ? "locked" : this.dirty ? "unsent" : await this.teamWaits() ? "team" : "safe" };
+  }
+  /**
+   * PR 4.7: removes the vault from this computer. First everything goes where it belongs: the last change to disk, the team's part to the team, the vault to the
+   * cloud copy. Then the vault is locked, and the last look at the server and the removal happen under one lease, so no other tab can save in between.
+   * Without `lose` it removes only what the copy holds; otherwise the vault stays, and the answer says why.
+   */
+  async leaveRemove(lose: boolean, signal: AbortSignal, progress?: Progress): Promise<{ removed: boolean; state: Leaving }> {
+    if (this.demo || !this.storage || !await this.storage.readHead()) return { removed: false, state: "none" };
+    let state: Leaving = this.engine ? "safe" : "locked"; const cloud = this.cloud()!, stop = () => { void cloud.end(); }; signal.addEventListener("abort", stop, { once: true });
+    try {
+      if (this.engine) {
+        if (this.dirty) await this.save();
+        // The same rounds as the minute's check, now: a role change or an approval is signed, prices are sent.
+        for (let round = 0; round < 3 && !signal.aborted && await this.teamWaits(); round++) { this.lastBackground = 0; this.autoRotateAt = 0; if (this.publishDueAt) this.publishDueAt = Math.min(this.publishDueAt, Date.now()); await this.relayBackground().catch(() => false); }
+        if (await this.teamWaits()) { await this.sendBeforeLock(); if (await this.teamWaits()) state = "team"; } if (this.dirty) await this.save();
+        if (state === "team" && !lose) return { removed: false, state };
+        // Stopped before the upload began: nothing was running yet that could be ended, so it must not begin.
+        if (signal.aborted) return { removed: false, state: "unknown" };
+        const record = recordFile(this.storage.directory, this.storage.scope), r = await record.read(), now = this.storage.activeHead!.current;
+        if (r.on && !r.behind && r.sent?.snapshot !== now) {
+          // Also what only the team sent, or a change whose note was lost: what goes has to be exactly what the copy holds.
+          await record.update(x => ({ ...x, edit: this.generation, sent: null })); const watch = setInterval(() => { const p = cloud.progress; if (p) progress?.(msg("leave.saving"), String(p.done), String(p.total)); }, 500);
+          try { await cloud.complete(signal); } finally { clearInterval(watch); }
+        }
+        // Looked at while the vault is still open, so that "Try again" can send once more.
+        if (!lose) { const holds = await this.copyHolds(signal); if (signal.aborted || holds !== "safe") return { removed: false, state: holds === "safe" ? "unknown" : holds }; }
+        if (signal.aborted) return { removed: false, state: "unknown" }; await this.dispose();
+      }
+      if (state === "locked" && !lose) return { removed: false, state };
+      await this.lease();
+      try {
+        return await this.withoutUpload(async () => {
+          const holds = await this.copyHolds(signal); if (holds !== "safe") state = holds; if (state !== "safe" && !lose) return { removed: false, state };
+          if (signal.aborted) return { removed: false, state: state === "safe" ? "unknown" : state }; await this.storage.clear(); this.recovered = false; this.lastSaved = null; this.generation = "0"; this.fetched = null; this.seen = { known: "none", head: null };
+          for (const forget of [forgetImportFolder, forgetBackupConfig]) await forget(this.storage.scope).catch(() => undefined); return { removed: true, state };
+        });
+      } finally { this.releaseLease?.(); this.releaseLease = null; }
+    } finally { signal.removeEventListener("abort", stop); if (signal.aborted && this.engine) await cloud.saved().catch(() => undefined); } // stopped, not switched off: the change goes out by itself later
   }
   /**
    * Audit B-3: change the passphrase. The current one is checked against the saved snapshot, the vault is saved again

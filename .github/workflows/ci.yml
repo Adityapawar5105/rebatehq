@@ -426,6 +426,8 @@ jobs:
           node scripts/test-cloud-copy.mjs --browser=firefox
           # PR 4.5: two computers of one person take turns with one vault.
           node scripts/test-cloud-turns.mjs --browser=firefox
+          # PR 4.7: signing out takes the vault along where cloud copies are off, which is every server today (the signed-in run below keeps it).
+          node scripts/test-settings-navigation.mjs --browser=firefox
       - name: Required Firefox navigation gate on the real account pages (PR 1.1)
         # The vault stays unlocked between Settings and the Users, Licence, Workspace and Audit pages. The lab has no
         # sign-in, so this starts the same build once more without the lab, on the address the local Auth stack redirects to.

@@ -62,7 +62,7 @@ export const NOT_GOVERNED: Readonly<Partial<Record<Action, string>>> = {
   relayJoin: "relay state", relayRotate: "relay state", relaySync: "relay state", relayShare: "relay state", relayRequest: "relay state",
   relayDecide: "relay state", relayRetry: "relay state", relayDiscard: "relay state", relayAuto: "relay state",
   deviceWait: "this computer's own sharing key", deviceApprove: "who is in the team; no shared table", deviceDecline: "who is in the team; no shared table",
-  capacityUpgrade: "vault capacity", create: "a new vault", vaultReset: "starting again on this device", passphraseChange: "the passphrase",
+  capacityUpgrade: "vault capacity", create: "a new vault", vaultReset: "starting again on this device", leaveRemove: "removes this computer's vault at sign-out", passphraseChange: "the passphrase",
   checklistMark: "the checklist", roleSet: "roles follow the signed grid", roleRemove: "roles follow the signed grid", pricingOwner: "roles follow the signed grid",
   ruleSave: "a draft that needs approval", ruleSimulate: "a preview", priceExport: "export files and receipts",
   exportLayoutSave: "export layouts", exportLayoutDelete: "export layouts", backupRestore: "whole-vault recovery; newer publishes apply again", cloudOpen: "whole-vault recovery; newer publishes apply again", cloudTake: "the person's own newer vault; newer publishes apply again", cloudKeep: "changes no table", cloudAllow: "the Owner's yes to cloud copies, in the signed team list",

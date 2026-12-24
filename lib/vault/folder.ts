@@ -21,6 +21,8 @@ export async function storeImportFolder(scope: string, directory: FileSystemDire
   if (directory !== null && (typeof directory !== "object" || (directory as { kind?: string }).kind !== "directory")) throw new VaultError("FOLDER", msg("folder.invalid"));
   await write(scope, directory);
 }
+/** PR 4.7: forgets everything kept here for this vault. */
+export async function forgetImportFolder(scope: string) { await write(scope, null); await write(scope + "#pickup", null); }
 
 /** Minutes between checks; 0 is off. */
 export const PICKUP_EVERY = [0, 15, 60, 240, 1440] as const;

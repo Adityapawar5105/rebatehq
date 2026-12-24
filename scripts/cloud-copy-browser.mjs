@@ -12,7 +12,7 @@ export const channel = process.argv.find(v => v.startsWith('--browser='))?.split
 localUrl(base, 'Cloud copy app'); export const secret = 'cloud-copy-passphrase-' + randomUUID(), next = 'cloud-copy-next-' + randomUUID(), markers = [secret, next, 'Synthetic Cloud Owner'], failures = [], scans = [], steps = {};
 await mkdir('test-results', { recursive: true }); const compiled = await build({ entryPoints: ['scripts/cloud-copy-db.ts'], bundle: true, platform: 'node', format: 'esm', packages: 'external', write: false }), out = `test-results/cloud-copy-db-${process.pid}.mjs`;
 await writeFile(out, compiled.outputFiles[0].contents); export const db = await (await import('../' + out)).cloudCopyDatabase(storageUrl); const key = createPrivateKey({ key: Buffer.from(process.env.LICENCE_SIGNING_KEY, 'base64'), format: 'der', type: 'pkcs8' });
-export const browser = channel === 'firefox' ? await firefox.launch({ headless: true }) : await chromium.launch({ ...(channel === 'chromium' ? {} : { channel }), headless: true }), net = { after: Infinity, slow: 0 };
+export const browser = channel === 'firefox' ? await firefox.launch({ headless: true }) : await chromium.launch({ ...(channel === 'chromium' ? {} : { channel }), headless: true }), net = { after: Infinity, slow: 0, slowPut: 0 };
 
 export async function open(actor) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' }), page = await context.newPage(), asked = [], line = { off: false }; page.setDefaultTimeout(45000); page.on('pageerror', e => failures.push('page error ' + e.message.slice(0, 120)));
@@ -27,6 +27,7 @@ export async function open(actor) {
     await r.fulfill({ json: { payload, signature: sign(null, Buffer.from(payload), key).toString('base64') } }); });
   await context.route('**/api/vault-sync/**', async r => { const q = r.request(), a = new URL(q.url()).pathname.split('/').pop(); if (line.off) return r.abort('connectionfailed'); asked.push(a); const x = await db.handle(actor, q.method(), q.url(), q.postData()); await r.fulfill({ status: x.status, body: x.body, headers: { 'content-type': 'application/json' } }); });
   await context.route('**/storage/v1/object/**', async r => { const q = r.request(), path = new URL(q.url()).pathname.replace(/^\/storage\/v1\/object\/(authenticated\/)?vault-sync\/?/, ''); if (q.method() === 'GET') { asked.push('piece'); if (net.slow) await new Promise(x => setTimeout(x, net.slow)); if (Number(path.split('/').pop()) >= net.after) return r.abort('connectionfailed'); }
+    if (q.method() === 'POST' && net.slowPut) await new Promise(x => setTimeout(x, net.slowPut));
     const x = await db.storage(actor, q.method(), path, q.postDataBuffer()); await r.fulfill({ status: x.status, body: x.body, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/octet-stream' } }); });
   await page.goto(base + '/lab/vault'); return { page, context, asked, line };
 }

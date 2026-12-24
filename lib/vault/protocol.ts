@@ -78,6 +78,12 @@ export type CloudNewer = { state: "none"; checking: boolean } | { checking: bool
  */
 export type CloudState = { on: boolean; checking: boolean; known: "none" | "ok" | "signin" | "off" | "later"; copy: { savedAt: string; bytes: number; here: boolean } | null;
   state: "off" | "saved" | "waiting" | "sending" | "behind" | "blocked" | "plan" | "notHere" | "signin" | "full" | "later" | "deleted"; done: number; total: number; oldKey: boolean; team: boolean; owner: boolean; allowed: boolean; asked: boolean | null };
+/**
+ * PR 4.7: may the vault go from this computer without losing anything? `safe`: the cloud copy holds this very vault, and the person can open it. `unsent`:
+ * there are changes it does not have. `team`: something still waits to be sent to the team. `behind`: the newest copy is another computer's, and need not hold what is here. `noCopy`: there is no copy the person can open. `unknown`: the
+ * server cannot be asked now. `locked`: a locked vault cannot say whether something waits for the team. `none`: there is no vault here.
+ */
+export type Leaving = "none" | "safe" | "unsent" | "team" | "behind" | "noCopy" | "unknown" | "locked";
 export type CloudFetched = { state: "ready" | "none" | "signin" | "later" | "stopped" | "full" | "damaged" };
 export type SharingWait = { count: number; people: string[]; reason: "sending" | "device" | "lost" | "access" | "offline" };
 export type RoleSharing = { joined: boolean; canSign: boolean; receives: Record<string, string[]> | null; waiting: SharingWait | null; oldDraft: boolean; defaulted: string[] };
@@ -183,7 +189,7 @@ export type Commands = {
   backupSaved: Record<string, never>;
   backupRestore: { file:Blob; passphrase:string };
   /** PR 4.4: a computer without a vault: is there a cloud copy, fetch it, open it. */
-  cloudNewer: { act?: "check" | "start" | "stop" }; cloudFile: Record<string, never>; cloudTake: { unsent: string | null; passphrase?: string }; cloudKeep: Record<string, never>; cloudState: { act?: "check" }; cloudSet: { on: boolean }; cloudAllow: { allowed: boolean }; cloudSend: Record<string, never>; cloudDelete: Record<string, never>; cloudLook: Record<string, never>; cloudFetch: Record<string, never>; cloudOpen: { passphrase: string } | { code: string; next: string };
+  cloudNewer: { act?: "check" | "start" | "stop" }; cloudFile: Record<string, never>; cloudTake: { unsent: string | null; passphrase?: string }; cloudKeep: Record<string, never>; cloudState: { act?: "check" }; cloudSet: { on: boolean }; cloudAllow: { allowed: boolean }; cloudSend: Record<string, never>; cloudDelete: Record<string, never>; leaveCheck: Record<string, never>; leaveRemove: { lose: boolean }; cloudLook: Record<string, never>; cloudFetch: Record<string, never>; cloudOpen: { passphrase: string } | { code: string; next: string };
   backupReplace: { file:Blob; passphrase:string; generation:string };
   init: { scope: Scope };
   /** Open Playground: start the in-memory demo vault with the sample data (allow-listed origins only). */
@@ -348,7 +354,7 @@ export type Results = {
   backupExport: Awaited<ReturnType<VaultService['backupExport']>>;
   backupSaved: Awaited<ReturnType<VaultService['backupSaved']>>;
   backupRestore: Awaited<ReturnType<VaultService['backupRestore']>>;
-  cloudNewer: CloudNewer; cloudFile: { name: string; blob: Blob; generation: string }; cloudTake: VaultStatus; cloudKeep: CloudNewer; cloudState: CloudState; cloudSet: CloudState; cloudAllow: CloudState; cloudSend: CloudState; cloudDelete: CloudState; cloudLook: CloudLook; cloudFetch: CloudFetched; cloudOpen: VaultStatus;
+  cloudNewer: CloudNewer; cloudFile: { name: string; blob: Blob; generation: string }; cloudTake: VaultStatus; cloudKeep: CloudNewer; cloudState: CloudState; cloudSet: CloudState; cloudAllow: CloudState; cloudSend: CloudState; cloudDelete: CloudState; leaveCheck: { state: Leaving }; leaveRemove: { removed: boolean; state: Leaving }; cloudLook: CloudLook; cloudFetch: CloudFetched; cloudOpen: VaultStatus;
   backupReplace: Awaited<ReturnType<VaultService['backupReplace']>>;
   init: VaultStatus; demoStart: VaultStatus; create: VaultStatus; unlock: VaultStatus; lock: VaultStatus; status: VaultStatus;
   touch: { ok: boolean }; shareFlush: { ok: boolean };

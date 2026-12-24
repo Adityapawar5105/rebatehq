@@ -61,5 +61,8 @@ export function acquireVaultClient(scope: Scope, onEvent: Handler, onFailed?: ()
 /** True while a worker is running for this page, so a link to another app page can keep it by moving with the client router. */
 export const hasVaultClient = () => !!current && !current.client.failed;
 
+/** That worker, for a page without a vault view (PR 4.7: signing out on an account page), and whose vault it has. */
+export const runningVault = (): { client: VaultClient; scope: Scope } | null => { if (!hasVaultClient()) return null; const [userId, tenantId] = current!.key.split(":"); return { client: current!.client, scope: { userId, tenantId } }; };
+
 /** The view is going away but the page is not: keep the worker. */
 export function releaseVaultClient(client: VaultClient) { if (current?.client === client) client.detach(); else client.close(); }

@@ -32,8 +32,8 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 4.4 A new computer opens the person's cloud copy (off) | [PR #203](https://github.com/Adityapawar5105/rebatehq/pull/203) | `610bec5` | CI #664, two-account test #53, both Vercel: passed; security review: nothing found. CI #662 and #663 failed on earlier heads (see the notes) | `2699afb` (squash) | CI #665, smoke #144, both Vercel, staging and production health: passed | Verified |
 | 4.5 One computer writes at a time (off) | [PR #204](https://github.com/Adityapawar5105/rebatehq/pull/204) | `fa8780b` | CI #667, two-account test #55, both Vercel: passed; security review: nothing open. CI #666 failed on Node 22 only (see the notes) | `8ed15e1` (squash) | CI #668 failed in the sharing gate: a race in the test (see the notes); smoke #145, both Vercel, staging and production health: passed. The gate was fixed in [PR #205](https://github.com/Adityapawar5105/rebatehq/pull/205) (`b886779`, CI #669, two-account test #56; merged as `038fd08`): CI #670, smoke #146, both Vercel, staging and production health: passed | Verified |
 | 4.6 Settings for the cloud copy, and the Owner's yes (off) | [PR #206](https://github.com/Adityapawar5105/rebatehq/pull/206) | `72f01a3` | CI #671 (the signed-in test with the Owner's yes and a delete from real Storage), two-account test #57, both Vercel: passed; security review: two findings, fixed | `5c35638` (squash) | CI #672, smoke #147, both Vercel, staging and production health: passed | Verified |
-| 4.7a Someone who starts again on the same computer can get back into the team (found while preparing 4.7) | `claude/4-7a-start-again` | | | | | In CI |
-| 4.7 Signing out can remove the vault from this computer | `claude/4-7-sign-out-removes-vault` | | | | | Design |
+| 4.7a Someone who starts again on the same computer can get back into the team (found while preparing 4.7) | [PR #207](https://github.com/Adityapawar5105/rebatehq/pull/207) | `70433f1` | CI #673, two-account test #58, both Vercel: passed; security review: nothing found | `2eeb399` (squash) | CI #674, smoke #148, both Vercel, staging and production health: passed | Verified |
+| 4.7 Signing out can remove the vault from this computer | `claude/4-7-sign-out-removes-vault` | | | | | In progress |
 | 4.8 to 4.9 Whole-vault sync to a person's own devices | | | | | | |
 | 5.1 to 5.4 Team and sharing page; who sees what | | | | | | |
 | 6.1 to 6.4 Results, supplier terms, documents, Close month | | | | | | |
@@ -181,7 +181,21 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 - **Not solved:** a sole Owner who starts again. Nobody else can sign keys for their new computer; that needs a change on the server (the known gap for sole Owners).
 - **One run of the browser flow ended with a crashed page** while four vaults were open on this 7 GB machine; with two of them closed it passed twice. The cause of the crash was not looked into further.
 
-## PR 4.7 design (24 December 2026, reviewed, corrections below come first; not built)
+## PR 4.7 notes (24 December 2026)
+
+- **Built as designed below, with the review's corrections.** One of them was wrong in the design and is not built: "being behind with nothing unsent is no loss". A newer copy of the other computer need not hold what is here, because that computer may have gone on with its own vault over a damaged copy. Found by the automated security review; a newer copy elsewhere now keeps the vault, too.
+- **Also found by that review:** the check for changes that wait for the team said "none" without looking when the licence was not active.
+- **Found by a test:** after a successful send before a lock, the worker still thought that something was waiting.
+- **Not behind the server's switch:** the dialog is there for everybody who has a vault on the computer, also with cloud copies off. Then it always asks for the workspace name.
+- **Found by the review before the push, each fixed with a test:** a refused removal had already locked the vault, so "Try again" could send nothing; a role change was never signed, although the dialog said that it would be sent; a safe removal took the computer's approval along, which would have shut a rep out at every sign-out (the id stays now, its key is in the copy); and the removal without a cloud copy, the only one people have today, had no whole browser test.
+- **Found by the full run in Firefox:** "Stop" pressed before the upload had begun was ignored, and the whole vault went up; the message afterwards blamed the connection. Chrome was slow enough to hide it. Three causes: the removal looked at Stop too late; a Stop in the short reads between that look and the start of the upload found nothing to end (`complete` in `lib/vault-sync/saver.ts` asks again right before it starts); and a Stop that arrived while the removal still waited behind a quick read was lost, because the removal was not on the list of jobs that can be stopped (`lib/vault/jobs.ts`).
+- **`leaveRemove` runs without an active licence,** as "Start again" does: someone whose plan has ended must be able to take their vault from a computer. The guard in `tests/roles.test.ts` stopped the full run until that was decided; its list has two commands now. With a lapsed licence nothing is sent for it, and the vault goes only with the workspace name typed (`tests/leave.test.ts`).
+- **Found by the automated security review of the second commit:** on a shared browser the clean-up also matched the workspace alone, and would have deleted a colleague's saved computer id.
+- **The Spanish and French texts of PR 4.6** called the Settings section by another name than the menu; corrected here.
+- **It is a dialog, not part of the menu:** removing the vault locks it, and the menu closes with the open screen.
+- **Not verified:** the short dialog of an account page that was opened by itself (`LeaveElsewhere`) in a browser; that somebody in a sharing team is still in it after a safe removal and a return (the copy carries the key; the parts are tested, not the whole way); a borrowed computer in real life; the Spanish and French texts.
+
+## PR 4.7 design (24 December 2026, reviewed; the corrections come first)
 
 **Corrections from the review**
 

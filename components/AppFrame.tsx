@@ -17,7 +17,7 @@ export async function AppFrame({ context, children }: { context: AppContext; chi
     { href: "/home#settings-general", label: t("nav.settings.general") }, { href: "/home#settings-passphrase", label: t("nav.settings.security") }, { href: "/home#settings-team", label: t("roles.teamAndRoles") },
     ...accountLinks(context.role, process.env.NODE_ENV === "development" && process.env.DEV_IMPERSONATION_ENABLED === "true").map(l => ({ href: l.href, label: t(l.label) })),
   ] }];
-  return <AccountShell workspace={context.tenantName} email={context.email} nav={nav}
+  return <AccountShell scope={{ userId: context.userId, tenantId: context.tenantId }} workspace={context.tenantName} email={context.email} nav={nav}
     text={{ brand: t("app.name"), brandMark: t("shell.brandMark"), sidebar: t("shell.sidebar"), mainNav: t("shell.mainNav"), menu: t("shell.menu"), closeMenu: t("shell.closeMenu") }}
     tools={<Badge tone="info">{role}</Badge>}
     footer={<>
