@@ -18,7 +18,7 @@ export function RolesView({ client, busy, operation, refresh, team = null, teamC
   useEffect(() => { let on = true; void client.call("roleList", {}).then(l => { if (on) setList(l); }).catch(() => { if (on) setNote(msg("roles.couldNotLoadRoles")); }); return () => { on = false; }; }, [client]);
   // Someone may accept an invitation, or another Owner may change the team, while this page is open.
   usePoll(onTeam, 60_000, true);
-  useLiveReload(version, busy, () => void client.call("roleList", {}).then(setList).catch(() => undefined));
+  useLiveReload(version, busy, () => { void onTeam(); void client.call("roleList", {}).then(setList).catch(() => undefined); });
   if (!list) return <section className={styles.card} aria-busy="true"><h2>{t("roles.teamAndRoles2")}</h2><p role="status">{say(note) || t("roles.loadingRoles")}</p></section>;
   const preview = (role: string) => void operation(async () => { setList(await client.call("rolePreview", { role: (role || null) as RoleId | null })); await refresh(); });
   return <section className={styles.card} aria-labelledby="roles-heading" data-testid="roles">

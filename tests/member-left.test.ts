@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { ask, signal, stored, workspace } from "./helpers/approve-workspace";
 import { rows as q } from "./helpers/duckdb-node";
+import { removeFromWorkspace } from "../lib/team-client";
 
 type W = Awaited<ReturnType<typeof workspace>>;
 const team = async (w: W) => { const owner = await w.open(w.boss), rep = await w.open(w.rep); await w.start(owner); await w.setUp(rep); await owner.s.deviceApprove(ask(w, (await owner.s.deviceList(signal())).waiting[0]), signal()); return owner; };
@@ -28,8 +29,22 @@ test("a removal whose keys cannot go out does not fail, and the next background 
     const owner = await team(w); await owner.s.gridChange([{ kind: "role", userId: w.rep.userId, role: "admin" }]); await gone(w, owner);
     w.stop.at = "before epoch"; const list = await owner.s.memberLeft(w.rep.userId, signal()); assert.equal(w.stop.at, "", "it did try");
     assert.equal(await w.role(), "accountant"); assert.ok(list.sharing.receives[w.rep.userId], "the page can still say that the last step is to come"); assert.equal(stored(owner.c).gridChanges, undefined, "the change about them is forgotten either way");
-    owner.s.autoRotateAt = 0; owner.s.lastBackground = 0; await owner.s.relayBackground(true); assert.equal(await w.role(), undefined);
+    assert.equal(list.sharing.keysWait, "offline", "and why, so that it does not promise seconds"); assert.ok(owner.s.autoRotateAt > Date.now(), "other renewals would wait");
+    // The ordinary one-minute round: nothing is reset by hand here except the minute itself.
+    owner.s.lastBackground = Date.now() - 60_000; await owner.s.relayBackground(false); assert.equal(await w.role(), undefined); assert.equal((await owner.s.roleList()).sharing.keysWait, null);
+    owner.s.licence.writable = false; assert.equal((await owner.s.roleList()).sharing.keysWait, "licence");
   } finally { await w.close(); }
+});
+
+test("a person who was removed is reported as removed, also when this computer cannot do the rest", async () => {
+  const real = globalThis.fetch, asked: string[] = [], list = { people: [] }, reply = (status: number, body: unknown) => { globalThis.fetch = (async (u: string, i: RequestInit) => { asked.push(i.method + " " + u); return new Response(JSON.stringify(body), { status }); }) as never; };
+  const client = (refuse: boolean) => ({ call: async (a: string) => { asked.push(a); if (refuse && a === "memberLeft") throw new Error("read-only"); return list; } }) as never;
+  try {
+    reply(200, { data: { devicesRevoked: 2, seatKept: true } });
+    assert.deepEqual(await removeFromWorkspace(client(false), "u1"), { devicesRevoked: 2, seatKept: true, list }); assert.deepEqual(asked.splice(0), ["DELETE /api/users/u1", "memberLeft"]);
+    assert.deepEqual(await removeFromWorkspace(client(true), "u1"), { devicesRevoked: 2, seatKept: true, list }, "a read-only licence, or a computer that is behind"); assert.deepEqual(asked.splice(0), ["DELETE /api/users/u1", "memberLeft", "roleList"]);
+    reply(409, { error: "A workspace must keep an Owner" }); await assert.rejects(removeFromWorkspace(client(false), "u1"), /must keep/); assert.deepEqual(asked, ["DELETE /api/users/u1"], "the server refused: nobody gets new keys for it");
+  } finally { globalThis.fetch = real; }
 });
 
 test("someone who is still in the workspace loses nothing by it, and nobody removes themself", async () => {

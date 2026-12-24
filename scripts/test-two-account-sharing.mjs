@@ -169,7 +169,7 @@ async function peoplePage(a,b,{db,owner,device,base,mails}) {
   const reach=async()=>{const u=new URL('/api/relay',base);u.searchParams.set('mode','directory');u.searchParams.set('device',device.id);const r=await b.request.get(u.href);try{return r.status();}finally{await r.dispose();}};
   if(await reach()!==200) throw Error('The colleague was out before the removal');
   await line('Invite gate colleague').getByTestId('people-remove').click();const began=Date.now();await a.getByTestId('people-remove-yes').click();
-  await line('Invite gate colleague').filter({hasText:'Removed'}).waitFor();const ms=Date.now()-began;
+  await line('Invite gate colleague').filter({hasText:'Removed'}).waitFor();await a.getByTestId('people-toast').filter({hasText:'Removed '}).waitFor();const ms=Date.now()-began;
   if((await row(member,[device.id])).status!=='suspended') throw Error('The membership is still active');
   const newest=await row('SELECT device_ids::text[] AS ids,grid FROM public.relay_epoch WHERE tenant_id=$1::uuid ORDER BY epoch_number DESC LIMIT 1',[tenant]);
   if(newest.ids.includes(device.id)||newest.grid.people.some(p=>p.userId===now.user_id)) throw Error('The newest keys are still for the removed person');

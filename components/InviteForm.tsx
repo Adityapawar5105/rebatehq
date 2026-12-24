@@ -4,7 +4,7 @@ import { t, useLocale, say } from "@/lib/i18n";
 import type { MessageKey } from "@/lib/i18n";
 import { ROLE_LABEL } from "@/lib/roles/access";
 import { ACCESS_FOR, INVITE_ROLES, isInviteRole, type InviteRole } from "@/lib/invite-roles";
-import { sendInvite } from "@/lib/invite-client";
+import { sendInvite } from "@/lib/team-client";
 
 const ACCESS_LABEL: Record<string, MessageKey> = { manager: "users.manager", analyst: "users.analyst", rep: "users.rep" };
 

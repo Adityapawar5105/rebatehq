@@ -41,9 +41,9 @@ test("people: /home passes members and invitations as props, only for a role tha
   const view = readFileSync("components/local/PeopleView.tsx", "utf8") + readFileSync("components/local/RolesView.tsx", "utf8");
   // PR 1.2: one confirm changes the role and the workspace access it needs. PR 5.1a: an Owner also invites, cancels an invitation and removes a
   // person here. Each request is named; the list itself is read in VaultApp, with two GETs that carry nothing.
-  assert.deepEqual([...view.matchAll(/fetch\((`[^`]+`), \{ method: "([A-Z]+)"/g)].map(m => m[2] + " " + m[1]).sort(), ["DELETE `/api/invites/${row.invite}`", "DELETE `/api/users/${row.userId}`", "PATCH `/api/users/${row.userId}`"]);
-  assert.equal(view.match(/fetch\(/g)?.length, 3, "no request without a name above");
-  const invite = readFileSync("lib/invite-client.ts", "utf8"); assert.equal(invite.match(/fetch\(/g)?.length, 1); assert.match(invite, /fetch\("\/api\/invites", \{ method: "POST"[^\n]+body: JSON\.stringify\(\{ email, role: ACCESS_FOR\[role\], rebatehqRole: role \}\) \}\)/, "an address, an access level and a role, nothing else");
+  const client = readFileSync("lib/team-client.ts", "utf8");
+  assert.deepEqual([...(view + client).matchAll(/fetch\((`[^`]+`|"[^"]+"), \{ method: "([A-Z]+)"/g)].map(m => m[2] + " " + m[1]).sort(), ["DELETE `/api/invites/${id}`", "DELETE `/api/users/${userId}`", "PATCH `/api/users/${row.userId}`", 'POST "/api/invites"']);
+  assert.equal((view + client).match(/fetch\(/g)?.length, 4, "no request without a name above"); assert.match(client, /fetch\("\/api\/invites", \{ method: "POST"[^\n]+body: JSON\.stringify\(\{ email, role: ACCESS_FOR\[role\], rebatehqRole: role \}\) \}\)/, "an address, an access level and a role, nothing else");
   assert.match(readFileSync("components/local/VaultApp.tsx", "utf8"), /get\("\/api\/users"\), get\("\/api\/invites"\)/);
   assert.match(view, /fetch\(`\/api\/users\/\$\{row\.userId\}`, \{ method: "PATCH"/);
   assert.match(view, /body: JSON\.stringify\(\{ role, \.\.\.\(label \? \{ rebatehqRole: label \} : \{\}\) \}\)/, "a workspace access level and a role, nothing else");

@@ -803,7 +803,9 @@ export class VaultService {
     // Already so in the newest signed grid (another Owner made the same change, or it was undone): nothing to send.
     if (same && sorted.ready.length) await this.gridChangesDone(sorted.ready);
     this.changesWait = sorted.access.length ? "access" : null;
-    if (same && Date.now() < this.autoRotateAt) return false;
+    // PR 5.1a: a computer that is out of the workspace does not wait for the next turn, nor for longer after each failure.
+    const gone = (state.epochs.at(-1)?.epoch.members ?? []).some(m => !view.devices.some(d => d.deviceId === m.deviceId));
+    if (same && !gone && Date.now() < this.autoRotateAt) return false;
     let defaulted: string[] = [];
     const build: GridFor = (users, previous, roster) => { const next = this.ownerGrid(users, previous, roster, same ? [] : sorted.ready, earlierRole(state.epochs)); defaulted = next.defaulted; return next.grid; };
     try {
@@ -816,6 +818,7 @@ export class VaultService {
       await this.publishAll(session, true).catch(() => undefined);
       return true;
     } catch (error) {
+      this.keysWait = notSent(error);
       if (!same) this.changesWait = notSent(error);
       else { this.autoRotateAt = Date.now() + this.autoRotateWait; this.autoRotateWait = Math.min(this.autoRotateWait * 2, 3_600_000); }
       return false;
@@ -824,7 +827,7 @@ export class VaultService {
   /** PR 1.2: why confirmed changes have not gone out yet. Kept in memory; every try works it out again. */
   private changesWait: "sending" | "device" | "lost" | "access" | "offline" | null = null;
   /** PR 5.1a: why new keys could not be made after someone left or a computer joined, for the People page. */
-  private keysWait: "sending" | "device" | "lost" | null = null;
+  private keysWait: "sending" | "device" | "lost" | "offline" | null = null;
   private changesHook: (() => void) | null = null;
   /** The worker passes how to queue a sync soon after a confirmed change, so several quick ones go out as one signed grid. */
   onGridChange(hook: () => void) { this.changesHook = hook; }
@@ -2644,7 +2647,7 @@ export class VaultService {
     const canSign = !!signed && signed.people.some(p => p.userId === this.identity.userId && p.role === "owner"), built = new Set<string>(sharing.PACK_IDS);
     const receives = grid && canManage ? Object.fromEntries(grid.people.map(p => [p.userId,
       packsFor(p.role, grid.namedOwner === p.userId, Object.fromEntries(grid.ticks) as Partial<Record<typeof p.role, readonly AnyPack[]>>, p.extras).filter(x => built.has(x))])) : null;
-    return { joined: state.epochs.length > 0, canSign, receives, waiting: canSign ? this.waitingChanges(state, grid) : null, oldDraft: canSign && !!this.oldDraft(state, signed), keysWait: canSign ? this.keysWait : null,
+    return { joined: state.epochs.length > 0, canSign, receives, waiting: canSign ? this.waitingChanges(state, grid) : null, oldDraft: canSign && !!this.oldDraft(state, signed), keysWait: !canSign ? null : this.licence.writable ? this.keysWait : "licence",
       defaulted: canSign ? (state.gridDefaulted ?? []).filter(u => grid?.people.some(p => p.userId === u && p.role === "sales_rep")) : [] };
   }
   async roleSet(userId: string, name: string, role: RoleId) {
@@ -2673,9 +2676,8 @@ export class VaultService {
       if (sql) await this.write("roles.removed", { actor: this.identity.userId, user: userId }, async w => { await w.conn.query(sql); });
       this.accessCache = null; return this.roleList();
     }
-    this.autoRotateAt = 0;
     try { const session = await this.relaySession(signal); await this.renewKeys(session, await session.sync()); }
-    catch (error) { if (signal.aborted) throw error; this.lookAgain(true); }
+    catch (error) { if (signal.aborted) throw error; this.keysWait = notSent(error); this.lookAgain(true); }
     return this.roleList();
   }
   /** The person's own role, whatever they are previewing. */

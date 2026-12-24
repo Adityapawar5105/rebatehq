@@ -14,7 +14,7 @@ import type { RoleList } from "@/lib/vault/protocol";
 import { ROLES, type RoleId } from "@/lib/roles/access";
 import { roleConflict, shownName, type TeamDirectory, type WorkspaceRole } from "@/lib/team";
 import { INVITE_ROLES, accessFor, isInviteRole, readInviteRoles, type InviteRole } from "@/lib/invite-roles";
-import { sendInvite } from "@/lib/invite-client";
+import { cancelInvite, removeFromWorkspace, sendInvite } from "@/lib/team-client";
 import { COST_PACKS } from "@/lib/sharing/catalog";
 import { fmt, msg, say, t, type MessageKey } from "@/lib/i18n";
 import { Badge, Button, ButtonLink, Dialog, Field, Notice, Toast } from "@/components/ui/ui";
@@ -37,6 +37,8 @@ type Row = {
 const WORKSPACE: Record<WorkspaceRole, MessageKey> = { owner: "users.owner", manager: "users.manager", analyst: "users.analyst", rep: "users.rep" };
 const STATUS: Record<Status, MessageKey> = { active: "people.status.active", suspended: "people.status.removed", invited: "people.status.invited", expired: "people.status.expired", local: "people.status.local" };
 const TONE: Record<Status, "ok" | "bad" | "warn" | "info"> = { active: "ok", suspended: "bad", invited: "warn", expired: "bad", local: "info" };
+/** What is left to do after a removal, and who does it. It never promises that this computer finishes when it cannot. */
+const FINISHING: Record<NonNullable<RoleList["sharing"]["keysWait"]>, MessageKey> = { sending: "people.finishing", device: "people.finishingCode", offline: "people.finishingOffline", licence: "people.finishingLicence", lost: "people.finishingOwner" };
 const AVATAR = ["a", "b", "c", "d", "e"];
 const roleLabel = (r: RoleId) => say(ROLES.find(x => x.id === r)!.label);
 const initials = (name: string) => (name.trim().split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map(w => w[0]!.toUpperCase()).join("") || "?");
@@ -69,7 +71,7 @@ export function PeopleView({ client, tenantId, busy, list, team, teamChecked, on
   const [invited, setInvited] = useState<Record<string, InviteRole>>({});
   useEffect(() => { if (tenantId) setInvited(readInviteRoles(window.localStorage, tenantId)); }, [tenantId, team]);
   // PR 5.1a: inviting and removing on this page. `asking` is the open invitation dialog, `leaving` the person a removal is being confirmed for.
-  const [asking, setAsking] = useState<{ email: string; role: InviteRole } | null>(null), [leaving, setLeaving] = useState<Row | null>(null), [link, setLink] = useState(""), [after, setAfter] = useState("");
+  const [asking, setAsking] = useState<{ email: string; role: InviteRole; /** An open invitation this one takes the place of. */ replaces?: string } | null>(null), [leaving, setLeaving] = useState<Row | null>(null), [link, setLink] = useState(""), [after, setAfter] = useState("");
   const all = useMemo(() => rowsOf(list, team, invited), [list, team, invited]), sharing = list.sharing, waiting = sharing.waiting;
   // While a confirmed change is on its way, look again until it has gone out (or say why it has not).
   // The same after a removal, until the signed list no longer has the person.
@@ -96,16 +98,14 @@ export function PeopleView({ client, tenantId, busy, list, team, teamChecked, on
     if (team) await onTeam();
   });
   const sent = (email: string, x: { inviteUrl: string }) => { setLink(x.inviteUrl); setToast({ title: msg("invite.invitationSentToIt", { email }) }); };
-  const invite = (email: string, role: InviteRole) => { setAsking(null); void operation(async () => { setError(""); setAfter(""); setLink(""); try { sent(email, await sendInvite(tenantId!, email, role)); } catch (e) { fail(e); } await onTeam(); }); };
-  const cancel = async (row: Row) => { const r = await fetch(`/api/invites/${row.invite}`, { method: "DELETE" }), x = await r.json().catch(() => ({})) as { error?: string }; if (!r.ok) throw new Error(x.error || msg("people.cancelFailed")); };
-  const cancelInvite = (row: Row) => void operation(async () => { setError(""); setAfter(""); setLink(""); try { await cancel(row); setToast({ title: msg("people.toast.cancelled", { email: row.email }) }); } catch (e) { fail(e); } await onTeam(); });
-  // The server keeps one open invitation for an address, so the earlier one is cancelled first; its link stops working.
-  const sendAgain = (row: Row) => void operation(async () => { setError(""); setAfter(""); setLink(""); let gone = false;
-    try { await cancel(row); gone = true; sent(row.email, await sendInvite(tenantId!, row.email, row.hint ?? "sales_rep")); } catch (e) { fail(e); if (gone) setAfter(msg("people.resendLost", { email: row.email })); } await onTeam(); });
+  // The server keeps one open invitation for an address, so an earlier one is cancelled first; its link stops working.
+  const invite = (email: string, role: InviteRole, replaces?: string) => { setAsking(null); void operation(async () => { setError(""); setAfter(""); setLink(""); let gone = false;
+    try { if (replaces) { await cancelInvite(replaces); gone = true; } sent(email, await sendInvite(tenantId!, email, role)); } catch (e) { fail(e); if (gone) setAfter(msg("people.resendLost", { email })); } await onTeam(); }); };
+  const cancel = (row: Row) => void operation(async () => { setError(""); setAfter(""); setLink(""); try { await cancelInvite(row.invite!); setToast({ title: msg("people.toast.cancelled", { email: row.email }) }); } catch (e) { fail(e); } await onTeam(); });
+  // An invitation from before the server kept the role: which one it was is asked, not guessed.
+  const sendAgain = (row: Row) => { if (row.hint) invite(row.email, row.hint, row.invite); else { setError(""); setAsking({ email: row.email, role: "sales_rep", replaces: row.invite }); } };
   // The server shuts the person out first; then this computer makes new keys for everyone else.
-  const removePerson = (row: Row) => { setLeaving(null); let done = { devicesRevoked: 0, seatKept: false }; act(async () => {
-    const r = await fetch(`/api/users/${row.userId}`, { method: "DELETE" }), x = await r.json().catch(() => ({})) as { error?: string; data?: typeof done }; if (!r.ok) throw new Error(x.error || msg("users.removeFailed"));
-    if (x.data) done = x.data; return client.call("memberLeft", { userId: row.userId! }); }, () => ({ title: msg(done.seatKept ? "users.removedSeatKept" : "users.removedDone", { email: row.email, devices: done.devicesRevoked }) })); };
+  const removePerson = (row: Row) => { setLeaving(null); let done = { devicesRevoked: 0, seatKept: false }; act(async () => { const x = await removeFromWorkspace(client, row.userId!); done = x; return x.list; }, () => ({ title: msg(done.seatKept ? "users.removedSeatKept" : "users.removedDone", { email: row.email, devices: done.devicesRevoked }) })); };
   /** Puts the vault role back as it was in the row. */
   const putBack = (row: Row) => row.assigned && row.role ? client.call("roleSet", { userId: row.userId!, name: row.name, role: row.role }) : client.call("roleRemove", { userId: row.userId! });
   /** The workspace access and role label on the server. Sent on every role change, even when the access stays the same: a label
@@ -130,7 +130,7 @@ export function PeopleView({ client, tenantId, busy, list, team, teamChecked, on
     () => ({ title: msg("people.toast.removed", { name: row.name }), body: msg("people.toast.removedBody"), undo: undoOf(row) }));
   const undo = () => { const u = toast?.undo; if (!u) return; setToast(null); act(u, () => ({ title: msg("people.undone") })); };
   // Someone who has just been let in is in the vault before they are in the list: without their workspace access a role change would be half a change.
-  const known = (r: Row) => !team || !!r.workspace, stray = (r: Row) => !team || (r.status === "local" && teamChecked === "yes");
+  const known = (r: Row) => !team || !!r.workspace, stray = (r: Row) => !team || (!sharing.joined && r.status === "local" && teamChecked === "yes");
   const open = (row: Row) => { setError(""); setForm({ name: row.name, role: row.role ?? "sales_rep" }); setEditing(row); };
 
   return <section className={p.people} aria-labelledby="people-heading" data-testid="people">
@@ -152,7 +152,7 @@ export function PeopleView({ client, tenantId, busy, list, team, teamChecked, on
       // The label comes from the server, so a role with cost waits for this click (lib/relay/grid-changes.ts nextGrid).
       return <Notice key={u} tone="warn" data-testid="people-defaulted" actions={row && <>{hint && <Button size="sm" variant="primary" disabled={busy} data-testid="people-confirm-role" onClick={() => give(row, row.name, hint)}>{t("people.confirmRole", { role: roleLabel(hint) })}</Button>}
         <Button size="sm" disabled={busy} onClick={() => open(row)}>{t("people.changeRole")}</Button></>}>{hint ? t("people.confirmInvited", { name: name(u), role: roleLabel(hint) }) : t("people.defaulted", { name: name(u) })}</Notice>; })}
-    {finishing.map(r => <Notice key={r.key} tone="info" data-testid="people-finishing">{t(!sends ? "people.finishingOwner" : sharing.keysWait === "device" ? "people.finishingCode" : "people.finishing", { name: r.name })}</Notice>)}
+    {finishing.map(r => <Notice key={r.key} tone="info" data-testid="people-finishing">{t(FINISHING[sends ? sharing.keysWait ?? "sending" : "lost"], { name: r.name })}</Notice>)}
     {teamChecked === "failed" && <p className={p.muted} data-testid="people-unchecked">{t("people.unchecked")}</p>}
     {error && <Notice tone="bad" role="alert" data-testid="people-error">{say(error)}{after && <><br/>{say(after)}</>}</Notice>}
     {link && <Field label={t("invite.developmentInviteLink")}><input readOnly value={link} onFocus={e => e.target.select()}/></Field>}
@@ -184,7 +184,7 @@ export function PeopleView({ client, tenantId, busy, list, team, teamChecked, on
       { id: "joined", name: t("people.col.joined"), type: "date", value: r => r.joined || null },
       { id: "actions", name: t("people.col.actions"), cell: r => r.status === "invited" || r.status === "expired" ? team?.canInvite && r.invite ? <span className={p.actions}>
         <Button size="sm" disabled={busy} aria-label={t("people.sendAgainFor", { email: r.email })} data-testid="people-send-again" onClick={() => sendAgain(r)}>{t("people.sendAgain")}</Button>
-        <Button size="sm" icon="close" disabled={busy} aria-label={t("people.cancelInviteFor", { email: r.email })} data-testid="people-cancel-invite" onClick={() => cancelInvite(r)}>{t("people.cancelInvite")}</Button>
+        <Button size="sm" icon="close" disabled={busy} aria-label={t("people.cancelInviteFor", { email: r.email })} data-testid="people-cancel-invite" onClick={() => cancel(r)}>{t("people.cancelInvite")}</Button>
       </span> : null : r.status === "suspended" ? team?.canInvite ? <Button size="sm" disabled={busy} aria-label={t("people.inviteAgainFor", { email: r.email })} data-testid="people-invite-again" onClick={() => { setError(""); setAsking({ email: r.email, role: "sales_rep" }); }}>{t("people.inviteAgain")}</Button> : null
         : r.userId && list.canManage && !r.you ? <span className={p.actions}>
         {known(r) && <Button size="sm" icon="settings" disabled={busy || locked} aria-label={t(r.assigned ? "people.editFor" : "people.assignFor", { name: r.name })} onClick={() => open(r)} data-testid="people-edit">{t(r.assigned ? "people.edit" : "people.assign")}</Button>}
@@ -220,9 +220,9 @@ export function PeopleView({ client, tenantId, busy, list, team, teamChecked, on
       </form>}
     </Dialog>
     <Dialog open={!!asking} onClose={() => setAsking(null)} labelledBy="people-invite-title">
-      {asking && <form className={p.dialog} data-testid="people-invite-dialog" onSubmit={e => { e.preventDefault(); invite(asking.email.trim(), asking.role); }}>
+      {asking && <form className={p.dialog} data-testid="people-invite-dialog" onSubmit={e => { e.preventDefault(); invite(asking.email.trim(), asking.role, asking.replaces); }}>
         <h3 id="people-invite-title">{t("people.inviteTitle")}</h3>
-        <Field label={t("invite.emailAddress")}><input type="email" required maxLength={254} autoComplete="off" value={asking.email} data-testid="people-invite-email" onChange={e => setAsking({ ...asking, email: e.target.value })}/></Field>
+        <Field label={t("invite.emailAddress")}><input type="email" required readOnly={!!asking.replaces} maxLength={254} autoComplete="off" value={asking.email} data-testid="people-invite-email" onChange={e => setAsking({ ...asking, email: e.target.value })}/></Field>
         <Field label={t("invite.role")} hint={say(ROLES.find(r => r.id === asking.role)!.summary)}><select value={asking.role} data-testid="people-invite-role" onChange={e => setAsking({ ...asking, role: e.target.value as InviteRole })}>{INVITE_ROLES.map(r => <option key={r} value={r}>{roleLabel(r)}</option>)}</select></Field>
         <p className={p.muted}>{t("people.inviteNext")}</p>
         <div className={p.dialogActions}><Button onClick={() => setAsking(null)}>{t("people.dialog.cancel")}</Button><Button type="submit" variant="primary" disabled={busy || !asking.email.trim()} data-testid="people-invite-send">{t("people.inviteSend")}</Button></div>
