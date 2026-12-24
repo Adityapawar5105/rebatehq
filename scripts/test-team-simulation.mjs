@@ -9,7 +9,8 @@ import pg from 'pg';
 import { inviteGate } from './test-invite-browser.mjs';
 import { markedData, markedValues, plant, planted } from './marked-data.mjs';
 import { assertSealed, finder, scanDatabase, seeUploads, watch } from './readable-scan.mjs';
-import { localDatabaseUrl, localUrl, signInAgain } from './vault-test-auth.mjs';
+import { emailLink, localDatabaseUrl, localUrl, openEmailLink, signInAgain } from './vault-test-auth.mjs';
+import { keepRecoveryCode } from './recovery-step.mjs';
 
 const root = 'tests/fixtures/sharing-sample/', files = ['price-book', 'item-master', 'customer-list', 'vendor-cost'], text = Object.fromEntries(await Promise.all(files.map(async n => [n, await readFile(root + n + '.csv', 'utf8')])));
 const marked = markedData(), secrets = [], markers = [...markedValues(marked), ...new Set(Object.values(text).join(' ').match(/SHAREMARK-[A-Z0-9-]+/g))], look = finder(markers);
@@ -21,14 +22,14 @@ async function computer(context) {
 }
 const go = (p, hash) => p.evaluate(h => { location.hash = h; }, hash), button = (p, name) => p.getByRole('button', { name, exact: true }), locked = p => button(p, 'Lock vault'), lines = p => p.getByTestId('line-count').innerText();
 /** `first`: the files for a vault that has none of them yet. */
-async function importPrice(p, price, first = null) {
+async function importPrice(p, price, first = null, other = second) {
   await go(p, 'home'); await p.getByTestId('after-import').waitFor({ state: 'detached' }); await go(p, 'data-hub-import');
-  const csv = n => ({ name: n + '.csv', mimeType: 'text/csv', buffer: Buffer.from(n === 'price-book' ? text[n].replace('111.11', price) : text[n]) });
+  const csv = n => ({ name: n + '.csv', mimeType: 'text/csv', buffer: Buffer.from(n === 'price-book' ? text[n].replace('111.11', price).replace('42.42', other) : text[n]) });
   await (first ? p.getByTestId('studio-files') : p.getByLabel('Replace price-book.csv', { exact: true })).setInputFiles((first ?? ['price-book']).map(csv));
   await button(p, 'Review import').click(); await button(p, 'Confirm and import locally').click(); await p.getByTestId('after-import').waitFor();
 }
 const result = (p, price) => p.getByTestId('price-check-result').filter({ hasText: price });
-const check = async p => { await go(p, 'quotes-check'); await p.getByTestId('check-sku').fill('SHR-ITEM-001'); await button(p, 'Check price').click(); await p.getByTestId('price-check-result').waitFor(); };
+const check = async (p, item = 'SHR-ITEM-001') => { await go(p, 'quotes-check'); await p.getByTestId('check-sku').fill(item); await button(p, 'Check price').click(); await p.getByTestId('price-check-result').waitFor(); };
 /** The price is on every one of these open screens. Nobody presses anything. */
 const everywhere = (price, ...pages) => Promise.all(pages.map((p, i) => result(p, price).waitFor({ timeout: 60000 }).catch(() => { throw new Error(`screen ${i + 1} does not show ${price}`); })));
 const cloud = async p => { await go(p, 'settings-cloud'); await p.getByTestId('cloud-settings').waitFor(); }, cloudState = (p, state) => p.locator(`[data-testid="cloud-settings"][data-state="${state}"]`);
@@ -36,7 +37,9 @@ const turnOn = async p => { await cloud(p); await until('the switch for the clou
 /** Everything this person changed here is in the copy. */
 const sent = async p => { await cloud(p); await until('the last change did not reach the cloud copy', async () => { if (await cloudState(p, 'saved').count()) return true; const now = p.getByTestId('cloudset-now'); if (await now.count() && await now.isEnabled()) await now.click().catch(() => undefined); await pause(1000); return false; }, 150000); };
 
-async function run({ ownerPage: a, inviteePage: b, db, owner, device, passphrase, joinAs, base }) {
+/** What the second price of the list is by now: every later file has to carry it, or it would be a change back. */
+let second = '42.42';
+async function run({ ownerPage: a, inviteePage: b, db, owner, device, passphrase, joinAs, base, mails }) {
   secrets.push(passphrase); markers.push(passphrase); const one = async (sql, args) => (await db.query(sql, args)).rows[0], tenant = owner.tenantId;
   const person = async id => one('SELECT m.user_id AS "userId", m.email FROM public.licence_device d JOIN public.membership m ON m.tenant_id=d.tenant_id AND m.user_id=d.user_id WHERE d.id=$1::uuid', [id]);
   const copies = async userId => Number((await one('SELECT coalesce(max(sequence),0)::int AS n FROM public.vault_sync_version WHERE tenant_id=$1::uuid AND user_id=$2::uuid', [tenant, userId])).n);
@@ -78,6 +81,11 @@ async function run({ ownerPage: a, inviteePage: b, db, owner, device, passphrase
   for (const end = Date.now() + 75000; Date.now() < end; await pause(2000)) for (const p of [a, b, r2.p, c]) assert.ok((await p.getByTestId('price-check-result').innerText()).includes('130.00'), 'an old price came back');
   await importPrice(a, '135.00'); await everywhere('135.00', b, r2.p, c);
 
+  next('two people change the same list at the same moment'); await importPrice(c, '135.00', ['price-book']); await check(b); await everywhere('135.00', b);
+  // Each changes one price of the list and leaves the other's as it was.
+  await Promise.all([importPrice(a, '136.00'), importPrice(c, '135.00', null, '43.43')]);
+  await pause(25000); for (const p of [a, b, r2.p, c]) { await check(p); await everywhere('136.00', p); await check(p, 'SHR-ITEM-002'); await everywhere('43.43', p); } for (const p of [b, r2.p, c]) await check(p); second = '43.43';
+
   next('signing out with the vault, and coming back'); /* An empty folder stays; its name is a hash. */ const kept = p => p.evaluate(async () => { const names = []; try { for await (const d of (await (await navigator.storage.getDirectory()).getDirectoryHandle('rebatehq-vaults')).values()) for await (const x of d.values()) names.push(x.name); } catch (e) { if (e.name !== 'NotFoundError') throw e; } return names; });
   assert.ok((await kept(r2.p)).length); if (!await r2.p.getByTestId('sign-out').count()) await r2.p.getByTestId('account-menu').click(); await r2.p.getByTestId('sign-out').click(); const leave = r2.p.getByTestId('leave'); await leave.waitFor(); const said = await until('sign-out does not say how the copy stands', async () => { const s = await leave.getAttribute('data-state'); return s !== 'asking' && s; });
   assert.ok(['safe', 'unsent', 'team'].includes(said), 'sign-out says ' + said); await r2.p.getByTestId('leave-remove').check(); await r2.p.getByTestId('leave-go').click(); await r2.p.waitForURL(u => u.pathname === '/login', { timeout: 120000 }); assert.deepEqual(await kept(r2.p), [], 'the vault is still on the computer');
@@ -92,14 +100,20 @@ async function run({ ownerPage: a, inviteePage: b, db, owner, device, passphrase
   assert.ok(!await read(), 'a token from before the removal still opens the copy'); await until('the newest keys are still for the removed person', async () => !await inTeam(device.id) && !await inTeam(r2.id));
   await check(c); await importPrice(a, '145.00'); await everywhere('145.00', c);
 
+  next('invited back as an Accountant'); await line.getByTestId('people-invite-again').click(); await a.getByTestId('people-invite-role').selectOption('accountant'); const asked = mails(rep.email).length; await a.getByTestId('people-invite-send').click(); const link = await until('no second invitation', () => mails(rep.email)[asked], 30000);
+  const d = await computer(await a.context().browser().newContext({ viewport: { width: 1365, height: 900 }, serviceWorkers: 'block' })), mail = new URL(process.env.VAULT_MAIL_URL), earlier = await emailLink(mail, rep.email, url); await d.goto(base + '/invite/' + link); await d.getByLabel('Work email').fill(rep.email); await button(d, 'Email me a sign-in link').click(); await d.getByRole('heading', { name: 'Check your inbox', exact: true }).waitFor();
+  await openEmailLink(d, await emailLink(mail, rep.email, url, earlier), base); await d.waitForURL(u => u.pathname === '/home', { timeout: 60000 }); await d.getByLabel('Vault passphrase').fill(passphrase); await d.getByLabel('Type the passphrase again').fill(passphrase); await d.getByLabel(/^(Pricing Owner \(name\)|Your name)$/).fill('Invite gate colleague back'); await keepRecoveryCode(d); await button(d, 'Create encrypted vault').click(); await locked(d).waitFor({ timeout: 120000 });
+  const back = await deviceOf(d, rep.userId); await go(a, 'home'); const again = a.locator(`[data-testid="needs-you-row"][data-device="${back}"]`); await again.waitFor({ timeout: 90000 }); assert.equal(await again.getByTestId('needs-you-role').inputValue(), 'accountant'); await again.getByTestId('needs-you-approve').click(); await d.getByTestId('waiting').waitFor({ state: 'detached', timeout: 90000 }); await check(d); await everywhere('145.00', d);
+  assert.ok((await db.query("SELECT 1 FROM public.relay_pack_wrap WHERE recipient_device=$1::uuid AND pack='cost'", [back])).rowCount, 'an Accountant has no key to cost'); await d.getByRole('link', { name: 'Vendors & inventory', exact: true }).first().waitFor();
+
   next('the Owner takes the permission away'); await cloud(a); await a.getByTestId('cloud-allow').click(); await a.locator('[data-testid="cloud-team"][data-allowed="false"]').waitFor({ timeout: 90000 }); await cloud(c); await cloudState(c, 'blocked').waitFor({ timeout: 150000 });
-  const saved = [await copies(owner.userId), await copies(third)]; await check(a); await importPrice(c, '150.00', ['price-book']); await everywhere('150.00', a); for (const p of [a, c]) { await locked(p).click(); await button(p, 'Unlock vault').waitFor(); } await pause(20000); assert.deepEqual([await copies(owner.userId), await copies(third)], saved, 'a copy was saved without the Owner\'s yes');
+  const saved = [await copies(owner.userId), await copies(third)]; await check(a); await importPrice(c, '150.00'); await everywhere('150.00', a); for (const p of [a, c]) { await locked(p).click(); await button(p, 'Unlock vault').waitFor(); } await pause(20000); assert.deepEqual([await copies(owner.userId), await copies(third)], saved, 'a copy was saved without the Owner\'s yes');
 
   next('searching what the server was sent and keeps'); const seen = { requests: 0, answers: 0, uploads: 0 };
   for (const w of contexts) { const s = await w.settle(); seen.requests += s.requests; seen.answers += s.answers; for (const [name, bytes] of s.uploads) { look.none(bytes, 'an upload'); assertSealed(bytes, 'an upload to ' + name.split('/')[0]); seen.uploads++; } } assert.ok(seen.uploads > 10, 'too little was sent to look into');
   const all = new URL(localDatabaseUrl(process.env.SEED_DATABASE_URL, 'SEED_DATABASE_URL').href); all.username = 'supabase_admin'; const admin = new pg.Client({ connectionString: all.href }); await admin.connect(); let database; try { database = await scanDatabase(admin, look, me.email); } finally { await admin.end(); }
   next('done'); assert.deepEqual(failures, [], 'errors on a page');
-  const evidence = { people: 3, computers: 5, lines: total, signOutSaid: said, milliseconds: steps, searched: { ...seen, database } }; await writeFile('test-results/team-simulation.json', JSON.stringify(evidence, null, 2) + '\n'); console.log('team-simulation ' + JSON.stringify(evidence));
+  const evidence = { people: 3, computers: 6, lines: total, signOutSaid: said, milliseconds: steps, searched: { ...seen, database } }; await writeFile('test-results/team-simulation.json', JSON.stringify(evidence, null, 2) + '\n'); console.log('team-simulation ' + JSON.stringify(evidence));
 }
 try {
   await inviteGate({ mark() {}, page: computer, run, async seed(a) { await plant(a, marked); await importPrice(a, '120.00', files); } });
