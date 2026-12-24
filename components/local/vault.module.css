@@ -166,3 +166,7 @@
 }
 /* Stress test S28 (17 Dec 2026): a row of fields and a button lines up on the controls' bottom edge, not the middle of the label and control. */
 .rowEnd{align-items:flex-end}.rowEnd>button,.rowEnd>a{margin-bottom:var(--space-4)}
+/* Several texts in one place, of which one shows: the place is as large as the largest. */
+.shell .oneOf{display:grid}
+.shell .oneOf>*{grid-area:1/1}
+.shell .oneOf>[data-shown="no"]{visibility:hidden}

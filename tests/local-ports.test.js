@@ -16,8 +16,8 @@ test('local Supabase ports are outside the range used for outgoing connections, 
   assert.equal(new Set(list).size, list.length, 'two services share a port');
   for (const port of list) assert.ok(port > 1024 && port < 32768, port + ' can be taken by an outgoing connection');
   let loops = 0;
-  for (const file of ['ci.yml', 'sharing.yml']) for (const found of fs.readFileSync('.github/workflows/' + file, 'utf8').matchAll(/for port in ([\d ]+); do/g)) {
+  for (const file of ['workflows/ci.yml', 'workflows/sharing.yml', 'actions/local-stack/action.yml']) for (const found of fs.readFileSync('.github/' + file, 'utf8').matchAll(/for port in ([\d ]+); do/g)) {
     loops++; assert.deepEqual(found[1].split(' ').map(Number).sort((a, b) => a - b), list, file + ' checks other ports');
   }
-  assert.equal(loops, 3);
+  assert.equal(loops, 4);
 });

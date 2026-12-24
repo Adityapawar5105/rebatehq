@@ -108,6 +108,7 @@ function reasonText(r: Reason) {
   }
 }
 const BASIS: Record<Basis, MessageKey> = { history: "guidance.basis.history", similar: "guidance.basis.similar", target: "guidance.basis.target", book: "guidance.basis.book", none: "guidance.basis.none" };
+const BASIS_LABELS = [...new Set([...Object.values(BASIS), "guidance.basis.none"])] as MessageKey[];
 
 export function QuotesView({ client, version, userId, caps, tier, busy, operation, relayEnabled = false, example }: { client: VaultClient; version: string; userId: string; caps: Cap[]; tier: string | undefined; busy: boolean; operation: Op; relayEnabled?: boolean; /** The Playground opens Price Check already run on one sample item and customer (QA 11 Dec 2026: the page was empty). */ example?: { productId: string; customerId: string } }) {
   // Sharing works only when the server has the relay on and this role may collaborate; otherwise no one else can see a quote.
@@ -151,13 +152,11 @@ export function QuotesView({ client, version, userId, caps, tier, busy, operatio
   useEffect(() => { setValidity(quote?.validUntil ?? ""); }, [quote?.id, quote?.validUntil]);
   // 8A: guidance and cross-sell for the open quote, refreshed whenever its lines change.
   const [guide, setGuide] = useState<Results["quoteGuidance"] | null>(null), [cross, setCross] = useState<Results["quoteCrossSell"] | null>(null);
-  /** The lines the suggestions on screen belong to: until these are the quote's, a line without one is still loading. */
-  const [guided, setGuided] = useState("");
   const quoteKey = quote ? `${quote.id}|${quote.updatedAt}|${quote.lines.map(l => l.productId + ":" + l.unitCents).join(",")}` : "";
   useEffect(() => {
     if (!quote || !quote.lines.length) { setGuide(null); setCross(null); return; }
     let on = true;
-    void Promise.all([client.call("quoteGuidance", { id: quote.id }), client.call("quoteCrossSell", { id: quote.id })]).then(([g, x]) => { if (on) { setGuide(g); setCross(x); setGuided(quoteKey); } }).catch(() => { if (on) { setGuide(null); setCross(null); setGuided(quoteKey); } });
+    void Promise.all([client.call("quoteGuidance", { id: quote.id }), client.call("quoteCrossSell", { id: quote.id })]).then(([g, x]) => { if (on) { setGuide(g); setCross(x); } }).catch(() => { if (on) { setGuide(null); setCross(null); } });
     return () => { on = false; };
   }, [client, quoteKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const [recent, setRecent] = useState<QuoteSummary | null>(null);
@@ -342,11 +341,13 @@ export function QuotesView({ client, version, userId, caps, tier, busy, operatio
         { id: "zone", name: t("quotes.zone"), value: l => t(zoneKey(l.guard, lineBelowFloor(l))), cell: l => <Zone guard={l.guard} floor={lineBelowFloor(l)}/> },
         { id: "suggested", name: t("guidance.column"), type: "money", value: l => guide?.lines.find(g => g.lineNo === l.lineNo)?.suggestedCents ?? null, cell: l => {
           const g = guide?.lines.find(x => x.lineNo === l.lineNo), i = quote.lines.indexOf(l);
-          // While it loads, the row keeps the height it will have, so nothing below it moves.
+          // The row keeps one height, while it loads and whatever comes, so nothing below it moves (CI on PR #209: a label that wrapped pushed Submit away): the
+          // label's place is as large as the largest of them, in this language and at this width.
+          const label = (shown: MessageKey | null) => <span className={styles.oneOf}>{BASIS_LABELS.map(k => <span key={k} className={styles.muted} aria-hidden={k !== shown || undefined} data-shown={k === shown ? "yes" : "no"}>{t(k)}</span>)}</span>;
           const room = editable && <Button size="sm" disabled tabIndex={-1} aria-hidden="true" style={{ visibility: "hidden" }}>{t("guidance.use")}</Button>;
-          if (!g) return guided === quoteKey ? "" : <div className={styles.wrap} aria-hidden="true" style={{ visibility: "hidden" }}><strong>0</strong><br/><span className={styles.muted}>0</span><details><summary>0</summary></details>{room}</div>;
+          if (!g) return <div className={styles.wrap} aria-hidden="true" style={{ visibility: "hidden" }}><strong>0</strong><br/>{label(null)}<details><summary>0</summary></details>{room}</div>;
           return <div className={styles.wrap} data-testid={`guidance-${l.lineNo}`} data-suggested={g.suggestedCents ?? ""} data-basis={g.basis}>
-            {g.suggestedCents === null ? t("guidance.basis.none") : <><strong>{money(g.suggestedCents)}</strong><br/><span className={styles.muted}>{t(BASIS[g.basis])}</span></>}
+            <strong>{g.suggestedCents === null ? "—" : money(g.suggestedCents)}</strong><br/>{label(g.suggestedCents === null ? "guidance.basis.none" : BASIS[g.basis])}
             <details><summary>{t("guidance.why")}</summary><ul className={styles.small}>{g.reasons.map((r, n) => <li key={n}>{reasonText(r)}</li>)}</ul></details>
             {g.suggestedCents === null || g.suggestedCents === String(l.unitCents) ? room : editable && <Button size="sm" disabled={busy || undecided} aria-label={t("guidance.useFor", { sku: l.productId })} data-testid={`guidance-use-${l.lineNo}`}
               onClick={() => void lineError.run(async () => { await save(lines.map((x, j) => j === i ? { ...x, price: centsToText(g.suggestedCents!) } : x)); })}>{t("guidance.use")}</Button>}

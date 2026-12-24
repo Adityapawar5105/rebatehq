@@ -910,7 +910,9 @@ async function benchUi(){
 }
 async function reportsUi(){
  const savedContext=context,savedPage=page,active=dataPlaneActive;
- context=await browserType.launchPersistentContext(await mkdtemp(path.join(os.tmpdir(),'rebatehq-reports-')),browserOptions);await configureContext();page=await openPage();
+ context=await browserType.launchPersistentContext(await mkdtemp(path.join(os.tmpdir(),'rebatehq-reports-')),browserOptions);await configureContext();
+ // CI on PR #209 (24 Dec 2026): the suggested price often came before anyone could see the row without it, so a row that grew then was missed. Here it takes a second.
+ await context.addInitScript(()=>{const Real=Worker;window.Worker=class extends Real{set onmessage(f){super.onmessage=e=>{if(e.data?.action==='quoteGuidance')setTimeout(()=>f(e),1000);else f(e);};}get onmessage(){return super.onmessage;}};});page=await openPage();
  try{
  dataPlaneActive=false;if(auth)await signInLocal(context,page,base);await page.goto(base+route);await ready();await page.getByLabel('Vault passphrase').fill(secret);await page.getByLabel('Type the passphrase again').fill(secret);await page.getByLabel('Pricing Owner (name)').fill('Synthetic review owner');await keepRecoveryCode(page); await page.getByRole('button',{name:'Create encrypted vault',exact:true}).click();await page.getByRole('button',{name:'Lock vault',exact:true}).waitFor();dataPlaneActive=true;
  await openSub('settings-currency');await page.locator('section[aria-labelledby="currency-heading"] select').selectOption('CAD');await page.getByRole('button',{name:'Save currency',exact:true}).click();await page.getByText('Current currency: CAD',{exact:true}).waitFor();
@@ -928,7 +930,9 @@ async function reportsUi(){
  await page.locator('nav a[href="#quotes"]').click();await page.getByTestId('quotes-tab-new').click();await page.getByTestId('quote-customer').fill(customer);await page.getByTestId('quote-customer').press('Enter');await page.getByTestId('add-sku').fill(sku);
  // 23 Dec 2026: suggestions that loaded after a line was added pushed Submit away from under the pointer, and the click did nothing (CI on PR #196).
  await page.evaluate(()=>{const seen=[];window.__submitAt=seen;const look=()=>{const e=document.querySelector('[data-testid="quote-submit"]');if(e&&!e.disabled)seen.push(Math.round(e.getBoundingClientRect().top+scrollY));if(window.__submitAt===seen)requestAnimationFrame(look);};look();});
- await page.getByTestId('add-sku').press('Enter');await page.getByTestId('quote-total').filter({hasText:'CA$120.00'}).waitFor();await page.getByTestId('cross-sell').waitFor();await page.locator('[data-testid^="guidance-"][data-basis]').first().waitFor();
+ await page.getByTestId('add-sku').press('Enter');await page.getByTestId('quote-total').filter({hasText:'CA$120.00'}).waitFor();
+ // Its own cell is measured: another cell of the row may be as tall already, and then the row hides what grew.
+ {const tall=()=>page.getByTestId('quote-lines').evaluate(g=>{const at=[...g.querySelectorAll('thead th')].findIndex(h=>h.textContent.includes('Suggested')),cell=g.querySelector('tbody tr').children[at];return at<0||!cell?.firstElementChild?-1:Math.round(cell.firstElementChild.getBoundingClientRect().height);}),loading=page.locator('[data-testid^="guidance-"][data-basis]');assert.equal(await loading.count(),0,'The suggestion came too early to see the row without it');const before=await tall();assert.ok(before>0,'The suggestion has no place while it loads');await loading.first().waitFor();assert.equal(await tall(),before,'The place of the suggestion changed its height when it came');}await page.getByTestId('cross-sell').waitFor();
  {const at=await page.evaluate(()=>{const seen=window.__submitAt;window.__submitAt=null;return [...new Set(seen)];});assert.ok(at.length>0&&Math.max(...at)-Math.min(...at)<=1,'Submit moved after it could be pressed: '+at.join(', '));}
  await page.getByRole('button',{name:'Submit quote',exact:true}).click();
  // Wait for the submit to land before checking the scorecard (CI on PR #19, Firefox: the check read 0 quotes).
@@ -1155,6 +1159,7 @@ try {
   if(process.argv.includes('--pricing-only')){console.log(JSON.stringify(await worker('pricing',{},600000),null,2));process.exit(0);}
   await ready();assert.equal(await page.getByTestId('browser-support-notice').count(),0,'Supported browser is incorrectly flagged unsupported');results.checks.browserSupport=true;
   if(process.argv.includes('--activation-only')){await activationUi();console.log(JSON.stringify(results.checks));process.exit(0);}
+  if(process.argv.includes('--reports-only')){await reportsUi();console.log(JSON.stringify(results.checks));process.exit(0);}
   results.checks.pricingTools=await worker("pricingTools",{},180000);console.log("7C-2 worker transactions, audit, role denial and encrypted reload: PASS");
   results.checks.pricingOps=await worker("pricingOps",{},180000);console.log("7C-1 worker transactions, audit and encrypted reload: PASS");
   if(process.argv.includes("--pricing-ops-only")){console.log(JSON.stringify(results.checks.pricingOps));process.exit(0);}
