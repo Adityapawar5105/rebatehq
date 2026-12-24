@@ -33,8 +33,8 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 4.5 One computer writes at a time (off) | [PR #204](https://github.com/Adityapawar5105/rebatehq/pull/204) | `fa8780b` | CI #667, two-account test #55, both Vercel: passed; security review: nothing open. CI #666 failed on Node 22 only (see the notes) | `8ed15e1` (squash) | CI #668 failed in the sharing gate: a race in the test (see the notes); smoke #145, both Vercel, staging and production health: passed. The gate was fixed in [PR #205](https://github.com/Adityapawar5105/rebatehq/pull/205) (`b886779`, CI #669, two-account test #56; merged as `038fd08`): CI #670, smoke #146, both Vercel, staging and production health: passed | Verified |
 | 4.6 Settings for the cloud copy, and the Owner's yes (off) | [PR #206](https://github.com/Adityapawar5105/rebatehq/pull/206) | `72f01a3` | CI #671 (the signed-in test with the Owner's yes and a delete from real Storage), two-account test #57, both Vercel: passed; security review: two findings, fixed | `5c35638` (squash) | CI #672, smoke #147, both Vercel, staging and production health: passed | Verified |
 | 4.7a Someone who starts again on the same computer can get back into the team (found while preparing 4.7) | [PR #207](https://github.com/Adityapawar5105/rebatehq/pull/207) | `70433f1` | CI #673, two-account test #58, both Vercel: passed; security review: nothing found | `2eeb399` (squash) | CI #674, smoke #148, both Vercel, staging and production health: passed | Verified |
-| 4.7 Signing out can remove the vault from this computer | `claude/4-7-sign-out-removes-vault` | | | | | In progress |
-| 4.8 to 4.9 Whole-vault sync to a person's own devices | | | | | | |
+| 4.7 Signing out can remove the vault from this computer | [PR #208](https://github.com/Adityapawar5105/rebatehq/pull/208) | | | | | In CI |
+| 4.8 Nothing readable on the server, and times for large vaults | `claude/4-8-privacy-and-size` | | | | | In progress |
 | 5.1 to 5.4 Team and sharing page; who sees what | | | | | | |
 | 6.1 to 6.4 Results, supplier terms, documents, Close month | | | | | | |
 | 7.1 to 7.4 Professional reports and exports log | | | | | | |
@@ -180,6 +180,15 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 - **Checked:** `tests/start-again.test.ts` on the real relay store (refused each time; as a new computer today's prices and no cost), and the browser flow (`scripts/test-invite-flow.mjs`): delete the vault, make a new one, ask, one Approve, prices there.
 - **Not solved:** a sole Owner who starts again. Nobody else can sign keys for their new computer; that needs a change on the server (the known gap for sole Owners).
 - **One run of the browser flow ended with a crashed page** while four vaults were open on this 7 GB machine; with two of them closed it passed twice. The cause of the crash was not looked into further.
+
+## PR 4.8 notes (24 December 2026)
+
+- **Nothing readable.** `scripts/marked-data.mjs` puts data into a vault that exists nowhere else (files, a file name, prices, a note); `planted` shows that it reached the second computer, so it was in the copy. `scripts/readable-scan.mjs` then searches for it as text, UTF-16, hex, percent-encoded and base64 at every offset.
+- **Where:** the signed-in test (`scripts/test-cloud-copy-auth.mjs`, in CI) searches every object in Storage with the person's own token, every row of every table as the database's administrator, the logs of the app and of every Supabase service, and what the browsers sent, were answered and wrote to their console. It also looks for the server's half of the key in the logs. The local tests (`test-cloud-copy.mjs`, `test-cloud-turns.mjs`) do the same without Storage and logs.
+- **A search must show that it looked:** the person's email has to be found in the database, a known event in the app's log, the workspace in a service's log, and an upload the browser does not hand over fails the test. What is stored also has to look encrypted, because a packed file hides its text.
+- **Limit:** the browser does not report the live connection of a worker. What goes through it is written to `realtime.messages`, which is searched with the other tables.
+- **Found by the automated security review:** the watcher was attached after the first page was opened and so never saw its live messages.
+- **Times:** `scripts/time-cloud-copy.mjs`, started by hand with the sharing workflow's option "sizes". All on one machine, so the line is not in the times and the bytes are recorded.
 
 ## PR 4.7 notes (24 December 2026)
 

@@ -48,13 +48,15 @@ export function scanLogs(logs, look, present) {
 }
 /** Watches a browser context: what it sends, what it is answered and what it writes to its console. `settle` waits for the bodies and throws what was found. */
 export function watch(context, look, { own = () => true } = {}) {
-  const found = [], work = [], seen = { requests: 0, sentBytes: 0, answers: 0, unread: 0, uploads: new Map() }, check = (data, place) => { try { look.none(data, place); } catch (e) { found.push(e.message); } }, where = url => { const u = new URL(url); return u.pathname.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, 'id'); };
+  const found = [], work = [], seen = { requests: 0, sentBytes: 0, answers: 0, unread: 0, frames: 0, uploads: new Map() }, check = (data, place) => { try { look.none(data, place); } catch (e) { found.push(e.message); } }, where = url => { const u = new URL(url); return u.pathname.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, 'id'); };
   context.on('request', r => { const url = r.url(); if (!/^(https?|wss?):/.test(url)) return; seen.requests++; check(url, `the address ${where(url)}`);
     work.push(r.allHeaders().then(h => check(JSON.stringify(h), `the headers of ${where(url)}`)).catch(() => undefined));
     const body = r.postDataBuffer(); if (body) { seen.sentBytes += body.length; check(body, `a request to ${where(url)}`); }
     if (r.method() === 'POST' && /\/storage\/v1\/object\/(?!list|sign|authenticated)/.test(url)) seen.uploads.set(decodeURIComponent(new URL(url).pathname.split('/storage/v1/object/')[1]), body); });
   context.on('response', r => { const url = r.url(), type = r.headers()['content-type'] ?? ''; if (!/^https?:/.test(url) || !own(url) || /javascript|wasm|font|css|image/.test(type) || r.status() >= 300 && r.status() < 400) return; work.push(r.body().then(b => { seen.answers++; check(b, `an answer of ${where(url)}`); }).catch(() => { seen.unread++; })); }); // a page that is left takes its answers along
-  context.on('console', m => check(m.text(), 'the browser console')); context.on('page', p => p.on('websocket', s => { for (const e of ['framesent', 'framereceived']) s.on(e, f => check(f.payload, `a live message (${e})`)); }));
+  context.on('console', m => check(m.text(), 'the browser console'));
+  // Also the pages that are open already. Only what a page itself opens is seen here: the browser does not report the live connection of a worker.
+  const live = p => p.on('websocket', s => { for (const e of ['framesent', 'framereceived']) s.on(e, f => { seen.frames++; check(f.payload, `a live message (${e})`); }); }); context.on('page', live); for (const p of context.pages()) live(p);
   return { seen, async settle() { await Promise.all(work); assert.deepEqual(found, []);
     // A body the browser does not hand over would pass every search.
     for (const [path, body] of seen.uploads) assert.ok(body?.length, `an upload to ${path.split('/')[0]} could not be looked into`); return seen; } };
