@@ -139,9 +139,8 @@
 
 /* Data views (7V-2): KPI rows, number links, filter chips, waterfall bars and SVG charts */
 .kpis{margin:0 0 var(--space-5)}
-/* Space kept while a page's figures are calculating (stress test S28), so the content below stays where it will end: a row
-   of stat tiles once the leak tile's three-line hint is in, the waterfall table, and a tall grid with its count line. */
-.kpisPending{min-height:177px}
+/* Space kept while a page's figures are calculating (stress test S28), so the content below stays where it will end: the
+   waterfall table, and a tall grid with its count line. The row of stat tiles keeps its own (leakHint in MarginView). */
 .reserveWaterfall{min-height:575px}
 .reserveGrid{min-height:calc(min(560px,70vh) + 90px)}
 /* Spacing inside cards (14 Nov 2026): tiles, grids, tables and buttons placed directly in a card never touch. */
