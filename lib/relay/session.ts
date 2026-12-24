@@ -75,6 +75,8 @@ export type RelayState={version:'1';lastSyncedAt?:string;identity:Identity|null;
  packHeads?:Record<string,{version:string;hash:string}>;packApplied?:Record<string,string>;
  /** Review R2: the checkpoint the entries before `entries[0]` were folded into (see RELAY_TAIL). */
  base?:FoldBase};
+/** Does one of these list this very key? The id alone is not enough: a vault made again on a known computer has another key (PR 4.7a). */
+const holds=(i:Identity,list:readonly {deviceId:string;userId:string;ecdh:string;signing:string}[])=>list.some(m=>m.deviceId===i.device.deviceId&&m.userId===i.device.userId&&m.ecdh===i.device.ecdh&&m.signing===i.device.signing);
 export type RelayView={sync:{status:'synced'|'pending'|'conflict';lastSyncedAt:string|null};registered:boolean;joined:boolean;deviceId:string;fingerprint:string;role:string;devices:{deviceId:string;userId:string;label:string;role:string;fingerprint:string;known:boolean}[];head:{sequence:string;hash:string;epoch:string};administratorFingerprint:string;canStart:boolean;rotationRequired:boolean;pending:boolean;objects:Shared[];rejected:string[];requireCode:boolean;included:boolean;packs:string[];grid:{namedOwner:string|null;people:{userId:string;role:string}[]}|null;ownerDevices:number};
 /**
  * A vault that was opened on another computer than the one it was saved on (a backup, or a cloud copy) brings that computer's sharing state. What
@@ -126,7 +128,7 @@ export class RelaySession{
  }
  private rosterMatches(d:Directory){const latest=this.last()?.epoch;return !!latest&&latest.members.length===d.devices.length&&latest.members.every((m,i)=>{const v=d.devices[i];return m.deviceId===v.deviceId&&m.userId===v.userId&&m.role===v.role&&m.ecdh===v.ecdh&&m.signing===v.signing;});}
  async view(){const d=this.directory??await this.loadDirectory(),identity=this.state.identity,current=d.devices.find(p=>p.deviceId===this.scope.deviceId&&p.userId===this.scope.userId),last=this.last(),rooted=[...this.state.epochs].reverse().map(x=>x.epoch).find(e=>e.v!=='2'||e.grid.people.some(p=>p.userId===e.signerUser&&p.role==='owner')),root=rooted&&d.latest&&BigInt(rooted.number)<=BigInt(d.latest.number)?rooted:d.latest,signer=root?.members.find(m=>m.deviceId===root!.signerDevice),derived=relayObjects(this.state);
-  return {sync:syncStatus({head:this.state.head,remote:d.head,pending:this.state.pending,pendingEpoch:!!this.state.pendingEpoch,rejected:derived.rejected.length,lastSyncedAt:this.state.lastSyncedAt}),registered:!!identity&&identity.device.deviceId===this.scope.deviceId&&!!current,joined:!!last,deviceId:this.scope.deviceId,fingerprint:identity?await fingerprint(identity.device):'',role:current?.role??'',devices:await Promise.all(d.devices.map(async v=>({deviceId:v.deviceId,userId:v.userId,label:v.label??v.userId,role:v.role,fingerprint:await fingerprint(v),
+  return {sync:syncStatus({head:this.state.head,remote:d.head,pending:this.state.pending,pendingEpoch:!!this.state.pendingEpoch,rejected:derived.rejected.length,lastSyncedAt:this.state.lastSyncedAt}),registered:!!identity&&!!current&&holds(identity,[current]),joined:!!last,deviceId:this.scope.deviceId,fingerprint:identity?await fingerprint(identity.device):'',role:current?.role??'',devices:await Promise.all(d.devices.map(async v=>({deviceId:v.deviceId,userId:v.userId,label:v.label??v.userId,role:v.role,fingerprint:await fingerprint(v),
    // Review R2 (flaw 3.2): the last signed epoch already carries these exact keys, so the server cannot have swapped them.
    known:!!last?.epoch.members.some(m=>m.deviceId===v.deviceId&&m.userId===v.userId&&m.ecdh===v.ecdh&&m.signing===v.signing)}))),head:{...this.state.head,epoch:last?.epoch.number??'0'},administratorFingerprint:signer?await fingerprint(signer):'',canStart:!d.latest&&!!current&&admin(current.role),rotationRequired:!!last&&!this.rosterMatches(d),pending:!!this.state.pending||!!this.state.pendingEpoch,objects:derived.objects.slice(0,100).map(o=>({...o,comments:o.comments.slice(-100)})),rejected:derived.rejected,
    // Simple sharing, part 2b: whether the Owner requires a device code check (from the signed grid this device holds, or,
@@ -155,7 +157,6 @@ export class RelaySession{
   */
  private signer(d:Directory):Identity|undefined{
   const last=this.last()?.epoch,own=this.currentIdentity();if(!last)return own;
-  const holds=(i:Identity,list:readonly {deviceId:string;userId:string;ecdh:string;signing:string}[])=>list.some(m=>m.deviceId===i.device.deviceId&&m.userId===i.device.userId&&m.ecdh===i.device.ecdh&&m.signing===i.device.signing);
   return holds(own,last.members)?own:holds(own,d.devices)?this.state.retired.find(i=>i.device.userId===this.scope.userId&&holds(i,last.members)&&holds(i,d.devices)):undefined;
  }
  async join(administratorFingerprint:string){

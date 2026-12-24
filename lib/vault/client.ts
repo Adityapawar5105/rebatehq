@@ -16,7 +16,7 @@ export class VaultClient {
   private wake:(()=>void)|null=null;
   /** Checks the licence again now (the shell's "Check again"). */
   recheckLicence:()=>Promise<Results["licenceSet"]>;
-  /** The next load of the page registers this browser as a new computer. Only for a browser without a vault. */
+  /** The next load of the page registers this browser as a new computer, which an Owner then approves. For a browser without a vault (PR 4.4), or one whose sharing key is lost (PR 4.7a). */
   newDevice: () => void;
   private requests = new Map<string, { resolve(value: unknown): void; reject(error: Error): void }>();
   /** Where the page receives events and a worker failure. VaultApp rebinds these when it shows an already running client again. */

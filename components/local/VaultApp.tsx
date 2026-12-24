@@ -196,14 +196,16 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
   const awaiting = !!status?.licence?.awaiting, [joining, setJoining] = useState(false), skipped = useRef(false);
   useEffect(() => { if (unlocked && awaiting && relayOn && status?.licence?.tier !== "starter") setJoining(true); if (!unlocked) setJoining(false); }, [unlocked, awaiting, relayOn, status?.licence?.tier]);
   const [syncWarning, setSyncWarning] = useState(false);
+  // PR 4.7a: the vault was deleted and made again on this computer. Its sharing key went with it, and the server rightly takes no second key for a computer it knows.
+  const [keyLost, setKeyLost] = useState(false);
   useEffect(() => {
     const c = client.current;
     let active = true;
-    setSyncWarning(false);
+    setSyncWarning(false); setKeyLost(false);
     if (!unlocked || !autoSharing || awaiting || !c) return;
     const check = () => void c.call("relayAuto", {}).then(view => {
       if (active) { setSyncWarning(view.sync.status === "conflict"); if (!view.joined && invited && !skipped.current && status?.sample === "empty") setJoining(true); }
-    }).catch(() => { if (active) setSyncWarning(true); });
+    }).catch(e => { if (!active) return; if ((e as { code?: string }).code === "DEVICE") { setKeyLost(true); setJoining(false); } else setSyncWarning(true); });
     check();
     window.addEventListener("online", check);
     return () => { active = false; window.removeEventListener("online", check); };
@@ -252,7 +254,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
   ];
   // Pre-pilot plan 4: a read-only line names its cause (data-problem, and the reason text) and offers "Check again".
   const recheck = () => void operation(async () => { const next = await client.current!.recheckLicence(); setStatus(next); if (next.licence?.writable) setMessage(msg("shell.licenceRestored")); });
-  const licenceLine = awaiting && relayOn ? null : !demo && status?.licence && <p role="status" data-testid="licence-status" className={sh.licence} data-tone={status.licence.writable ? "ok" : "bad"} data-problem={status.licence.problem || undefined}>
+  const licenceLine = awaiting && relayOn && joining && status?.sample === "empty" ? null : !demo && status?.licence && <p role="status" data-testid="licence-status" className={sh.licence} data-tone={status.licence.writable ? "ok" : "bad"} data-problem={status.licence.problem || undefined}>
     <Icon name={status.licence.writable ? "shield" : "alert"} size={15}/>
     <span>{status.licence.writable?(t("shell.licensed", { tier: tierName(status.licence.tier) })+(status.licence.offline?t("shell.offlineGrace"):'')):t("shell.readOnly", { reason: say(status.licence.reason) })}{t("common.listSeparator")}<AppLink href="/account/licence">{t("shell.licenceLink")}</AppLink></span>
     {!status.licence.writable && client.current && <Button size="sm" variant="ghost" data-testid="licence-recheck" disabled={busy} onClick={recheck}>{t("shell.licenceRecheck")}</Button>}
@@ -378,6 +380,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
             {/* PR 4.5: also where cloud copies are switched off: a computer that was behind asks once more, and is let go. It asks nothing unless this person keeps a copy. */}
             {!demo && client.current && <NewerCopy client={client.current} unlocked ready={!!status.licence?.writable} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}
             {cloudOn && client.current && <CloudStopped client={client.current} page={shown === "Settings" ? page : ""} busy={busy} operation={operation}/>}
+            {autoSharing && keyLost && <Notice tone="warn" title={t("devices.keyLostTitle")} data-testid="key-lost" actions={<Button size="sm" variant="primary" disabled={busy} data-testid="key-lost-ask" onClick={() => void operation(async () => { await client.current!.call("lock", {}); client.current!.newDevice(); location.reload(); })}>{t("cloud.askAgain")}</Button>}>{t("devices.keyLost")}</Notice>}
             {autoSharing && syncWarning && <Notice tone="warn" role="status" actions={<Button size="sm" disabled={busy} onClick={() => void operation(async () => {
               const view = await client.current!.call("relaySync", {});
               setSyncWarning(view.sync.status !== "synced");

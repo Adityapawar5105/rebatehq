@@ -31,8 +31,8 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 4.4a An Owner's backup works as a recovery kit on a new computer (found while preparing 4.4) | [PR #202](https://github.com/Adityapawar5105/rebatehq/pull/202) | `cf017d3` | CI #660, two-account test #50, both Vercel: passed; security review: nothing found | `6853b6c` (squash) | CI #661, smoke #143, both Vercel, staging and production health: passed | Verified |
 | 4.4 A new computer opens the person's cloud copy (off) | [PR #203](https://github.com/Adityapawar5105/rebatehq/pull/203) | `610bec5` | CI #664, two-account test #53, both Vercel: passed; security review: nothing found. CI #662 and #663 failed on earlier heads (see the notes) | `2699afb` (squash) | CI #665, smoke #144, both Vercel, staging and production health: passed | Verified |
 | 4.5 One computer writes at a time (off) | [PR #204](https://github.com/Adityapawar5105/rebatehq/pull/204) | `fa8780b` | CI #667, two-account test #55, both Vercel: passed; security review: nothing open. CI #666 failed on Node 22 only (see the notes) | `8ed15e1` (squash) | CI #668 failed in the sharing gate: a race in the test (see the notes); smoke #145, both Vercel, staging and production health: passed. The gate was fixed in [PR #205](https://github.com/Adityapawar5105/rebatehq/pull/205) (`b886779`, CI #669, two-account test #56; merged as `038fd08`): CI #670, smoke #146, both Vercel, staging and production health: passed | Verified |
-| 4.6 Settings for the cloud copy, and the Owner's yes (off) | [PR #206](https://github.com/Adityapawar5105/rebatehq/pull/206) | `72f01a3` | CI #671 (the signed-in test with the Owner's yes and a delete from real Storage), two-account test #57, both Vercel: passed; security review: two findings, fixed | `5c35638` (squash) | | Merged |
-| 4.7a Someone who starts again on the same computer can get back into the team (found while preparing 4.7) | | | | | | Reproduced, not fixed |
+| 4.6 Settings for the cloud copy, and the Owner's yes (off) | [PR #206](https://github.com/Adityapawar5105/rebatehq/pull/206) | `72f01a3` | CI #671 (the signed-in test with the Owner's yes and a delete from real Storage), two-account test #57, both Vercel: passed; security review: two findings, fixed | `5c35638` (squash) | CI #672, smoke #147, both Vercel, staging and production health: passed | Verified |
+| 4.7a Someone who starts again on the same computer can get back into the team (found while preparing 4.7) | `claude/4-7a-start-again` | | | | | In CI |
 | 4.7 Signing out can remove the vault from this computer | `claude/4-7-sign-out-removes-vault` | | | | | Design |
 | 4.8 to 4.9 Whole-vault sync to a person's own devices | | | | | | |
 | 5.1 to 5.4 Team and sharing page; who sees what | | | | | | |
@@ -170,12 +170,16 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 - **In a real browser:** the signed-in test of PR 4.4 (`scripts/test-cloud-copy-auth.mjs`) opens an Owner's vault on a second computer and waits until that computer is in the team's newest keys, with nobody pressing anything.
 - **Still open:** when the lost computer is removed in Licence before the new one was let in, and no other Owner's computer is in the team, nobody can sign any more. The screen now says in which order to do it; undoing it needs a change on the server.
 
-## PR 4.7a (24 December 2026: reproduced, not fixed)
+## PR 4.7a (24 December 2026)
 
 - **The fault, in the app as it is now:** "Start again" on the unlock screen (forgotten passphrase) deletes the vault, and with it this computer's private sharing key. The computer keeps its id, and the server still lists the old key under it. The new vault makes a new key, which the server refuses ("This device has different sharing keys. Enrol a new approved device instead."), and no screen offers to do that. The person cannot get back into the team on that computer. Reproduced with the production relay store: `register` answers `DEVICE`.
 - **The rule on the server is right:** a second key for a known computer must not be accepted on its word.
-- **Fix:** this computer registers as a new one (`newDevice`, as in PR 4.4) and is approved again. At "Start again" when the server says that it has a sharing key for this computer; and for people who are in this state already, a button where the refusal is shown. Without sharing nothing changes: no new approval.
-- **Test first:** start again, be approved, receive the team's data; a workspace that shares nothing keeps its computer; a sole Owner with one computer can approve themselves on the Licence page.
+- **It was silent after the first time:** `registered` compared the computer's id only, not its key. So the second try registered nothing, failed at nothing, and the person simply never got the team's data. It compares the key now.
+- **Fix:** where the refusal comes back, the page says that this computer has to be approved again, with one button: it registers as a new one (`newDevice`, as in PR 4.4). That covers people who are in this state already. Nothing is asked at "Start again" itself: someone who then restores a backup of this same computer has its key back and needs no approval, and without sharing nothing changes at all.
+- **A computer that waits with data in its vault** shows its licence line again; it was hidden for every waiting computer, also where the waiting card is not shown.
+- **Checked:** `tests/start-again.test.ts` on the real relay store (refused each time; as a new computer today's prices and no cost), and the browser flow (`scripts/test-invite-flow.mjs`): delete the vault, make a new one, ask, one Approve, prices there.
+- **Not solved:** a sole Owner who starts again. Nobody else can sign keys for their new computer; that needs a change on the server (the known gap for sole Owners).
+- **One run of the browser flow ended with a crashed page** while four vaults were open on this 7 GB machine; with two of them closed it passed twice. The cause of the crash was not looked into further.
 
 ## PR 4.7 design (24 December 2026, reviewed, corrections below come first; not built)
 
