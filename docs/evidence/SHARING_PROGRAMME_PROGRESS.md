@@ -216,6 +216,7 @@ Phase 2 also had no closing record. The two-account test had passed on its last 
 ## PR 5.3 notes (24 December 2026)
 
 - **A false sentence found on the way.** The card "Turn on sharing for your team" still said "Prices, costs and invoices are never sent". It was true for quote approvals only, before prices could be shared. It now says what is sent and that invoice lines are not part of sharing (a test compares this with the data sets).
+- **More promises that were too wide,** found by searching for them after a review: Canadian French had its own copy of the false sentence, and four texts said that files or notes are never uploaded or never leave the device. With sharing or a cloud copy that is not so. A test now refuses such promises in every language (owner's decision D11).
 - **The test for French words did not work at first:** in JavaScript é does not count as a letter, so "clé" was never found. The words are now found by the letters around them, and the test proves that on an example.
 - **A gate that would have gone blind:** the relay gate looks for the names of cost data sets on a Sales Rep's page. One name changed, and the gate with it.
 

@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { en } from "../lib/i18n/locales/en";
 import { es } from "../lib/i18n/locales/es";
 import { fr } from "../lib/i18n/locales/fr";
+import { catalog } from "../lib/i18n/core";
 
 /** Shown only inside the closed "Technical details" of "Details for support" (RelayPanel). */
 const SUPPORT = ["relay.currentVerificationHeadEpoch", "relay.compareThisHeadWith"];
@@ -32,6 +33,15 @@ test("nor does the Spanish or the French", () => {
   assert.ok(word("clés?").test("la clé du") && !word("signée?s?").test("désigné"));
   assert.deepEqual(offending(es, word("paquetes?|publica\\p{L}*|claves?|huellas?|rotaci\\p{L}*|rotar|cuadrículas?|firmad[oa]s?"), SHARING), []);
   assert.deepEqual(offending(fr, word("paquets?|publi(?:er|é|ée|és|ées|ication|cation|cations)|clés?|empreintes?|rotations?|grilles?|signée?s?"), SHARING), []);
+  // Canadian French keeps texts of its own for some keys, so it is read as people get it.
+  assert.deepEqual(offending(catalog("fr-CA"), word("paquets?|publi(?:er|é|ée|és|ées|ication|cation|cations)|clés?|empreintes?|rotations?|grilles?|signée?s?"), SHARING), []);
+});
+
+test("no text promises that data never leaves the computer: the team's prices do, encrypted, and so does a cloud copy (owner's decision D11)", () => {
+  const promise: Record<string, RegExp> = { en: /never leaves? (this|your) (device|computer|browser)|never uploaded|(prices|costs?|invoices)[^.]* never sent|kept only in this browser/i,
+    es: /nunca sal(e|en) de este|nunca se suben|(precios|costos|facturas)[^.]* nunca se env/i, fr: /ne quitte(nt)? jamais cet|jamais téléversé|(prix|coûts|factures)[^.]* jamais envoy/i, "fr-CA": /ne quitte(nt)? jamais cet|jamais téléversé|(prix|coûts|factures)[^.]* jamais envoy/i };
+  // Two are true: the passphrase of a vault never leaves, and cost never goes to a role that cannot see it.
+  for (const l of ["en", "es", "fr", "fr-CA"] as const) assert.deepEqual(Object.entries(catalog(l)).filter(([k, m]) => !["onboard.vaultBody", "share.exportBody"].includes(k) && promise[l].test(words(m))).map(([k, m]) => `${k}: ${words(m).slice(0, 120)}`), [], l);
 });
 
 test("the technical texts stand inside the closed details only", () => {
