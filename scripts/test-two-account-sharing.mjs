@@ -215,8 +215,9 @@ async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase,joinAs,
       await b.waitForTimeout(100);
     }
     if(!/Book prices updated by .+ (?:just now|at )/.test(await b.getByTestId('live-update').innerText())) throw Error('No notice of the change');
-    // PR 5.4: the label beside the title says who, by the name in the notice, and not a sign-in ID.
-    const by=/updated by (.+?) (?:just now|at )/.exec(await b.getByTestId('live-update').innerText())[1];await b.getByTestId('price-label').filter({hasText:' by '+by}).waitFor({timeout:20000});if(/[0-9a-f]{8}-/.test(by)) throw Error('A sign-in ID stands for a person');
+    // PR 5.4: the label beside the title names the same person. It uses the name they gave, as the change history does, where the notice has
+    // their email; nobody else's name, and no sign-in ID.
+    const by=/updated by (.+?) (?:just now|at )/.exec(await b.getByTestId('live-update').innerText())[1];await b.getByTestId('price-label').filter({hasText:/^Prices updated (just now|\d+ minutes? ago) by /}).waitFor({timeout:20000});const label=await b.getByTestId('price-label').innerText();if(!['Invite gate owner',by].some(n=>label.endsWith(' by '+n))) throw Error('The label names someone else than the notice');if(/[0-9a-f]{8}-/.test(by)) throw Error('A sign-in ID stands for a person');
     measurements.push({mode:stage,t_published_observed:published,t_edit_saved:saved,t_b_screen_shows:Date.now()});
     await go(a,'A','home');
     await a.getByTestId('after-import').waitFor({state:'detached'});
