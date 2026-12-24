@@ -17,7 +17,7 @@ test("a role change or a price that has not gone out keeps the vault; once it is
     await w.edit(po, 9999); assert.deepEqual(await po.s.leaveRemove(false, signal()), { removed: false, state: "team" }, "nobody else sends this price"); assert.equal(gone.size, 0);
     w.net.down = false; assert.deepEqual(await po.s.leaveRemove(false, signal()), { removed: true, state: "safe" }, "it went out first"); await rep.sync(); assert.equal(rep.price(), "9999");
     // Without an active licence nothing can be sent, so nobody may say that nothing waits.
-    po.s.licence.writable = false; assert.equal(await state(po), "team"); po.s.licence.writable = true; assert.equal(await state(po), "safe");
+    po.s.licence.writable = false; assert.equal(await state(po), "team"); const sent = w.puts.length + w.bodies.length; assert.deepEqual(await po.s.leaveRemove(false, signal()), { removed: false, state: "team" }, "a lapsed licence lets nothing go by itself"); assert.equal(w.puts.length + w.bodies.length, sent, "and sends nothing"); po.s.licence.writable = true; assert.equal(await state(po), "safe");
     // Stop, pressed before the upload has begun, keeps it from beginning.
     let uploads = 0; const stopped = new AbortController(), cloud = po.s.cloud; stopped.abort(); po.s.cloud = () => ({ ...cloud(), complete: async () => { uploads++; return null; } }); const store = po.s.storage.directory; await recordFile(store, po.s.storage.scope).update(r => ({ ...r, on: true, sent: null }));
     assert.equal((await po.s.leaveRemove(false, stopped.signal)).removed, false); assert.equal(uploads, 0, "it began after Stop"); await po.s.leaveRemove(false, signal()); assert.equal(uploads, 1); po.s.cloud = cloud; gone.delete(po); gone.add(po);

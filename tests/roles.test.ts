@@ -143,9 +143,9 @@ test("roadmap 9.3: each command's licence rule sits beside its capability, and t
   }
   assert.equal(licence.READ_ONLY_ACTIONS, READ_ONLY_ACTIONS, "the old import path gives the same set, not a second list");
   assert.doesNotMatch(readFileSync("lib/vault/licence.ts", "utf8"), /new Set<Action>\(\[/, "a hand-kept command list is back in licence.ts");
-  assert.deepEqual(actions.filter(a => ACTIONS[a].mode === "always"), ["vaultReset"], "only Start again runs with no licence");
+  assert.deepEqual(actions.filter(a => ACTIONS[a].mode === "always"), ["vaultReset", "leaveRemove"], "only what takes the person's own vault from this computer runs with no licence: Start again, and signing out with it (PR 4.7)");
   // A lapsed licence: reads still answer, writes are refused, Start again still works.
   const l = new licence.VaultLicence("");
-  assert.doesNotThrow(() => l.guard("leaks")); assert.doesNotThrow(() => l.guard("status")); assert.doesNotThrow(() => l.guard("vaultReset"));
+  assert.doesNotThrow(() => l.guard("leaks")); assert.doesNotThrow(() => l.guard("status")); assert.doesNotThrow(() => l.guard("vaultReset")); assert.doesNotThrow(() => l.guard("leaveRemove"));
   assert.throws(() => l.guard("benchWithdrawn")); assert.throws(() => l.guard("studioCommit"));
 });
