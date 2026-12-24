@@ -3942,6 +3942,7 @@ export const fr: Catalog = {
   "leave.stop": "Arrêter",
   "leave.elsewhere": "Cet ordinateur garde votre coffre, verrouillé avec sa phrase secrète. Pour le retirer aussi, ouvrez RebateHQ et déconnectez-vous depuis cette page.",
   "leave.open": "Ouvrir RebateHQ",
+  "leave.stopped": "Arrêté. Le coffre est toujours sur cet ordinateur.",
   "leave.saving": "Enregistrement de votre copie dans le cloud avant le retrait du coffre",
   "cloud.size": "{size} Mo",
   "cloud.fetching": "Téléchargement de votre coffre",

@@ -30,12 +30,20 @@ test("flaw 10: Cancel during a page job aborts that job only, and a later job st
   assert.equal(await jobs.page("b", b, async () => "planned"), "planned");
 });
 
+test("PR 4.7: Stop pressed at once, while a quick read still runs, stops the long job behind it", async () => {
+  const jobs = new Jobs(), hold = gate(); let ran = false;
+  const read = jobs.enqueue("r", "status"), leave = jobs.enqueue("l", "leaveRemove"), next = jobs.enqueue("n", "quoteSave");
+  const reading = jobs.page("r", read, async () => { await hold.p; }); jobs.cancel(); hold.open(); await reading;
+  await assert.rejects(jobs.page("l", leave, async () => { ran = true; }), (e: Error) => e.name === "AbortError"); assert.ok(!ran, "it began after Stop");
+  assert.equal(await jobs.page("n", next, async () => "saved"), "saved", "a save shows no Stop and is left alone");
+});
+
 test("flaw 10: locking stops background work too, and the cancellable list covers the jobs that show Cancel", async () => {
   const jobs = new Jobs(), hold = gate();
   const bg = jobs.background(async () => { await hold.p; });
   jobs.lock(); hold.open(); await bg;
   const bg2 = jobs.background(async () => undefined); await bg2;
-  for (const a of ["studioCommit", "studioPlan", "simRun", "reportCheck", "agentRun", "relaySync", "relayView", "sharePublish", "playgroundLoad"]) assert.ok(CANCELLABLE(a), a);
+  for (const a of ["studioCommit", "studioPlan", "simRun", "reportCheck", "agentRun", "relaySync", "relayView", "sharePublish", "playgroundLoad", "leaveRemove"]) assert.ok(CANCELLABLE(a), a);
   for (const a of ["status", "touch", "lock", "save", "relay", "studioState", "quoteSave"]) assert.ok(!CANCELLABLE(a), a);
   const src = readFileSync(new URL("../lib/vault/worker.ts", import.meta.url), "utf8");
   for (const fn of ["agentsDue", "folderPickupDue", "relayBackground", "backupDue", "autoLock"]) assert.match(src, new RegExp(`jobs\\.background\\([^\\n]*service\\.${fn}\\(`), fn + " runs as background work");

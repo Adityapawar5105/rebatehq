@@ -15,7 +15,7 @@ function setup(over: Partial<SaverDeps> = {}, on = true) {
   const saver = new CloudSaver({ record: { read: async () => { log.records++; return structuredClone(record); }, update: async change => (record = change(record)) }, scope: "s", tenantId: "t", userId: "u", allowed: () => true, permitted: async () => record.yes,
     hold: async () => ({ name: "snapshot-" + generation, generation: String(generation), file: new Blob() }), release: () => { log.released++; }, transport: () => ({}) as never, alone: async work => { await work(); return true; }, exclusive: work => { log.others++; return work(); },
     now: () => now, timer: (work, ms) => { const t = { at: now + ms, work }; timers.add(t); return () => timers.delete(t); },
-    send: async (s, d) => { sent.push(s.generation); const r = await Promise.race([Promise.resolve(server.answer()), new Promise<UploadResult>(done => d.signal.addEventListener("abort", () => done({ state: "stopped" })))]); if (r.state === "sent") await d.record.update(x => ({ ...x, sent: { snapshot: s.name, generation: s.generation } })); return r; }, ...over });
+    send: async (s, d) => { if (d.signal.aborted) return { state: "stopped" }; /* as the real one: it looks before its first request */ sent.push(s.generation); const r = await Promise.race([Promise.resolve(server.answer()), new Promise<UploadResult>(done => d.signal.addEventListener("abort", () => done({ state: "stopped" })))]); if (r.state === "sent") await d.record.update(x => ({ ...x, sent: { snapshot: s.name, generation: s.generation } })); return r; }, ...over });
   const pass = async (ms: number) => { const until = now + ms; for (;;) { await settle(); const t = [...timers].filter(x => x.at <= until).sort((a, b) => a.at - b.at)[0]; if (!t) break; timers.delete(t); now = t.at; t.work(); } now = until; await settle(); };
   const edit = async () => { await saver.edited(String(generation + 1)); generation++; await saver.saved(); };
   return { saver, sent, log, server, pass, edit, team: () => { generation++; }, record: () => record, left: () => saver.waiting() === null ? null : saver.waiting()! - now };
@@ -31,6 +31,14 @@ test("nothing is read, sent or asked when it is off; what the team sends starts 
   const plan = setup({ allowed: () => false }); await plan.edit(); plan.saver.soon(true); await plan.pass(9 * QUIET_MS); assert.deepEqual(plan.sent, []);
   const w = setup(); w.team(); await w.saver.opened(); w.saver.soon(true); await w.pass(9 * QUIET_MS); assert.deepEqual(w.sent, []);
   await w.edit(); await w.pass(QUIET_MS); assert.deepEqual(w.sent, ["2"], "the next own change carries the team's data with it"); w.team(); await w.saver.opened(); await w.pass(9 * QUIET_MS); assert.equal(w.sent.length, 1);
+});
+
+test("PR 4.7: Stop ends the upload before a vault is removed, whenever it is pressed, and the change still goes out later", async () => {
+  for (let turns = 0; turns < 40; turns++) {
+    const w = setup(); await w.edit(); let finish = (_: UploadResult) => {}; w.server.answer = () => new Promise(r => { finish = r; }); const stop = new AbortController(); stop.signal.addEventListener("abort", () => { void w.saver.end(); });
+    const done = w.saver.complete(stop.signal); for (let i = 0; i < turns; i++) await Promise.resolve(); stop.abort(); await settle(); assert.equal(w.saver.busy(), false, `it goes on after Stop at step ${turns}`); finish({ state: "sent", sequence: 1 }); const r = await done; assert.ok(r === null || r.state === "stopped", `${turns}: ${JSON.stringify(r)}`); assert.equal(w.record().sent, null);
+    w.server.answer = () => ({ state: "sent", sequence: 1 }); const before = w.sent.length; await w.saver.saved(); await w.pass(QUIET_MS); assert.equal(w.sent.length, before + 1, `never sent after Stop at step ${turns}`);
+  }
 });
 
 test("locking sends at once; hiding the page keeps the pause after a large upload; a second change during an upload waits its turn", async () => {

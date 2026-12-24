@@ -3942,6 +3942,7 @@ export const es: Catalog = {
   "leave.stop": "Detener",
   "leave.elsewhere": "Este ordenador conserva su bóveda, bloqueada con su frase de contraseña. Para quitarla también, abra RebateHQ y cierre la sesión allí.",
   "leave.open": "Abrir RebateHQ",
+  "leave.stopped": "Detenido. La bóveda sigue en este ordenador.",
   "leave.saving": "Guardando su copia en la nube antes de quitar la bóveda",
   "cloud.size": "{size} MB",
   "cloud.fetching": "Descargando su bóveda",

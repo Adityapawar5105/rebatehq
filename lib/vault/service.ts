@@ -1684,11 +1684,13 @@ export class VaultService {
         for (let round = 0; round < 3 && !signal.aborted && await this.teamWaits(); round++) { this.lastBackground = 0; this.autoRotateAt = 0; if (this.publishDueAt) this.publishDueAt = Math.min(this.publishDueAt, Date.now()); await this.relayBackground().catch(() => false); }
         if (await this.teamWaits()) { await this.sendBeforeLock(); if (await this.teamWaits()) state = "team"; } if (this.dirty) await this.save();
         if (state === "team" && !lose) return { removed: false, state };
+        // Stopped before the upload began: nothing was running yet that could be ended, so it must not begin.
+        if (signal.aborted) return { removed: false, state: "unknown" };
         const record = recordFile(this.storage.directory, this.storage.scope), r = await record.read(), now = this.storage.activeHead!.current;
         if (r.on && !r.behind && r.sent?.snapshot !== now) {
           // Also what only the team sent, or a change whose note was lost: what goes has to be exactly what the copy holds.
           await record.update(x => ({ ...x, edit: this.generation, sent: null })); const watch = setInterval(() => { const p = cloud.progress; if (p) progress?.(msg("leave.saving"), String(p.done), String(p.total)); }, 500);
-          try { await cloud.complete(); } finally { clearInterval(watch); }
+          try { await cloud.complete(signal); } finally { clearInterval(watch); }
         }
         // Looked at while the vault is still open, so that "Try again" can send once more.
         if (!lose) { const holds = await this.copyHolds(signal); if (signal.aborted || holds !== "safe") return { removed: false, state: holds === "safe" ? "unknown" : holds }; }
@@ -1703,7 +1705,7 @@ export class VaultService {
           for (const forget of [forgetImportFolder, forgetBackupConfig]) await forget(this.storage.scope).catch(() => undefined); return { removed: true, state };
         });
       } finally { this.releaseLease?.(); this.releaseLease = null; }
-    } finally { signal.removeEventListener("abort", stop); }
+    } finally { signal.removeEventListener("abort", stop); if (signal.aborted && this.engine) await cloud.saved().catch(() => undefined); } // stopped, not switched off: the change goes out by itself later
   }
   /**
    * Audit B-3: change the passphrase. The current one is checked against the saved snapshot, the vault is saved again

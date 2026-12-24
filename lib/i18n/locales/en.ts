@@ -486,6 +486,7 @@ const roles = {
   "leave.stop": "Stop",
   "leave.elsewhere": "This computer keeps your vault, locked with its passphrase. To remove it as well, open RebateHQ and sign out there.",
   "leave.open": "Open RebateHQ",
+  "leave.stopped": "Stopped. The vault is still on this computer.",
   "leave.saving": "Saving your cloud copy before the vault is removed",
   "cloud.size": "{size} MB",
   "cloud.fetching": "Downloading your vault",

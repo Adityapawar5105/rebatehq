@@ -6,10 +6,10 @@
 
 /** Page jobs that report progress and offer Cancel. */
 export const CANCELLABLE = (action: string) =>
-  /^(studio(Commit|Plan|Add|Download|Zip)|leaks|simRun|reportCheck|agentRun|sharePublish|priceLandedCheck|playgroundLoad|cloudFetch|quoteShare|quoteRelaySync|relay[A-Z]\w*)$/.test(action);
+  /^(studio(Commit|Plan|Add|Download|Zip)|leaks|simRun|reportCheck|agentRun|sharePublish|priceLandedCheck|playgroundLoad|cloudFetch|leaveRemove|quoteShare|quoteRelaySync|relay[A-Z]\w*)$/.test(action);
 
 export class Jobs {
-  private running: { page: boolean; controller: AbortController } | null = null;
+  private running: { page: boolean; long: boolean; controller: AbortController } | null = null;
   private readonly waiting = new Map<string, string>();
   private readonly cancelled = new Set<string>();
 
@@ -21,24 +21,25 @@ export class Jobs {
 
   /** Runs a page job when its turn comes. A job cancelled while it waited never starts. */
   async page<T>(id: string, controller: AbortController, work: () => Promise<T>): Promise<T> {
-    this.waiting.delete(id);
+    const long = CANCELLABLE(this.waiting.get(id) ?? ""); this.waiting.delete(id);
     if (this.cancelled.delete(id)) controller.abort();
     if (controller.signal.aborted) throw new DOMException("cancelled", "AbortError");
-    this.running = { page: true, controller };
+    this.running = { page: true, long, controller };
     try { return await work(); } finally { this.running = null; }
   }
 
   /** Runs background work, which Cancel leaves alone. */
   async background<T>(work: () => Promise<T>): Promise<T> {
-    this.running = { page: false, controller: new AbortController() };
+    this.running = { page: false, long: false, controller: new AbortController() };
     try { return await work(); } finally { this.running = null; }
   }
 
   /** Cancel from the page. True when the running page job was aborted, so its database query should be interrupted. */
   cancel(): boolean {
-    if (this.running?.page) { this.running.controller.abort(); return true; }
-    for (const [id, action] of this.waiting) if (CANCELLABLE(action)) this.cancelled.add(id);
-    return false;
+    const page = !!this.running?.page; if (page) this.running!.controller.abort();
+    // A quick read that happens to run shows no Cancel, so the person meant the long job behind it (PR 4.7: Stop, pressed at once, was lost).
+    if (!page || !this.running!.long) for (const [id, action] of this.waiting) if (CANCELLABLE(action)) this.cancelled.add(id);
+    return page;
   }
 
   /** Locking stops whatever runs, background work included. */
