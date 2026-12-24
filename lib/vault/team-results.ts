@@ -11,7 +11,7 @@ import { checkResults, resultsText, sameResults, type SharedResults } from "../s
 export type TeamCopy = { results: SharedResults; at: string; version: string; epoch: string; sender: string };
 export const vouchedBy = (got: { results: SharedResults; sender: string }, held: TeamCopy | null) => held && resultsText(got.results) === resultsText(held.results) ? held.sender : got.sender;
 export type OwnCopy = { results: SharedResults; at: string; fingerprint: string; /** The version of the team's copy this person chose to replace. */ over: string | null };
-const row = async (e: Engine, kind: "team" | "own") => (await e.conn.query(`SELECT * FROM shared_results WHERE kind=${Q(kind)}`)).toArray()[0] as Record<string, unknown> | undefined;
+const row = async (e: Engine, kind: "team" | "own") => (await e.conn.query(`SELECT * FROM shared_copies WHERE pack='results' AND kind=${Q(kind)}`)).toArray()[0] as Record<string, unknown> | undefined;
 /** A stored copy that this version can no longer read counts as none: the next one from the team or from the own sales takes its place. */
 const read = (r: Record<string, unknown>): SharedResults | null => { try { return checkResults(JSON.parse(String(r.payload))); } catch { return null; } };
 export async function teamCopy(e: Engine): Promise<TeamCopy | null> {
@@ -20,12 +20,12 @@ export async function teamCopy(e: Engine): Promise<TeamCopy | null> {
 export async function ownCopy(e: Engine): Promise<OwnCopy | null> {
   const r = await row(e, "own"), results = r && read(r); return results ? { results, at: String(r.stored_at), fingerprint: String(r.fingerprint), over: r.chosen_over === null ? null : String(r.chosen_over) } : null;
 }
-const put = (kind: string, results: SharedResults, at: string, rest: (string | null)[]) => `DELETE FROM shared_results WHERE kind=${Q(kind)};INSERT INTO shared_results VALUES(${[kind, JSON.stringify(results), at, ...rest].map(v => v === null ? "NULL" : Q(v)).join(",")});`;
+const put = (kind: string, results: SharedResults, at: string, rest: (string | null)[]) => `DELETE FROM shared_copies WHERE pack='results' AND kind=${Q(kind)};INSERT INTO shared_copies VALUES(${["results", kind, JSON.stringify(results), at, ...rest].map(v => v === null ? "NULL" : Q(v)).join(",")});`;
 export const saveTeam = (c: TeamCopy) => put("team", c.results, c.at, [c.version, c.epoch, c.sender, null, null]);
 export const saveOwn = (c: OwnCopy) => put("own", c.results, c.at, [null, null, null, c.fingerprint, c.over]);
-export const chooseOwn = (version: string) => `UPDATE shared_results SET chosen_over=${Q(version)} WHERE kind='own'`;
-export const CLEAR_RESULTS = "DELETE FROM shared_results;";
-export const hasResults = async (e: Engine) => Number((await e.conn.query("SELECT count(*) AS n FROM shared_results")).toArray()[0].n) > 0;
+export const chooseOwn = (version: string) => `UPDATE shared_copies SET chosen_over=${Q(version)} WHERE pack='results' AND kind='own'`;
+export const CLEAR_RESULTS = "DELETE FROM shared_copies WHERE pack='results';", CLEAR_OWN = "DELETE FROM shared_copies WHERE pack='results' AND kind='own';";
+export const hasResults = async (e: Engine) => Number((await e.conn.query("SELECT count(*) AS n FROM shared_copies WHERE pack='results'")).toArray()[0].n) > 0;
 export const hasSales = async (e: Engine) => (await e.conn.query("SELECT 1 FROM sales_lines WHERE line_kind='sale' LIMIT 1")).toArray().length > 0;
 
 /**

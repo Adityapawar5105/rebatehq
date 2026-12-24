@@ -985,7 +985,7 @@ export class VaultService {
     if (look === this.resultsLooked || this.derivedStale || !signed || !gridPublisher(signed, this.identity.userId) || !state.epochs.at(-1)?.packs?.results || await this.cloudBehind()) return;
     const old = await outcome.ownCopy(e), sent = await outcome.teamCopy(e), me = this.resultsMe(state);
     // Someone who removed all their sales says so with an empty copy, but only over a copy of their own.
-    if (!await outcome.hasSales(e) && !(sent && outcome.isMine(sent, me, me.devices))) { if (old) await this.write("results.removed", {}, async w => { await w.conn.query("DELETE FROM shared_results WHERE kind='own'"); }); this.resultsLooked = [this.dataVersion, monitoringWindow().to].join("|"); return; }
+    if (!await outcome.hasSales(e) && !(sent && outcome.isMine(sent, me, me.devices))) { if (old) await this.write("results.removed", {}, async w => { await w.conn.query(outcome.CLEAR_OWN); }); this.resultsLooked = [this.dataVersion, monitoringWindow().to].join("|"); return; }
     const currency = await workspaceCurrency(e), print = await outcome.fingerprint(e, "full", currency);
     if (old?.fingerprint === print) { this.resultsLooked = look; return; }
     const window = monitoringWindow(), key = (from: string, to: string) => ["true", from, to].join("|"), cache = this.leakCache;

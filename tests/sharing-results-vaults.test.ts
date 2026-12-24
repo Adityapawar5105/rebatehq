@@ -16,7 +16,7 @@ INSERT INTO products(product_id,category) SELECT 'P1','Valves' WHERE NOT EXISTS(
 INSERT INTO sales_lines(source_id,line_id,invoice_id,product_id,customer_id,sale_date,quantity,list_cents,discount_cents,freight_cents,rebate_cents,cost_cents,source_row,line_kind) SELECT 'sf${extra}',i,'INV-SECRET-'||i,'P1','C1',DATE '${day}'+CAST(i AS INTEGER),1,20000,1000,100,0,CASE WHEN i<=2 THEN 19000+${extra} ELSE 9000 END,i,'sale' FROM range(1,7) t(i);`);
   p.c.query(REBUILD_SQL); p.s.dataVersion++;
 };
-const row = (p: P, kind = "team") => q(p.c, `SELECT payload,version FROM shared_results WHERE kind='${kind}'`).map(r => ({ ...JSON.parse(String(r.payload)), version: String(r.version) }))[0];
+const row = (p: P, kind = "team") => q(p.c, `SELECT payload,version FROM shared_copies WHERE kind='${kind}'`).map(r => ({ ...JSON.parse(String(r.payload)), version: String(r.version) }))[0];
 const total = (p: P) => row(p)?.all.totalCents;
 /** The name the vault of `p` has for `who` in its team list: what its pages show. */
 const named = (p: P, who: P) => String(q(p.c, `SELECT display_name AS n FROM role_assignments WHERE user_id='${who.actor.userId}'`)[0].n);
@@ -30,7 +30,7 @@ test("6.1: the Accountant's vault gets the importer's totals to the cent, withou
     assert.equal(got.team.all.totalCents, shown); assert.equal(got.team.recent.totalCents, (await owner.s.homeMonitor()).leaks.totalCents); assert.equal(got.team.margin.margin, (await owner.s.marginWaterfall()).margin);
     assert.deepEqual([got.team.by, got.team.mine, got.team.rejected, got.sends, got.canUseMine, got.hasSales], [named(accountant, owner), false, "2", false, false, false]);
     const list = await accountant.s.resultsFindings("all"); assert.equal(list.rows.reduce((n: bigint, f: { cents: string }) => n + BigInt(f.cents), BigInt(0)).toString(), shown);
-    assert.equal(String(q(rep.c, "SELECT count(*) AS n FROM shared_results")[0].n), "0"); assert.ok(!rep.session().heldPacks().includes("results"));
+    assert.equal(String(q(rep.c, "SELECT count(*) AS n FROM shared_copies")[0].n), "0"); assert.ok(!rep.session().heldPacks().includes("results"));
     assert.ok(!JSON.stringify(row(accountant)).includes("INV-SECRET")); assert.ok(!JSON.stringify(w.bodies).includes("INV-SECRET") && !JSON.stringify(w.bodies).includes(shown + '"'));
     // The copy stays apart from the Accountant's own findings and recovery log.
     for (const t of ["sales_lines", "roi_ledger", "agent_inbox"]) assert.equal(String(q(accountant.c, `SELECT count(*) AS n FROM ${t}`)[0].n), "0", t);
@@ -88,7 +88,7 @@ test("6.1: a false copy in the Owner's name does not become genuine when the Own
     const [owner, second, accountant] = w.people; sales(owner); await owner.tick(); await second.tick(); const x = second.session(); await x.sync(); const { version: _v, ...forged } = row(second);
     for (const l of [forged.all, forged.recent]) { l.findings = []; Object.assign(l, { totalCents: "0", overlapCents: "0", dedupedCents: "0" }); } await x.wholePublish("results", forged);
     // The Owner's vault holds the false copy and has no results of its own to send: the worst case.
-    owner.c.query("DELETE FROM shared_results WHERE kind='own'"); owner.s.lastActive = Date.now(); const o = owner.session(); await o.sync(); await owner.s.receiveAll(o, undefined, true); await owner.s.resultsTurn(o); assert.equal(total(owner), "0");
+    owner.c.query("DELETE FROM shared_copies WHERE kind='own'"); owner.s.lastActive = Date.now(); const o = owner.session(); await o.sync(); await owner.s.receiveAll(o, undefined, true); await owner.s.resultsTurn(o); assert.equal(total(owner), "0");
     const view = await o.view(); await o.rotate(view.devices.map((d: any) => ({ deviceId: d.deviceId, fingerprint: d.fingerprint })), (_: string[], prev: any) => prev); await owner.s.publishAll(o, true); const sent = (await versions(w)).at(-1); await owner.s.resultsTurn(o); assert.equal((await versions(w)).at(-1), sent, "the Owner signed the false copy");
     await accountant.tick(); assert.notEqual((await accountant.s.resultsState()).team?.passedBy, null, "the false copy counts as the Owner's own");
   } finally { await w.close(); }
