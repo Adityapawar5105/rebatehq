@@ -13,6 +13,8 @@ const markers = [raw, ...await Promise.all(['item-master','customer-list','vendo
 assert.ok(markers.length >= 3);
 // PR 6.1: a sales file of the last weeks, with lines below cost and a marked invoice number that must never leave the Owner's browser.
 const INVOICE='SHAREMARK-INVOICE-3Q8J',day=n=>new Date(Date.now()-n*86400000).toISOString().slice(0,10);markers.push(INVOICE);
+// A finding of the shared results names customers, so this is a value that really is inside them.
+markers.push('SHR-CUST-001','SHR-CUST-002');
 const salesFile='line_id,invoice_id,product_id,customer_id,sale_date,quantity,list_amount,discount_amount,freight_amount,rebate_amount,cost_amount\n'
   +Array.from({length:24},(_,i)=>`${i+1},${INVOICE}-${i+1},SHR-ITEM-00${i%2+1},SHR-CUST-00${i%2+1},${day(5+i)},1,${i%2?'45.00':'120.00'},${i<4?'60.17':'2.00'},1.25,0.00,${i%2?'28.28':'73.37'}`).join('\n')+'\n';
 const steps=[], times={}, measurements=[], matrix=[], scans=[];

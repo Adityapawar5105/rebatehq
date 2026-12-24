@@ -235,6 +235,7 @@ Phase 2 also had no closing record. The two-account test had passed on its last 
 - **Found on the way:** three browser checks that a Sales Rep's computer holds no key to cost knew two of the six data sets with cost. They read the app's own list now (`scripts/cost-packs.mjs`).
 - **The unit suite found** that the pages would have loaded the validation library through a one-line list. The list is in `catalog.ts` now, which imports nothing.
 - **Local gates, all passed:** relay (27 checks), join flow in Chrome and Firefox, Playground in Chrome and Firefox, vault gate in Chrome. The two-account test passed on the branch before its pull request (run #89): the Sales Manager had the importer's totals 57 s after their role was changed, the Accountant at once.
+- **Limits and privacy, as the handoff asks for each data set:** a send of the results is one version and stands under the 120 a minute of a computer; one over it leaves the team's copy as it was (`tests/relay-quota.test.ts`). The two-account test looks in all traffic and in the server's tables for a customer that is inside the results, and for an invoice number that must not be.
 - **Not verified:** a workspace whose results are in another currency than the reader's vault, results of 2 million lines (the size of the copy and the pause of the scan), and the Spanish and French texts.
 
 ## Design of PR 6.1: shared results (25 December 2026, before any code)
