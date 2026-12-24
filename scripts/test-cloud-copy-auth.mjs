@@ -50,7 +50,7 @@ try {
     // it; its pieces stay until the operator's clean-up (scripts/purge-compacted-pack-chunks.ts). They are searched on the disk below.
     const r = await b.context.request.get(`${base}/api/vault-sync/token?device=${mine}`); assert.equal(r.status(), 200); const t = await r.json(), url = localUrl(process.env.NEXT_PUBLIC_SUPABASE_URL, "Supabase");
     for (let round = 0, gone = 1; gone; round++) { assert.ok(round < 10, "the shared data is replaced again and again"); objects = await list(); gone = 0; stored["vault-sync"] = stored["relay-packs"] = 0;
-     for (const o of objects.filter(x => x.listed)) { const got = await fetch(new URL(`/storage/v1/object/authenticated/${o.b}/${o.name}`, url), { headers: { apikey: t.apikey, authorization: "Bearer " + t.token }, signal: AbortSignal.timeout(20_000) }); 
+     for (const o of objects.filter(x => x.listed)) { const got = await fetch(new URL(`/storage/v1/object/authenticated/${o.b}/${o.name}`, url), { headers: { apikey: t.apikey, authorization: "Bearer " + t.token }, signal: AbortSignal.timeout(20_000) });
       // The team's data is sent anew in full just after this computer joined, and that takes the versions before it off the list, also while this reads (main CI #683).
       // Then it begins again with a new list. Only a piece whose version is really gone is let through; it is searched on the disk like every other.
       if (!got.ok && o.b === "relay-packs" && !(await db.query("SELECT 1 FROM public.relay_pack_version WHERE id::text=split_part($1::text,'/',3)", [o.name])).rowCount) { gone++; await got.arrayBuffer(); continue; }
