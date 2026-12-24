@@ -113,7 +113,7 @@ test("schema inventory, forward-only migration, capacity and memory warning are 
   assert.deepEqual(tablesFor(9).filter(t=>!tablesFor(8).includes(t)),["relay_state"]);
   assert.deepEqual([...tablesFor(7)].filter(t => !tablesFor(6).includes(t)), ["role_assignments", "access_settings", "cleanup_fixes", "cleanup_changes", "setup_progress"]);
   assert.deepEqual([...tablesFor(5)].filter(t => !tablesFor(4).includes(t)), ["agg_cpm", "agg_cm", "agg_p", "recon_issues"]);
-  assert.equal(schemaSql(29), [V1_SQL, upgradeSql(1)].join("\n"));
+  assert.equal(schemaSql(30), [V1_SQL, upgradeSql(1)].join("\n"));
   assert.ok(upgradeSql(28).startsWith("CREATE TABLE shared_edits"), "v29 follows v28"); assert.deepEqual(tablesFor(29).filter(t => !tablesFor(28).includes(t)), ["shared_edits"]);
   assert.deepEqual(tablesFor(25).filter(t => !tablesFor(24).includes(t)), ["shared_pack_rows", "shared_published"]);
   assert.deepEqual(tablesFor(24).filter(t => !tablesFor(23).includes(t)), ["shared_books", "shared_changes"]);
