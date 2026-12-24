@@ -36,8 +36,8 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 4.7 Signing out can remove the vault from this computer | [PR #208](https://github.com/Adityapawar5105/rebatehq/pull/208) | `0567c78` | CI #675, two-account test #59, both Vercel: passed; security review: three findings, fixed | `fcdc0dc` (squash) | CI #676, smoke #149, both Vercel, staging and production health: passed | Verified |
 | 4.8 Nothing readable on the server, and times for large vaults | [PR #209](https://github.com/Adityapawar5105/rebatehq/pull/209) | `f151b16` | CI #682, two-account test #67, both Vercel: passed; security review: one finding, fixed | `73c91ba` (squash) | CI #683 failed twice: a race in the new test, and figures that moved on the margin page (both fixed with 4.9, CI #686 passed); smoke #150, both Vercel, staging and production health: passed | Merged; verified with 4.9 |
 | 4.9 Documents: whitepaper, vault recovery, the new-laptop rehearsal; margin figures that stay in place | [PR #210](https://github.com/Adityapawar5105/rebatehq/pull/210) | `4f75351` | CI #685, two-account test #70, both Vercel: passed; security review: nothing found | `189b7f2` (squash) | CI #686, smoke #151, both Vercel, staging and production health: passed | Verified; the rehearsal on two laptops is the owner's |
-| 5.1a Invite, send again, cancel and remove inside People | `claude/5-1-team-page` | | | | | Built, local checks |
-| 5.1b One Team and sharing page | | | | | | Design |
+| 5.1a Invite, send again, cancel and remove inside People | [PR #211](https://github.com/Adityapawar5105/rebatehq/pull/211) | `a5d2e73` | | | | In CI |
+| 5.1b One Team and sharing page | `claude/5-1b-one-page` | | | | | Built, local checks |
 | 5.2 to 5.4 Who sees what; plain words; sync chip | | | | | | |
 | 6.1 to 6.4 Results, supplier terms, documents, Close month | | | | | | |
 | 7.1 to 7.4 Professional reports and exports log | | | | | | |
@@ -191,7 +191,14 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 - **Found by the review and by the tests:** with the code check on, a new computer whose code was not typed holds back every new key, so "in a few seconds" would have been untrue (`keysWait`); a renewal that failed once waited five minutes and then longer, also for a removal; a removal on the account page could wait just as long. A computer that is out of the workspace now never waits for a later turn.
 - **Not in it:** "last synced" per person. The server has no such time; it needs a migration, which is the owner's to allow.
 
-## PR 5.1 design (24 December 2026; 5.1a is built)
+## PR 5.1b notes (24 December 2026)
+
+- **Several parts now edit one signed list on one page.** Saving the table as it was shown would have taken back a role given above it a moment before. Each part saves only its own choice onto the newest list; the browser test ticks, changes a role, then saves, and both stand.
+- **Found by the automated security review:** a draft that an earlier version left can hold role changes, and the first version of that rule dropped them without a word. A draft is saved whole, and the code check waits until it was looked at.
+- **A check that would have become empty:** the vault gate looked for the old name of the page to prove that a Sales Rep does not have it.
+- **For 5.3 (plain words):** "Back to the signed grid", "What changes when this is signed", "This device holds keys for".
+
+## PR 5.1 design (24 December 2026; built)
 
 **Goal:** an Owner invites, approves a computer, changes a role and checks who receives what without leaving one page of the vault. No new server route, no migration, no new worker command unless noted.
 

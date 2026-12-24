@@ -97,7 +97,7 @@ context.on("request", r => {
   // CI #486 (15 Dec 2026): the offline check opens the vault through the TCP relay (relayOrigin, the same app server on
   // another port), so its set-up requests go there; when the background tick fired during that check, both were flagged.
   const relaySetup = [new URL(base).origin, relayOrigin].includes(url.origin) && url.pathname === "/api/relay" && ((r.method() === "POST" && /^\{"action":"register",/.test(r.postData() || "")) || (r.method() === "GET" && ["directory", "waiting", "device"].includes(url.searchParams.get("mode") ?? "") && [...url.searchParams.keys()].every(k => k === "device" || k === "mode")));
-  // PR 5.1a: Settings › Team and roles asks for the workspace's people and invitations: no query, no body.
+  // PR 5.1a: Settings › Team and sharing asks for the workspace's people and invitations: no query, no body.
   const teamLists = [new URL(base).origin, relayOrigin].includes(url.origin) && ["/api/users", "/api/invites"].includes(url.pathname) && r.method() === "GET" && !url.search && !r.postData();
   // PR 4.4: a browser without a vault asks whether the person has a cloud copy: this computer's id, no body, and an answer of ids and numbers.
   const cloudLook = [new URL(base).origin, relayOrigin].includes(url.origin) && url.pathname === "/api/vault-sync/head" && r.method() === "GET" && !r.postData() && [...url.searchParams.keys()].join() === "device";
@@ -1378,7 +1378,7 @@ try {
   await page.getByLabel("Preview as").selectOption("sales_rep"); await page.getByTestId("preview-banner").waitFor();
   for (const hidden of ["Margin", "Data Hub"]) assert.equal(await page.getByRole("link", { name: hidden, exact: true }).count(), 0, `${hidden} is visible in the Sales Rep preview`);
   // Simple sharing (15 Dec 2026): sharing is on in the lab, so a Sales Rep opens Settings for General and Sharing only.
-  for (const hidden of ["Team and roles", "Encrypted backup and restore", "Workspace currency"]) assert.equal(await page.getByRole("link", { name: hidden, exact: true }).count(), 0, `Settings › ${hidden} is visible in the Sales Rep preview`);
+  for (const hidden of ["Team and sharing", "Encrypted backup and restore", "Workspace currency"]) assert.equal(await page.getByRole("link", { name: hidden, exact: true }).count(), 0, `Settings › ${hidden} is visible in the Sales Rep preview`);
   await page.getByRole("link", { name: "Home", exact: true }).click(); await page.getByText("Cost and margin are not shown to this role.").waitFor();
   assert.equal(await page.getByTestId("roi-total").count(), 0, "The Sales Rep preview shows the ROI total"); assert.equal(await page.getByTestId("home-margin").count(), 0, "The Sales Rep preview shows margin");
   for (const action of ["New pricing rule", "Import a file"]) assert.equal(await page.locator("[data-testid=home-create] a", { hasText: action }).count(), 0, `The Sales Rep preview offers ${action}`); // counts hidden menu links too

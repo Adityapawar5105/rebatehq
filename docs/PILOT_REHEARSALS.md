@@ -7,11 +7,11 @@
 Proves: the production Resend sender, the email template and link, and acceptance on another person's machine. CI proves the same flow against a local mail receiver (invitation gate, steps 1 to 8).
 
 1. Sign in as the Owner of a test workspace with a Professional or Scale pilot licence.
-2. Settings › Team and roles › Invite person: invite a mailbox you control on a different provider from your own (for example a Gmail address if you use Outlook), as Sales Rep.
+2. Settings › Team and sharing › Invite person: invite a mailbox you control on a different provider from your own (for example a Gmail address if you use Outlook), as Sales Rep.
 3. Record: the time sent, the time it arrived, whether it landed in the inbox or spam, the sender address shown, and that the link opens app.rebatehq.app.
 4. On a different browser or machine, open the link, request the sign-in link, sign in. Record that the workspace opens as a Sales Rep with a seat.
 5. As the Owner, open Home and choose Approve under Needs you. Record that the colleague's vault opens with an active licence.
-6. Then remove the colleague (Settings › Team and roles › Remove) and record that their next page load no longer opens the workspace. Cancel a second invitation and record that its link says the invitation is not valid.
+6. Then remove the colleague (Settings › Team and sharing › Remove) and record that their next page load no longer opens the workspace. Cancel a second invitation and record that its link says the invitation is not valid.
 
 ## 2. Restore on a second laptop
 
