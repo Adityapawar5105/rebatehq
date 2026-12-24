@@ -14,7 +14,9 @@ type Operation = (work: () => Promise<void>) => Promise<void>;
 const LOOK_MS = 5_000, SENDING_MS = 1_000, ASK_MS = 60_000, NOTICE_MS = 30_000;
 /** Why nothing is saved any more although the person keeps a copy. "Behind" has its own notice (NewerCopy). */
 const STOPPED: Partial<Record<CloudState["state"], MessageKey>> = { blocked: "cloudset.state.blocked", plan: "cloudset.state.plan", notHere: "cloudset.state.notHere", signin: "cloudset.state.signin", full: "cloudset.state.full", deleted: "cloudset.state.deleted" };
-const CALM: Partial<Record<CloudState["state"], MessageKey>> = { off: "cloudset.state.off", saved: "cloudset.state.saved", waiting: "cloudset.state.waiting", behind: "cloud.behind" };
+const CALM: Partial<Record<CloudState["state"], MessageKey>> = { off: "cloudset.state.off", saved: "cloudset.state.saved", waiting: "cloudset.state.waiting", later: "cloudset.state.later", behind: "cloud.behind" };
+/** Where "Save now" can help. */
+const TRY_NOW = ["saved", "waiting", "sending", "later", "full", "notHere"] as const;
 const stopped = (s: CloudState) => s.state === "blocked" && s.asked === true ? undefined : STOPPED[s.state];
 
 function useCloudState(client: VaultClient, on: boolean, ms: number, ask: number | null) {
@@ -46,7 +48,7 @@ export function CloudSettings({ client, busy, operation, setMessage }: { client:
         {!s.on && !may && <p data-testid="cloudset-ask">{t(s.asked ? "cloudset.team.soonOn" : s.owner && s.team ? "cloudset.allowFirst" : "cloud.askOwner")}</p>}
         <p className={ui.row}>
           {(!s.on || s.state === "deleted") && <Button variant="primary" disabled={busy || !may} data-testid="cloudset-on" onClick={() => act(() => client.call("cloudSet", { on: true }), msg("cloudset.turnedOn"))}>{t(s.on ? "cloudset.startAgain" : "cloudset.turnOn")}</Button>}
-          {s.on && !bad && s.state !== "behind" && <Button disabled={busy || s.state === "sending"} data-testid="cloudset-now" onClick={() => act(async () => { const next = await client.call("cloudSend", {}); if (next.state === "saved") setMessage(msg("cloudset.nothingNew")); return next; })}>{t("cloudset.now")}</Button>}
+          {(TRY_NOW as readonly string[]).includes(s.state) && <Button disabled={busy || s.state === "sending"} data-testid="cloudset-now" onClick={() => act(async () => { const next = await client.call("cloudSend", {}); if (next.state === "saved") setMessage(msg("cloudset.nothingNew")); return next; })}>{t("cloudset.now")}</Button>}
           {s.on && <Button disabled={busy} data-testid="cloudset-off" onClick={() => act(() => client.call("cloudSet", { on: false }), msg("cloudset.turnedOff"))}>{t("cloudset.turnOff")}</Button>}
         </p>
         <details data-testid="cloudset-delete"><summary>{t("cloudset.delete.title")}</summary><div className={ui.stack}><p>{t("cloudset.delete.body")}</p>

@@ -74,10 +74,10 @@ export type CloudNewer = { state: "none"; checking: boolean } | { checking: bool
  * PR 4.6: the person's cloud copy, for the settings page and the notice. `on`: kept from this computer. `state`: how it stands; `blocked` the Owner does not
  * allow copies, `plan` the plan or the licence does not, `notHere` the server refuses this computer. `allowed` is the Owner's yes in the team list, with
  * `asked` the answer they gave that is not in force yet. `copy` is the newest one, as the server last said (`known`). `oldKey`: copies there still open with
- * the earlier passphrase.
+ * the earlier passphrase. `here`: this computer saved it. `later`: the server could not be reached for the last try.
  */
 export type CloudState = { on: boolean; checking: boolean; known: "none" | "ok" | "signin" | "off" | "later"; copy: { savedAt: string; bytes: number; here: boolean } | null;
-  state: "off" | "saved" | "waiting" | "sending" | "behind" | "blocked" | "plan" | "notHere" | "signin" | "full" | "deleted"; done: number; total: number; oldKey: boolean; team: boolean; owner: boolean; allowed: boolean; asked: boolean | null };
+  state: "off" | "saved" | "waiting" | "sending" | "behind" | "blocked" | "plan" | "notHere" | "signin" | "full" | "later" | "deleted"; done: number; total: number; oldKey: boolean; team: boolean; owner: boolean; allowed: boolean; asked: boolean | null };
 export type CloudFetched = { state: "ready" | "none" | "signin" | "later" | "stopped" | "full" | "damaged" };
 export type SharingWait = { count: number; people: string[]; reason: "sending" | "device" | "lost" | "access" | "offline" };
 export type RoleSharing = { joined: boolean; canSign: boolean; receives: Record<string, string[]> | null; waiting: SharingWait | null; oldDraft: boolean; defaulted: string[] };

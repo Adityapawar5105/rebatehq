@@ -226,7 +226,7 @@ export class VaultService {
     this.requireEngine(); if (this.demo) return; const { directory, scope } = this.storage, record = recordFile(directory, scope), cloud = this.cloud()!;
     if (!on) { if (!(await record.read()).on) return; await cloud.turn(false, this.generation); this.arriving?.stop.abort(); await this.cloudAudit("backup.cloud_off"); return; }
     if (!await this.ownersYes()) throw new VaultError("CLOUD", msg("cloud.askOwner"));
-    const head = await this.cloudTransport(signal).head().catch(e => { if (!(e instanceof SyncError)) throw e; throw new VaultError("CLOUD", msg(e.code === "SIGNIN" ? "cloud.signin" : e.code === "OFF" || e.code === "ACCESS" ? "cloud.notHere" : "cloud.tryLater")); });
+    const head = await this.cloudHead(signal).catch(e => { if (!(e instanceof SyncError)) throw e; throw new VaultError("CLOUD", msg(e.code === "SIGNIN" ? "cloud.signin" : e.code === "OFF" || e.code === "ACCESS" ? "cloud.notHere" : "cloud.tryLater")); });
     if (!head.ready) throw new VaultError("CLOUD", msg("cloud.notHere")); if (this.dirty) await this.save();
     await this.cloudAudit("backup.cloud_on");
     // What this vault holds is in no copy as far as anyone knows: if another computer has a copy, this vault is kept as a file before that one takes its place.
@@ -249,18 +249,25 @@ export class VaultService {
   }
   /** What the server said last about the person's copies; kept by this worker only. */
   private seen: { known: CloudState["known"]; head: VaultHead | null } = { known: "none", head: null }; private asking = false;
+  /** Asks the server for the person's copies, and keeps the answer for the page and the notice. */
+  private async cloudHead(signal: AbortSignal): Promise<VaultHead> {
+    try { const head = await this.cloudTransport(signal).head(); this.seen = { known: "ok", head }; return head; }
+    catch (e) { const c = e instanceof SyncError ? e.code : "NETWORK";
+      // What was seen before is kept only while the server is out of reach.
+      this.seen = c === "SIGNIN" ? { known: "signin", head: null } : c === "OFF" || c === "ACCESS" ? { known: "off", head: null } : { known: "later", head: this.seen.head }; throw e; }
+  }
   /** PR 4.6: how the cloud copy stands. `check` asks the server beside the queue, so a slow line holds nobody up; the page looks again. */
   async cloudState(act?: "check"): Promise<CloudState> {
-    this.requireEngine(); const record = recordFile(this.storage.directory, this.storage.scope), cloud = this.cloud(), plan = !!this.licence.claims && this.licence.writable && this.licence.tier !== "starter";
+    this.requireEngine(); const record = recordFile(this.storage.directory, this.storage.scope), cloud = this.cloud(), plan = !this.licence.claims || this.licence.writable && this.licence.tier !== "starter"; // before the licence is in, nothing is said about the plan
     if (act === "check" && !this.asking && cloud && this.licence.claims) {
-      this.asking = true; void this.cloudTransport(AbortSignal.timeout(30_000)).head().then(head => { this.seen = { known: "ok", head }; }, e => { const c = e instanceof SyncError ? e.code : "NETWORK";
-        // What was seen before is kept only while the server is out of reach.
-        this.seen = c === "SIGNIN" ? { known: "signin", head: null } : c === "OFF" || c === "ACCESS" ? { known: "off", head: null } : { known: "later", head: this.seen.head }; }).finally(() => { this.asking = false; });
+      this.asking = true; void this.cloudHead(AbortSignal.timeout(30_000)).catch(() => undefined).finally(() => { this.asking = false; });
     }
     const r = await record.read(), relay = await this.relayStateRead(), signed = this.signedGrid(relay), role = await this.access(), newest = this.seen.head && newestOf(this.seen.head), last = cloud?.last?.state, busy = !!cloud?.busy(), sent = !unsent(r), allowed = await this.ownersYes();
-    const state: CloudState["state"] = !r.on ? "off" : r.behind ? "behind" : !allowed ? "blocked" : !plan ? "plan" : sent ? "saved" : busy ? "sending" : last === "off" ? "notHere" : last === "signin" || last === "full" || last === "deleted" ? last : "waiting";
+    // Deleted on another computer: there is a number but no copy. An answer from before this computer's own newer copy says nothing.
+    const h = this.seen.head, deleted = !!h && h.sequence > 0 && !newest && r.restart !== h.sequence && !(r.agreed && r.agreed.sequence > h.sequence);
+    const state: CloudState["state"] = !r.on ? "off" : r.behind ? "behind" : !allowed ? "blocked" : !plan ? "plan" : deleted ? "deleted" : sent ? "saved" : busy ? "sending" : last === "off" ? "notHere" : last === "signin" || last === "full" || last === "later" || last === "deleted" ? last : "waiting";
     const waiting = (relay.gridChanges ?? []).flatMap(c => c.kind === "copies" ? [c.allowed] : []).at(-1);
-    return { on: r.on, checking: this.asking, known: this.seen.known, copy: newest ? { savedAt: newest.savedAt, bytes: vaultBytes(newest) ?? 0, here: newest.version === r.agreed?.version } : null, state, done: cloud?.progress?.done ?? 0, total: cloud?.progress?.total ?? 0,
+    return { on: r.on, checking: this.asking, known: this.seen.known, copy: newest ? { savedAt: newest.savedAt, bytes: vaultBytes(newest) ?? 0, here: newest.deviceId === this.licence.claims?.device } : null, state, done: cloud?.progress?.done ?? 0, total: cloud?.progress?.total ?? 0,
       oldKey: r.purge !== null, team: relay.epochs.length > 0, owner: role.role === "owner" && !role.viewAs && (!signed || signed.people.some(p => p.userId === this.identity.userId && p.role === "owner")), allowed, asked: waiting === undefined || waiting === allowed ? null : waiting };
   }
   /** The workspace Owner's yes for everybody. It joins the team list the Owner signs next, seconds later; without a list there is nobody else to allow. */
@@ -290,7 +297,7 @@ export class VaultService {
   async cloudNewer(act: "check" | "start" | "stop" | undefined): Promise<CloudNewer> {
     const { directory, scope } = this.storage, record = recordFile(directory, scope);
     if (act === "check" && !this.checking && !this.demo && this.licence.claims && !this.cloud()?.busy() && (await record.read()).on) {
-      this.checking = true; void checkBehind({ head: async () => this.cloudTransport(new AbortController().signal).head() }, record).catch(() => undefined).finally(() => { this.checking = false; });
+      this.checking = true; void checkBehind({ head: () => this.cloudHead(new AbortController().signal) }, record).catch(() => undefined).finally(() => { this.checking = false; });
     }
     const newer = await this.cloudBehind(), checking = this.checking; if (!newer) { this.arriving?.stop.abort(); return { state: "none", checking }; }
     // Yet another copy since: what was fetched, or found damaged, was an older one.
@@ -1704,7 +1711,7 @@ export class VaultService {
     finally { if (bytes.byteLength) bytes.fill(0); }
     // The list may have changed with this save. A yes that has just come sends what was waiting for it.
     const now = cloud ? await this.noteCopies().catch(() => false) : false;
-    if (own || this.cloudOwed) { this.cloudOwed = false; await cloud?.saved().catch(() => undefined); } else if (now) void cloud!.opened().catch(() => undefined);
+    if (own || this.cloudOwed) { this.cloudOwed = false; await cloud?.saved().catch(() => undefined); if (newKey) await cloud?.now().catch(() => undefined); } else if (now) void cloud!.opened().catch(() => undefined);
     return this.status();
   }
   /** Resolves when the background copy finishes (true) or failed (false); null when not running. */

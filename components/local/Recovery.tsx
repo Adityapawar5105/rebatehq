@@ -38,7 +38,9 @@ export function PassphraseCard({ enabled, client, busy, operation, onStatus, set
     setError("");
     if (next !== again) { setError(msg("passphrase.mismatch")); return; }
     const secrets = { current, next }; setCurrent(""); setNext(""); setAgain("");
-    void operation(async () => { onStatus(await client.call("passphraseChange", secrets)); setMessage(msg("passphrase.done")); });
+    void operation(async () => { onStatus(await client.call("passphraseChange", secrets));
+      // PR 4.6: a cloud copy from before opens with the earlier one until it is replaced or deleted; someone who changes a passphrase that others know has to hear that here.
+      const cloud = await client.call("cloudState", {}).catch(() => null); setMessage(msg(!cloud?.oldKey ? "passphrase.done" : cloud.on ? "passphrase.doneCloudOn" : "passphrase.doneCloudOff")); });
   };
   return <Card headingId="passphrase-heading" title={t("passphrase.heading")} description={t("passphrase.body")} data-testid="passphrase-card">
     <form onSubmit={e => { e.preventDefault(); submit(); }}>

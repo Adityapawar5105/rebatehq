@@ -2,6 +2,8 @@
 import "./helpers/locks";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { recordFile } from "../lib/vault-sync/record";
+import { SyncError } from "../lib/vault-sync/upload";
 import { folder } from "./helpers/folder";
 import { stored, workspace } from "./helpers/send-workspace";
 
@@ -40,5 +42,19 @@ test("PR 4.6: the page's answer: only an Owner allows copies for the team, every
     s = await boss.s.cloudAllow(true); assert.deepEqual([s.allowed, s.asked], [false, true], "said, not in force yet"); await boss.s.cloudAllow(true); assert.equal(stored(boss.c).gridChanges?.length, 1, "said once"); boss.s.autoRotateAt = 0; for (let i = 0; i < 2; i++) await boss.tick(); await rep.sync();
     for (const p of [boss, rep]) { const x = await p.s.cloudState(); assert.deepEqual([x.allowed, x.asked], [true, null]); }
     s = await boss.s.cloudAllow(false); assert.deepEqual([s.allowed, s.asked], [true, false]); s = await boss.s.cloudAllow(true); assert.equal(s.asked, null, "changed their mind before it went out");
+  } finally { await w.close(); }
+});
+
+test("PR 4.6: a copy deleted on another computer is said at once, a copy of the other one is not called this one's, and no plan is missed before the licence is in", async () => {
+  const w = await workspace(roles);
+  try {
+    const p = w.people[0], id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, scope = crypto.randomUUID(), directory = folder(), store = recordFile(directory, scope), claims = p.s.licence.claims; for (const x of w.people) x.c.query("DELETE FROM relay_state");
+    p.s.storage = { directory, scope }; let head: any = null; p.s.cloudTransport = () => ({ head: async () => { if (!head) throw new SyncError("NETWORK"); return head; } }); const copy = (n: number, deviceId: string) => ({ version: id(n), sequence: n, chunks: 1, bytes: 100, manifestHash: "0".repeat(64), deviceId, savedAt: "2026-12-24T04:00:00.000Z" });
+    const ask = async () => { await p.s.cloudState("check"); for (let i = 0; i < 50 && p.s.asking; i++) await new Promise(r => setTimeout(r, 5)); return p.s.cloudState(); };
+    await store.update(r => ({ ...r, on: true, yes: true, agreed: { version: id(3), sequence: 3 }, sent: { snapshot: "s", generation: "1" }, edit: "1" }));
+    head = { ready: true, sequence: 3, replaced: [], copies: [copy(3, id(99))] }; let s = await ask(); assert.deepEqual([s.state, s.copy?.here], ["saved", false], "opened here, saved elsewhere"); head.copies = [copy(3, claims.device)]; s = await ask(); assert.equal(s.copy?.here, true);
+    head = { ready: true, sequence: 3, replaced: [], copies: [] }; s = await ask(); assert.deepEqual([s.state, s.copy], ["deleted", null], "it said that everything is saved");
+    await store.update(r => ({ ...r, restart: 3 })); assert.equal((await p.s.cloudState()).state, "saved", "a new one was asked for"); await store.update(r => ({ ...r, restart: null, agreed: { version: id(4), sequence: 4 } })); assert.equal((await p.s.cloudState()).state, "saved", "an answer from before the new copy");
+    head = null; s = await ask(); assert.equal(s.known, "later"); p.s.licence.claims = null; p.s.licence.writable = false; assert.notEqual((await p.s.cloudState()).state, "plan"); p.s.licence.claims = claims; assert.equal((await p.s.cloudState()).state, "plan");
   } finally { await w.close(); }
 });

@@ -29,6 +29,8 @@ try {
 
   step('opening'); await b.page.getByTestId('cloud-passphrase').fill('not-' + secret); await b.page.getByTestId('cloud-open').click(); await b.page.getByRole('alert').filter({ hasText: 'Wrong passphrase' }).waitFor(); await shot(b.page, 'wrong'); await b.page.getByTestId('cloud-passphrase').fill(secret); await b.page.getByTestId('cloud-open').click();
   await locked(b.page).waitFor({ timeout: 90000 }); assert.equal(await count(b.page), lines, 'other counts than on the first computer'); assert.equal(b.asked.filter(x => x === 'piece').length, got, 'the wrong passphrase fetched it again'); assert.ok(!b.asked.includes('advance'), 'opening it sent a copy'); await shot(b.page, 'open');
+  // It is the other computer's copy, and the page must not talk the person into deleting it.
+  await cloudPage(b.page); await b.page.locator('[data-testid="cloudset-copy"][data-here="false"]').filter({ hasText: 'saved by another computer' }).waitFor(); await b.page.getByTestId('cloudset-off').click(); await b.page.getByTestId('cloudset-apart').filter({ hasText: 'Another computer saved this copy' }).waitFor();
   // The vault is this computer's now: it opens after a reload, and the offer is gone.
   await b.page.reload(); await b.page.getByRole('button', { name: 'Unlock vault', exact: true }).waitFor(); assert.equal(await seen(b.page).count(), 0); await b.context.close();
 
@@ -40,7 +42,7 @@ try {
   step('settings page'); const kept = async () => Number((await db.query("SELECT count(*) AS n FROM public.vault_sync_version WHERE state='saved'")).rows[0].n), left = () => db.bytes.size;
   await until('a copy that opens with the earlier passphrase is left', async () => await kept() === 1, 60000); await cloudPage(c.page); await cloudState(c.page, 'saved').waitFor({ timeout: 60000 }); await c.page.locator('[data-testid="cloudset-copy"][data-here="true"]').waitFor(); await shot(c.page, 'settings-on');
   const sent = c.asked.filter(x => x === 'advance').length; await c.page.getByTestId('cloudset-now').click(); await c.page.getByText('Everything is saved: there is nothing new to send.').waitFor(); assert.equal(c.asked.filter(x => x === 'advance').length, sent, 'it sent a vault that was there');
-  await c.page.getByTestId('cloudset-off').click(); await cloudState(c.page, 'off').waitFor(); await c.page.getByTestId('cloudset-apart').filter({ hasText: 'not updated any more' }).waitFor(); assert.equal(await kept(), 1, 'turning off deleted the copy');
+  await c.page.getByTestId('cloudset-off').click(); await cloudState(c.page, 'off').waitFor(); await c.page.getByTestId('cloudset-apart').filter({ hasText: 'does not update the copy any more' }).waitFor(); assert.equal(await kept(), 1, 'turning off deleted the copy');
   const box = c.page.getByTestId('cloudset-delete'), go = c.page.getByTestId('cloudset-delete-go'); await box.locator('summary').click(); assert.ok(await go.isDisabled(), 'one click deletes it'); await c.page.getByTestId('cloudset-delete-word').fill('delete'); await shot(c.page, 'settings-delete'); await go.click();
   await c.page.getByTestId('cloudset-copy').filter({ hasText: 'You have no cloud copy.' }).waitFor({ timeout: 60000 }); assert.equal(await kept(), 0); await until('pieces of the deleted copy are left', async () => left() === 0, 30000); assert.equal(await count(c.page), lines, 'the vault here is untouched');
   await keepCopy(c.page); assert.equal(await kept(), 1, 'a new copy, because it was asked for'); await c.context.close();
