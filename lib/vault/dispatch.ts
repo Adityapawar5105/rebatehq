@@ -138,6 +138,7 @@ async function run(service: VaultService, request: Request, hooks: Hooks): Promi
     case "roleList": return service.roleList();
     case "roleSet": return service.roleSet(request.data.userId, request.data.name, request.data.role);
     case "roleRemove": return service.roleRemove(request.data.userId);
+    case "memberLeft": return service.memberLeft(request.data.userId, hooks.signal());
     case "rolePreview": return service.rolePreview(request.data.role);
     case "cleanupScan": return service.cleanupScan();
     case "cleanupHistory": return service.cleanupHistory();

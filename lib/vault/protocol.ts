@@ -164,6 +164,8 @@ export type Commands = {
   roleList: Record<string, never>;
   roleSet: { userId: string; name: string; role: RoleId };
   roleRemove: { userId: string };
+  /** PR 5.1a: the server removed this person from the workspace; make new keys now and forget what was decided about them. */
+  memberLeft: { userId: string };
   rolePreview: { role: RoleId | null };
   cleanupScan: Record<string, never>;
   cleanupHistory: Record<string, never>;
@@ -336,7 +338,7 @@ export type Results = {
   licenceSet: VaultStatus;
   search: SearchHit[];
   priceCheck: PricePoint; quoteCreate: QuoteView; quoteLines: QuoteView; quoteSubmit: QuoteView; quoteWithdraw: QuoteView; quoteCopy: QuoteView; quoteRevise: QuoteView; quoteValidity: QuoteView; quotePdf: { name: string; bytes: Uint8Array }; brandingGet: import("../quotes/documents").Branding | null; brandingSet: import("../quotes/documents").Branding | null; priceList: { name: string; blob: Blob; rows: number }; priceMailing: { name: string; blob: Blob; rows: number }; vaultReset: VaultStatus; passphraseChange: VaultStatus; quoteDecide: QuoteView; quoteGet: QuoteView; quoteList: QuoteSummary[]; quoteShare: QuoteView; quoteRelaySync: QuoteView; quoteRelayInbox: QuoteRelayInbox; quoteRelayDecide: QuoteRelayInbox;
-  home: HomeData; checklist: Checklist; checklistMark: Checklist; roleList: RoleList; roleSet: RoleList; roleRemove: RoleList; rolePreview: RoleList;
+  home: HomeData; checklist: Checklist; checklistMark: Checklist; roleList: RoleList; roleSet: RoleList; roleRemove: RoleList; memberLeft: RoleList; rolePreview: RoleList;
   cleanupScan: Scan; cleanupHistory: FixView[]; cleanupApply: CleanupApplied; cleanupUndo: CleanupUndone; cleanupMergeAll: CleanupMergedAll; cleanupUndoMany: CleanupUndone;
   costBasis: CostBasisView; costBasisSet: CostBasisView;
   pricingState: Awaited<ReturnType<VaultService['pricingState']>>;

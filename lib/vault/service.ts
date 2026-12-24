@@ -2655,6 +2655,26 @@ export class VaultService {
     await this.write("roles.removed", { actor: this.identity.userId, user: userId }, async w => { await w.conn.query(sql); });
     this.accessCache = null; await this.gridChange([{ kind: "role", userId, role: "sales_rep" }]); return this.roleList();
   }
+  /**
+   * PR 5.1a: someone was removed from the workspace. The server has shut them out already; here everyone else gets new keys at once
+   * instead of on a later tick, and nothing decided about this person earlier is left to come back with them. If the keys cannot go
+   * out now, the background tick makes them as soon as it can, because the server no longer lists the person.
+   */
+  async memberLeft(userId: string, signal: AbortSignal): Promise<RoleList> {
+    if (typeof userId !== "string" || !userId || userId === this.identity.userId) throw new VaultError("ROLES", msg("err.roles.youCannotRemoveYour"));
+    const state = await this.relayStateRead(), about = (c: GridChange) => "userId" in c && c.userId === userId;
+    if (state.gridChanges?.some(about)) await this.gridStateWrite("sharing.member_left", s => { s.gridChanges = (s.gridChanges ?? []).filter(c => !about(c)); if (!s.gridChanges.length) delete s.gridChanges; });
+    if (!state.epochs.length) {
+      // Without sharing this vault keeps the roles itself. The named Pricing Owner stays until another one is named.
+      const sql = await roles.removeSql(this.requireEngine(), await this.actor(), userId).catch((e: unknown) => { if (e instanceof VaultError) return null; throw e; });
+      if (sql) await this.write("roles.removed", { actor: this.identity.userId, user: userId }, async w => { await w.conn.query(sql); });
+      this.accessCache = null; return this.roleList();
+    }
+    this.autoRotateAt = 0;
+    try { const session = await this.relaySession(signal); await this.renewKeys(session, await session.sync()); }
+    catch (error) { if (signal.aborted) throw error; this.lookAgain(true); }
+    return this.roleList();
+  }
   /** The person's own role, whatever they are previewing. */
   private async ownRole() { return (await roles.accessFor(this.requireEngine(), this.identity.userId, null)).role; }
   /** Preview another role's view. It only ever removes capabilities from your own, and resets on lock. */

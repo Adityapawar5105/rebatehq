@@ -14,12 +14,12 @@ import { VaultService } from "../lib/vault/service";
 test("people: members and invitations become plain props with dates as text and unknown roles as rep", () => {
   const d = teamDirectory(
     [{ user_id: "u1", email: "a@example.invalid", role: "owner", status: "active", created_at: new Date("2026-01-02T03:04:05Z"), display_name: "Ana" }, { user_id: "u2", email: "b@example.invalid", role: "superuser", status: "suspended", created_at: "2026-02-01", rebatehq_role_hint: "accountant" }, { user_id: "u3", email: "d@example.invalid", role: "rep", status: "active", created_at: "2026-02-02", rebatehq_role_hint: "owner" }],
-    [{ email: "c@example.invalid", role: "manager", expires_at: new Date("2026-03-01T00:00:00Z"), created_at: "2026-02-20", rebatehq_role: "sales_manager" }], true);
+    [{ id: "i1", email: "c@example.invalid", role: "manager", expires_at: new Date("2026-03-01T00:00:00Z"), created_at: "2026-02-20", rebatehq_role: "sales_manager" }], true);
   assert.deepEqual(d.members, [
     { userId: "u1", email: "a@example.invalid", role: "owner", status: "active", joinedAt: "2026-01-02T03:04:05.000Z", hint: null, displayName: "Ana" },
     { userId: "u2", email: "b@example.invalid", role: "rep", status: "suspended", joinedAt: "2026-02-01", hint: "accountant", displayName: null },
     { userId: "u3", email: "d@example.invalid", role: "rep", status: "active", joinedAt: "2026-02-02", hint: null, displayName: null }], "Owner is never a label");
-  assert.deepEqual(d.invites, [{ email: "c@example.invalid", role: "manager", expiresAt: "2026-03-01T00:00:00.000Z", sentAt: "2026-02-20", hint: "sales_manager" }]);
+  assert.deepEqual(d.invites, [{ id: "i1", email: "c@example.invalid", role: "manager", expiresAt: "2026-03-01T00:00:00.000Z", sentAt: "2026-02-20", hint: "sales_manager" }]);
   assert.equal(d.canInvite, true);
 });
 
@@ -33,13 +33,19 @@ test("people: the pairs the S2 grid verifier refuses are caught when a role is c
   assert.equal(roleConflict("owner", false, null), null, "no server data (the lab): nothing to compare");
 });
 
-test("people: /home passes members and invitations as props, only for a role that may read users; the page's only own request is the role change an Owner confirms", () => {
+test("people: /home passes members and invitations as props, only for a role that may read users; the People page sends exactly the requests an Owner asks for", () => {
   const home = readFileSync("app/home/page.tsx", "utf8");
   assert.match(home, /can\(context\.role, "users\.read"\)/);
   assert.match(home, /FROM membership WHERE tenant_id=\$1/); assert.match(home, /FROM invite WHERE tenant_id=\$1 AND accepted_at IS NULL AND revoked_at IS NULL/);
+  assert.match(home, /SELECT id,email,role/, "an invitation can be cancelled from the first list on");
   const view = readFileSync("components/local/PeopleView.tsx", "utf8") + readFileSync("components/local/RolesView.tsx", "utf8");
-  // PR 1.2: one confirm changes the role and the workspace access it needs, so the page sends exactly this one request.
-  assert.equal(view.match(/fetch\(/g)?.length, 1); assert.match(view, /fetch\(`\/api\/users\/\$\{row\.userId\}`, \{ method: "PATCH"/);
+  // PR 1.2: one confirm changes the role and the workspace access it needs. PR 5.1a: an Owner also invites, cancels an invitation and removes a
+  // person here. Each request is named; the list itself is read in VaultApp, with two GETs that carry nothing.
+  assert.deepEqual([...view.matchAll(/fetch\((`[^`]+`), \{ method: "([A-Z]+)"/g)].map(m => m[2] + " " + m[1]).sort(), ["DELETE `/api/invites/${row.invite}`", "DELETE `/api/users/${row.userId}`", "PATCH `/api/users/${row.userId}`"]);
+  assert.equal(view.match(/fetch\(/g)?.length, 3, "no request without a name above");
+  const invite = readFileSync("lib/invite-client.ts", "utf8"); assert.equal(invite.match(/fetch\(/g)?.length, 1); assert.match(invite, /fetch\("\/api\/invites", \{ method: "POST"[^\n]+body: JSON\.stringify\(\{ email, role: ACCESS_FOR\[role\], rebatehqRole: role \}\) \}\)/, "an address, an access level and a role, nothing else");
+  assert.match(readFileSync("components/local/VaultApp.tsx", "utf8"), /get\("\/api\/users"\), get\("\/api\/invites"\)/);
+  assert.match(view, /fetch\(`\/api\/users\/\$\{row\.userId\}`, \{ method: "PATCH"/);
   assert.match(view, /body: JSON\.stringify\(\{ role, \.\.\.\(label \? \{ rebatehqRole: label \} : \{\}\) \}\)/, "a workspace access level and a role, nothing else");
   assert.match(view, /if \(!setsAccess \|\| !row\.workspace\) return;/, "only a workspace Owner, and only for an active member");
 });

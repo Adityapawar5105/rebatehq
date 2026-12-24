@@ -43,7 +43,7 @@ import { Simulator, VendorsView } from "./VendorsView";
 import { RolesView } from "./RolesView";
 import { ShareHandoff } from "./ShareHandoff";
 import { ShareGrid } from "./ShareGrid";
-import type { TeamDirectory } from "@/lib/team";
+import { teamDirectory, type TeamDirectory } from "@/lib/team";
 import { SharedBanner } from "./SharedBanner";
 import { SharedLockProvider } from "./sharedLock";
 import { lockedPacks } from "@/lib/sharing/governed";
@@ -92,12 +92,21 @@ const SECTION_ICON: Record<Section, IconName> = { Home: "home", "Data Hub": "dat
 export const sectionHash = (s: Section) => s === "Rebates & Contracts" ? "rebates" : s.toLowerCase().replace(" ", "-");
 const NAV_KEY = "rebatehq.nav";
 /** Switches that only the lab page reads, for the local browser gates (the relay and the invite flow have no sign-in there). */
-const labFlag = (name: "relayAuto" | "invited" | "cloudCopies" | "signOut") => { try { return localStorage.getItem("rebatehq.lab." + name) === "1"; } catch { return false; } };
+const labFlag = (name: "relayAuto" | "invited" | "cloudCopies" | "signOut" | "team") => { try { return localStorage.getItem("rebatehq.lab." + name) === "1"; } catch { return false; } };
 export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = false, demo = false, relayEnabled = false, cloudCopies = false, account = [], team = null, workspaceRole = null }: { verifiedUntil?: number; scope: Scope; email: string; workspace: string; lab?: boolean; /** The open Playground (blueprint item 44): sample data in memory, no sign-in, nothing saved. */ demo?: boolean; relayEnabled?: boolean; /** PR 4.4: this server keeps cloud copies of people's own vaults (VAULT_SYNC_ENABLED). */ cloudCopies?: boolean; account?: AccountLink[]; /** Members and invitations for Team and roles (null in the lab). */ team?: TeamDirectory | null; /** The server membership role, to recognise an invited colleague (review R2). */ workspaceRole?: string | null }) {
   useLocale(); // re-render every screen when the language changes
   const client = useRef<VaultClient | null>(null);
   // Every grid totals its selected rows through the worker (DuckDB), never in the page.
   const gridTotals = useCallback((types: GridType[], values: (string | null)[][]) => { if (!client.current) return Promise.reject(new Error("locked")); return client.current.call("gridTotals", { types, values }); }, []);
+  // PR 5.1a: the workspace's people and invitations. The page brings the first list; it is asked for again where people are managed, and it is
+  // kept here, not in the People page, so that someone who was removed does not come back when that page is opened again.
+  const [directory, setDirectory] = useState<TeamDirectory | null>(team), [teamChecked, setTeamChecked] = useState<"yes" | "no" | "failed">("no"), teamRead = useRef(0);
+  const readTeam = useCallback(async () => {
+    const known = team ?? (lab && labFlag("team") ? { canInvite: true } : null); if (!known) return;
+    const mine = ++teamRead.current, get = async (path: string) => { const r = await fetch(path, { cache: "no-store" }); if (!r.ok) throw new Error(path); return (await r.json() as { data: Record<string, unknown>[] }).data; };
+    try { const [members, invites] = await Promise.all([get("/api/users"), get("/api/invites")]); if (mine === teamRead.current) { setDirectory(teamDirectory(members, invites, known.canInvite)); setTeamChecked("yes"); } }
+    catch { if (mine === teamRead.current) setTeamChecked("failed"); }
+  }, [team, lab]);
   const [guided,setGuided] = useState(false);
   useEffect(() => { if (!demo) setGuided(recoveryIntent("read")); }, [demo]);
   const endRecovery = useCallback(() => { recoveryIntent("end"); setGuided(false); }, []);
@@ -403,7 +412,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
           </div>
           {/* 11 Dec 2026 QA: the tour panel stays on every page, so Next can lead from page to page. */}
           {demo && !ownFile && !access?.viewAs && <DemoTour/>}
-          {shown === "Home" && client.current && approvesHere && <NeedsYou client={client.current} onChange={async () => setStatus(await client.current!.call("status", {}))}/>}
+          {shown === "Home" && client.current && approvesHere && <NeedsYou client={client.current} onChange={async () => { void readTeam(); setStatus(await client.current!.call("status", {})); }}/>}
           {shown === "Home" && client.current && <HomeView sample={status.sample} supplierExample={visible.includes("Rebates & Contracts") && sectionPages("Rebates & Contracts", navCtx).some(p => p.hash === "rebates-claims")} client={client.current} userId={scope.userId} version={`${status.lines}|${status.generation}|${access?.role}`} busy={busy} operation={operation} refresh={async () => setStatus(await client.current!.call("status", {}))} onHome={onHome}
             afterWork={!demo && caps.includes('collaborate') && status.licence?.tier !== 'starter' ? <RelayOnboarding client={client.current} userId={scope.userId} tenantId={scope.tenantId} relayEnabled={relayEnabled}/> : null}/>}
           {shown === "Home" && client.current && caps.includes("cost") && status.licence?.tier !== "starter" && <AgentsInbox client={client.current} version={`${status.lines}|${status.generation}`} canPrice={caps.includes("pricing")} busy={busy} operation={operation}/>}
@@ -451,7 +460,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
           {shown === "Settings" && page === "settings-backup" && client.current && caps.includes("backup") && <BackupView client={client.current} busy={busy} operation={operation} unlocked onStatus={setStatus}/>}
           {shown === "Settings" && page === "settings-passphrase" && client.current && <PassphraseCard enabled={status.recoveryEnabled} client={client.current} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}
           {shown === "Settings" && page === "settings-passphrase" && client.current && <IdleLock client={client.current} status={status} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}
-          {shown === "Settings" && page === "settings-team" && client.current && <RolesView client={client.current} tenantId={scope.tenantId} busy={busy} operation={operation} team={team} refresh={async () => setStatus(await client.current!.call("status", {}))}>
+          {shown === "Settings" && page === "settings-team" && client.current && <RolesView client={client.current} tenantId={scope.tenantId} busy={busy} operation={operation} team={directory} teamChecked={teamChecked} onTeam={readTeam} version={`${status.lines}|${status.generation}`} refresh={async () => setStatus(await client.current!.call("status", {}))}>
             {caps.includes('collaborate') && status.licence?.tier !== 'starter' && <RelaySetupLine client={client.current} userId={scope.userId} tenantId={scope.tenantId} relayEnabled={relayEnabled}/>}
           </RolesView>}
           {shown === "Settings" && page === "settings-handoff" && client.current && status.licence?.tier !== "starter" && <ShareHandoff client={client.current} busy={busy} operation={operation} refresh={async () => setStatus(await client.current!.call("status", {}))}/>}

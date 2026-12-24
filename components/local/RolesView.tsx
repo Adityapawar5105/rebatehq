@@ -8,11 +8,17 @@ import { msg, say, t } from "@/lib/i18n";
 import styles from "./vault.module.css";
 import p from "./people.module.css";
 import { PeopleView } from "./PeopleView";
+import { usePoll } from "./TeamAccess";
+import { useLiveReload } from "./useLiveReload";
+const nothing = async () => undefined;
 /** Team roles. The worker enforces them: a role without cost access never receives cost values.
  *  The people list (25 Nov 2026) joins these roles with the workspace's members and invitations (`team`, from the server). */
-export function RolesView({ client, busy, operation, refresh, team = null, tenantId, children }: { client: VaultClient; tenantId?: string; busy: boolean; operation: (f: () => Promise<void>) => Promise<void>; refresh: () => Promise<void>; team?: TeamDirectory | null; /** 8.5: the sharing set-up line sits inside this card. */ children?: ReactNode }) {
+export function RolesView({ client, busy, operation, refresh, team = null, teamChecked = "no", onTeam = nothing, version = "", tenantId, children }: { client: VaultClient; tenantId?: string; busy: boolean; operation: (f: () => Promise<void>) => Promise<void>; refresh: () => Promise<void>; team?: TeamDirectory | null; /** Whether the server was asked for the list since the page was opened. */ teamChecked?: "yes" | "no" | "failed"; /** Asks for it again. */ onTeam?: () => Promise<void>; version?: string; /** 8.5: the sharing set-up line sits inside this card. */ children?: ReactNode }) {
   const [list, setList] = useState<RoleList | null>(null), [note, setNote] = useState("");
   useEffect(() => { let on = true; void client.call("roleList", {}).then(l => { if (on) setList(l); }).catch(() => { if (on) setNote(msg("roles.couldNotLoadRoles")); }); return () => { on = false; }; }, [client]);
+  // Someone may accept an invitation, or another Owner may change the team, while this page is open.
+  usePoll(onTeam, 60_000, true);
+  useLiveReload(version, busy, () => void client.call("roleList", {}).then(setList).catch(() => undefined));
   if (!list) return <section className={styles.card} aria-busy="true"><h2>{t("roles.teamAndRoles2")}</h2><p role="status">{say(note) || t("roles.loadingRoles")}</p></section>;
   const preview = (role: string) => void operation(async () => { setList(await client.call("rolePreview", { role: (role || null) as RoleId | null })); await refresh(); });
   return <section className={styles.card} aria-labelledby="roles-heading" data-testid="roles">
@@ -25,7 +31,7 @@ export function RolesView({ client, busy, operation, refresh, team = null, tenan
     </div>
     <p className={styles.muted}>{t("roles.rolesAreStoredIn")}</p>
     <p role="status">{say(note)}</p>
-    {list.canManage ? <PeopleView client={client} tenantId={tenantId} busy={busy} list={list} team={team} onList={setList} refresh={refresh} operation={operation}/>
+    {list.canManage ? <PeopleView client={client} tenantId={tenantId} busy={busy} list={list} team={team} teamChecked={teamChecked} onTeam={onTeam} onList={setList} refresh={refresh} operation={operation}/>
       : <p className={styles.muted}>{t("roles.onlyAnOwnerOr")}</p>}
     <p className={styles.muted} data-testid="reps-never-see-cost">{t("roles.repsNeverSeeCost")}</p>
     <details className={p.guide}>
