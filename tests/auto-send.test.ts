@@ -60,7 +60,7 @@ test("no screen has a publish or key button, and no message tells anyone to pres
   const ui = readdirSync("components", { recursive: true }).map(String).filter(f => /\.tsx?$/.test(f)).map(f => readFileSync("components/" + f, "utf8")).join("\n");
   assert.doesNotMatch(ui, /["'`]sharePublish["'`]|share-publish|rotateWorkspaceKey|publishKeys/);
   // relayRotate stays for two cases until PR 1.5: starting sharing, and letting in a new device while the code check is on.
-  assert.equal(ui.match(/rotate\("relay\./g)?.length, 2); assert.match(ui, /!auto&&\['owner','manager'\][^\n]*relay-let-in/);
+  assert.equal(ui.match(/rotate\("relay\./g)?.length, 2); assert.match(ui, /const newCode=!!view&&!auto&&view\.devices\.some/); assert.match(ui, /newCode&&\['owner','manager'\]\.includes\(view\.role\)&&<Button[^\n]*relay-let-in/);
   const told = /publish now|publish new keys|new keys|rotate|publicar ahora|claves nuevas|rotar|rote |publier maintenant|nouvelles clés|renouvel\S* (de |la |les )?(nouveau la )?clé/i;
   for (const l of ["en", "es", "fr", "fr-CA"]) for (const line of readFileSync(`lib/i18n/locales/${l}.ts`, "utf8").split(/\r?\n/)) {
     const m = line.match(/^\s*"([^"]+)"\s*:\s*(.+)$/); if (m) assert.doesNotMatch(m[2], told, `${l} ${m[1]}`);

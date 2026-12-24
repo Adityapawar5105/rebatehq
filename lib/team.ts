@@ -8,7 +8,9 @@ export type TeamMember = { userId: string; email: string; role: WorkspaceRole; s
   /** PR 1.2: the RebateHQ role this person was invited or last given (a label, membership.rebatehq_role_hint), and their name. */
   hint: InviteRole | null; displayName: string | null };
 export type TeamInvite = { id: string; email: string; role: WorkspaceRole; expiresAt: string; sentAt: string; hint: InviteRole | null };
-export type TeamDirectory = { members: TeamMember[]; invites: TeamInvite[]; canInvite: boolean };
+export type TeamDirectory = { members: TeamMember[]; invites: TeamInvite[]; canInvite: boolean;
+  /** PR 5.1b: how many approved computers each person has, by user id; null where the server does not tell (only an Owner sees everyone's). */
+  devices?: Readonly<Record<string, number>> | null };
 
 const WORKSPACE_ROLES: readonly string[] = ["owner", "manager", "analyst", "rep"];
 const role = (v: unknown): WorkspaceRole => (WORKSPACE_ROLES.includes(String(v)) ? String(v) : "rep") as WorkspaceRole;

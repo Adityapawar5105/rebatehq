@@ -6,7 +6,8 @@ import { ALL_PACKS, COST_PACKS, VAULT_ROLES, costRole, publisherRole, type AnyPa
 import { idleField, isIdleMinutes, readIdle, type IdleMinutes } from "../vault/idle";
 import { roleConflict } from "../team";
 import type { InviteRole } from "../invite-roles";
-import { autoJoinOn, codeCheckField, copiesField, copiesOn, type Epoch, type Grid, type RelayRole } from "./protocol";
+import { autoJoinOn, codeCheckField, copiesField, copiesOn } from "./grid-fields";
+import type { Epoch, Grid, RelayRole } from "./protocol";
 
 export type GridChange = { id: string; at: string } & (
   | { kind: "role"; userId: string; role: RoleId }
@@ -71,6 +72,15 @@ export function diffGrid(before: Grid, after: Grid): Edit[] {
   if (copiesOn(before) !== copiesOn(after)) out.push({ kind: "copies", allowed: copiesOn(after) });
   return out;
 }
+
+/**
+ * PR 5.1b: what a person changed on the sharing table (`shown` as they saw it, `edited` as they left it), put onto the newest grid. Only the
+ * table's own choices count: a role, the code check or the idle lock changed elsewhere since then is not undone by saving the table.
+ * `whole`: the table shows a draft of an earlier version, which can hold roles and safety choices as well, and none of them may get lost.
+ * (Cloud copies came later than the last version that wrote drafts, so a draft without that choice says nothing about it.)
+ */
+export const ontoNewest = (shown: Grid, edited: Grid, newest: Grid, whole = false): Grid =>
+  applyChanges(newest, diffGrid(shown, edited).filter(e => whole ? e.kind !== "copies" : e.kind === "ticks" || e.kind === "extras").map((e, i) => ({ ...e, id: String(i), at: "" }) as GridChange));
 
 /**
  * Which edits can be signed now. A role that publishes needs the server to list Owner or Manager access first (the grid

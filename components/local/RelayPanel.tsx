@@ -9,7 +9,8 @@ import type {Action,Commands,Results} from '@/lib/vault/protocol';
 import type {RelayView} from '@/lib/relay/session';
 import { fmt, msg, say, t, type MessageKey } from "@/lib/i18n";
 import styles from './vault.module.css';
-import {Badge,Button,ButtonLink,Card,Field,Notice,type Tone} from '@/components/ui/ui';
+import {scrollToHeading} from './scroll';
+import {Badge,Button,Card,Field,Notice,type Tone} from '@/components/ui/ui';
 import {Icon} from '@/components/ui/Icon';
 // Review R2 (R25): a key publication holds at most RELAY_LIMITS.devices (60) devices; warn from 50.
 const DEVICE_LIMIT = 60, DEVICE_WARN = 50;
@@ -74,6 +75,8 @@ export function RelayPanel({client,onChange}:{client:VaultClient;userId:string;t
  // server lists for this workspace, which the Owner has approved, gets keys without typing its code.
  const auto=!!view&&(view.joined?!view.requireCode:!startCode);
  const confirmed=view?view.devices.filter(d=>auto||d.known||(d.deviceId===view.deviceId&&d.fingerprint===view.fingerprint)||normal(codes[d.deviceId]??'')===d.fingerprint).map(d=>d.deviceId):[];
+ // PR 1.4: only with the device code check on is there something to do, and only for a computer that is new: its code is typed, and that lets it in.
+ const newCode=!!view&&!auto&&view.devices.some(d=>!d.known&&d.deviceId!==view.deviceId);
  const [local,setLocal]=useState<Local|null>(null);
  const [health,setHealth]=useState<Results['shareHealth']|null>(null);
  const readLocal=useCallback(async()=>{try{setLocal(await client.call("relayLocal",{}));}catch{setLocal(null);}},[client]);
@@ -101,7 +104,6 @@ export function RelayPanel({client,onChange}:{client:VaultClient;userId:string;t
     {view&&<span data-testid="relay-sync-status"><Badge tone={SYNC_TONE[view.sync.status]}>{t(SYNC_TEXT[view.sync.status])}</Badge> {view.sync.lastSyncedAt?t('monitor.lastSynced',{date:fmt.dateTime(view.sync.lastSyncedAt)}):t('monitor.neverSynced')}</span>}
     {local?.live&&<span data-testid="relay-live" data-joined={local.live.joined.join(',')} data-rings={String(local.live.rings)} data-statuses={JSON.stringify(local.live.statuses??{})} />}
     {health&&health.mode!=='off'&&<span data-testid="share-health" data-mode={health.mode} title={t('relay.liveHint')}><Badge tone={health.mode==='live'?'ok':'info'} icon={health.mode==='live'?'checkCircle':undefined}>{t(health.mode==='live'?'relay.live':'relay.checking')}</Badge></span>}
-    {view?.joined&&<Button disabled={busy} onClick={()=>void run('relaySync',{},msg("relay.note6"))}>{t("relay.syncInbox")}</Button>}
    </div>
    {health?.last&&<p className={styles.muted} data-testid="share-health-last">{t('relay.lastUpdate',{packs:health.last.packs.map(p=>t(`share.pack.${p}` as MessageKey)).join(', '),date:fmt.dateTime(health.last.at)})}{' '}<span translate="no">{health.last.name}</span></p>}
    {error&&<Notice tone="bad" role="alert">{say(error)}</Notice>}
@@ -127,14 +129,16 @@ export function RelayPanel({client,onChange}:{client:VaultClient;userId:string;t
      {/* Stress test plan F3: an Owner always sees how new devices join, and where to change it. Automatic joining is only
          ever on because an Owner chose it in Who receives what; a grid without that choice keeps the code check. */}
      {view.grid&&view.grid.people.some(p=>p.userId===view.devices.find(d=>d.deviceId===view.deviceId)?.userId&&p.role==='owner')&&<Notice tone="info" data-testid="relay-join-mode" data-mode={view.requireCode?'code':'auto'}
-      actions={<ButtonLink size="sm" href="#settings-grid">{t("relay.joinMode.change")}</ButtonLink>}>{t(view.requireCode?"relay.joinMode.code":"relay.joinMode.auto")}</Notice>}
+      actions={<Button size="sm" onClick={()=>scrollToHeading('team-safety-heading')}>{t("relay.joinMode.change")}</Button>}>{t(view.requireCode?"relay.joinMode.code":"relay.joinMode.auto")}</Notice>}
      {view.grid&&view.grid.people.some(p=>p.userId===view.devices.find(d=>d.deviceId===view.deviceId)?.userId&&p.role==='owner')&&view.ownerDevices<2&&<Notice tone="warn" data-testid="relay-recovery-kit" title={t("relay.recoveryTitle")}>{t("relay.recoveryBody")}</Notice>}
      {view.grid&&<p className={styles.small} data-testid="relay-packs">{view.packs.length?t("relay.packsHeld",{packs:view.packs.map(p=>p in PACK_NAME?t(PACK_NAME[p]):p).join(', ')}):t("relay.packsNone")}</p>}
+     {/* PR 5.1b: a new computer whose code is still to be typed is work to do, so it stands outside the closed part below. */}
+     {!auto&&<>{newCode&&checks}{newCode&&['owner','manager'].includes(view.role)&&<Button variant="primary" data-testid="relay-let-in" disabled={busy||confirmed.length!==view.devices.length} onClick={()=>rotate("relay.letInDone")}>{t("relay.letIn")}</Button>}</>}
+     <details className={styles.fold} data-testid="relay-support"><summary>{t("team.support")}</summary>
      <section aria-labelledby="relay-keys-heading"><h3 id="relay-keys-heading">{t("relay.deviceVerification")}</h3><p>{t("relay.yourFingerprint")}{" "}<code data-testid="relay-own-fingerprint">{view.fingerprint}</code></p>
       <details className={styles.small}><summary>{t("relay.techDetails")}</summary><p>{t("relay.currentVerificationHeadEpoch", { epoch: Number(view.head.epoch), sequence: Number(view.head.sequence) })}{" "}<code>{view.head.hash}</code>{t("relay.compareThisHeadWith")}</p></details>
-      {checks}{/* PR 1.4: only with the device code check on is there something to do here, and only for a computer that is new: its
-       code is typed above, and this lets it in. Everything else renews by itself. */}
-      {!auto&&['owner','manager'].includes(view.role)&&view.devices.some(d=>!d.known&&d.deviceId!==view.deviceId)&&<Button variant="primary" data-testid="relay-let-in" disabled={busy||confirmed.length!==view.devices.length} onClick={()=>rotate("relay.letInDone")}>{t("relay.letIn")}</Button>}<p className={styles.muted}>{t("relay.revokeLostDevicesIn")}</p></section>
+      {!newCode&&checks}<p className={styles.muted}>{t("relay.revokeLostDevicesIn")}</p>
+      <Button disabled={busy} onClick={()=>void run('relaySync',{},msg("relay.note6"))}>{t("relay.syncInbox")}</Button></section></details>
     </>}
    </>}
   </section>

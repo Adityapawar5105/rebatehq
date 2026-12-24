@@ -8,7 +8,7 @@ import type { Results } from "@/lib/vault/protocol";
 import { WhatChanged } from "./LiveUpdate";
 import { usePoll } from "./TeamAccess";
 import { fmt, t, type MessageKey } from "@/lib/i18n";
-import { Notice } from "@/components/ui/ui";
+import { Button, Notice } from "@/components/ui/ui";
 import { STALE_DAYS, daysSince } from "@/lib/sharing/stale";
 
 type Book = { pack: string; version: string; publisher: string; receivedAt: string; via: string };
@@ -20,6 +20,8 @@ export function SharedBanner({ client, packs, version }: { client: VaultClient; 
   // PR 3.4: when nobody who sends the data has RebateHQ open, the page says when new changes will come.
   const [closed, setClosed] = useState<Results["senderState"]>(null);
   usePoll(async () => { try { setClosed(await client.call("senderState", {})); } catch { setClosed(null); } }, 60_000, !!state?.receiving);
+  const [asking, setAsking] = useState(false);
+  const sync = async () => { setAsking(true); try { await client.call("relaySync", {}); setState(await client.call("shareState", {})); } catch { /* the banner stays: it still says how old the data is */ } setAsking(false); };
   if (!state?.receiving) return null;
   const books = state.books.filter(b => b.via === "relay" && packs.includes(b.pack));
   // PR 1.4: a copy that failed its checks is asked for again by itself; the page says who it is coming from.
@@ -33,6 +35,6 @@ export function SharedBanner({ client, packs, version }: { client: VaultClient; 
     <WhatChanged changes={state.changes} packs={books.map(b => b.pack)}/>
     {closed && <p data-testid="shared-banner-closed">{t("share.banner.closed", { name: closed.name, date: fmt.dateTime(closed.at) })}</p>}
     {again}
-    {stale && <p data-testid="shared-banner-stale">{t("share.banner.stale", { count: age })}</p>}
+    {stale && <p data-testid="shared-banner-stale">{t("share.banner.stale", { count: age })}{" "}<Button size="sm" disabled={asking} data-testid="shared-banner-sync" onClick={() => void sync()}>{t("relay.syncInbox")}</Button></p>}
   </Notice>;
 }

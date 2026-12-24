@@ -106,13 +106,14 @@ export const SUBTABS: readonly SubTab[] = [
   { id: "settings-cloud", section: "Settings", label: "cloudset.nav", hash: "settings-cloud", group: "nav.settings.security", show: c => !!c.cloud },
   { id: "settings-storage", section: "Settings", label: "shell.storage.heading", hash: "settings-storage", show: admin },
   { id: "settings-offline", section: "Settings", label: "offline.heading", hash: "settings-offline", show: admin },
+  // PR 5.1b (24 Dec 2026): one page for the team. For whoever has it, Sharing and Who receives what are parts of it (teamRoute).
   { id: "settings-team", section: "Settings", label: "roles.teamAndRoles", hash: "settings-team", group: "nav.group.team", show: admin },
   // Simple sharing (15 Dec 2026): this device's sharing set-up, status and keys, which were Inbox › Sharing. Approvals
-  // moved to Quotes › Approval inbox. Shown to anyone who can share while sharing is on.
-  { id: "settings-sharing", section: "Settings", label: "nav.settings.sharing", hash: "settings-sharing", testId: "settings-tab-sharing", group: "nav.group.team", show: c => !!c.sharing && notStarter(c) && c.caps.includes("collaborate") },
+  // moved to Quotes › Approval inbox. Shown while sharing is on to those who can share and have no team page.
+  { id: "settings-sharing", section: "Settings", label: "nav.settings.sharing", hash: "settings-sharing", testId: "settings-tab-sharing", group: "nav.group.team", show: c => !admin(c) && !!c.sharing && notStarter(c) && c.caps.includes("collaborate") },
   // Team sharing S1: the encrypted hand-off file (Professional and Scale; the worker checks the tier and role)
   { id: "settings-handoff", section: "Settings", label: "share.heading", hash: "settings-handoff", show: all(admin, notStarter) },
-  { id: "settings-grid", section: "Settings", label: "share.grid.heading", hash: "settings-grid", show: c => notStarter(c) && c.caps.includes("roles") && c.caps.includes("collaborate") },
+  { id: "settings-grid", section: "Settings", label: "share.grid.heading", hash: "settings-grid", nav: false, show: c => !!c.sharing && notStarter(c) && c.caps.includes("roles") && c.caps.includes("collaborate") },
 ];
 
 /** Palette search: every word typed must appear in the item's text, so "purchase receipts" and "pricing grid" both match. */
@@ -159,6 +160,15 @@ export function primarySection(caps: readonly Cap[]): Section | null {
 
 /** Pages that moved (UI audit S08, 4 Dec 2026; Settings, 11 Dec 2026): an old link or bookmark opens the new place. */
 export const MOVED: Readonly<Record<string, string>> = { "vendors-sim": "pricing-simulator", "settings-security": "settings-backup", "inbox": "settings-sharing", "inbox-sharing": "settings-sharing", "inbox-for-you": "settings-sharing", "inbox-team": "settings-sharing" };
+export type TeamPart = "sharing" | "grid" | "history";
+/** PR 5.1b: the part of the team page an address of its own opens, for whoever has that page. Everyone else keeps Settings › Sharing. */
+export function teamRoute(raw: string, pages: readonly { hash: string }[]): TeamPart | null {
+  const value = raw.replace(/^#/, ""); if (!pages.some(p => p.hash === "settings-team") || pages.some(p => p.hash === value)) return null;
+  return value === "settings-grid" ? "grid" : value === "settings-sharing-history" ? "history" : value === "settings-sharing" ? "sharing" : null;
+}
+/** The way back: someone whose role has no team page (or lost it a moment ago, by joining a team) gets the Sharing page for its address. */
+export const withoutTeam = (raw: string, pages: readonly { hash: string }[]) =>
+  /^#?settings-(team|grid)$/.test(raw) && !pages.some(p => p.hash === "settings-team") && pages.some(p => p.hash === "settings-sharing") ? "settings-sharing" : raw;
 /** The section a hash belongs to ("quotes-open-12" is Quotes, "data-hub" is Data Hub), or null for an unknown hash. */
 export function sectionOfHash(raw: string): Section | null {
   const value = raw.replace(/^#/, "");

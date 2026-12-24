@@ -43,7 +43,7 @@ test("people: /home passes members and invitations as props, only for a role tha
   // person here. Each request is named.
   const client = readFileSync("lib/team-client.ts", "utf8");
   assert.deepEqual([...(view + client).matchAll(/fetch\((`[^`]+`|"[^"]+"), \{ method: "([A-Z]+)"/g)].map(m => m[2] + " " + m[1]).sort(), ["DELETE `/api/invites/${id}`", "DELETE `/api/users/${userId}`", "PATCH `/api/users/${row.userId}`", 'POST "/api/invites"']);
-  assert.equal((view + client).match(/fetch\(/g)?.length, 5, "the four above and the list"); assert.match(client, /const get = async \(path: "\/api\/users" \| "\/api\/invites"\) => \{ const r = await fetch\(path, \{ cache: "no-store" \}\)/, "the list is read with two GETs that carry nothing"); assert.match(client, /fetch\("\/api\/invites", \{ method: "POST"[^\n]+body: JSON\.stringify\(\{ email, role: ACCESS_FOR\[role\], rebatehqRole: role \}\) \}\)/, "an address, an access level and a role, nothing else");
+  assert.equal((view + client).match(/fetch\(/g)?.length, 5, "the four above and the list"); assert.match(client, /const get = async \(path: "\/api\/users" \| "\/api\/invites" \| "\/api\/licence\/devices"\) => \{ const r = await fetch\(path, \{ cache: "no-store" \}\)/, "the list is read with GETs that carry nothing"); assert.match(client, /fetch\("\/api\/invites", \{ method: "POST"[^\n]+body: JSON\.stringify\(\{ email, role: ACCESS_FOR\[role\], rebatehqRole: role \}\) \}\)/, "an address, an access level and a role, nothing else");
   assert.match(view, /fetch\(`\/api\/users\/\$\{row\.userId\}`, \{ method: "PATCH"/);
   assert.match(view, /body: JSON\.stringify\(\{ role, \.\.\.\(label \? \{ rebatehqRole: label \} : \{\}\) \}\)/, "a workspace access level and a role, nothing else");
   assert.match(view, /if \(!setsAccess \|\| !row\.workspace\) return;/, "only a workspace Owner, and only for an active member");
@@ -91,4 +91,12 @@ test("PR 3.5: a colleague's own name is shown, never the email a vault stored be
   assert.equal(shownName("Maria@company.test", m), "Maria Lopez"); assert.equal(shownName(undefined, m), "Maria Lopez"); assert.equal(shownName("", m), "Maria Lopez");
   assert.equal(shownName("Maria (Sales)", m), "Maria (Sales)", "a name an Owner typed stays");
   assert.equal(shownName("maria@company.test", { ...m, displayName: null }), "maria");
+});
+
+test("PR 5.1b: the sharing table saves a whole old draft, and nothing else closes one unseen", () => {
+  const table = readFileSync("components/local/ShareGrid.tsx", "utf8"), page = readFileSync("components/local/TeamSharing.tsx", "utf8");
+  assert.match(table, /setGrid\(ontoNewest\(state\.signed!, state\.oldDraft!, now!, true\)\); setDraft\(true\);/, "compared with the list it was made from, not with what waits to be sent");
+  for (const kind of ["role", "named", "code", "idle"]) assert.ok(table.includes(`e.kind === "${kind}") changes.push(`), kind + " is written out before Save");
+  assert.equal(table.match(/ontoNewest\([^)]*, draft\)/g)?.length, 2, "on a reload and on Save");
+  assert.match(page, /if \(!now\.grid \|\| now\.oldDraft\) \{ setState\(now\); return; \}/); assert.match(page, /disabled=\{busy \|\| !!state\.oldDraft\}/);
 });

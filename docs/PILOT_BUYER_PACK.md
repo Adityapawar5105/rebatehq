@@ -181,7 +181,7 @@ Use fictional data until step B3. Durations are not given: the owner should time
 - [ ] Choose a backup folder (Chrome and Edge) and download one encrypted backup to a place off this computer.
 - [ ] Load the Playground and walk the Leak Report and a supplier claim on fictional data.
 - [ ] Invite each colleague with their role; approve each new computer on Home, under Needs you.
-- [ ] If sharing will be used: choose who receives what (Settings › Team and roles), confirm Sales Reps receive no cost. Changes reach your team in about 10 seconds while the person who made them has RebateHQ open; nobody presses Publish.
+- [ ] If sharing will be used: choose who receives what (Settings › Team and sharing), confirm Sales Reps receive no cost. Changes reach your team in about 10 seconds while the person who made them has RebateHQ open; nobody presses Publish.
 
 ### B3. Week 1: first real data
 
@@ -229,7 +229,7 @@ Use fictional data until step B3. Durations are not given: the owner should time
 | "Could not be saved" | Free disk space, close other windows using the app, leave private mode, then Retry Save |
 | Import refused | Read the reason beside the button; rejected rows go to Fix Later. A scanned PDF needs a CSV export instead |
 | Lost or stolen device | The Owner revokes it now; with sharing, rotate keys. Data already on it is not erased |
-| A colleague leaves | Settings › Team and roles › Remove; with sharing, keys renew at once |
+| A colleague leaves | Settings › Team and sharing › Remove; with sharing, keys renew at once |
 
 ### C3. Safe diagnostics
 

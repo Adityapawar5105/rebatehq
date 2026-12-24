@@ -147,7 +147,7 @@ async function thirdPerson(a,b,joinAs,head){
   const renewed=Date.now();while(await head()<=before){if(Date.now()-renewed>90000)throw Error('The role change sent nothing');await a.waitForTimeout(250);}
   await b.waitForTimeout(5000);
   for(const [p,who] of [[a,'A'],[b,'B'],[c,'C']]){await priceCheck(p,who);await price(p,'141.00').waitFor({timeout:60000});}
-  await sharing(a,'A');await a.getByTestId('history-grid').getByText('Invite gate pricing owner').first().waitFor();
+  await go(a,'A','home');await go(a,'A','settings-sharing-history');await a.getByTestId('history-grid').getByText('Invite gate pricing owner').first().waitFor();
   return {editToOtherScreenMs:seen};
 }
 // PR 5.1a: the rest of what an Owner does with people, on the page that has not been loaded again since the vault was made.

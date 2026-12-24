@@ -36,8 +36,8 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 4.7 Signing out can remove the vault from this computer | [PR #208](https://github.com/Adityapawar5105/rebatehq/pull/208) | `0567c78` | CI #675, two-account test #59, both Vercel: passed; security review: three findings, fixed | `fcdc0dc` (squash) | CI #676, smoke #149, both Vercel, staging and production health: passed | Verified |
 | 4.8 Nothing readable on the server, and times for large vaults | [PR #209](https://github.com/Adityapawar5105/rebatehq/pull/209) | `f151b16` | CI #682, two-account test #67, both Vercel: passed; security review: one finding, fixed | `73c91ba` (squash) | CI #683 failed twice: a race in the new test, and figures that moved on the margin page (both fixed with 4.9, CI #686 passed); smoke #150, both Vercel, staging and production health: passed | Merged; verified with 4.9 |
 | 4.9 Documents: whitepaper, vault recovery, the new-laptop rehearsal; margin figures that stay in place | [PR #210](https://github.com/Adityapawar5105/rebatehq/pull/210) | `4f75351` | CI #685, two-account test #70, both Vercel: passed; security review: nothing found | `189b7f2` (squash) | CI #686, smoke #151, both Vercel, staging and production health: passed | Verified; the rehearsal on two laptops is the owner's |
-| 5.1a Invite, send again, cancel and remove inside People | `claude/5-1-team-page` | | | | | Built, local checks |
-| 5.1b One Team and sharing page | | | | | | Design |
+| 5.1a Invite, send again, cancel and remove inside People | [PR #211](https://github.com/Adityapawar5105/rebatehq/pull/211) | `a5d2e73` | CI #687, two-account test #71 (one page load from the vault to the removal, real sign-in, email and Storage), both Vercel: passed; security review: nothing found | `9802957` (squash) | CI #688, smoke #152, two-account test #72, both Vercel, staging and production health on `9802957eba1c`, sync 404, relay 401 | Verified |
+| 5.1b One Team and sharing page | `claude/5-1b-one-page` | | | | | Built, local checks |
 | 5.2 to 5.4 Who sees what; plain words; sync chip | | | | | | |
 | 6.1 to 6.4 Results, supplier terms, documents, Close month | | | | | | |
 | 7.1 to 7.4 Professional reports and exports log | | | | | | |
@@ -52,8 +52,9 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 2026-12-22 | 7c42a70 | Not counted | 60 s after the vault was ready | 7.383 s median, 7.387 s max; straight after another edit 14.449 s max; edit then lock 2.374 s | No | 6 of 6, each in 1.7 to 7.4 s after one confirm | None in Settings (PR 1.1) |
 | 2026-12-22 | 20b754a | 5 / 5 / 0 | 6.445 s from the click on Approve to a readable shared price | 7.158 s median, 7.176 s max; straight after another edit 13.961 s max; edit then lock 2.401 s | No | 6 of 6, each in 1.7 to 8.5 s after one confirm | None in Settings (PR 1.1) |
 | 2026-12-22 | 9266cf3 (end of Phase 1, `sharing-phase1-2026-12-22.json`) | 5 / 5 / 0 | 6.947 s from the click on Approve to a readable shared price | 7.131 s median, 7.144 s max; straight after another edit 13.945 s max; edit then lock 2.363 s | No | 6 of 6, each in 1.7 to 8.5 s after one confirm | None in Settings (PR 1.1) |
-
+| 2026-12-22 | b4f863f (end of Phase 2, `sharing-phase2-2026-12-22.json`) | Not counted | 4.687 s from the click on Approve to a readable shared price | 7.364 s median, 7.399 s max; straight after another edit 14.656 s max; edit then lock 2.384 s | No | 6 of 6, each in 1.7 to 7.4 s after one confirm | None in Settings (PR 1.1) |
 | 2026-12-23 | 07a91e1 (end of Phase 3, `sharing-phase3-2026-12-23.json`) | 5 / 5 / 0 | 4.910 s from the click on Approve to a readable shared price | 6.750 s median, 6.882 s max; straight after another edit 14.467 s max; edit then lock 2.153 s; a second price editor's change 7.313 s | No | 6 of 6, each in 1.7 to 7.3 s after one confirm | None in Settings (PR 1.1) |
+| 2026-12-24 | 4f75351 (end of Phase 4, `sharing-phase4-2026-12-24.json`) | Not counted | 4.446 s from the click on Approve to a readable shared price | 6.724 s median, 6.834 s max; straight after another edit 14.017 s max; edit then lock 2.141 s; a second price editor's change 7.302 s | No | 6 of 6, each in 1.7 to 7.4 s after one confirm | None in Settings (PR 1.1) |
 
 ## Defaults in use until the owner decides
 
@@ -63,7 +64,8 @@ D1 workspace recovery off. D2 code check off, a second device still needs one Ap
 
 | What | Blocks |
 |---|---|
-| Approval to apply each new Supabase migration to staging and production, after its Restore Drill (next: PR 4.1's, `20261226120000_vault_sync.sql`) | Work that reads the new tables |
+| Approval to apply each new Supabase migration to staging and production, after its Restore Drill (none waits now) | Work that reads the new tables |
+| The tests in `docs/TESTS_AFTER_PHASE_8.md`. **Owner's decision, 24 December 2026:** the two-laptop test of Phase 4 and everything like it is done after Phase 8; until then `VAULT_SYNC_ENABLED` stays off on staging too. Every phase adds its own tests to that list when it closes | Full closing of Phase 4, and switching the cloud copy on in production |
 | A schedule for `scripts/purge-compacted-pack-chunks.ts` (PR 1.4 makes about ten times more versions) | Nothing yet; Storage grows until it runs |
 
 ## PR 1.1 notes
@@ -145,6 +147,22 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 - **Handoff section 6:** R8 (role changes) and R11 (speed of a price change) are done. R5 (approving a computer) is done but for the page of its own in PR 5.1. R10 (passphrase in Settings) is done, with the one remaining case in the PR 1.1 notes. R13 is done for the recovery code; the second computer is Phase 4.
 - **Not verified:** two real people on two real computers in production (handoff section 5.2).
 
+## End of Phase 4 (closed on paper 24 December 2026; one step is open)
+
+Written after Phase 5 had begun. The closing steps of the handoff's section 8 (the measured run saved, a history row, the statuses of section 6) were skipped when PR 4.9 merged. The run itself had passed on that head.
+
+- **Built and off:** a person's whole vault goes to an encrypted cloud copy, a new computer opens it, one computer writes at a time, and signing out can remove the vault. `VAULT_SYNC_ENABLED` is not set on staging or production; the routes answer 404.
+- **Sharing is as fast as before:** a single price edit reached the other person's open screen in 6.7 to 6.8 s (target 15 s).
+- **Sizes** (`cloud-copy-sizes-2026-12-24.json`; browser, app and Storage on one GitHub machine, no internet line between them): download and open took 4.1 s for 100,000 lines (27 MB), 12.7 s for 1 million (139 MB) and 31.8 s for 2 million (322 MB). Worked out, not measured, a 50 Mbps line adds about 4, 22 and 52 s. The handoff's targets are 60 s and 3 minutes for the first two.
+- **Nothing readable on the server:** checked in Storage, every table, the logs and the browsers' traffic (PR 4.8).
+- **Forgotten passphrase on a new computer:** a browser opens the cloud copy with the recovery code and sets a new passphrase (`scripts/test-cloud-copy.mjs`, Chrome and Firefox). This is in the lab test, not in the two-account test the handoff names.
+- **Handoff section 6:** R3 (a new laptop starts empty) and the second half of R13 (a laptop dies) are built, and stay open until the rehearsal, because customers do not have them yet.
+- **Open, so the phase's exit rule is not met:** on a second real laptop, sign in, approve, unlock and find the same counts for a vault of 1 million lines. This needs the owner, who set it after Phase 8 (24 December 2026): item B1 of `docs/TESTS_AFTER_PHASE_8.md`.
+
+## End of Phase 2 (record added 24 December 2026)
+
+Phase 2 also had no closing record. The two-account test had passed on its last head (`b4f863f`, run #28); its measurements are now in the history above. Section 6: R13 done for the recovery code. PR 2.4 is deferred until decisions D1 and D4.
+
 ## PR 4.1 notes
 
 - **Built from the live-sync plan's PR 2.1** (the owner's file of 23 December 2026), checked against current `main`. The app does not use any of it yet, and it changes nothing for people.
@@ -191,7 +209,18 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 - **Found by the review and by the tests:** with the code check on, a new computer whose code was not typed holds back every new key, so "in a few seconds" would have been untrue (`keysWait`); a renewal that failed once waited five minutes and then longer, also for a removal; a removal on the account page could wait just as long. A computer that is out of the workspace now never waits for a later turn.
 - **Not in it:** "last synced" per person. The server has no such time; it needs a migration, which is the owner's to allow.
 
-## PR 5.1 design (24 December 2026; 5.1a is built)
+## PR 5.1b notes (24 December 2026)
+
+- **Several parts now edit one signed list on one page.** Saving the table as it was shown would have taken back a role given above it a moment before. Each part saves only its own choice onto the newest list; the browser test ticks, changes a role, then saves, and both stand.
+- **Found by the automated security review:** a draft that an earlier version left can hold role changes, and the first version of that rule dropped them without a word. A draft is saved whole, and the code check waits until it was looked at.
+- **A check that would have become empty:** the vault gate looked for the old name of the page to prove that a Sales Rep does not have it.
+- **A role can change while the page is open.** A manager who joined a team while on this page landed on General, because their new role has no team page. The address now leads such a person to their Sharing page (`withoutTeam`). Found by the relay gate.
+- **Second review:** closing the table lost ticks that were not saved; the stale-data banner named a button that had moved; Admin / IT read "Sharing is off"; the buttons of the list could lie out of view; a draft was compared with the wrong list and could take back a role change on its way; names people gave themselves stood alone in a table that hands out access.
+- **Differs from the handoff:** sending an invitation again is in the People list, not under Needs you.
+- **CI #689 failed in the Playground gate (Firefox).** The page had imported two small functions from the relay's protocol file, and with them the validation library, which tries to compile code; the page's security policy blocks that. The functions have a file of their own now (`lib/relay/grid-fields.ts`), and `tests/page-imports.test.ts` follows the imports of every page. The local runs before the push had left out the Playground gate; it belongs in them whenever a page changes.
+- **For 5.3 (plain words):** "Back to the signed grid", "What changes when this is signed", "This device holds keys for".
+
+## PR 5.1 design (24 December 2026; built)
 
 **Goal:** an Owner invites, approves a computer, changes a role and checks who receives what without leaving one page of the vault. No new server route, no migration, no new worker command unless noted.
 

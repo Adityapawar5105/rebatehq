@@ -1,17 +1,17 @@
 # Pilot rehearsals (stress test plan F11)
 
-15 Dec 2026, the fifth added on 24 Dec 2026. Five checks the stress test and fix plan puts before a pilot. Each needs something CI cannot provide: a real inbox, a second physical laptop, a 16 GB laptop, or a person with a screen reader. Run each once on production (app.rebatehq.app; the fifth on staging) with fictional data only, and record the result in the table at the end. Nothing here has been run yet.
+15 Dec 2026, the fifth added on 24 Dec 2026. Five checks the stress test and fix plan puts before a pilot. Each needs something CI cannot provide: a real inbox, a second physical laptop, a 16 GB laptop, or a person with a screen reader. Run each once on production (app.rebatehq.app; the fifth on staging) with fictional data only, and record the result in the table at the end. Nothing here has been run yet. They are part of the list of tests to do after Phase 8 ([TESTS_AFTER_PHASE_8.md](TESTS_AFTER_PHASE_8.md)).
 
 ## 1. A real invitation email
 
 Proves: the production Resend sender, the email template and link, and acceptance on another person's machine. CI proves the same flow against a local mail receiver (invitation gate, steps 1 to 8).
 
 1. Sign in as the Owner of a test workspace with a Professional or Scale pilot licence.
-2. Settings › Team and roles › Invite person: invite a mailbox you control on a different provider from your own (for example a Gmail address if you use Outlook), as Sales Rep.
+2. Settings › Team and sharing › Invite person: invite a mailbox you control on a different provider from your own (for example a Gmail address if you use Outlook), as Sales Rep.
 3. Record: the time sent, the time it arrived, whether it landed in the inbox or spam, the sender address shown, and that the link opens app.rebatehq.app.
 4. On a different browser or machine, open the link, request the sign-in link, sign in. Record that the workspace opens as a Sales Rep with a seat.
 5. As the Owner, open Home and choose Approve under Needs you. Record that the colleague's vault opens with an active licence.
-6. Then remove the colleague (Settings › Team and roles › Remove) and record that their next page load no longer opens the workspace. Cancel a second invitation and record that its link says the invitation is not valid.
+6. Then remove the colleague (Settings › Team and sharing › Remove) and record that their next page load no longer opens the workspace. Cancel a second invitation and record that its link says the invitation is not valid.
 
 ## 2. Restore on a second laptop
 

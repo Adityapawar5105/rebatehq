@@ -31,7 +31,7 @@ export function ReplacedNotice({ client, version, userId }: { client: VaultClien
   const id = (x: Told) => x.ref.split("|").slice(0, 2).join("|"), open = list.filter(x => !seen.includes(id(x)));
   const close = () => { const next = [...new Set([...open.map(id), ...seen])].slice(0, 500); setSeen(next); try { localStorage.setItem(seenKey(userId), JSON.stringify(next)); } catch { /* shown again next time */ } };
   // The status region is always there, so a screen reader announces a notice when it appears.
-  return <div role="status" data-testid="replaced" data-count={open.length}>{open.length > 0 && <Notice tone="info" actions={<><ButtonLink size="sm" href="#settings-sharing">{t("history.see")}</ButtonLink><Button size="sm" variant="ghost" onClick={close} data-testid="replaced-dismiss">{t("live.dismiss")}</Button></>}>
+  return <div role="status" data-testid="replaced" data-count={open.length}>{open.length > 0 && <Notice tone="info" actions={<><ButtonLink size="sm" href="#settings-sharing-history">{t("history.see")}</ButtonLink><Button size="sm" variant="ghost" onClick={close} data-testid="replaced-dismiss">{t("live.dismiss")}</Button></>}>
     <ul className={styles.guardList}>{open.slice(0, 3).map(x => <li key={x.ref} translate="no">{t("history.replaced", { name: x.name, what: x.what, field: field(x.field), before: shown(x.type, x.before), after: shown(x.type, x.after) })}</li>)}</ul>
     {open.length > 3 && <p>{t("history.replacedMore", { count: open.length - 3 })}</p>}</Notice>}</div>;
 }

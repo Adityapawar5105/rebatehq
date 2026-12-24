@@ -44,12 +44,7 @@ export const GridSchema = z.object({v:z.literal('1'),namedOwner:uuid.nullable(),
  // The server reads it too (vault_sync_ready), but a computer sends only when it stands in the list it verified itself.
  vaultCopies:z.literal(true).optional()}).strict().refine(g=>!(g.requireCode&&g.autoJoin),{message:'requireCode and autoJoin together'});
 export type Grid = z.infer<typeof GridSchema>;
-/** Stress test plan F3: whether a signed grid lets approved devices join without a code. Only an explicit autoJoin does. */
-export const autoJoinOn = (g: Grid | null | undefined) => !!g && g.autoJoin === true && !g.requireCode;
-/** The explicit field a new grid carries for the Owner's choice; never neither, so the choice is always signed. */
-export const copiesOn = (g: Grid | null | undefined) => g?.vaultCopies === true;
-export const copiesField = (on: boolean): Pick<Grid, "vaultCopies"> => on ? { vaultCopies: true } : {};
-export const codeCheckField = (codeCheck: boolean): Pick<Grid, "requireCode" | "autoJoin"> => codeCheck ? { requireCode: true } : { autoJoin: true };
+export { autoJoinOn, codeCheckField, copiesField, copiesOn } from "./grid-fields";
 export const PackWrapSchema = z.object({id:uuid,pack:PackId,deviceId:uuid,ephemeral:b64(65),iv:b64(12),wrappedKey:b64(48)}).strict();
 export type PackWrap = z.infer<typeof PackWrapSchema>;
 export const EpochV1Schema = z.object({v:z.literal('1'),...epochFields}).strict().refine(sortedMembers);
