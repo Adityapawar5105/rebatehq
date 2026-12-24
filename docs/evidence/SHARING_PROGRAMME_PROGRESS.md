@@ -39,7 +39,8 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 5.1a Invite, send again, cancel and remove inside People | [PR #211](https://github.com/Adityapawar5105/rebatehq/pull/211) | `a5d2e73` | CI #687, two-account test #71 (one page load from the vault to the removal, real sign-in, email and Storage), both Vercel: passed; security review: nothing found | `9802957` (squash) | CI #688, smoke #152, two-account test #72, both Vercel, staging and production health on `9802957eba1c`, sync 404, relay 401 | Verified |
 | 5.1b One Team and sharing page; closing records of Phases 2 and 4 | [PR #212](https://github.com/Adityapawar5105/rebatehq/pull/212) | `9bf88e0` | CI #690, two-account test #74, both Vercel: passed; security review: four findings while building, fixed. CI #689 failed on an earlier head (see the notes) | `cc6b992` (squash) | | Merged, main being checked |
 | 5.2 Who sees what, with a printable PDF | `claude/5-2-who-sees` | | | | | Built, local checks |
-| 5.3 and 5.4 Plain words; sync chip | | | | | | |
+| 5.3 Plain words | `claude/5-3-plain-words` | | | | | Built, local checks |
+| 5.4 Sync chip | | | | | | |
 | 6.1 to 6.4 Results, supplier terms, documents, Close month | | | | | | |
 | 7.1 to 7.4 Professional reports and exports log | | | | | | |
 | 8.1 to 8.6 Remaining items rated 7 or lower | | | | | | |
@@ -211,6 +212,12 @@ Phase 2 also had no closing record. The two-account test had passed on its last 
 - **A removal** is the server's DELETE and then the worker command `memberLeft`. If the second part is refused (a read-only licence) the person is out all the same, and the page says what is left to do.
 - **Found by the review and by the tests:** with the code check on, a new computer whose code was not typed holds back every new key, so "in a few seconds" would have been untrue (`keysWait`); a renewal that failed once waited five minutes and then longer, also for a removal; a removal on the account page could wait just as long. A computer that is out of the workspace now never waits for a later turn.
 - **Not in it:** "last synced" per person. The server has no such time; it needs a migration, which is the owner's to allow.
+
+## PR 5.3 notes (24 December 2026)
+
+- **A false sentence found on the way.** The card "Turn on sharing for your team" still said "Prices, costs and invoices are never sent". It was true for quote approvals only, before prices could be shared. It now says what is sent and that invoice lines are not part of sharing (a test compares this with the data sets).
+- **The test for French words did not work at first:** in JavaScript é does not count as a letter, so "clé" was never found. The words are now found by the letters around them, and the test proves that on an example.
+- **A gate that would have gone blind:** the relay gate looks for the names of cost data sets on a Sales Rep's page. One name changed, and the gate with it.
 
 ## PR 5.2 notes (24 December 2026)
 
