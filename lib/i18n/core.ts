@@ -58,8 +58,8 @@ export function catalog(locale: Locale): Catalog {
 }
 
 // ---------------------------------------------------------------- formatting
-const cache = new Map<string, Intl.NumberFormat | Intl.DateTimeFormat | Intl.PluralRules>();
-function memo<T extends Intl.NumberFormat | Intl.DateTimeFormat | Intl.PluralRules>(key: string, make: () => T): T {
+const cache = new Map<string, Intl.NumberFormat | Intl.DateTimeFormat | Intl.PluralRules | Intl.RelativeTimeFormat>();
+function memo<T extends Intl.NumberFormat | Intl.DateTimeFormat | Intl.PluralRules | Intl.RelativeTimeFormat>(key: string, make: () => T): T {
   let v = cache.get(key) as T | undefined; if (!v) { v = make(); cache.set(key, v); } return v;
 }
 const numberFormat = (locale: Locale, min: number, max: number) => memo(`n|${locale}|${min}|${max}`, () => new Intl.NumberFormat(INTL_TAG[locale], { minimumFractionDigits: min, maximumFractionDigits: max }));
@@ -110,6 +110,14 @@ export function time(locale: Locale, iso: string | null | undefined): string {
   if (!iso) return translate(locale, "common.none");
   const when = new Date(iso); if (Number.isNaN(when.getTime())) return iso;
   return memo(`t|${locale}`, () => new Intl.DateTimeFormat(INTL_TAG[locale], { timeStyle: "short" })).format(when);
+}
+/** How long ago, up to a week: "3 minutes ago". Null for anything older or not a time, where a date says more. A time a little ahead of this
+ *  computer's clock is now. */
+export function ago(locale: Locale, iso: string, now: number): string | null {
+  const ms = now - Date.parse(iso), min = Math.floor(ms / 60_000); if (Number.isNaN(ms) || min >= 7 * 1440) return null;
+  if (min < 1) return translate(locale, "common.justNow");
+  const [n, unit] = min < 60 ? [min, "minute"] as const : min < 1440 ? [Math.floor(min / 60), "hour"] as const : [Math.floor(min / 1440), "day"] as const;
+  return memo(`ago|${locale}`, () => new Intl.RelativeTimeFormat(INTL_TAG[locale], { numeric: "always" })).format(-n, unit);
 }
 export function dateTime(locale: Locale, iso: string | null | undefined, utc = false): string {
   if (!iso) return translate(locale, "common.none");

@@ -45,6 +45,7 @@ import { ShareHandoff } from "./ShareHandoff";
 import type { TeamDirectory } from "@/lib/team";
 import { loadTeam } from "@/lib/team-client";
 import { SharedBanner } from "./SharedBanner";
+import { PriceLabel } from "./PriceLabel";
 import { SharedLockProvider } from "./sharedLock";
 import { lockedPacks } from "@/lib/sharing/governed";
 /** Team sharing S3: the sections that hold shared packs, for the read-only banner on a receiving seat. */
@@ -332,7 +333,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
         {/* V1 (23 Nov 2026): "Section › Page" over the page's own name, in place of the row of tabs. */}
         {unlocked && shown !== "Home" && <PageHeader eyebrow={pageInfo ? <span className={sh.crumb} data-testid="breadcrumb">{t(SECTION_LABEL[shown])}<Icon name="chevronRight" size={12}/>{pageInfo.label}</span> : undefined}
           title={pageInfo ? pageInfo.label : t(SECTION_LABEL[shown])} description={t(PAGE_DESC[page] ?? SECTION_DESC[shown])}
-          actions={demo && page ? <PlanBadge plan={planOfPage(page, caps)}/> : undefined}/>}
+          actions={demo && page ? <PlanBadge plan={planOfPage(page, caps)}/> : client.current && status && autoSharing && (shown === "Pricing" || shown === "Quotes") ? <PriceLabel client={client.current} version={`${status.lines}|${status.generation}`}/> : undefined}/>}
         {/* While the Playground builds, its loader is the one status on screen (11 Dec preview check). */}
         <p role="status" aria-live="polite" className={sh.message}>{demo && !unlocked ? "" : say(message)}</p>
         {/* V7 (23 Nov 2026): notices stack as one group under the header, each keeping its own action. */}

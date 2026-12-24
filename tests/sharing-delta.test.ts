@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { applyDelta, checkDelta, diffPack, needsSnapshot, packDigest, toData, toRows, SNAPSHOT_EVERY_MS, type DeltaData } from "../lib/sharing/delta";
 import { sealPack, openDelta, openPack } from "../lib/sharing/publish";
 import { PACKS, type PackData } from "../lib/sharing/packs";
+import { PRICE_PACKS } from "../lib/sharing/history";
 import { testDatabase } from "./helpers/database";
 import { relayFixture, asRelay } from "./helpers/relay-fixtures";
 import { relayPost, relayPage, relayPackPage, relayPackHeads, authorizeSender, relayDirectory } from "../lib/relay/store";
@@ -250,7 +251,9 @@ test("S4b and PR 3.5: the stored pack rows are the team's copy; only the change 
   const src = readFileSync("lib/vault/service.ts", "utf8"), part = (from: string, to: string) => { const i = src.indexOf(from); assert.ok(i > 0, from); return src.slice(i, src.indexOf(to, i)); };
   assert.equal([...src.matchAll(/team\.packRows\(/g)].length, 2, "receivePack (the history to check against) and clearReceivedCost");
   // Every read of the history leaves cost packs out for a role without cost, before it reads them.
-  assert.equal([...src.matchAll(/team\.historyLines\(/g)].length, 3);
+  assert.equal([...src.matchAll(/team\.historyLines\(/g)].length, 4);
+  // PR 5.4: the label "Prices updated ... by" reads the price data sets by name, none of which holds cost, and gives away only who and when.
+  assert.match(part("private async pricesChanged(", "  private async historyNames("), /for\(const p of history\.PRICE_PACKS\)lines\.push\([\s\S]*return history\.latest\(/); assert.deepEqual(PRICE_PACKS.map(p => PACKS[p].cost), [false, false, false]);
   assert.match(part("private async replacedHere(", "  /** The capability"), /if\(cost\|\|!sharing\.PACKS\[p\]\.cost\)/);
   assert.match(part("async shareHistory(", "  /** Puts an older"), /PACK_IDS\.filter\(p=>caps\.includes\('cost'\)\|\|!sharing\.PACKS\[p\]\.cost\)/);
   assert.match(part("async shareRestore(", "  /** PR 3.5 (rule 7)"), /await this\.mayRestore\(p\);[\s\S]*team\.historyLines/); assert.match(part("private async mayRestore(", "  /** Puts an older"), /PACKS\[p\]\.cost&&!caps\.includes\('cost'\)/); assert.match(part("async shareMissing(", "  /** Rows in each pack"), /await this\.mayRestore\(p\);/);
