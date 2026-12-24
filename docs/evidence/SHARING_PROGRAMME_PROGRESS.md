@@ -35,8 +35,8 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 4.7a Someone who starts again on the same computer can get back into the team (found while preparing 4.7) | [PR #207](https://github.com/Adityapawar5105/rebatehq/pull/207) | `70433f1` | CI #673, two-account test #58, both Vercel: passed; security review: nothing found | `2eeb399` (squash) | CI #674, smoke #148, both Vercel, staging and production health: passed | Verified |
 | 4.7 Signing out can remove the vault from this computer | [PR #208](https://github.com/Adityapawar5105/rebatehq/pull/208) | `0567c78` | CI #675, two-account test #59, both Vercel: passed; security review: three findings, fixed | `fcdc0dc` (squash) | CI #676, smoke #149, both Vercel, staging and production health: passed | Verified |
 | 4.8 Nothing readable on the server, and times for large vaults | [PR #209](https://github.com/Adityapawar5105/rebatehq/pull/209) | `f151b16` | CI #682, two-account test #67, both Vercel: passed; security review: one finding, fixed | `73c91ba` (squash) | CI #683 failed twice: a race in the new test, and figures that moved on the margin page (both fixed with 4.9); smoke #150, both Vercel, staging and production health: passed | Merged; verified with 4.9 |
-| 4.9 Documents: whitepaper, vault recovery, the new-laptop rehearsal | `claude/4-9-documents` | | | | | In CI; the rehearsal on two laptops is the owner's |
-| 5.1a Invite, send again, cancel and remove inside People | `claude/5-1-team-page` | | | | | Design |
+| 4.9 Documents: whitepaper, vault recovery, the new-laptop rehearsal; margin figures that stay in place | [PR #210](https://github.com/Adityapawar5105/rebatehq/pull/210) | `4f75351` | CI #685, two-account test #70, both Vercel: passed; security review: nothing found | `189b7f2` (squash) | | Merged, main being checked; the rehearsal on two laptops is the owner's |
+| 5.1a Invite, send again, cancel and remove inside People | `claude/5-1-team-page` | | | | | Built, local checks |
 | 5.1b One Team and sharing page | | | | | | Design |
 | 5.2 to 5.4 Who sees what; plain words; sync chip | | | | | | |
 | 6.1 to 6.4 Results, supplier terms, documents, Close month | | | | | | |
@@ -184,7 +184,14 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 - **Not solved:** a sole Owner who starts again. Nobody else can sign keys for their new computer; that needs a change on the server (the known gap for sole Owners).
 - **One run of the browser flow ended with a crashed page** while four vaults were open on this 7 GB machine; with two of them closed it passed twice. The cause of the crash was not looked into further.
 
-## PR 5.1 design (24 December 2026, not built)
+## PR 5.1a notes (24 December 2026)
+
+- **The list needed no new route:** `GET /api/users` and `GET /api/invites` were there. `VaultApp` keeps the list and asks for it again when the Team page opens, every minute while it is open, after each action and after an Approve.
+- **A removal** is the server's DELETE and then the worker command `memberLeft`. If the second part is refused (a read-only licence) the person is out all the same, and the page says what is left to do.
+- **Found by the review and by the tests:** with the code check on, a new computer whose code was not typed holds back every new key, so "in a few seconds" would have been untrue (`keysWait`); a renewal that failed once waited five minutes and then longer, also for a removal; a removal on the account page could wait just as long. A computer that is out of the workspace now never waits for a later turn.
+- **Not in it:** "last synced" per person. The server has no such time; it needs a migration, which is the owner's to allow.
+
+## PR 5.1 design (24 December 2026; 5.1a is built)
 
 **Goal:** an Owner invites, approves a computer, changes a role and checks who receives what without leaving one page of the vault. No new server route, no migration, no new worker command unless noted.
 
