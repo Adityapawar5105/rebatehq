@@ -45,11 +45,17 @@ try {
   }
   // PR 4.8: before the copy is deleted, everything the server has is searched.
   step = "searching Storage"; const stored = { "vault-sync": 0, "relay-packs": 0 }, pieces = new Map(); {
-    const objects = (await db.query("SELECT o.bucket_id AS b, o.name, (o.metadata->>'size')::int AS size, o.bucket_id='vault-sync' OR EXISTS(SELECT 1 FROM public.relay_pack_version v WHERE v.id::text=split_part(o.name,'/',3)) AS listed FROM storage.objects o WHERE o.name LIKE $1::text||'/%'", [me.tenantId])).rows, mine = await b.page.evaluate(k => localStorage.getItem(k), `rebatehq-device-v1:${me.tenantId}:${me.userId}`);
+    let objects = []; const list = async () => (await db.query("SELECT o.bucket_id AS b, o.name, (o.metadata->>'size')::int AS size, o.bucket_id='vault-sync' OR EXISTS(SELECT 1 FROM public.relay_pack_version v WHERE v.id::text=split_part(o.name,'/',3)) AS listed FROM storage.objects o WHERE o.name LIKE $1::text||'/%'", [me.tenantId])).rows; const mine = await b.page.evaluate(k => localStorage.getItem(k), `rebatehq-device-v1:${me.tenantId}:${me.userId}`);
     // With nothing but the person's own token, as the app reads them. Shared data that a fresh full copy replaced is no longer listed, and no token reads
     // it; its pieces stay until the operator's clean-up (scripts/purge-compacted-pack-chunks.ts). They are searched on the disk below.
     const r = await b.context.request.get(`${base}/api/vault-sync/token?device=${mine}`); assert.equal(r.status(), 200); const t = await r.json(), url = localUrl(process.env.NEXT_PUBLIC_SUPABASE_URL, "Supabase");
-    for (const o of objects.filter(x => x.listed)) { const got = await fetch(new URL(`/storage/v1/object/authenticated/${o.b}/${o.name}`, url), { headers: { apikey: t.apikey, authorization: "Bearer " + t.token }, signal: AbortSignal.timeout(20_000) }); assert.ok(got.ok, `a piece in ${o.b} answered ${got.status}`); const bytes = Buffer.from(await got.arrayBuffer()); assert.equal(bytes.length, o.size); look.none(bytes, "Storage, " + o.b); assertSealed(bytes, "a piece in " + o.b); stored[o.b]++; pieces.set(o.b + "/" + o.name, o.size); }
+    for (let round = 0, gone = 1; gone; round++) { assert.ok(round < 10, "the shared data is replaced again and again"); objects = await list(); gone = 0; stored["vault-sync"] = stored["relay-packs"] = 0;
+     for (const o of objects.filter(x => x.listed)) { const got = await fetch(new URL(`/storage/v1/object/authenticated/${o.b}/${o.name}`, url), { headers: { apikey: t.apikey, authorization: "Bearer " + t.token }, signal: AbortSignal.timeout(20_000) }); 
+      // The team's data is sent anew in full just after this computer joined, and that takes the versions before it off the list, also while this reads (main CI #683).
+      // Then it begins again with a new list. Only a piece whose version is really gone is let through; it is searched on the disk like every other.
+      if (!got.ok && o.b === "relay-packs" && !(await db.query("SELECT 1 FROM public.relay_pack_version WHERE id::text=split_part($1::text,'/',3)", [o.name])).rowCount) { gone++; await got.arrayBuffer(); continue; }
+      assert.ok(got.ok, `a piece in ${o.b} that is still listed answered ${got.status}`); const bytes = Buffer.from(await got.arrayBuffer()); assert.equal(bytes.length, o.size); look.none(bytes, "Storage, " + o.b); assertSealed(bytes, "a piece in " + o.b); stored[o.b]++; pieces.set(o.b + "/" + o.name, o.size); }
+    }
     assert.ok(stored["vault-sync"] > 2 && stored["relay-packs"] > 0, "too little was stored to look into: " + JSON.stringify(stored));
     // What lies on Storage's own disk, whoever may read it. No admin key is needed for that.
     step = "searching Storage's disk"; const box = execFileSync("docker", ["ps", "--format", "{{.Names}}"], { encoding: "utf8" }).split("\n").find(n => n.startsWith("supabase_storage_")); assert.ok(box, "the Storage service is not here");
