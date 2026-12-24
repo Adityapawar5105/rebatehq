@@ -85,3 +85,9 @@ test("PR 4.6: without the Owner's yes nothing is sent, whoever asks; taken back 
   set(true); await w.saver.opened(); await w.pass(RESUME_MS); assert.deepEqual(w.sent, ["1"]);
   await w.edit(); assert.notEqual(w.left(), null); set(false); await w.pass(9 * QUIET_MS); assert.deepEqual(w.sent, ["1"], "a tab that was already waiting reads the answer again");
 });
+
+test("PR 4.6: a new passphrase is noted with the save that makes it, also when copies are off here and one is left on the server", async () => {
+  const w = setup(), at = () => [w.record().edit, w.record().purge]; await w.saver.edited("4"); assert.deepEqual(at(), ["4", null]); await w.saver.edited("5", true); assert.deepEqual(at(), ["5", "5"]); await w.saver.edited("6"); assert.deepEqual(at(), ["6", "5"], "a later change does not move it");
+  await w.saver.edited("3"); assert.deepEqual(at(), ["3", "3"], "numbers that count again from an older save");
+  const off = setup({}, false); await off.saver.edited("4", true); assert.deepEqual([off.record().edit, off.record().purge], [null, null], "there is no copy"); Object.assign(off.record(), { agreed: { version: "v", sequence: 1 } }); await off.saver.edited("5", true); assert.deepEqual([off.record().edit, off.record().purge], [null, "5"]);
+});

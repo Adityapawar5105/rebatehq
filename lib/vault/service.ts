@@ -77,10 +77,11 @@ import { PLAYGROUND_PREFIX, SAMPLE_COUNTS_SQL, generatePlayground, playgroundReb
 import { REMOVE_PLAYGROUND_CLAIMS_SQL, loadPlaygroundClaims, playgroundPurchasesFile } from "../studio/playground-supplier";
 import { DEFAULT_IDLE_MINUTES, idleField, isIdleMinutes, readIdle, type IdleMinutes } from "./idle";
 import { download, newestOf, vaultBytes } from "../vault-sync/download";
+import type { VaultHead } from "../vault-sync/protocol";
 import { openPart, partFile, removePart } from "../vault-sync/part";
 import { PIECE_BYTES } from "../vault-sync/limits";
-import { SyncError, cleanUp } from "../vault-sync/upload";
-import { WARM_QUIET_MS, WARM_LATEST_MS, LOCK_WARNING_MS, LEASE_WAIT_MS, VaultError, vaultPhase, type CloudFetched, type CloudLook, type CloudNewer, type LeaksView, type Scope, type Tier, type VaultStatus } from "./protocol";
+import { SyncError, cleanUp, purgeOlder } from "../vault-sync/upload";
+import { WARM_QUIET_MS, WARM_LATEST_MS, LOCK_WARNING_MS, LEASE_WAIT_MS, VaultError, vaultPhase, type CloudFetched, type CloudLook, type CloudNewer, type CloudState, type LeaksView, type Scope, type Tier, type VaultStatus } from "./protocol";
 import { RECON_PREVIEW, REBUILD_SQL, differencesChanged, effectiveRebuildSql, findDifferences, reconSummary, recordSql } from "../margin/aggregate";
 import { drill, math, waterfall, whale, type Dim, type Filters, type Metric } from "../margin/views";
 import { findLeaks, leakRows, scopeTotals, type LeakResult, type LeakWatch } from "../margin/leaks";
@@ -211,7 +212,7 @@ export class VaultService {
     const status = "code" in key ? await this.recoverVault(key.code, key.next, file, progress, "cloud") : await this.backupRestore(file, key.passphrase, undefined, progress, "cloud");
     // Only now, with the vault saved here: noted earlier, a crash could let an empty vault made next go over the copy.
     const head = this.storage.activeHead!, recovered = "code" in key; this.fetched = null;
-    await recordFile(directory, scope).update(() => ({ ...EMPTY_RECORD, on: true, agreed: { version: got.version, sequence: got.sequence }, sent: recovered ? null : { snapshot: head.current, generation: head.sequence } }));
+    await recordFile(directory, scope).update(() => ({ ...EMPTY_RECORD, on: true, agreed: { version: got.version, sequence: got.sequence }, sent: recovered ? null : { snapshot: head.current, generation: head.sequence }, purge: recovered ? head.sequence : null }));
     await this.noteCopies();
     // Nobody knew the old passphrase any more: the vault under the new one takes the copy's place at once.
     if (recovered) await this.cloud()?.turn(true, head.sequence);
@@ -239,13 +240,36 @@ export class VaultService {
     this.requireEngine(); if (this.demo) return; const { directory, scope } = this.storage, record = recordFile(directory, scope); await this.cloud()!.turn(false, this.generation); this.arriving?.stop.abort();
     try { await this.withoutUpload(async () => { await this.cloudTransport(signal).drop(true); await record.update(r => ({ ...EMPTY_RECORD, yes: r.yes, cleanup: true })); }); }
     catch (e) { if (!(e instanceof SyncError)) throw e; throw new VaultError("CLOUD", msg(e.code === "SIGNIN" ? "cloud.signin" : e.code === "OFF" || e.code === "ACCESS" ? "cloud.notHere" : "cloud.tryLater")); }
-    this.fetched = null; await removePart(directory); await this.cloudAudit("backup.cloud_deleted"); await this.cloudCleanup(signal);
+    this.fetched = null; this.seen = { known: "none", head: null }; await removePart(directory); await this.cloudAudit("backup.cloud_deleted"); await this.cloudCleanup(signal);
   }
-  /** What a lost connection left after a delete. Tried again at every unlock, also with the switch off. */
+  /** What a lost connection left after a delete or a new passphrase. Tried again at every unlock, also with the switch off. */
   async cloudCleanup(signal: AbortSignal): Promise<void> {
-    if (this.demo || !this.storage || !this.licence.claims) return; const record = recordFile(this.storage.directory, this.storage.scope); if (!(await record.read()).cleanup) return;
-    try { const t = this.cloudTransport(signal); await cleanUp(t, await t.head(), this.identity.tenantId, this.identity.userId); await record.update(r => ({ ...r, cleanup: false })); } catch (e) { if (!(e instanceof SyncError)) throw e; }
+    if (this.demo || !this.storage || !this.licence.claims) return; const record = recordFile(this.storage.directory, this.storage.scope), r = await record.read(); if (!r.cleanup && r.purge === null) return;
+    try { const t = this.cloudTransport(signal); await purgeOlder(t, record, this.identity.tenantId, this.identity.userId); if (!r.cleanup) return; await cleanUp(t, await t.head(), this.identity.tenantId, this.identity.userId); await record.update(r => ({ ...r, cleanup: false })); } catch (e) { if (!(e instanceof SyncError)) throw e; }
   }
+  /** What the server said last about the person's copies; kept by this worker only. */
+  private seen: { known: CloudState["known"]; head: VaultHead | null } = { known: "none", head: null }; private asking = false;
+  /** PR 4.6: how the cloud copy stands. `check` asks the server beside the queue, so a slow line holds nobody up; the page looks again. */
+  async cloudState(act?: "check"): Promise<CloudState> {
+    this.requireEngine(); const record = recordFile(this.storage.directory, this.storage.scope), cloud = this.cloud(), plan = !!this.licence.claims && this.licence.writable && this.licence.tier !== "starter";
+    if (act === "check" && !this.asking && cloud && this.licence.claims) {
+      this.asking = true; void this.cloudTransport(AbortSignal.timeout(30_000)).head().then(head => { this.seen = { known: "ok", head }; }, e => { const c = e instanceof SyncError ? e.code : "NETWORK";
+        // What was seen before is kept only while the server is out of reach.
+        this.seen = c === "SIGNIN" ? { known: "signin", head: null } : c === "OFF" || c === "ACCESS" ? { known: "off", head: null } : { known: "later", head: this.seen.head }; }).finally(() => { this.asking = false; });
+    }
+    const r = await record.read(), relay = await this.relayStateRead(), signed = this.signedGrid(relay), role = await this.access(), newest = this.seen.head && newestOf(this.seen.head), last = cloud?.last?.state, busy = !!cloud?.busy(), sent = !unsent(r), allowed = await this.ownersYes();
+    const state: CloudState["state"] = !r.on ? "off" : r.behind ? "behind" : !allowed ? "blocked" : !plan ? "plan" : sent ? "saved" : busy ? "sending" : last === "off" ? "notHere" : last === "signin" || last === "full" || last === "deleted" ? last : "waiting";
+    const waiting = (relay.gridChanges ?? []).flatMap(c => c.kind === "copies" ? [c.allowed] : []).at(-1);
+    return { on: r.on, checking: this.asking, known: this.seen.known, copy: newest ? { savedAt: newest.savedAt, bytes: vaultBytes(newest) ?? 0, here: newest.version === r.agreed?.version } : null, state, done: cloud?.progress?.done ?? 0, total: cloud?.progress?.total ?? 0,
+      oldKey: r.purge !== null, team: relay.epochs.length > 0, owner: role.role === "owner" && !role.viewAs && (!signed || signed.people.some(p => p.userId === this.identity.userId && p.role === "owner")), allowed, asked: waiting === undefined || waiting === allowed ? null : waiting };
+  }
+  /** The workspace Owner's yes for everybody. It joins the team list the Owner signs next, seconds later; without a list there is nobody else to allow. */
+  async cloudAllow(allowed: boolean): Promise<CloudState> {
+    const now = await this.cloudState(); if (!now.owner) throw new VaultError("FORBIDDEN", msg("cloud.ownerOnly"));
+    if (now.team && (now.asked ?? now.allowed) !== allowed) await this.gridChange([{ kind: "copies", allowed }]); return this.cloudState();
+  }
+  /** "Save now". With nothing unsent there is nothing to do, and the page says so. */
+  async cloudSend(): Promise<CloudState> { this.requireEngine(); if (this.dirty) await this.save(); await this.cloud()?.now(); return this.cloudState(); }
   /** PR 4.5: the newer copy this computer's vault has to take before it takes changes again. Read from the record each time: another tab may have noted it. */
   async cloudBehind(): Promise<Newer | null> { if (this.demo || !this.storage) return null; const r = await recordFile(this.storage.directory, this.storage.scope).read(); return r.on ? r.behind : null; }
   /** The download of a newer copy while the vault is open. It runs beside the queue, so nobody waits for it, and ends with a lock: what has arrived stays on disk. */
@@ -294,7 +318,9 @@ export class VaultService {
     if (this.dirty) await this.save(); await this.sendBeforeLock();
     const { status } = await this.withoutUpload(() => this.backupReplaceNow(file, key, this.generation, progress, async () => {
       const head = this.storage.activeHead!; this.cloudOwed = false; this.fetched = null;
-      await record.update(() => ({ ...EMPTY_RECORD, on: true, agreed: { version: got.version, sequence: got.sequence }, sent: { snapshot: head.current, generation: head.sequence } })).then(() => this.noteCopies()).catch(() => undefined); // the vault is in place; without the note this computer only asks again
+      await record.update(() => ({ ...EMPTY_RECORD, on: true, agreed: { version: got.version, sequence: got.sequence }, sent: { snapshot: head.current, generation: head.sequence },
+        // It opens with another passphrase than the copies before it; the computer that changed it may not have got to dropping them.
+        purge: known ? null : head.sequence })).then(() => this.noteCopies()).catch(() => undefined); // the vault is in place; without the note this computer only asks again
     }));
     await removePart(directory); return status;
   }
@@ -1637,6 +1663,8 @@ export class VaultService {
     try { const check = await decrypt(await this.storage.file(head.current), current, this.storage.scope); check.bytes.fill(0); }
     catch { throw new VaultError("PASSPHRASE", msg("vault.passphrase.currentWrong")); }
     current = "";
+    // PR 4.6: the other computer's newer copy still opens with the present passphrase, and taking it would bring that one back. Without a connection the change goes on; it reaches the cloud copy later.
+    if (!this.demo && this.licence.claims && !this.cloud()?.busy() && await checkBehind({ head: async () => this.cloudTransport(AbortSignal.timeout(10_000)).head() }, recordFile(this.storage.directory, this.storage.scope)).catch(() => null)) throw new VaultError("BEHIND", msg("cloud.behind"));
     const key = enroll === undefined ? await deriveKey(next) : await enrolledKey(next, enroll, this.storage.scope);
     // PR 4.3: an upload of the vault under the old passphrase must not become the newest copy now.
     await this.withoutUpload(async () => {
@@ -1661,11 +1689,11 @@ export class VaultService {
       const size = mib(bytes.byteLength); bytes.fill(0);
       throw new VaultError("SAVE", msg("vault.size.tooLarge", { size, limit: mib(MAX_VAULT_BYTES) }));
     }
-    const cloud = this.cloud(), own = this.ownChange || this.cloudOwed;
+    const cloud = this.cloud(), newKey = !!this.verifyRotation, own = this.ownChange || this.cloudOwed || newKey;
     try {
       const sequence = (BigInt(this.generation) + BigInt(1)).toString(), publish = () => publishWithRetry(() => this.storage.publish(bytes, this.key!, sequence, this.verifyRotation));
       // PR 4.3: a fault in keeping the cloud copy's record never costs the save.
-      if (own) await cloud?.edited(sequence).catch(() => undefined);
+      if (own) await cloud?.edited(sequence, newKey).catch(() => undefined);
       const head = await publish().catch(async error => {
         // An older snapshot, kept only for the upload, takes room that this save needs more: give it up, once.
         const held = this.storage.sending; if (!held || classifySaveError(error) !== "quota" || !await this.storage.discard(held)) throw error;

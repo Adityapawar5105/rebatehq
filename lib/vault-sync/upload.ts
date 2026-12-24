@@ -29,12 +29,24 @@ export type UploadDeps = { transport: SyncTransport; record: RecordStore; scope:
   wait?: (ms: number) => Promise<void>; progress?: (done: number, total: number) => void };
 
 const TRIES = 4, FRESH_STARTS = 2, REMEMBER_EVERY = 4, REMOVE_AT_ONCE = 100;
+const newestOf = (h: VaultHead) => h.copies.find(c => c.sequence === h.sequence) ?? null;
 class Stop extends Error { constructor(public result: UploadResult) { super(result.state); } }
 /** Deletes the pieces of copies the server no longer keeps. They take room until then, and only a computer of the person can do it. */
 export async function cleanUp(t: Pick<SyncTransport, "remove" | "tidy">, head: VaultHead, tenantId: string, userId: string, again: <T>(ask: () => Promise<T>) => Promise<T> = ask => ask()): Promise<void> {
   if (!head.replaced.length) return;
   for (const r of head.replaced) { const all = Array.from({ length: r.chunks }, (_, n) => piecePath(tenantId, userId, r.version, n)); for (let i = 0; i < all.length; i += REMOVE_AT_ONCE) await again(() => t.remove(all.slice(i, i + REMOVE_AT_ONCE))); }
   await again(() => t.tidy());
+}
+
+/**
+ * After a new passphrase the copies from before still open with the earlier one. They go once the newest copy is the one this computer sent since: the
+ * server then gives nobody its half of their key. What a lost connection stops is done after the next upload or unlock.
+ */
+export async function purgeOlder(t: Pick<SyncTransport, "head" | "drop" | "remove" | "tidy">, record: RecordStore, tenantId: string, userId: string, again: <T>(ask: () => Promise<T>) => Promise<T> = ask => ask()): Promise<boolean> {
+  const r = await record.read(); if (r.purge === null || !r.sent || !r.agreed || BigInt(r.sent.generation) < BigInt(r.purge)) return false;
+  const head = await again(() => t.head()); if (newestOf(head)?.version !== r.agreed.version) return false;
+  await again(() => t.drop(false)); await record.update(x => x.purge === r.purge ? { ...x, purge: null } : x);
+  await cleanUp(t, await again(() => t.head()), tenantId, userId, again); return true;
 }
 
 export async function upload(snapshot: Snapshot, d: UploadDeps): Promise<UploadResult> {
@@ -45,7 +57,7 @@ export async function upload(snapshot: Snapshot, d: UploadDeps): Promise<UploadR
     for (let n = 1; ; n++) { going(); try { return await ask(); } catch (e) { if (!(e instanceof SyncError && e.code === "NETWORK") || n >= TRIES) throw e; await wait(500 * 2 ** n); } }
   };
   const clean = (head: VaultHead) => cleanUp(t, head, d.tenantId, d.userId, again);
-  const newestOf = (h: VaultHead) => h.copies.find(c => c.sequence === h.sequence) ?? null;
+  const purge = () => purgeOlder(t, record, d.tenantId, d.userId, again).catch(() => false);
   const agree = (version: string, sequence: number, p: { snapshot: string; generation: string }) => record.update(r => ({ ...r, agreed: { version, sequence }, sent: { snapshot: p.snapshot, generation: p.generation }, pending: null, behind: null, restart: null }));
 
   /** What the server has now, against what this computer knows. */
@@ -61,7 +73,7 @@ export async function upload(snapshot: Snapshot, d: UploadDeps): Promise<UploadR
 
   const send = async (fresh: boolean): Promise<UploadResult | "again"> => {
     const { head, known } = await look(), { chunks, stored } = piecesOf(snapshot.file.size);
-    if (known.sent?.snapshot === snapshot.name) return { state: "current", sequence: head.sequence };
+    if (known.sent?.snapshot === snapshot.name) { await purge(); return { state: "current", sequence: head.sequence }; }
     let version = "", done = 0; const p = known.pending;
     if (!fresh && p && p.snapshot === snapshot.name && p.bytes === snapshot.file.size && p.expected === head.sequence) { version = p.version; done = Math.min(p.done, chunks); }
     else {
@@ -89,7 +101,7 @@ export async function upload(snapshot: Snapshot, d: UploadDeps): Promise<UploadR
     const sequence = await again(() => t.advance(version, head.sequence, manifest));
     await agree(version, sequence, { snapshot: snapshot.name, generation: snapshot.generation });
     // The copy is safe; what follows only makes room, and the next upload does it again if it fails here.
-    await again(() => t.head()).then(clean).catch(() => undefined);
+    if (!await purge()) await again(() => t.head()).then(clean).catch(() => undefined);
     return { state: "sent", sequence };
   };
 

@@ -9,12 +9,14 @@ import type { Section } from "./VaultApp";
 
 /** `demo`: the open Playground (blueprint item 44), which hides the pages it cannot do (DEMO_HIDDEN). `sharing`: the
  *  server has team sharing on (or the lab) and this role and plan can share, so Settings › Sharing is shown. */
-export type SubTabContext = { caps: readonly Cap[]; tier: Tier | undefined; demo?: boolean; sharing?: boolean };
+export type SubTabContext = { caps: readonly Cap[]; tier: Tier | undefined; demo?: boolean; sharing?: boolean;
+  /** PR 4.6: the server keeps cloud copies (or the lab does), so everybody has Settings › Cloud copy, whatever their role and plan: off and delete always work. */
+  cloud?: boolean };
 /**
  * Pages the open Playground leaves out: importing files (Phase 2 brings its own audit), sharing, team and
  * roles, backups, the passphrase, storage, the offline copy and benchmarks. The worker refuses their commands as well.
  */
-export const DEMO_HIDDEN: ReadonlySet<string> = new Set(["settings-sharing", "studio", "playground", "sources", "settings-passphrase", "settings-backup", "settings-storage", "settings-offline", "settings-team", "settings-handoff", "settings-grid", "bench"]);
+export const DEMO_HIDDEN: ReadonlySet<string> = new Set(["settings-sharing", "studio", "playground", "sources", "settings-passphrase", "settings-backup", "settings-cloud", "settings-storage", "settings-offline", "settings-team", "settings-handoff", "settings-grid", "bench"]);
 const hiddenInDemo = (s: SubTab) => DEMO_HIDDEN.has(s.id) || (!!s.page && SUBTABS.some(t => t.hash === s.page && DEMO_HIDDEN.has(t.id)));
 const shownIn = (s: SubTab, c: SubTabContext) => !(c.demo && hiddenInDemo(s)) && (!s.show || s.show(c));
 /** `nav: false` keeps an entry out of the sidebar (palette only); `testId` is the sidebar link's test id; `group` starts a
@@ -101,6 +103,7 @@ export const SUBTABS: readonly SubTab[] = [
   { id: "settings-glossary", section: "Settings", label: "glossary.heading", hash: "settings-glossary", show: admin },
   { id: "settings-passphrase", section: "Settings", label: "passphrase.heading", hash: "settings-passphrase", group: "nav.settings.security", show: admin },
   { id: "settings-backup", section: "Settings", label: "backup.encryptedBackupAndRestore", hash: "settings-backup", show: has("backup") },
+  { id: "settings-cloud", section: "Settings", label: "cloudset.nav", hash: "settings-cloud", group: "nav.settings.security", show: c => !!c.cloud },
   { id: "settings-storage", section: "Settings", label: "shell.storage.heading", hash: "settings-storage", show: admin },
   { id: "settings-offline", section: "Settings", label: "offline.heading", hash: "settings-offline", show: admin },
   { id: "settings-team", section: "Settings", label: "roles.teamAndRoles", hash: "settings-team", group: "nav.group.team", show: admin },

@@ -6,7 +6,7 @@ import { cloud, dropped, snapshot } from "./helpers/vault-cloud";
 import { PIECE_BYTES, piecePath } from "../lib/vault-sync/limits";
 import { copyKey, manifestHash, openPiece, sliceHash, wrapPiece } from "../lib/vault-sync/pieces";
 import { EMPTY_RECORD, unsent } from "../lib/vault-sync/record";
-import { cleanUp, type Snapshot } from "../lib/vault-sync/upload";
+import { cleanUp, purgeOlder, type Snapshot } from "../lib/vault-sync/upload";
 
 /** Opens the newest copy as another computer of the person will (PR 4.4), and says whether it is this saved vault. */
 async function same(c: ReturnType<Awaited<ReturnType<typeof cloud>>["computer"]>, s: Snapshot & { bytes: Uint8Array }) {
@@ -108,5 +108,19 @@ test("PR 4.6: deleted, a copy cannot be opened by anyone and its pieces go, also
     await cleanUp(c.transport, await c.transport.head(), w.owner.tenantId, w.owner.userId); assert.equal(w.bytes.size, 0); assert.deepEqual((await c.transport.head()).replaced, []);
     const seen = (await c.transport.head()).sequence; await c.store.update(r => ({ ...r, restart: seen - 1 })); assert.equal((await c.send(snapshot())).state, "deleted", "asked for before the last delete");
     await c.store.update(r => ({ ...r, restart: seen })); assert.deepEqual(await c.send(snapshot()), { state: "sent", sequence: seen + 1 }); assert.equal(c.record().restart, null, "once");
+  } finally { await w.close(); }
+});
+
+test("PR 4.6: once a vault with a new passphrase is the newest copy, the earlier ones go for good; not before, not over another computer's copy, and again after a lost connection", async () => {
+  const w = await cloud(); try {
+    const c = w.computer(w.owner), versions = async () => (await c.transport.head()).copies.map(x => x.version), purge = () => purgeOlder(c.transport, c.store, w.owner.tenantId, w.owner.userId), note = (s: { generation: string }) => c.store.update(r => ({ ...r, edit: s.generation, purge: s.generation }));
+    for (let i = 0; i < 2; i++) await c.send(snapshot()); const old = await versions(); assert.equal(old.length, 2); const next = snapshot(); await note(next); assert.equal(await purge(), false); assert.deepEqual(await versions(), old, "dropped before the new one was there");
+    c.faults.before = name => name === "drop" ? dropped() : undefined; assert.equal((await c.send(next)).state, "sent", "the copy counts, whatever happens after it"); assert.equal((await versions()).length, 3); assert.equal(c.record().purge, next.generation, "forgotten");
+    c.faults.before = () => undefined; assert.equal(await purge(), true); assert.deepEqual(await versions(), [c.record().agreed!.version]); assert.equal(c.record().purge, null); for (const v of old) await assert.rejects(c.transport.share(v), "the server still gives its half of the key"); assert.equal((await c.transport.share(c.record().agreed!.version)).length, 32);
+    assert.ok([...w.bytes.keys()].every(k => k.includes(c.record().agreed!.version)), "pieces are left"); assert.equal(await purge(), false, "once");
+    // In one go, as it normally runs.
+    await c.send(snapshot()); const last = snapshot(); await note(last); await c.send(last); assert.equal((await versions()).length, 1); assert.equal(c.record().purge, null);
+    // Another computer has saved since: which of the copies are older is not this one's to say.
+    const other = w.computer(await w.addComputer(w.owner)); await other.store.update(r => ({ ...r, agreed: c.record().agreed })); await other.send(snapshot()); await c.store.update(r => ({ ...r, purge: "1" })); assert.equal(await purge(), false); assert.equal((await versions()).length, 2);
   } finally { await w.close(); }
 });

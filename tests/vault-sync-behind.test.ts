@@ -1,5 +1,6 @@
 // Sharing programme PR 4.5: one computer writes at a time. When a computer is behind, what it then refuses, and how that ends.
 import "./helpers/locks";
+import { folder } from "./helpers/folder";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ACTIONS } from "../lib/roles/access";
@@ -35,8 +36,6 @@ test("known to be behind, a computer stays so without a connection; the server's
   let asked = 0; assert.equal(await checkBehind({ head: async () => { asked++; return head(3); } }, memory(EMPTY_RECORD).store), null); assert.equal(asked, 0, "off means no request");
 });
 
-/** Just enough of a folder for the record. */
-function folder() { const files = new Map<string, string>(); return { files, getFileHandle: async (name: string, o?: { create?: boolean }) => { if (!files.has(name) && !o?.create) throw new DOMException("none", "NotFoundError"); return { getFile: async () => new Blob([files.get(name) ?? ""]), createWritable: async () => { let text = ""; return { write: async (x: string) => { text += x; }, close: async () => { files.set(name, text); }, abort: async () => undefined }; } }; } } as never as FileSystemDirectoryHandle; }
 
 test("a record that is replaced while it is read is read again, never taken for an empty one", async () => {
   const directory = folder(), scope = crypto.randomUUID(), store = recordFile(directory, scope); await store.update(r => ({ ...r, on: true, behind: newer(3) }));

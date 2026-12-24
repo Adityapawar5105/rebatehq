@@ -30,7 +30,7 @@ export function NewerCopy({ client, unlocked, ready: licensed, busy, operation, 
   const word = t("backup.replace.word"), problem = PROBLEM[n.state];
   const file = () => void operation(async () => { const unsent = n.unsent, r = await client.call("cloudFile", {}); download(r.name, r.blob); setFiled(unsent); });
   const take = () => { const secret = passphrase; setPassphrase(""); void operation(async () => {
-    const s = await client.call("cloudTake", { unsent: kept, ...(n.passphrase ? { passphrase: secret } : {}) }); onStatus(s); setMessage(msg("cloud.taken")); setKept(null); setFiled(null); await look("check"); }); };
+    const s = await client.call("cloudTake", { unsent: kept, ...(n.passphrase ? { passphrase: secret } : {}) }); onStatus(s); setMessage(msg(n.passphrase ? "cloud.takenPassphrase" : "cloud.taken")); setKept(null); setFiled(null); await look("check"); }); };
   const keep = () => { setTyped(""); void operation(async () => { setN(await client.call("cloudKeep", {})); onStatus(await client.call("status", {})); }); };
   const ready = (n.unsent === null || kept === n.unsent) && (!n.passphrase || passphrase.length >= 12);
   return <Notice tone="warn" title={t("cloud.newerTitle")} data-testid="newer-copy" data-state={n.state}><div className={ui.stack}>

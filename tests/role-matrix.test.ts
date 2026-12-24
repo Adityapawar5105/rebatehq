@@ -25,7 +25,7 @@ const DOES: Record<RoleAction, string> = {
 const margin = ["margin-waterfall", "margin-health", "margin-bridge", "margin-competitors", "margin-service"], data = ["data-hub-import", "data-hub-fix", "data-hub-cleanup", "data-hub-records"];
 const pricing = ["pricing-rules", "pricing-grid", "pricing-landed", "pricing-planner", "pricing-versions", "pricing-exceptions", "pricing-expiry", "pricing-simulator"];
 const quotes = ["quotes-check", "quotes-new", "quotes-history", "quotes-winloss"], rebates = ["rebates-customer", "rebates-claims", "rebates-purchases", "rebates-supplier"], vendors = ["vendors-review", "vendors-ppv", "vendors-index", "vendors-dead"];
-const reports = ["reports-review", "reports-leak", "reports-roi", "reports-benchmarks"], own = ["settings-general", "settings-sharing"];
+const reports = ["reports-review", "reports-leak", "reports-roi", "reports-benchmarks"], own = ["settings-general", "settings-sharing", "settings-cloud"];
 const manage = ["settings-currency", "settings-glossary", "settings-passphrase", "settings-storage", "settings-offline", "settings-team", "settings-handoff"];
 const everything = [...data, ...margin, ...pricing, ...quotes, "quotes-inbox", ...rebates, ...vendors, ...reports, "reports-scorecard", "reports-audit", ...own, ...manage, "settings-branding", "settings-backup", "settings-grid"];
 /** Every page each role opens on Scale with team sharing on (Home has no sub-page). */
@@ -34,9 +34,9 @@ const PAGES: Record<RoleId, string[]> = {
   sales_manager: [...margin, "pricing-rules", ...quotes, "quotes-inbox", ...rebates, ...vendors, ...reports, "reports-scorecard", ...own],
   sales_rep: ["pricing-rules", ...quotes, "rebates-customer", "reports-scorecard", ...own],
   accountant: [...margin, "pricing-rules", ...rebates, ...vendors, ...reports, "reports-audit", ...own, ...manage],
-  admin: ["pricing-rules", "reports-audit", ...manage, "settings-general", "settings-backup"],
+  admin: ["pricing-rules", "reports-audit", ...manage, "settings-general", "settings-backup", "settings-cloud"],
 };
-const pagesFor = (caps: Cap[]) => sectionsFor(caps).flatMap(s => sectionPages(s as never, { caps, tier: "scale", sharing: true }).map(p => p.hash));
+const pagesFor = (caps: Cap[]) => sectionsFor(caps).flatMap(s => sectionPages(s as never, { caps, tier: "scale", sharing: true, cloud: true }).map(p => p.hash));
 
 test("the seven roles are the same seven everywhere", () => {
   assert.deepEqual([...VAULT_ROLES], [...ROLES]); assert.deepEqual([...ROLE_IDS], [...ROLES]); assert.deepEqual(ROLE_MATRIX.map(r => r.role), [...ROLES]);

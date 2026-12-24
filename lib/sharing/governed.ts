@@ -65,7 +65,7 @@ export const NOT_GOVERNED: Readonly<Partial<Record<Action, string>>> = {
   capacityUpgrade: "vault capacity", create: "a new vault", vaultReset: "starting again on this device", passphraseChange: "the passphrase",
   checklistMark: "the checklist", roleSet: "roles follow the signed grid", roleRemove: "roles follow the signed grid", pricingOwner: "roles follow the signed grid",
   ruleSave: "a draft that needs approval", ruleSimulate: "a preview", priceExport: "export files and receipts",
-  exportLayoutSave: "export layouts", exportLayoutDelete: "export layouts", backupRestore: "whole-vault recovery; newer publishes apply again", cloudOpen: "whole-vault recovery; newer publishes apply again", cloudTake: "the person's own newer vault; newer publishes apply again", cloudKeep: "changes no table",
+  exportLayoutSave: "export layouts", exportLayoutDelete: "export layouts", backupRestore: "whole-vault recovery; newer publishes apply again", cloudOpen: "whole-vault recovery; newer publishes apply again", cloudTake: "the person's own newer vault; newer publishes apply again", cloudKeep: "changes no table", cloudAllow: "the Owner's yes to cloud copies, in the signed team list",
   studioAdd: "staging only", studioUpdate: "staging only", studioDrop: "staging only", studioClear: "staging only",
   recipeSave: "import recipes", recipeImport: "import recipes", recipeApply: "staging only", sourceRemove: "removes only rows its own file supplied",
   fixSet: "staging only", fixDismiss: "staging only", playgroundRemove: "removes only sample files",

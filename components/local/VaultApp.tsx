@@ -65,6 +65,7 @@ import { waitingDevices } from "@/lib/licence-devices";
 import { NeedsYou, Waiting } from "./TeamAccess";
 import { CloudCopy } from "./CloudCopy";
 import { NewerCopy } from "./NewerCopy";
+import { CloudSettings, CloudStopped } from "./CloudSettings";
 import { openAtTop, scrollToHeading } from "./scroll";
 import { Badge } from "@/components/ui/ui";
 import { tierName } from "./labels";
@@ -82,7 +83,7 @@ const PAGE_DESC: Record<string, MessageKey> = {
   "settings-passphrase": "pagedesc.settingsSecurity", "settings-backup": "pagedesc.settingsSecurity", "settings-storage": "pagedesc.settingsSecurity", "settings-offline": "pagedesc.settingsSecurity",
   "settings-team": "pagedesc.settingsTeam", "settings-handoff": "pagedesc.settingsTeam", "settings-grid": "pagedesc.settingsTeam",
   "reports-review": "pagedesc.reportsReview", "reports-leak": "pagedesc.reportsLeak", "reports-roi": "pagedesc.reportsRoi", "reports-scorecard": "pagedesc.reportsScorecard",
-  "settings-sharing": "pagedesc.settingsSharing",
+  "settings-sharing": "pagedesc.settingsSharing", "settings-cloud": "pagedesc.settingsSecurity",
   "margin-health": "monitor.homeHealthHelp", "margin-bridge": "ops.bridgeIntro", "vendors-dead": "dead.intro",
   "reports-audit": "pagedesc.reportsAudit", "reports-benchmarks": "pagedesc.reportsBench", "pricing-simulator": "pagedesc.pricingSimulator",
 };
@@ -208,11 +209,11 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
     return () => { active = false; window.removeEventListener("online", check); };
   }, [unlocked, autoSharing, awaiting]);
   const approvesHere = autoSharing && (lab ? !invited : workspaceRole === "owner") && caps.includes("roles") && !!status?.licence?.writable;
-  const visible = joining && status?.sample === "empty" ? ["Home" as Section] : (access?.sections ?? [...sections]).filter(s => s !== "Settings" || settingsAdmin || sharing), shown: Section = visible.includes(section) ? section : "Home";
+  const visible = joining && status?.sample === "empty" ? ["Home" as Section] : (access?.sections ?? [...sections]).filter(s => s !== "Settings" || settingsAdmin || sharing || cloudOn), shown: Section = visible.includes(section) ? section : "Home";
   const primary = unlocked ? primarySection(caps) : null;
   const navItems = sections.filter(item => !unlocked || visible.includes(item)).sort((a, b) => (a === "Home" ? -2 : a === primary ? -1 : 0) - (b === "Home" ? -2 : b === primary ? -1 : 0));
   // Sub-pages per section (23 Nov 2026): the same role and tier rules as each view; Settings also lists the account pages.
-  const navCtx = { caps, tier: status?.licence?.tier, demo, sharing };
+  const navCtx = { caps, tier: status?.licence?.tier, demo, sharing, cloud: cloudOn };
   const pagesOf = (s: Section) => [
     ...sectionPages(s, navCtx).map(p => ({ href: "#" + p.hash, hash: p.hash, label: t(p.label), testId: p.testId, note: undefined as string | undefined, group: p.group ? t(p.group) : undefined })),
     ...(s === "Settings" ? account.map((a, i) => ({ href: a.href, hash: "", label: t(a.label), testId: undefined, note: t("shell.accountLeaves"), group: i === 0 ? t("nav.group.account") : undefined })) : []),
@@ -300,7 +301,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
         </div>
       </header>}
       {lab && <p className={sh.labNotice} role="note"><Icon name="flask" size={15}/><span>{t("shell.labNotice")}</span></p>}
-      {unlocked && <CommandPalette demo={demo} sharing={sharing} client={client.current} caps={caps} tier={status?.licence?.tier} sections={navItems} storageKey={`rebatehq.palette.recent:${scope.tenantId}:${scope.userId}`} go={item => { setSection(item); location.hash = sectionHash(item); }} commands={{
+      {unlocked && <CommandPalette demo={demo} sharing={sharing} cloud={cloudOn} client={client.current} caps={caps} tier={status?.licence?.tier} sections={navItems} storageKey={`rebatehq.palette.recent:${scope.tenantId}:${scope.userId}`} go={item => { setSection(item); location.hash = sectionHash(item); }} commands={{
         lock: unlocked && !demo ? lock : undefined,
         save: unlocked && !demo && status?.dirty ? () => void operation(async () => { setStatus(await client.current!.call("save", {})); setMessage(msg("shell.saved")); }) : undefined,
       }}/>}
@@ -376,6 +377,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
           <div className={sh.notices}>
             {/* PR 4.5: also where cloud copies are switched off: a computer that was behind asks once more, and is let go. It asks nothing unless this person keeps a copy. */}
             {!demo && client.current && <NewerCopy client={client.current} unlocked ready={!!status.licence?.writable} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}
+            {cloudOn && client.current && <CloudStopped client={client.current} page={shown === "Settings" ? page : ""} busy={busy} operation={operation}/>}
             {autoSharing && syncWarning && <Notice tone="warn" role="status" actions={<Button size="sm" disabled={busy} onClick={() => void operation(async () => {
               const view = await client.current!.call("relaySync", {});
               setSyncWarning(view.sync.status !== "synced");
@@ -452,6 +454,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
           {shown === "Settings" && page === "settings-grid" && client.current && caps.includes("collaborate") && caps.includes("roles") && status.licence?.tier !== "starter" && <ShareGrid client={client.current} busy={busy} operation={operation}/>}
           {shown === "Settings" && page === "settings-branding" && client.current && caps.includes("quote") && status.licence?.tier !== "starter" && <QuoteBranding client={client.current} busy={busy} operation={operation} canEdit={caps.includes("roles")}/>}
           {/* 8.17: used and available space as tiles in MB or GB, not byte counts. */}
+          {shown === "Settings" && page === "settings-cloud" && cloudOn && client.current && <CloudSettings client={client.current} busy={busy} operation={operation} setMessage={setMessage}/>}
           {shown === "Settings" && page === "settings-storage" && <Card headingId="storage-heading" title={t("shell.storage.heading")} description={t("shell.storage.summary", { minutes: status.idleMinutes, saved: status.lastSaved ? fmt.dateTime(status.lastSaved) : t("common.none") })}
             actions={status.licence?.writable&&status.tier!==status.licence.tier&&caps.includes('roles')?<Button disabled={busy} onClick={()=>void operation(async()=>{setStatus(await client.current!.call('capacityUpgrade',{}));setMessage(msg("shell.storage.upgraded"));})}>{t("shell.storage.upgrade")}</Button>:undefined}>
             <Grid min={180} data-testid="storage-tiles">

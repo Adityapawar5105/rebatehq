@@ -59,7 +59,7 @@ test("the palette matches every typed word and opens a sub-tab even when its has
   const src = readFileSync("components/local/CommandPalette.tsx", "utf8");
   assert.match(src, /matches\(i\.group === "tab"/);
   assert.match(src, /window\.dispatchEvent\(new HashChangeEvent\("hashchange"\)\)/);
-  assert.match(src, /visibleSubTabs\(sections, \{ caps, tier, demo, sharing \}\)/);
+  assert.match(src, /visibleSubTabs\(sections, \{ caps, tier, demo, sharing, cloud \}\)/);
 });
 
 test("the open Playground hides its refused pages, and plan badges follow the sidebar's own rules (blueprint item 44)", () => {
@@ -159,4 +159,12 @@ test("UI audit L01: a role's main section comes straight after Home (4 Dec 2026)
   // Stress test S9 (17 Dec 2026): a Sales Rep named Pricing Owner gains nothing (decision 16), so Quotes stays first.
   assert.equal(primarySection(capsFor("sales_rep", true)), "Quotes", "a rep named Pricing Owner still works as a Sales Rep");
   assert.equal(primarySection(capsFor("sales_manager", true)), null, "another role named Pricing Owner works like a Pricing Owner");
+});
+
+test("PR 4.6: Settings has the cloud copy for every role and plan where the server keeps copies, and nowhere else", () => {
+  for (const caps of [[], ["view", "quote"], ["backup", "roles"]] as never[]) for (const tier of ["starter", "professional"] as const) {
+    assert.ok(sectionPages("Settings", { caps, tier, cloud: true }).some(p => p.hash === "settings-cloud"), "off and delete must always be reachable");
+    assert.ok(!sectionPages("Settings", { caps, tier }).some(p => p.hash === "settings-cloud")); assert.ok(!sectionPages("Settings", { caps, tier, cloud: true, demo: true }).some(p => p.hash === "settings-cloud"));
+  }
+  assert.equal(sectionPages("Settings", { caps: [] as never, tier: "scale", cloud: true }).find(p => p.hash === "settings-cloud")?.group, "nav.settings.security", "it keeps its group label when it is the first page there");
 });
