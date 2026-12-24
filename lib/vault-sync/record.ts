@@ -14,20 +14,22 @@ const RecordSchema = z.object({ v: z.literal(1),
   /** An upload that is not finished: `done` pieces were seen to arrive, from the first on. */
   pending: z.object({ version: z.uuid(), expected: sequence, snapshot, generation, bytes: z.number().int().min(1), done: z.number().int().min(0) }).strict().nullable(),
   /** PR 4.4: a copy that is being fetched to this computer: `done` slices of it are on disk. */
-  fetching: z.object({ version: z.uuid(), done: z.number().int().min(0) }).strict().nullable().default(null) }).strict();
+  fetching: z.object({ version: z.uuid(), done: z.number().int().min(0) }).strict().nullable().default(null),
+  /** PR 4.5: another computer saved a newer copy than this vault agrees with. Kept here, so that a restart without a connection still knows it. */
+  behind: z.object({ version: z.uuid(), sequence, savedAt: z.string().max(40), bytes: z.number().int().min(0) }).strict().nullable().default(null) }).strict();
 export type CloudRecord = z.infer<typeof RecordSchema>;
-export const EMPTY_RECORD: CloudRecord = { v: 1, on: false, agreed: null, sent: null, edit: null, pending: null, fetching: null };
+export const EMPTY_RECORD: CloudRecord = { v: 1, on: false, agreed: null, sent: null, edit: null, pending: null, fetching: null, behind: null };
 export const unsent = (r: CloudRecord) => r.edit !== null && (r.sent === null || BigInt(r.edit) > BigInt(r.sent.generation));
 export type RecordStore = { read(): Promise<CloudRecord>; update(change: (r: CloudRecord) => CloudRecord): Promise<CloudRecord> };
 
 const FILE = "cloud.json";
 /** Every change reads the file again under a browser lock: an upload that goes on after the vault was locked here can meet another tab. */
 export function recordFile(directory: FileSystemDirectoryHandle, scope: string): RecordStore {
-  const read = async () => {
-    try { return RecordSchema.parse(JSON.parse(await (await (await directory.getFileHandle(FILE)).getFile()).text())); }
-    // Missing or damaged, this computer knows nothing: it then never sends over a copy that is there.
-    catch { return EMPTY_RECORD; }
-  };
+  const parse = async () => RecordSchema.parse(JSON.parse(await (await (await directory.getFileHandle(FILE)).getFile()).text())), alone = <T>(work: () => Promise<T>) => navigator.locks.request("rebatehq-cloud-record-" + scope, work) as Promise<T>;
+  // Missing or damaged, this computer knows nothing: it then never sends over a copy that is there.
+  const now = () => parse().catch(() => EMPTY_RECORD);
+  // PR 4.5: a file that is replaced while it is read fails to read. That is no answer: "knows nothing" would let a computer that is behind take a change. So it is read again once the writer is done.
+  const read = () => parse().catch(() => alone(now));
   const write = async (r: CloudRecord) => { const out = await (await directory.getFileHandle(FILE, { create: true })).createWritable(); try { await out.write(JSON.stringify(RecordSchema.parse(r))); await out.close(); } catch (e) { await out.abort().catch(() => undefined); throw e; } };
-  return { read, async update(change) { return await navigator.locks.request("rebatehq-cloud-record-" + scope, async () => { const next = change(await read()); await write(next); return next; }); } };
+  return { read, async update(change) { return await alone(async () => { const next = change(await now()); await write(next); return next; }); } };
 }

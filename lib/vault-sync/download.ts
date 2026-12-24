@@ -16,7 +16,7 @@ export type DownloadResult =
   /** This computer has no room for it. */
   | { state: "full" }
   /** What the server holds is not the copy that was saved. Trying again does not help. */
-  | { state: "damaged" }
+  | { state: "damaged"; version: string | null }
   /** The connection failed; what arrived stays on disk. */
   | { state: "later" };
 export type DownloadDeps = { transport: Pick<SyncTransport, "head" | "share" | "get">; record: RecordStore; part: Part; scope: string; tenantId: string; userId: string; signal: AbortSignal;
@@ -34,12 +34,14 @@ export async function download(d: DownloadDeps): Promise<DownloadResult> {
   const again = async <T>(ask: () => Promise<T>): Promise<T> => {
     for (let n = 1; ; n++) { going(); try { return await ask(); } catch (e) { if (!(e instanceof SyncError && e.code === "NETWORK") || n >= TRIES) throw e; await wait(500 * 2 ** n); } }
   };
-  const look = async (): Promise<VaultCopy> => { const h = await again(() => t.head()), c = newestOf(h); if (!h.ready) throw new Stop({ state: "off" }); if (!c) throw new Stop({ state: "none" }); return c; };
+  const look = async (): Promise<VaultCopy> => { const h = await again(() => t.head()), c = newestOf(h); if (!h.ready) throw new Stop({ state: "off" }); if (!c) throw new Stop({ state: "none" }); last = c; return c; };
+  /** The copy that was asked for last: a damaged one is named, so that nobody takes a later, good one for it. */
+  let last: VaultCopy | null = null; const damaged = (): DownloadResult => ({ state: "damaged", version: last?.version ?? null });
   const forget = async () => { await part.clear(); await record.update(r => ({ ...r, fetching: null })); };
 
   /** One go at one copy. `null`: what was on disk from an earlier try was not this copy; it is gone now. */
   const fetchCopy = async (copy: VaultCopy): Promise<DownloadResult | null> => {
-    const bytes = vaultBytes(copy); if (bytes === null) return { state: "damaged" };
+    const bytes = vaultBytes(copy); if (bytes === null) return damaged();
     let done = 0; const before = (await record.read()).fetching;
     if (before?.version === copy.version) done = Math.min(before.done, copy.chunks);
     else { await part.clear(); await record.update(r => ({ ...r, fetching: { version: copy.version, done: 0 } })); }
@@ -50,14 +52,14 @@ export async function download(d: DownloadDeps): Promise<DownloadResult> {
       let slice = n < done ? await part.read(n) : null; if (n < done && slice?.length !== size) { await forget(); return null; }
       if (!slice) {
         slice = await openPiece(key, c, n, await again(() => t.get(piecePath(d.tenantId, d.userId, copy.version, n))));
-        if (slice?.length !== size) return { state: "damaged" };
+        if (slice?.length !== size) return damaged();
         await part.write(n, slice);
         if ((n + 1) % REMEMBER_EVERY === 0 || n + 1 === copy.chunks) await record.update(r => r.fetching?.version === copy.version ? { ...r, fetching: { version: copy.version, done: n + 1 } } : r);
       }
       hashes.push(await sliceHash(slice)); d.progress?.(n + 1, copy.chunks);
     }
     if (await manifestHash(bytes, hashes) === copy.manifestHash) return { state: "ready", copy, bytes };
-    await forget(); return resumed ? null : { state: "damaged" };
+    await forget(); return resumed ? null : damaged();
   };
 
   let newer = 0;
@@ -78,7 +80,7 @@ export async function download(d: DownloadDeps): Promise<DownloadResult> {
       if (e.code === "OFF") return { state: "off" };
       if (e.code === "SIGNIN") return { state: "signin" };
       // MISSING or ACCESS: replaced by newer copies while it was fetched, or this computer lost its access. The next look says which.
-      if (round >= ROUNDS) return e.code === "MISSING" ? { state: "damaged" } : { state: "off" };
+      if (round >= ROUNDS) return e.code === "MISSING" ? damaged() : { state: "off" };
     }
   }
 }

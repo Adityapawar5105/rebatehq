@@ -22,7 +22,7 @@ test("only the last four characters of this code confirm it", () => {
 });
 
 test("the worker refuses to make a vault without a valid code, before anything is created", async () => {
-  let ran = 0; const service = { demoGuard: () => undefined, licenceGuard: () => undefined, sharedGuard: async () => undefined, guard: async () => undefined, create: async (...args: unknown[]) => { ran++; return args; } } as unknown as VaultService;
+  let ran = 0; const service = { demoGuard: () => undefined, licenceGuard: () => undefined, behindGuard: async () => undefined, sharedGuard: async () => undefined, guard: async () => undefined, create: async (...args: unknown[]) => { ran++; return args; } } as unknown as VaultService;
   const make = (recovery: unknown) => dispatch(service, { id: "1", action: "create", data: { passphrase: "a long passphrase", tier: "starter", ownerName: "Adi", recovery } } as Request, { signal: () => new AbortController().signal, progress: () => undefined });
   for (const recovery of [undefined, null, "", "CDEF", "a".repeat(40), "A".repeat(39), "A".repeat(41), "G".repeat(40), 7]) await assert.rejects(make(recovery), (e: unknown) => e instanceof VaultError && e.code === "RECOVERY", String(recovery));
   assert.equal(ran, 0); const code = newRecoveryCode(); assert.deepEqual(await make(code), ["a long passphrase", "starter", "Adi", code]);

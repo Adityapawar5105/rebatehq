@@ -1,6 +1,7 @@
 // Sharing programme PR 4.3: decides when this computer's saved vault goes to the person's cloud copy. Two quiet minutes after their last change,
 // and at once when the vault is locked or the page is hidden. It runs beside the worker's queue of commands, so nobody ever waits for it, and an
 // upload goes on after the vault is locked: it sends the encrypted file on disk and has no key.
+import { newer } from "./behind";
 import { unsent, type RecordStore } from "./record";
 import { upload, type Snapshot, type SyncTransport, type UploadResult } from "./upload";
 
@@ -76,6 +77,9 @@ export class CloudSaver {
           if (result.state === "sent" && unsent(await this.d.record.read())) next = Math.max(now + QUIET_MS, this.free);
         } else if (result.state === "gone") next = now + QUIET_MS; // another tab saves, and sends when it is quiet
         else if (result.state === "later") next = now + RETRY_MS[Math.min(this.failures++, RETRY_MS.length - 1)];
+        // PR 4.5: from now on this vault takes no change of the person's until it has the newer copy. Off or deleted, there is none to wait for.
+        else if (result.state === "behind") { const next = newer(result.newest); await this.d.record.update(x => x.agreed?.version === next.version ? x : { ...x, behind: next }); }
+        else if (result.state === "off" || result.state === "deleted") await this.d.record.update(x => x.behind ? { ...x, behind: null } : x);
         // behind, deleted, off, signin, full: only the person can change that. Their next change asks again.
       });
       if (!mine) next = this.now() + RETRY_MS[0];

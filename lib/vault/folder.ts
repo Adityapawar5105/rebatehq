@@ -24,7 +24,7 @@ export async function storeImportFolder(scope: string, directory: FileSystemDire
 
 /** Minutes between checks; 0 is off. */
 export const PICKUP_EVERY = [0, 15, 60, 240, 1440] as const;
-export type PickupReason = "cap" | "rows" | "warnings" | "terms" | "pages" | "replace" | "mapping" | "shared" | "manual" | "readonly";
+export type PickupReason = "cap" | "rows" | "warnings" | "terms" | "pages" | "replace" | "mapping" | "behind" | "shared" | "manual" | "readonly";
 export type PickupResult = { reason?: PickupReason; at: string; added: number; skipped: number; imported: boolean; review: boolean; error: boolean };
 export type PickupConfig = { every: number; auto: boolean; last: string | null; result: PickupResult | null };
 const PICKUP_DEFAULTS: PickupConfig = { every: 0, auto: false, last: null, result: null };

@@ -64,6 +64,7 @@ import { confirmsCode, newRecoveryCode } from "@/lib/recovery-code";
 import { waitingDevices } from "@/lib/licence-devices";
 import { NeedsYou, Waiting } from "./TeamAccess";
 import { CloudCopy } from "./CloudCopy";
+import { NewerCopy } from "./NewerCopy";
 import { openAtTop, scrollToHeading } from "./scroll";
 import { Badge } from "@/components/ui/ui";
 import { tierName } from "./labels";
@@ -337,6 +338,7 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
           <section className={`${ui.card} ${sh.authCard}`} aria-labelledby="auth-heading">
             <p className={sh.authBrand}><span className={sh.mark} aria-hidden="true">{t("shell.brandMark")}</span><span>{t("app.name")}</span></p>
             <span className={sh.authIcon}><Icon name="lock" size={24}/></span>
+            {!demo && status.exists && client.current && <NewerCopy client={client.current} unlocked={false} ready={!!status.licence?.writable} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}
             {cloudOn && !status.exists && client.current && <CloudCopy client={client.current} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage} guided={!!guided} owner={workspaceRole === "owner"} awaiting={!!status.licence?.awaiting}
               ready={!!status.licence?.writable && status.licence.tier !== "starter"} verifiedUntil={lab ? Number.MAX_SAFE_INTEGER : verifiedUntil} onFound={found => { setCloudFound(found); if (found) setMessage(msg("cloud.prompt")); }}/>}
             {cloudOn && !status.exists && cloudFound && !emptyVault && !guided ? <Button variant="ghost" data-testid="cloud-instead" disabled={busy} onClick={() => setEmptyVault(true)}>{t("cloud.setupInstead")}</Button> : guided && !status.exists ? <>
@@ -372,6 +374,8 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
           onReady={async code => { const view = await client.current!.call(code ? "relayJoin" : "relayAuto", code ? { fingerprint: code } : {}) as import("@/lib/vault/protocol").Results["relayAuto"]; return view.joined ? "joined" : view.requireCode ? "code" : "wait"; }}
           onDone={async arrived => { skipped.current = !arrived; setStatus(await client.current!.call("status", {})); setJoining(false); setMessage(msg(arrived ? "devices.ready" : "devices.readyLater")); }}/> : <>
           <div className={sh.notices}>
+            {/* PR 4.5: also where cloud copies are switched off: a computer that was behind asks once more, and is let go. It asks nothing unless this person keeps a copy. */}
+            {!demo && client.current && <NewerCopy client={client.current} unlocked ready={!!status.licence?.writable} busy={busy} operation={operation} onStatus={setStatus} setMessage={setMessage}/>}
             {autoSharing && syncWarning && <Notice tone="warn" role="status" actions={<Button size="sm" disabled={busy} onClick={() => void operation(async () => {
               const view = await client.current!.call("relaySync", {});
               setSyncWarning(view.sync.status !== "synced");

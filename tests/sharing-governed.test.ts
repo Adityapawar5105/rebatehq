@@ -21,7 +21,7 @@ test("S3 read-only seats: every write command is classified once, with known pac
   for (const rule of Object.values(GOVERNED)) if (Array.isArray(rule)) for (const p of rule) assert.ok((PACK_IDS as readonly string[]).includes(p), p);
   for (const [kind, packs] of Object.entries(IMPORT_PACKS)) { assert.ok((FILE_KINDS as readonly string[]).includes(kind), kind); for (const p of packs) assert.ok((PACK_IDS as readonly string[]).includes(p), p); }
   assert.ok(!("sales_history" in IMPORT_PACKS) && !("purchases" in IMPORT_PACKS), "these imports only add missing IDs, never overwrite a shared row");
-  assert.match(readFileSync("lib/vault/dispatch.ts", "utf8"), /service\.licenceGuard\(request\.action\);\s*await service\.sharedGuard\(request\.action, \(request as \{ data\?: unknown \}\)\.data\);\s*const \{ progress \}/, "the guard runs before every command");
+  assert.match(readFileSync("lib/vault/dispatch.ts", "utf8"), /service\.licenceGuard\(request\.action\);\s*await service\.behindGuard\(request\.action\);\s*await service\.sharedGuard\(request\.action, \(request as \{ data\?: unknown \}\)\.data\);\s*const \{ progress \}/, "the guard runs before every command");
   // Review R1: the background folder pickup imports without dispatch, so it must ask the same guard before planning.
   const pickup = readFileSync("lib/vault/service.ts", "utf8").split("async folderPickupDue()")[1].split("\n  }\n")[0];
   assert.ok(pickup.indexOf('this.sharedGuard("studioCommit")') > 0 && pickup.indexOf('this.sharedGuard("studioCommit")') < pickup.indexOf("this.studioPlan("), "folder pickup checks the shared guard before it imports");

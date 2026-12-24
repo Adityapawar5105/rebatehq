@@ -29,8 +29,9 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 4.2 Routes for vault copies (off) | [PR #200](https://github.com/Adityapawar5105/rebatehq/pull/200) | `ac47650` | CI #656, two-account test #48, both Vercel: passed (two earlier heads were replaced: `93b034d` trusted a named computer, `92a10d2` had a wrong import in a new CI script) | `ba1ece4` (squash) | CI #657, smoke #141, both Vercel, staging and production health: passed | Verified; migration `20261226120000` locked after Restore Drill #35, applied to staging and production on 24 Dec 2026 |
 | 4.3 The worker sends the vault by itself (off) | [PR #201](https://github.com/Adityapawar5105/rebatehq/pull/201) | `59815a3` | CI #658, two-account test #49, both Vercel: passed; security review: nothing found | `4548f3b` (squash) | CI #659, smoke #142, both Vercel, staging and production health: passed | Verified |
 | 4.4a An Owner's backup works as a recovery kit on a new computer (found while preparing 4.4) | [PR #202](https://github.com/Adityapawar5105/rebatehq/pull/202) | `cf017d3` | CI #660, two-account test #50, both Vercel: passed; security review: nothing found | `6853b6c` (squash) | CI #661, smoke #143, both Vercel, staging and production health: passed | Verified |
-| 4.4 A new computer opens the person's cloud copy (off) | `claude/4-4-open-on-new-computer` | | | | | In progress |
-| 4.5 to 4.9 Whole-vault sync to a person's own devices | | | | | | |
+| 4.4 A new computer opens the person's cloud copy (off) | [PR #203](https://github.com/Adityapawar5105/rebatehq/pull/203) | `610bec5` | CI #664, two-account test #53, both Vercel: passed; security review: nothing found. CI #662 and #663 failed on earlier heads (see the notes) | `2699afb` (squash) | CI #665, smoke #144, both Vercel, staging and production health: passed | Verified |
+| 4.5 One computer writes at a time (off) | `claude/4-5-single-writer` | | | | | In progress |
+| 4.6 to 4.9 Whole-vault sync to a person's own devices | | | | | | |
 | 5.1 to 5.4 Team and sharing page; who sees what | | | | | | |
 | 6.1 to 6.4 Results, supplier terms, documents, Close month | | | | | | |
 | 7.1 to 7.4 Professional reports and exports log | | | | | | |
@@ -165,6 +166,35 @@ Three separate causes, each reproduced on `e95489f` in the lab before any fix:
 - **It happens by itself:** the background check sets a moved vault up for this computer and sends its key again when the first try failed. An edit that was unsent in the backup loses against a later one (`tests/recovery-kit-vault.test.ts`, on real vault services).
 - **In a real browser:** the signed-in test of PR 4.4 (`scripts/test-cloud-copy-auth.mjs`) opens an Owner's vault on a second computer and waits until that computer is in the team's newest keys, with nobody pressing anything.
 - **Still open:** when the lost computer is removed in Licence before the new one was let in, and no other Owner's computer is in the team, nobody can sign any more. The screen now says in which order to do it; undoing it needs a change on the server.
+
+## PR 4.5 design (24 December 2026, reviewed; built)
+
+**Notes on what was built**
+
+- **Found by the tests, each fixed:** (1) the record is read while the download writes it; that read can fail, and "knows nothing" would have let a computer that is behind take a change. It is read again under the lock. (2) "Go on" right after "Stop" met the file still in use; a download now waits for the one before. (3) The connection was prepared for people who keep no copy.
+- **Found by the review before the push, each fixed with a test:** (1) with cloud copies switched off on the server, a computer that was behind would have stayed read-only with nothing on the screen; the check runs there too now, and the real 404 lets it go. (2) "Go on with this computer's vault" could have gone over a good copy that arrived after the damaged one; the damaged copy is named now. A fetched copy that is no longer the newest is not taken either. (3) The check held the worker's queue, so a slow line would have held up Unlock. (4) After a cold start the lock screen asked only five minutes later.
+- **CI #666 failed on Node 22 only:** it has no `navigator.locks` (Node 24 and every supported browser do), and two test files reach the record's lock. They import a small stand-in now (`tests/helpers/locks.ts`). No app code changed.
+- **Found by the automated security review:** `cloudFile` gave everyone a backup file; it works only while a newer copy would replace changes that are in no copy, and has its own audit line.
+- **Found on the screenshots:** the message was at the bottom of Home; it is the first notice now.
+- **No page changes the vault by opening it:** 52 pages, checked in the browser test (moved here from PR 4.6).
+- **Not built:** the message does not name the computer (the server keeps no names). "Shared edits first go to the team" uses the send that a lock uses; what does not get through is in the file.
+
+**The design**
+
+**The rule:** one computer writes at a time. A computer whose agreed copy is not the newest one is behind: it opens, shows everything, and refuses the person's own changes until it has the newer copy. What the team sends may still arrive.
+
+- **Finding out:** only where this person keeps a cloud copy (`record.on`). `head` is asked on the locked screen (it needs no key, and someone who types right after unlocking would otherwise make unsent changes at almost every switch), after an unlock, when the page is shown again, every five minutes while open, and when an upload answers `behind`.
+- **The state is kept in the record.** Known to be behind, a computer stays read-only offline too, and says why. One that does not know works as before.
+- **The way out is never missing.** "Behind" is lifted when the server answers off, no copy or deleted. When the newest copy is damaged and the other computer is gone, and only then: "Go on with this computer's vault", with a typed confirmation, which makes it the newest copy.
+- **Refused in one place** (`dispatch`, for the commands `isOwnChange` names), and in the scheduled folder pickup, which calls `studioCommit` directly: its files wait for review.
+- **No page may write when it opens** (moved here from PR 4.6): open every page and expect `record.edit` unchanged. Check `benchWithdrawn` and `reportCheck`.
+- **The download while a vault is open** is not `cloudFetch` as it is: that one gives up the vault's lease at the end (another tab could then open the same vault) and holds the worker's queue. Release only a lease the call took itself, and run beside the queue like `CloudSaver`. `dropDownload` after an unlock only when this computer is not behind, or a half-fetched newer copy could never go on.
+- **Replacing is a command of its own, in `NOT_OWN`** (`backupReplace` is an own change: every switch would send a copy and put the other computer behind). Afterwards `edit`, `pending` and `fetching` are cleared, `agreed` and `sent` set, `cloudOwed` cleared. It compares `record.edit`, not the generation, which the team's data keeps raising.
+- **Only the sharing key is this computer's own.** The rest of `relay_state` (`packApplied`, `packHeads`, `epochs`, `head`, `entries`) describes the tables of the same vault. So: the downloaded state, cleaned by `movedRelay`, with this computer's `identity`, `gridChanges` and `confirmed` (read before the old engine is closed) and `retired` empty. Without a key of its own: the way of PR 4.4a. Done inside `backupReplaceNow`, so another computer's backup file is covered too. **The deciding test:** the team publishes while B is behind, B receives it, B then takes A's older copy: B shows the newest price and can still send.
+- **Changes that were not sent** are never merged and never lost. Shared edits first go to the team, where they do merge. The rest is saved as an encrypted backup file, and the person confirms that it is saved before anything is replaced: `backupExport` hands out the snapshot on disk, which the replacement deletes, so the two are never chained. If the passphrase was changed on the other computer, say that this file opens with the old one.
+- **Opening** with the key in memory when the file's salt and slots are the current ones, and keeping the slots from the file; otherwise the new passphrase is asked for.
+- **Order:** the key swap and its tests; the record and the rules for "behind"; the download beside the queue; replacing; the banner last. The browser test gets its own CI step.
+- **Tests:** two browsers, one person: an edit on the first, the second shows the banner, refuses an edit, downloads and has the same counts and the edit; the other way round; both changed (the file is saved, opens, holds the change); offline on both; a new passphrase on the other one; one team key per computer after several switches; a third computer; copies switched off while behind; the newest copy damaged.
 
 ## PR 4.4 notes (24 December 2026)
 
