@@ -4,9 +4,12 @@
 import { sqlText as Q } from "../spike/exact";
 import type { Engine } from "./engine";
 import { businessToday } from "./today";
-import { checkResults, sameResults, type SharedResults } from "../sharing/results";
+import { checkResults, resultsText, sameResults, type SharedResults } from "../sharing/results";
 
+/** `sender`: whose signature stands behind what the copy says. For a copy passed on after access was renewed that is the author only when this vault
+ *  already held the same copy from them; otherwise it is the person who passed it on, and the page says so. The name inside a copy proves nothing. */
 export type TeamCopy = { results: SharedResults; at: string; version: string; epoch: string; sender: string };
+export const vouchedBy = (got: { results: SharedResults; sender: string }, held: TeamCopy | null) => held && got.sender !== got.results.by.userId && resultsText(got.results) === resultsText(held.results) ? held.sender : got.sender;
 export type OwnCopy = { results: SharedResults; at: string; fingerprint: string; /** The version of the team's copy this person chose to replace. */ over: string | null };
 const row = async (e: Engine, kind: "team" | "own") => (await e.conn.query(`SELECT * FROM shared_results WHERE kind=${Q(kind)}`)).toArray()[0] as Record<string, unknown> | undefined;
 /** A stored copy that this version can no longer read counts as none: the next one from the team or from the own sales takes its place. */
@@ -40,7 +43,7 @@ export async function fingerprint(e: Engine, plan: string, currency: string): Pr
 }
 
 /** The person's own copy: worked out by them on this computer, or on one of theirs that is no longer in the team. */
-export const isMine = (c: SharedResults, me: { userId: string; deviceId: string }, devices: readonly string[]) => c.by.userId === me.userId && (c.by.deviceId === me.deviceId || !devices.includes(c.by.deviceId));
+export const isMine = (c: TeamCopy, me: { userId: string; deviceId: string }, devices: readonly string[]) => c.sender === me.userId && c.results.by.userId === me.userId && (c.results.by.deviceId === me.deviceId || !devices.includes(c.results.by.deviceId));
 export type Choice = { send: SharedResults; why: "first" | "changed" | "chosen" | "access" } | null;
 /**
  * What a person who sends owes the team now.
@@ -53,7 +56,7 @@ export function owed(x: { team: TeamCopy | null; own: OwnCopy | null; me: { user
   const { team, own } = x;
   if (own && !team) return { send: own.results, why: "first" };
   if (own && team && !sameResults(own.results, team.results)) {
-    if (isMine(team.results, x.me, x.devices)) return { send: own.results, why: "changed" };
+    if (isMine(team, x.me, x.devices)) return { send: own.results, why: "changed" };
     if (own.over === team.version) return { send: own.results, why: "chosen" };
   }
   return team && (x.again || (x.signer && team.epoch !== x.epoch)) ? { send: team.results, why: "access" } : null;

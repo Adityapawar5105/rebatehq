@@ -13,6 +13,7 @@ import {Badge,Button,ButtonLink,Card,DataTable,Dialog,EmptyState,Field,Grid,Noti
 import {DataGrid} from '@/components/ui/DataGrid';
 import type {SampleState} from '@/lib/studio/playground';
 import {goTo} from './scroll';
+import {TeamLeakCard,useTeamResults} from './TeamResults';
 type View=Results['homeMonitor'];
 type MathTarget='leak'|CustomerAlert|null;
 const money=(v:string)=>fmt.currency(v);
@@ -28,6 +29,11 @@ if((e as {code?:string})?.code==='FORBIDDEN'){setView(null);return;}setError(t('
 }
 /** Home: the 90-day cash leak and how many customers need attention, with links to the detail. */
 export function HomeMonitor({client,version,sample}:{client:VaultClient;version:string;sample?:SampleState}){
+ const shared=useTeamResults(client,version).state;
+ // PR 6.1: without sales of one's own, an estimate of nothing says nothing: the team's figure stands here instead.
+ return shared?.team&&!shared.hasSales?<TeamLeakCard team={shared.team}/>:<OwnMonitor client={client} version={version} sample={sample}/>;
+}
+function OwnMonitor({client,version,sample}:{client:VaultClient;version:string;sample?:SampleState}){
  const {view,error,busy}=useMonitor(client,version,'500',0),[math,setMath]=useState<MathTarget>(null);
  const flagged=view?view.health.count:'0',sampled=sample==='only'||sample==='mixed';
  // Checks run only while the app is open: each Home figure says when it was last checked (20 Nov 2026).

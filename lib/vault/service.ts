@@ -985,7 +985,7 @@ export class VaultService {
     if (look === this.resultsLooked || this.derivedStale || !signed || !gridPublisher(signed, this.identity.userId) || !state.epochs.at(-1)?.packs?.results || await this.cloudBehind()) return;
     const old = await outcome.ownCopy(e), sent = await outcome.teamCopy(e), me = this.resultsMe(state);
     // Someone who removed all their sales says so with an empty copy, but only over a copy of their own.
-    if (!await outcome.hasSales(e) && !(sent && outcome.isMine(sent.results, me, me.devices))) { if (old) await this.write("results.removed", {}, async w => { await w.conn.query("DELETE FROM shared_results WHERE kind='own'"); }); this.resultsLooked = [this.dataVersion, monitoringWindow().to].join("|"); return; }
+    if (!await outcome.hasSales(e) && !(sent && outcome.isMine(sent, me, me.devices))) { if (old) await this.write("results.removed", {}, async w => { await w.conn.query("DELETE FROM shared_results WHERE kind='own'"); }); this.resultsLooked = [this.dataVersion, monitoringWindow().to].join("|"); return; }
     const currency = await workspaceCurrency(e), print = await outcome.fingerprint(e, "full", currency);
     if (old?.fingerprint === print) { this.resultsLooked = look; return; }
     const window = monitoringWindow(), key = (from: string, to: string) => ["true", from, to].join("|"), cache = this.leakCache;
@@ -1021,7 +1021,7 @@ export class VaultService {
         else if (own) try { got = await session.wholeReceive("results", own.upTo); trouble = null; } catch (error) { trouble = stop(error); }
       }
       if (got) {
-        const copy: outcome.TeamCopy = { results: got.data, at: new Date().toISOString(), version: got.version, epoch: got.epoch, sender: got.sender }, head = got.head;
+        const copy: outcome.TeamCopy = { results: got.data, at: new Date().toISOString(), version: got.version, epoch: got.epoch, sender: outcome.vouchedBy({ results: got.data, sender: got.sender }, await outcome.teamCopy(e)) }, head = got.head;
         await this.write("share.received", { actor: this.identity.userId, pack: "results", version: got.version, from: got.sender }, async w => { await w.conn.query(outcome.saveTeam(copy)); });
         await session.packMarkApplied("results", copy.version, head); changed = true;
       } else if (trouble && !over) {
@@ -1037,18 +1037,20 @@ export class VaultService {
     const own = await outcome.ownCopy(e), o = outcome.owed({ team: mine, own, me, devices: me.devices, epoch: session.epochId() ?? "", signer, again });
     if (!o) return changed;
     const r = await session.wholePublish("results", o.send, over);
-    await this.write("share.published", { actor: this.identity.userId, pack: "results", version: r.version, kind: r.kind }, async w => { await w.conn.query(outcome.saveTeam({ results: o.send, at: new Date().toISOString(), version: r.version, epoch: r.epoch, sender: me.userId })); });
+    await this.write("share.published", { actor: this.identity.userId, pack: "results", version: r.version, kind: r.kind }, async w => { await w.conn.query(outcome.saveTeam({ results: o.send, at: new Date().toISOString(), version: r.version, epoch: r.epoch, sender: o.why === "access" ? mine!.sender : me.userId })); });
     await this.compactPack(session, "results", r.version);
     return true;
   }
   /** What the pages show: the team's results without their findings, whose they are, and whether this person's own say something else. Cost roles only. */
   async resultsState() {
     const e = this.requireEngine(), state = await this.relayStateRead(), signed = this.signedGrid(state), sends = !!signed && gridPublisher(signed, this.identity.userId), me = this.resultsMe(state);
-    const got = this.licence.tier === "starter" ? null : await outcome.teamCopy(e), own = await outcome.ownCopy(e), sales = await outcome.hasSales(e);
+    const got = this.licence.tier === "starter" ? null : await outcome.teamCopy(e), own = await outcome.ownCopy(e), sales = await outcome.hasSales(e), mine = !!got && outcome.isMine(got, me, me.devices);
+    // Names come from the team list, by the ID. Only an author whose own signature stands behind the copy may name themselves in it.
+    const names = await this.historyNames(), byId = got?.results.by.userId ?? "", signedIt = got?.sender === byId, author = names.get(byId) ?? (signedIt ? got!.results.by.name : msg("results.someone")), passedBy = got && !signedIt ? names.get(got.sender) ?? msg("results.someone") : null;
     const brief = ({ findings, ...l }: SharedLeaks) => ({ ...l, count: findings.length });
-    return { hasSales: sales, sends, team: got && { by: got.results.by.name, at: got.results.at, receivedAt: got.at, currency: got.results.currency, sample: got.results.sample, rejected: got.results.rejected, skipped: got.results.skipped, recent: brief(got.results.recent), all: brief(got.results.all), margin: got.results.margin, mine: outcome.isMine(got.results, me, me.devices) },
+    return { hasSales: sales, sends, team: got && { by: author, passedBy, at: got.results.at, receivedAt: got.at, currency: got.results.currency, sample: got.results.sample, rejected: got.results.rejected, skipped: got.results.skipped, recent: brief(got.results.recent), all: brief(got.results.all), margin: got.results.margin, mine },
       // Offered only where it can do something: this person sends, has sales of their own, and the team sees someone else's.
-      canUseMine: sends && sales && !!own && !!got && !outcome.isMine(got.results, me, me.devices) && !sameResults(own.results, got.results), chosen: !!own && !!got && own.over === got.version && !outcome.isMine(got.results, me, me.devices) };
+      canUseMine: sends && sales && !!own && !!got && !mine && !sameResults(own.results, got.results), chosen: !!own && !!got && own.over === got.version && !mine };
   }
   async resultsFindings(view: unknown, offset = 0, query?: unknown) {
     if (view !== "recent" && view !== "all") throw new VaultError("INPUT", msg("vault.badInput"));

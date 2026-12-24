@@ -18,6 +18,8 @@ INSERT INTO sales_lines(source_id,line_id,invoice_id,product_id,customer_id,sale
 };
 const row = (p: P, kind = "team") => q(p.c, `SELECT payload,version FROM shared_results WHERE kind='${kind}'`).map(r => ({ ...JSON.parse(String(r.payload)), version: String(r.version) }))[0];
 const total = (p: P) => row(p)?.all.totalCents;
+/** The name the vault of `p` has for `who` in its team list: what its pages show. */
+const named = (p: P, who: P) => String(q(p.c, `SELECT display_name AS n FROM role_assignments WHERE user_id='${who.actor.userId}'`)[0].n);
 const versions = async (w: W) => (await w.versions("results")).map(v => v.v);
 const screen = async (p: P) => { const own = await p.s.leaks(); return own.result.totalCents as string; };
 
@@ -26,7 +28,7 @@ test("6.1: the Accountant's vault gets the importer's totals to the cent, withou
     const [owner, accountant, rep] = w.people; sales(owner); await owner.tick(); await accountant.tick(); await rep.tick();
     const shown = await screen(owner), got = await accountant.s.resultsState(); assert.ok(BigInt(shown) > BigInt(0));
     assert.equal(got.team.all.totalCents, shown); assert.equal(got.team.recent.totalCents, (await owner.s.homeMonitor()).leaks.totalCents); assert.equal(got.team.margin.margin, (await owner.s.marginWaterfall()).margin);
-    assert.deepEqual([got.team.by, got.team.mine, got.team.rejected, got.sends, got.canUseMine, got.hasSales], ["Person 0", false, "2", false, false, false]);
+    assert.deepEqual([got.team.by, got.team.mine, got.team.rejected, got.sends, got.canUseMine, got.hasSales], [named(accountant, owner), false, "2", false, false, false]);
     const list = await accountant.s.resultsFindings("all"); assert.equal(list.rows.reduce((n: bigint, f: { cents: string }) => n + BigInt(f.cents), BigInt(0)).toString(), shown);
     assert.equal(String(q(rep.c, "SELECT count(*) AS n FROM shared_results")[0].n), "0"); assert.ok(!rep.session().heldPacks().includes("results"));
     assert.ok(!JSON.stringify(row(accountant)).includes("INV-SECRET")); assert.ok(!JSON.stringify(w.bodies).includes("INV-SECRET") && !JSON.stringify(w.bodies).includes(shown + '"'));
@@ -54,9 +56,9 @@ test("6.1: a second importer never replaces the team's results, or adds to them,
     const [owner, second] = w.people; sales(owner); await owner.tick(); const first = total(owner);
     sales(second, 700); for (let i = 0; i < 2; i++) for (const p of [second, owner]) await p.tick();
     assert.deepEqual([total(owner), total(second)], [first, first]); assert.deepEqual(await versions(w), [1]);
-    const s = await second.s.resultsState(); assert.deepEqual([s.canUseMine, s.team.by, s.team.mine], [true, "Person 0", false]); assert.equal((await owner.s.resultsState()).canUseMine, false);
+    const s = await second.s.resultsState(); assert.deepEqual([s.canUseMine, s.team.by, s.team.mine], [true, named(second, owner), false]); assert.equal((await owner.s.resultsState()).canUseMine, false);
     await second.s.resultsUse(); await second.tick(); await owner.tick(); const own = await screen(second); assert.notEqual(own, first);
-    assert.deepEqual([total(owner), total(second), row(owner).by.name], [own, own, "Person 1"]);
+    assert.deepEqual([total(owner), total(second), (await owner.s.resultsState()).team.by], [own, own, named(owner, second)]);
     // And the first importer does not take it back by being open, only by choosing.
     for (let i = 0; i < 2; i++) for (const p of [owner, second]) await p.tick(); assert.equal(total(second), own); assert.equal((await owner.s.resultsState()).canUseMine, true);
     await assert.rejects(second.s.resultsUse(), { code: "INPUT" });
@@ -66,7 +68,19 @@ test("6.1: when access is renewed, a sender without sales passes the copy on unc
   const w = await workspace(["owner", "pricing_owner", "accountant"]); try {
     const [owner, second, accountant] = w.people; sales(owner); await owner.tick(); await second.tick(); const before = row(second);
     const x = second.session(); await x.sync(); const view = await x.view(); await x.rotate(view.devices.map((d: any) => ({ deviceId: d.deviceId, fingerprint: d.fingerprint })), (_: string[], prev: any) => prev); await second.s.publishAll(x, true); await second.tick();
-    await accountant.tick(); const after = row(accountant); assert.ok(after, "the newcomer cannot read the copy from before"); assert.deepEqual([after.by, after.at, after.all.totalCents], [before.by, before.at, before.all.totalCents]); assert.ok(Number(after.version) > Number(before.version));
+    await accountant.tick(); const after = row(accountant); assert.ok(after, "the newcomer cannot read the copy from before"); assert.deepEqual([after.by, after.at, after.all.totalCents], [before.by, before.at, before.all.totalCents]); const seen = (await accountant.s.resultsState()).team; assert.deepEqual([seen.by, seen.passedBy], [named(accountant, owner), named(accountant, second)], "a newcomer is told who passed it on"); assert.deepEqual([(await owner.tick(), await owner.s.resultsState()).team.mine, (await second.s.resultsState()).team.passedBy], [true, null], "a vault that held the author's copy still knows it as theirs"); assert.ok(Number(after.version) > Number(before.version));
+  } finally { await w.close(); }
+});
+test("6.1: nobody can put a colleague's name on figures of their own: only a copy the author signed, or one already held from them, counts as theirs", async () => {
+  const w = await workspace(["owner", "pricing_owner", "accountant"]); try {
+    const [owner, second, accountant] = w.people; sales(owner); await owner.tick(); await accountant.tick(); await second.tick();
+    let s = await accountant.s.resultsState(); assert.deepEqual([s.team.by, s.team.passedBy], [named(accountant, owner), null]);
+    // The second sender's own figures under the Owner's name and ID, in a correctly signed copy.
+    const x = second.session(); await x.sync(); const { version: _v, ...real } = row(second), forged = structuredClone(real); for (const l of [forged.all, forged.recent]) { l.findings = []; Object.assign(l, { totalCents: "0", overlapCents: "0", dedupedCents: "0" }); } forged.by.name = "Person 9";
+    await x.wholePublish("results", forged); await accountant.tick(); await owner.tick(); s = await accountant.s.resultsState();
+    assert.equal(s.team.all.totalCents, "0"); assert.equal(s.team.passedBy, named(accountant, second), "a forged copy is shown as the author's own"); assert.ok(!JSON.stringify(s).includes("Person 9"), "a name from inside the copy is shown");
+    // Nor does the Owner's vault take it for its own.
+    assert.deepEqual([(await owner.s.resultsState()).team.mine, (await owner.s.resultsState()).canUseMine], [false, true]);
   } finally { await w.close(); }
 });
 test("6.1: a role that loses cost loses the results with it", async () => {
