@@ -40,11 +40,10 @@ test("people: /home passes members and invitations as props, only for a role tha
   assert.match(home, /SELECT id,email,role/, "an invitation can be cancelled from the first list on");
   const view = readFileSync("components/local/PeopleView.tsx", "utf8") + readFileSync("components/local/RolesView.tsx", "utf8");
   // PR 1.2: one confirm changes the role and the workspace access it needs. PR 5.1a: an Owner also invites, cancels an invitation and removes a
-  // person here. Each request is named; the list itself is read in VaultApp, with two GETs that carry nothing.
+  // person here. Each request is named.
   const client = readFileSync("lib/team-client.ts", "utf8");
   assert.deepEqual([...(view + client).matchAll(/fetch\((`[^`]+`|"[^"]+"), \{ method: "([A-Z]+)"/g)].map(m => m[2] + " " + m[1]).sort(), ["DELETE `/api/invites/${id}`", "DELETE `/api/users/${userId}`", "PATCH `/api/users/${row.userId}`", 'POST "/api/invites"']);
-  assert.equal((view + client).match(/fetch\(/g)?.length, 4, "no request without a name above"); assert.match(client, /fetch\("\/api\/invites", \{ method: "POST"[^\n]+body: JSON\.stringify\(\{ email, role: ACCESS_FOR\[role\], rebatehqRole: role \}\) \}\)/, "an address, an access level and a role, nothing else");
-  assert.match(readFileSync("components/local/VaultApp.tsx", "utf8"), /get\("\/api\/users"\), get\("\/api\/invites"\)/);
+  assert.equal((view + client).match(/fetch\(/g)?.length, 5, "the four above and the list"); assert.match(client, /const get = async \(path: "\/api\/users" \| "\/api\/invites"\) => \{ const r = await fetch\(path, \{ cache: "no-store" \}\)/, "the list is read with two GETs that carry nothing"); assert.match(client, /fetch\("\/api\/invites", \{ method: "POST"[^\n]+body: JSON\.stringify\(\{ email, role: ACCESS_FOR\[role\], rebatehqRole: role \}\) \}\)/, "an address, an access level and a role, nothing else");
   assert.match(view, /fetch\(`\/api\/users\/\$\{row\.userId\}`, \{ method: "PATCH"/);
   assert.match(view, /body: JSON\.stringify\(\{ role, \.\.\.\(label \? \{ rebatehqRole: label \} : \{\}\) \}\)/, "a workspace access level and a role, nothing else");
   assert.match(view, /if \(!setsAccess \|\| !row\.workspace\) return;/, "only a workspace Owner, and only for an active member");

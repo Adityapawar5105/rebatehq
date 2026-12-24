@@ -43,7 +43,8 @@ import { Simulator, VendorsView } from "./VendorsView";
 import { RolesView } from "./RolesView";
 import { ShareHandoff } from "./ShareHandoff";
 import { ShareGrid } from "./ShareGrid";
-import { teamDirectory, type TeamDirectory } from "@/lib/team";
+import type { TeamDirectory } from "@/lib/team";
+import { loadTeam } from "@/lib/team-client";
 import { SharedBanner } from "./SharedBanner";
 import { SharedLockProvider } from "./sharedLock";
 import { lockedPacks } from "@/lib/sharing/governed";
@@ -103,8 +104,8 @@ export function VaultApp({ verifiedUntil = 0, scope, email, workspace, lab = fal
   const [directory, setDirectory] = useState<TeamDirectory | null>(team), [teamChecked, setTeamChecked] = useState<"yes" | "no" | "failed">("no"), teamRead = useRef(0);
   const readTeam = useCallback(async () => {
     const known = team ?? (lab && labFlag("team") ? { canInvite: true } : null); if (!known) return;
-    const mine = ++teamRead.current, get = async (path: string) => { const r = await fetch(path, { cache: "no-store" }); if (!r.ok) throw new Error(path); return (await r.json() as { data: Record<string, unknown>[] }).data; };
-    try { const [members, invites] = await Promise.all([get("/api/users"), get("/api/invites")]); if (mine === teamRead.current) { setDirectory(teamDirectory(members, invites, known.canInvite)); setTeamChecked("yes"); } }
+    const mine = ++teamRead.current;
+    try { const now = await loadTeam(known.canInvite); if (mine === teamRead.current) { setDirectory(now); setTeamChecked("yes"); } }
     catch { if (mine === teamRead.current) setTeamChecked("failed"); }
   }, [team, lab]);
   const [guided,setGuided] = useState(false);

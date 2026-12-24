@@ -37,7 +37,8 @@ test("the people list shows the invited role as a suggestion until a role is ass
   const people = readFileSync("components/local/PeopleView.tsx", "utf8");
   assert.match(people, /const hint = v \? undefined : m\.hint \?\? invited\[m\.email\.toLowerCase\(\)\]/, "the server's label first: it is the same in every browser");
   assert.match(people, /suggested: !!hint/);
-  const form = readFileSync("components/InviteForm.tsx", "utf8");
+  assert.match(readFileSync("components/InviteForm.tsx", "utf8"), /await sendInvite\(tenantId, email, role\)/); assert.match(people, /await sendInvite\(tenantId!, email, role\)/);
+  const form = readFileSync("lib/team-client.ts", "utf8"); // PR 5.1a: the account page and the People page send the same request
   assert.match(form, /body: JSON\.stringify\(\{ email, role: ACCESS_FOR\[role\], rebatehqRole: role \}\)/, "the server receives the workspace access and the role label");
   assert.match(form, /if \(!x\.roleStored\) rememberInviteRole\(window\.localStorage, tenantId, email, role\)/, "this browser remembers it only while the server cannot");
 });

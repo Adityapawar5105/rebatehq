@@ -2,10 +2,17 @@
 // both send the same requests.
 import { msg } from "./i18n";
 import { ACCESS_FOR, rememberInviteRole, type InviteRole } from "./invite-roles";
+import { teamDirectory, type TeamDirectory } from "./team";
 import type { VaultClient } from "./vault/client";
 import type { RoleList } from "./vault/protocol";
 
 const reply = async (r: Response) => await r.json().catch(() => ({})) as { error?: string; data?: Record<string, unknown>; roleStored?: boolean; developmentOnly?: boolean; inviteUrl?: string };
+
+/** The workspace's people and open invitations, as the server has them now: two requests that carry nothing. */
+export async function loadTeam(canInvite: boolean): Promise<TeamDirectory> {
+  const get = async (path: "/api/users" | "/api/invites") => { const r = await fetch(path, { cache: "no-store" }); if (!r.ok) throw new Error(path); return (await r.json() as { data: Record<string, unknown>[] }).data; };
+  const [members, invites] = await Promise.all([get("/api/users"), get("/api/invites")]); return teamDirectory(members, invites, canInvite);
+}
 
 /** An email with a link: the workspace access the role needs, and the role itself as a label (lib/invite-roles.ts). */
 export async function sendInvite(tenantId: string, email: string, role: InviteRole): Promise<{ developmentOnly: boolean; inviteUrl: string }> {
