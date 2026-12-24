@@ -6,6 +6,9 @@
 /** All packs in the design. S1 builds the first seven; the rest arrive with later releases. Order is canonical. */
 export const ALL_PACKS = ["items", "customers", "book", "contracts", "guards", "cost", "cost_floors", "supplier", "rules", "competitors", "documents", "results"] as const;
 export type AnyPack = typeof ALL_PACKS[number];
+/** Data sets that travel as one whole copy (6.1): the same keys, signed versions, pieces and checksum as the others, and never a small change. */
+export const WHOLE_IDS = ["results"] as const satisfies readonly AnyPack[];
+export type WholeId = typeof WHOLE_IDS[number];
 /** Packs that contain cost or something cost can be worked out from. */
 export const COST_PACKS: readonly AnyPack[] = ["cost", "cost_floors", "supplier", "rules", "competitors", "results"];
 export const isPack = (v: unknown): v is AnyPack => typeof v === "string" && (ALL_PACKS as readonly string[]).includes(v);

@@ -6,7 +6,8 @@
 // The manifest itself is encrypted under the pack key and signed inside the pack version (lib/relay/crypto.ts).
 import { scanPack, type PackData, type PackId } from "./packs";
 import { checkDelta, type DeltaData } from "./delta";
-import { checkResults, type SharedResults, type WholeId } from "./results";
+import { checkResults, type SharedResults } from "./results";
+import type { WholeId } from "./catalog";
 import { RelayError, type Manifest } from "../relay/protocol";
 import { msg } from "../i18n/core";
 

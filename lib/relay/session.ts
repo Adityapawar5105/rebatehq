@@ -1,10 +1,10 @@
 import {admin,DirectorySchema,PageSchema,RelayError,ShareInputSchema,ZERO_HASH,levelsFor,fail,type Content,type Directory,type Epoch,type Grid,type RelayEvent,type ShareInput} from './protocol';
-import {ALL_PACKS,packsFor} from '../sharing/catalog';
+import {ALL_PACKS,WHOLE_IDS,packsFor,type WholeId} from '../sharing/catalog';
 import {PACK_IDS} from '../sharing/packs';
 import {generateIdentity,verifyDevice,fingerprint,newEpoch,verifyEpoch,unwrapEpoch,unwrapPacks,encryptEvent,verifyEvent,decryptEvent,encryptPackVersion,verifyPackVersion,decryptPackVersion,gridPublisher,gridPerson,base64,unbase64,type Identity} from './crypto';
 import {PackHeadsSchema,PackPageSchema,autoJoinOn,type PackVersion} from './protocol';
 import {sealPack,openPack,openDelta,sealWhole,openWhole} from '../sharing/publish';
-import {WHOLE_IDS,type SharedResults,type WholeId} from '../sharing/results';
+import type {SharedResults} from '../sharing/results';
 const BUILT=[...PACK_IDS,...WHOLE_IDS];
 import type {DeltaData} from '../sharing/delta';
 import type {PackData,PackId} from '../sharing/packs';
