@@ -3,7 +3,8 @@ import {ALL_PACKS,packsFor} from '../sharing/catalog';
 import {PACK_IDS} from '../sharing/packs';
 import {generateIdentity,verifyDevice,fingerprint,newEpoch,verifyEpoch,unwrapEpoch,unwrapPacks,encryptEvent,verifyEvent,decryptEvent,encryptPackVersion,verifyPackVersion,decryptPackVersion,gridPublisher,gridPerson,base64,unbase64,type Identity} from './crypto';
 import {PackHeadsSchema,PackPageSchema,autoJoinOn,type PackVersion} from './protocol';
-import {sealPack,openPack,openDelta} from '../sharing/publish';
+import {sealPack,openPack,openDelta,sealWhole,openWhole} from '../sharing/publish';
+import type {SharedResults,WholeId} from '../sharing/results';
 import type {DeltaData} from '../sharing/delta';
 import type {PackData,PackId} from '../sharing/packs';
 import {fold,ensureOperation,type Applied,type Shared,type FoldBase} from './state';
@@ -105,7 +106,9 @@ export function emptyRelay():RelayState{return {version:'1',identity:null,retire
 /** Builds the grid a key publication signs, from the people on the roster, the last signed grid and what the server lists for them. */
 export type GridFor=(userIds:string[],previous:Grid|null,roster:Roster)=>Grid;
 /** One version of a pack, opened: a full copy or what changed since the one before, and who signed it. */
-export type PackStep={sender:string;version:string;receivedAt:number|null}&({kind:'snapshot';data:PackData}|{kind:'delta';data:DeltaData});
+type StepOf={sender:string;version:string;receivedAt:number|null};
+export type Received<S>={version:string;createdAt:string;waitingSince:number|null;sender:string;head:{version:string;hash:string};epoch:string;foreignFull:boolean;snapshot:{version:string;at:string}|null;steps:S[]};
+export type PackStep=StepOf&({kind:'snapshot';data:PackData}|{kind:'delta';data:DeltaData});
 export class RelaySession{
  private directory:Directory|null=null;
  /** The device whose key the vault already holds, so that asking again saves nothing. */
@@ -364,7 +367,12 @@ export class RelaySession{
  /** Publish a full copy of one pack under the latest epoch. Only a grid publisher whose device holds the pack can. */
  /** PR 3.5: nothing goes over a version this vault has not taken in: when the server's newest is not the one applied here, the send is refused as
   *  a conflict and the vault receives first. `over`: the newest version when every one since is this device's own and its data never arrived (packOwnOnly); any other is a conflict. */
- async packPublish(pack:PackId,data:PackData,delta?:{data:DeltaData;baseHash:string},over:{version:string;hash:string}|null=null){
+ packPublish(pack:PackId,data:PackData,delta?:{data:DeltaData;baseHash:string},over:{version:string;hash:string}|null=null){
+  return this.publish(pack,(key,id)=>sealPack(pack,delta?delta.data:data,key,id),delta?{base:delta.data.base,hash:delta.baseHash}:null,over);
+ }
+ /** 6.1: a data set that travels as one whole copy: always a snapshot. Refused as CONFLICT when someone else's newer copy was not taken in first. */
+ wholePublish(pack:WholeId,value:SharedResults,over:{version:string;hash:string}|null=null){return this.publish(pack,(key,id)=>sealWhole(pack,value,key,id),null,over);}
+ private async publish(pack:PackId|WholeId,seal:(key:string,id:string)=>ReturnType<typeof sealPack>,delta:{base:string;hash:string}|null,over:{version:string;hash:string}|null){
   // Several packs go out in a row, right after this session synced: it does not sync again before each one, which was most of a busy sender's
   // reads. The server refuses a version under old keys, and then the caller looks again and repeats the round.
   const fresh=Date.now()-this.syncedAt<SYNC_FRESH_MS;if(!fresh)await this.sync();const last=this.last(),me=this.currentIdentity(),t=this.packTransport();
@@ -372,10 +380,9 @@ export class RelaySession{
   const key=last.packs?.[pack];if(!key||!gridPublisher(last.epoch.grid,me.device.userId))throw new RelayError('ACCESS',msg("relay.http.sharingRequiresAnApproved"));
   const head=PackPageSchema.parse(await t.page(pack,this.state.packHeads?.[pack]?.version??'0')).head,id=crypto.randomUUID();
   const known=this.state.packApplied?.[pack]??'0';
-  if((over?head.version!==over.version||head.hash!==over.hash:head.version!==known)||(delta&&(head.version!==delta.data.base||head.hash!==delta.baseHash)))throw new RelayError('CONFLICT',msg('relay.http.someoneChangedTheShared'));
-  const asDelta=!!delta;
-  const {chunks,manifest}=await sealPack(pack,asDelta?delta!.data:data,key,id);
-  const version=await encryptPackVersion(me,last.epoch,key,head,pack,asDelta?'delta':'snapshot',asDelta?delta!.data.base:'0',manifest,id);
+  if((over?head.version!==over.version||head.hash!==over.hash:head.version!==known)||(delta&&(head.version!==delta.base||head.hash!==delta.hash)))throw new RelayError('CONFLICT',msg('relay.http.someoneChangedTheShared'));
+  const asDelta=!!delta,{chunks,manifest}=await seal(key,id);
+  const version=await encryptPackVersion(me,last.epoch,key,head,pack,asDelta?'delta':'snapshot',delta?.base??'0',manifest,id);
   try{await this.transport.post({action:'pack',pack:version});}
   catch(error){if(!fresh||!(error instanceof RelayError)||!['ROTATE','ACCESS'].includes(error.code))throw error;this.syncedAt=0;throw new RelayError('CONFLICT',msg('relay.http.someoneChangedTheShared'));}
   // Chunks are uploaded after the signed version exists: Storage only accepts chunks of a version this person signed.
@@ -388,7 +395,7 @@ export class RelaySession{
   * workspace's lifetime pack limits count only what devices can still use. The server checks that this device publishes
   * the pack and that `keep` is a snapshot of the latest epoch; receivers whose walk stopped before it start again from it.
   */
- async packCompact(pack:PackId,keep:string){await this.transport.post({action:'compact',deviceId:this.currentIdentity().device.deviceId,pack,keep});}
+ async packCompact(pack:PackId|WholeId,keep:string){await this.transport.post({action:'compact',deviceId:this.currentIdentity().device.deviceId,pack,keep});}
  /**
   * Read one pack's chain from the version this vault last applied, checked end to end, and return what to apply: the
   * newest snapshot this device can open (when there is one after that point) and the contiguous chain of deltas after it
@@ -397,7 +404,13 @@ export class RelaySession{
   * order, or nothing is applied. Nothing is persisted here: the vault calls packMarkApplied once its own write succeeded,
   * so a failed or interrupted apply is simply walked again.
   */
- async packReceive(pack:PackId,upTo:string|null=null):Promise<{version:string;createdAt:string;waitingSince:number|null;sender:string;head:{version:string;hash:string};epoch:string;foreignFull:boolean;snapshot:{version:string;at:string}|null;steps:PackStep[]}|null>{
+ packReceive(pack:PackId,upTo:string|null=null):Promise<Received<PackStep>|null>{return this.receive(pack,upTo,(v,key,refused)=>this.packContent(pack,v,key,refused));}
+ /** 6.1: the newest whole copy, or null when there is nothing new. A small change of one cannot exist and is refused. */
+ async wholeReceive(pack:WholeId):Promise<(Omit<Received<unknown>,'steps'>&{data:SharedResults})|null>{
+  const got=await this.receive(pack,null,async(v,key,refused)=>{if(v.kind!=='snapshot')fail();return {data:await openWhole(pack,await decryptPackVersion(v,key),await this.packChunks(pack,v,key,refused),key,v.id)};});
+  if(!got)return null;const {steps,...rest}=got;if(steps.length!==1)fail();return {...rest,data:steps[0].data};
+ }
+ private async receive<T extends object>(pack:PackId|WholeId,upTo:string|null,content:(v:PackVersion,key:string,refused:(error:unknown)=>unknown)=>Promise<T>):Promise<Received<T&StepOf>|null>{
   const t=this.packTransport(),start=this.state.packHeads?.[pack]??null;let head=start,after=head?.version??'0';const seen:Array<{v:PackVersion;key:string|null}>=[];
   // Review R2 (R26): when the server says when it received each version and what time it is now, the not-ready window
   // runs on the server clock (offset from this device), not on the publisher clock in the signed version.
@@ -433,12 +446,12 @@ export class RelaySession{
    if(seen.length&&seen.every(e=>!e.key)&&head){(this.state.packHeads??={})[pack]=head;await this.persist('pack_checked');}
    return null;
   }
-  const steps:PackStep[]=[];
+  const steps:(T&StepOf)[]=[];
   const waiting=(v:PackVersion)=>{const at=received.get(v.id.toLowerCase());return at!==undefined&&offset!==null?Date.now()+offset-at:Date.now()-Date.parse(v.createdAt);};
-  const open=async({v,key}:{v:PackVersion;key:string}):Promise<typeof steps[number]>=>{
+  const open=async({v,key}:{v:PackVersion;key:string}):Promise<T&StepOf>=>{
    // S4: the version row is written before its chunks, so a chunk missing within minutes of signing is still uploading.
-   const content=await this.packContent(pack,v,key,error=>error instanceof RelayError&&error.code!=='LIMIT'&&waiting(v)<NOT_READY_MS?new RelayError('NOT_READY',msg('relay.http.sharingIsUnavailableYour')):error);
-   return {...content,sender:v.senderUser,receivedAt:received.get(v.id.toLowerCase())??null,version:v.version};
+   const got=await content(v,key,error=>error instanceof RelayError&&error.code!=='LIMIT'&&waiting(v)<NOT_READY_MS?new RelayError('NOT_READY',msg('relay.http.sharingIsUnavailableYour')):error);
+   return {...got,sender:v.senderUser,receivedAt:received.get(v.id.toLowerCase())??null,version:v.version};
   };
   // PR 1.4: edits go out as many small versions, so a device that was away downloads several at a time, in order.
   for(let i=0;i<chosen.length;i+=8)steps.push(...await Promise.all(chosen.slice(i,i+8).map(open)));
@@ -453,12 +466,17 @@ export class RelaySession{
  /** This device's sharing state as this session has it, for the vault's own bookkeeping. */
  held():Readonly<RelayState>{return this.state;}
  applied(pack:string){return this.state.packApplied?.[pack]??'0';}
- /** One version's data, downloaded and opened. `refused` words a chunk that could not be read. */
- private async packContent(pack:PackId,v:PackVersion,key:string,refused:(error:unknown)=>unknown=e=>e){
+ /** The pieces of one version, as they were stored. */
+ private async packChunks(pack:string,v:PackVersion,key:string,refused:(error:unknown)=>unknown=e=>e){
   const t=this.packTransport(),manifest=await decryptPackVersion(v,key),chunks=[];
   for(const c of manifest.chunks){let b:Uint8Array;
    try{b=await t.chunks.get(this.chunkPath(pack,v.id,Number(c.n)));}catch(error){throw refused(error);}
    if(b.length<29)fail();chunks.push({n:Number(c.n),iv:base64(b.subarray(0,12)),ciphertext:base64(b.subarray(12))});}
+  return chunks;
+ }
+ /** One version's data, downloaded and opened. `refused` words a chunk that could not be read. */
+ private async packContent(pack:PackId,v:PackVersion,key:string,refused:(error:unknown)=>unknown=e=>e){
+  const manifest=await decryptPackVersion(v,key),chunks=await this.packChunks(pack,v,key,refused);
   return v.kind==='snapshot'?{kind:'snapshot' as const,data:await openPack(pack,manifest,chunks,key,v.id)}:{kind:'delta' as const,data:await openDelta(pack,manifest,chunks,key,v.id)};
  }
  /**

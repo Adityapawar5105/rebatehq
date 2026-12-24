@@ -10,6 +10,9 @@ import type { Waterfall } from "../margin/views";
 import { VaultError } from "../vault/protocol";
 import { msg } from "../i18n/core";
 
+/** Data sets that travel as one whole copy (6.1): the same keys, signed versions, pieces and checksum as the others, and never a small change. */
+export const WHOLE_IDS = ["results"] as const;
+export type WholeId = typeof WHOLE_IDS[number];
 /** Findings are one per customer and rule at most; the limit only keeps a damaged or hostile copy from filling a vault. */
 export const MAX_FINDINGS = 50_000;
 const count = z.string().regex(/^(0|[1-9][0-9]{0,17})$/), cents = z.string().regex(/^(0|-?[1-9][0-9]{0,29})$/), text = z.string().max(2000);
