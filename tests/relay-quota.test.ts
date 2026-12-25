@@ -12,6 +12,7 @@ import { RECOMMENDED } from "../lib/sharing/catalog";
 import { ROLE_IDS } from "../lib/vault/schema";
 import { team } from "./helpers/whole-copy-team";
 import { smallResults } from "./helpers/shared-results";
+import { smallTerms } from "./helpers/shared-terms";
 import type { RoleId } from "../lib/roles/access";
 
 const ticks = () => ROLE_IDS.map(r => [r, [...RECOMMENDED[r]]]) as Grid["ticks"];
@@ -56,17 +57,18 @@ test("review R2 (R25): the sharing panel warns from 50 devices, against the prot
 });
 
 // PR 6.1: a data set that travels as one whole copy is one version for each send and stands under the same limit as the others.
-test("the shared results count toward a device's 120 versions a minute, and a send over the limit leaves the team's copy as it was", async () => {
+for (const [pack, copy] of [["results", (n: number) => smallResults(n * 100)], ["supplier", (n: number) => { const t = smallTerms(); t.claims[0].authorization = "send " + n; return t; }]] as const)
+test(`the shared copy "${pack}" counts toward a device's 120 versions a minute, and a send over the limit leaves the team's copy as it was`, async () => {
   const w = await team();
   try {
-    const count = async () => (await w.db.query("SELECT count(*)::int AS n FROM public.relay_pack_version WHERE pack='results'")).rows[0].n;
-    await w.client(w.owner).wholePublish("results", smallResults(100)); assert.equal(await count(), 1, "one send is one version");
+    const count = async () => (await w.db.query("SELECT count(*)::int AS n FROM public.relay_pack_version WHERE pack=$1", [pack])).rows[0].n, send = (n: number) => w.client(w.owner).wholePublish(pack, copy(n) as never);
+    await send(1); assert.equal(await count(), 1, "one send is one version");
     // 118 more of the same minute, written straight into the table as versions of another data set.
     await w.db.exec("ALTER TABLE public.relay_pack_version DISABLE TRIGGER USER");
-    await w.db.exec("INSERT INTO public.relay_pack_version SELECT (jsonb_populate_record(v,jsonb_build_object('id',gen_random_uuid(),'pack','documents','version',n,'received_at',clock_timestamp()))).* FROM public.relay_pack_version v, generate_series(1,118) n WHERE v.pack='results'");
+    await w.db.exec("INSERT INTO public.relay_pack_version SELECT (jsonb_populate_record(v,jsonb_build_object('id',gen_random_uuid(),'pack','documents','version',n,'received_at',clock_timestamp()))).* FROM public.relay_pack_version v, generate_series(1,118) n WHERE v.pack='" + pack + "'");
     await w.db.exec("ALTER TABLE public.relay_pack_version ENABLE TRIGGER USER");
-    await w.client(w.owner).wholePublish("results", smallResults(200)); assert.equal(await count(), 2, "the 120th is taken");
-    await assert.rejects(w.client(w.owner).wholePublish("results", smallResults(300))); assert.equal(await count(), 2, "the 121st is not");
-    const reader = w.client(w.accountant); await reader.sync(); assert.equal((await reader.wholeReceive("results"))!.data.all.totalCents, smallResults(200).all.totalCents);
+    await send(2); assert.equal(await count(), 2, "the 120th is taken");
+    await assert.rejects(send(3)); assert.equal(await count(), 2, "the 121st is not");
+    const reader = w.client(w.accountant); await reader.sync(); assert.deepEqual((await reader.wholeReceive(pack))!.data, copy(2));
   } finally { await w.db.close(); }
 });
