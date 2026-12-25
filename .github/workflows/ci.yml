@@ -200,7 +200,8 @@ jobs:
           # PR 4.8: it also searches Storage, every table and all logs for marked data.
           CLOUD_COPY_APP_LOG="$RUNNER_TEMP/cloud-copy-app.log" node scripts/test-cloud-copy-auth.mjs
       - name: Required authenticated local-vault privacy gate
-        timeout-minutes: 30
+        # 25 Dec 2026: 30 minutes were used up to 29 on main, and CI #710 was cut off with every check passed. More room, the same checks.
+        timeout-minutes: 40
         env:
           RELAY_ENABLED: "true"
           BENCHMARKS_ENABLED: "true"

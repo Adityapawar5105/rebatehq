@@ -74,9 +74,9 @@ async function priceCheck(b,actor='B'){
   await b.getByTestId('check-sku').fill('SHR-ITEM-001');
   await button(b,'Check price').click();
 }
-const names=['Items (no cost)','Customers and tiers','Book prices','Customer contract prices','Guardrails','Item cost and cost basis','Floors based on cost','Leak and margin results','Supplier terms, rebates and claims'];
-const defaults={sales_rep:'111110000',sales_manager:'111111110',accountant:'111101011',pricing_manager:'111111111',pricing_owner:'111111111',admin:'101000000'};
-const packs=['items','customers','book','contracts','guards','cost','cost_floors','results','supplier'];
+const names=['Items (no cost)','Customers and tiers','Book prices','Customer contract prices','Guardrails','Item cost and cost basis','Floors based on cost','Leak and margin results','Supplier terms, rebates and claims','Shared PDFs'];
+const defaults={sales_rep:'1111100001',sales_manager:'1111111101',accountant:'1111010110',pricing_manager:'1111111111',pricing_owner:'1111111111',admin:'1010000000'};
+const packs=['items','customers','book','contracts','guards','cost','cost_floors','results','supplier','documents'];
 // Admin / IT cannot open Settings › Sharing (tests/roles.test.ts), so what they hold cannot be read there. For that role: the role
 // on their own Home, the Sharing page gone from their screen, and the keys the newest signed list gives their device.
 async function adminHolds(b,db,device) {
@@ -131,6 +131,19 @@ async function chaseClaim(a,b,own) {
   const said=await one.innerText();if(said.includes(RECEIPT)) throw Error('A receipt number travelled');const who=(await one.locator('tbody tr').filter({hasText:REMITTANCE}).locator('td').last().innerText()).trim();if(!who||/^Someone|^[0-9a-f-]{36}$/.test(who)) throw Error('Nobody is named for the payment');
   await b.keyboard.press('Escape');if(!await b.evaluate(()=>window.__sameLoad===true)) throw Error('The page was loaded again');
 }
+// PR 6.3: the Owner shares their leak report. A Sales Manager opens it and finds no invoice in it; a Sales Rep receives shared documents and does not
+// learn that this one is there; an Accountant does not receive any until the Owner ticks it.
+async function ownDocument(a) {
+  stage='documents';console.log('Stage',stage);await go(a,'A','reports-leak');await a.getByTestId('share-document').click();const ask=a.locator('dialog[open]');await ask.getByText('Invoice numbers, invoice lines and file names are left out').waitFor();
+  await ask.getByTestId('share-document-yes').click();await a.getByTestId('share-document-done').waitFor({timeout:60000});
+}
+async function sharedDocument(b,role) {
+  await go(b,'B','reports-documents');const rows=b.getByTestId('documents-grid').locator('tbody tr');
+  if(role==='accountant'){await b.getByTestId('documents-off').waitFor({timeout:60000});return;}
+  if(role==='sales_rep'){await b.waitForTimeout(20000);if(await rows.count()||!await b.getByText('No documents yet',{exact:true}).isVisible()) throw Error('A Sales Rep learns of a document with cost');return;}
+  await rows.filter({hasText:'Margin Leak Report'}).waitFor({timeout:60000});const [file]=await Promise.all([b.waitForEvent('download'),rows.getByTestId('document-open').click()]),parts=[];for await(const c of await file.createReadStream()) parts.push(c);
+  const text=Buffer.concat(parts).toString('latin1');if(!text.startsWith('%PDF-')||!text.includes('version for the team')) throw Error('Not the shared report');for(const x of ['SHAREMARK-INV','sales-history']) if(text.includes(x)) throw Error('An invoice or a file name travelled in the report');
+}
 async function roles(a,b,db,device,own) {
   // PR 1.2: one confirm by the Owner changes the role on the other person's screen. Nobody publishes anything.
   for(const [role,bits] of Object.entries(defaults)){
@@ -179,6 +192,7 @@ async function roles(a,b,db,device,own) {
       if(cells[section] && bits[5]==='0') throw Error('Restricted value');
     }
     if(['accountant','sales_manager'].includes(role)) await sameResults(b,role,own);
+    if(['sales_rep','sales_manager','accountant'].includes(role)) await sharedDocument(b,role);
     if(role==='accountant') await chaseClaim(a,b,own);
     else if(bits[8]==='0'){await go(b,'B','rebates-claims');await b.waitForTimeout(800);if(await b.getByTestId('team-claims').count()) throw Error('Supplier claims for a role that does not receive them');}
     if(bits[7]==='0'){await go(b,'B','home');if(await b.getByTestId('team-leak').count()||await b.getByTestId('team-results').count()) throw Error('Results for a role without cost');}
@@ -294,7 +308,7 @@ async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase,joinAs,
   await button(a,'Unlock vault').click();
   await button(a,'Lock vault').waitFor();
   const editors=await thirdPerson(a,b,joinAs,head);
-  const own=await ownResults(a);await ownClaim(a);
+  const own=await ownResults(a);await ownClaim(a);await ownDocument(a);
   console.log('Stage roles');await roles(a,b,db,{id:device.id,tenantId:owner.tenantId},own);
   stage='people';console.log('Stage',stage);const people=await peoplePage(a,b,{db,owner,device,base,mails});
   stage='privacy';console.log('Stage',stage);for(const verify of scans) await verify(db,owner.tenantId);

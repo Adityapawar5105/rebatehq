@@ -9,7 +9,7 @@ import type { SeesCell, SeesRow, WhoSees } from "../roles/who-sees";
 import { date, integer, say, translate, type Locale, type MessageKey, type Params } from "../i18n/core";
 import { businessToday } from "../vault/today";
 
-const ROW: Record<SeesRow, MessageKey> = { prices: "sees.row.prices", customers: "sees.row.customers", cost: "sees.row.cost", supplier: "sees.row.supplier", results: "sees.row.results", quotes: "sees.row.quotes", reports: "sees.row.reports" };
+const ROW: Record<SeesRow, MessageKey> = { prices: "sees.row.prices", customers: "sees.row.customers", cost: "sees.row.cost", supplier: "sees.row.supplier", results: "sees.row.results", documents: "sees.row.documents", quotes: "sees.row.quotes", reports: "sees.row.reports" };
 const CELL: Record<SeesCell["state"], [MessageKey, MessageKey]> = { yes: ["sees.yes", "sees.yesNote"], read: ["sees.read", "sees.readNote"], off: ["sees.off", "sees.offNote"], never: ["sees.never", "sees.neverNote"], later: ["sees.later", "sees.laterNote"] };
 export const ROLE_COL = 62, HEAD_SIZE = 6.5;
 

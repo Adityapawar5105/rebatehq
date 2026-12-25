@@ -16,7 +16,7 @@ export type SubTabContext = { caps: readonly Cap[]; tier: Tier | undefined; demo
  * Pages the open Playground leaves out: importing files (Phase 2 brings its own audit), sharing, team and
  * roles, backups, the passphrase, storage, the offline copy and benchmarks. The worker refuses their commands as well.
  */
-export const DEMO_HIDDEN: ReadonlySet<string> = new Set(["settings-sharing", "studio", "playground", "sources", "settings-passphrase", "settings-backup", "settings-cloud", "settings-storage", "settings-offline", "settings-team", "settings-handoff", "settings-grid", "bench"]);
+export const DEMO_HIDDEN: ReadonlySet<string> = new Set(["settings-sharing", "documents", "studio", "playground", "sources", "settings-passphrase", "settings-backup", "settings-cloud", "settings-storage", "settings-offline", "settings-team", "settings-handoff", "settings-grid", "bench"]);
 const hiddenInDemo = (s: SubTab) => DEMO_HIDDEN.has(s.id) || (!!s.page && SUBTABS.some(t => t.hash === s.page && DEMO_HIDDEN.has(t.id)));
 const shownIn = (s: SubTab, c: SubTabContext) => !(c.demo && hiddenInDemo(s)) && (!s.show || s.show(c));
 /** `nav: false` keeps an entry out of the sidebar (palette only); `testId` is the sidebar link's test id; `group` starts a
@@ -93,6 +93,8 @@ export const SUBTABS: readonly SubTab[] = [
   { id: "roi-recoveries", section: "Reports", label: "cadence.recoveries", hash: "reports-roi-recoveries", show: has("cost"), nav: false },
   { id: "scorecard", section: "Reports", label: "cadence.scoreTab", hash: "reports-scorecard", show: has("quote"), testId: "reports-tab-scorecard" },
   { id: "audit", section: "Reports", label: "nav.reports.audit", hash: "reports-audit", show: has("audit"), testId: "reports-tab-audit" },
+  // Sharing programme 6.3: the documents of the team, for every role where sharing is on. What shows cost is not even counted for a role without it.
+  { id: "documents", section: "Reports", label: "docs.title", hash: "reports-documents", show: c => !!c.sharing, testId: "reports-tab-documents" },
   { id: "bench", section: "Reports", label: "nav.reports.bench", hash: "reports-benchmarks", show: all(has("cost"), notStarter), testId: "reports-tab-bench" },
   // Settings (11 Dec 2026): one card per page, in three groups, after the team test found three long stacked pages too cluttered.
   // The first page of General and of Team keep their old hashes, and #settings-security now opens Backup (see MOVED). The account

@@ -1,4 +1,5 @@
 "use client";
+import { ShareDocument } from "./Documents";
 import {useEffect,useRef,useState} from 'react';
 import type {VaultClient} from '@/lib/vault/client';
 import type {Results,Tier} from '@/lib/vault/protocol';
@@ -11,7 +12,7 @@ import {fmt,getLocale,t,type MessageKey} from '@/lib/i18n';
 import {Button,ButtonLink,Card,Checkbox,EmptyState,Field,Grid,Notice,SectionTabs,Skeleton,StatTile} from '@/components/ui/ui';
 import {DataGrid} from '@/components/ui/DataGrid';
 import {businessToday,yearStart} from '@/lib/vault/today';
-type Props={client:VaultClient;caps:Cap[];tier?:Tier;busy:boolean;version:string;operation:(f:()=>Promise<void>)=>Promise<void>;refresh:()=>Promise<void>};
+type Props={shares?:boolean;client:VaultClient;caps:Cap[];tier?:Tier;busy:boolean;version:string;operation:(f:()=>Promise<void>)=>Promise<void>;refresh:()=>Promise<void>};
 /** "#reports-roi-<kind>" (the command palette) opens that ROI tab. */
 const roiKindFromHash=():RoiKind=>{const k=typeof location==='undefined'?'':location.hash.replace('#reports-roi-','');return k==='runs'||k==='recoveries'?k:'findings';};
 /** UI audit S01 (4 Dec 2026): VaultApp picks the Reports page from the sidebar; this renders the three report pages. */
@@ -19,7 +20,7 @@ export function ReportsView({page,...p}:Props&{page:string}){
  const cost=p.caps.includes('cost'),quote=p.caps.includes('quote');
  return <>{page==='reports-review'&&cost?<PackView {...p}/>:page==='reports-roi'&&cost?<RoiView {...p}/>:page==='reports-scorecard'&&quote?<ScoreView {...p}/>:null}</>;
 }
-function PackView({client,tier,busy,version,operation,refresh}:Props){
+function PackView({client,caps,shares,tier,busy,version,operation,refresh}:Props){
  const [reviewed,setReviewed]=useState('');
  const [state,setState]=useState<Results['reportState']>(),[kind,setKind]=useState<PackKind>('monthly'),[month,setMonth]=useState(''),[failed,setFailed]=useState(false),[file,setFile]=useState<{id:string;url:string;name:string;done?:boolean}>();
  // Revoke on a new URL only: marking the file downloaded replaces the object, and revoking then cancels the download.
@@ -57,7 +58,7 @@ function PackView({client,tier,busy,version,operation,refresh}:Props){
  {ready?<>{ready.lines==='0'&&<Notice tone="warn">{t('cadence.noInvoices')}</Notice>}<p>{t('cadence.scope',{from:fmt.date(ready.window.from),to:fmt.date(new Date(Date.parse(ready.window.to)-86400000).toISOString().slice(0,10)),lines:fmt.int(ready.lines)})}</p><Grid min={180}><StatTile label={t('cadence.leakValue')} value={fmt.currency(ready.leaks.dedupedCents)}/>{ready.leaks.affectedLines!==undefined&&<StatTile label={t('cadence.leakLines')} value={fmt.int(ready.leaks.affectedLines)} valueProps={{'data-testid':'cadence-leak-lines'}}/>}{ready.bridge&&<StatTile label={t('cadence.marginChange')} value={fmt.currency(ready.bridge.delta)}/>}<StatTile label={t('cadence.exceptionCount')} value={fmt.int(ready.exceptions.count)} valueProps={{'data-testid':'cadence-exception-lines'}}/><StatTile label={t('cadence.recovered')} value={fmt.currency(ready.roi.recoveredCents)}/>{ready.health&&<StatTile label={t('cadence.healthCount')} value={fmt.int(ready.health.count)}/>}</Grid><p data-testid="cadence-leak-note">{t('cadence.leakVsExceptions')}</p><p>{t('cadence.currentAt',{at:fmt.date(ready.asOf)})}</p>{!ready.rebates.valid&&<Notice tone="warn">{t('cadence.notReconciled')}</Notice>}
  {ready.needsReview&&<><Notice tone="warn" role="alert">{t('checks.review',{rows:ready.openIssues})}</Notice>
  <Checkbox label={t('checks.ack')} checked={reviewed===ready.id} onChange={e=>setReviewed(e.target.checked?ready.id:'')}/></>}
- <Button data-testid="cadence-prepare" variant={file?.id===ready.id?'secondary':'primary'} disabled={busy||(ready.needsReview&&reviewed!==ready.id)} onClick={()=>void operation(async()=>{setFile(undefined);await prepare(ready.id,false);await refresh();})}>{t('cadence.prepare')}</Button>{file?.id===ready.id&&<><span role="status" data-testid="cadence-file-state">{t(file.done?'common.fileDownloaded':'common.fileReady',{name:file.name})}</span><ButtonLink data-testid="cadence-download" variant="primary" href={file.url} download={file.name} onClick={()=>setFile(f=>f&&{...f,done:true})}>{t('cadence.download')}</ButtonLink></>}</>:stamp&&<Notice tone="warn" role="status">{t('cadence.stale')}</Notice>}
+ <Button data-testid="cadence-prepare" variant={file?.id===ready.id?'secondary':'primary'} disabled={busy||(ready.needsReview&&reviewed!==ready.id)} onClick={()=>void operation(async()=>{setFile(undefined);await prepare(ready.id,false);await refresh();})}>{t('cadence.prepare')}</Button>{file?.id===ready.id&&<><span role="status" data-testid="cadence-file-state">{t(file.done?'common.fileDownloaded':'common.fileReady',{name:file.name})}</span><ButtonLink data-testid="cadence-download" variant="primary" href={file.url} download={file.name} onClick={()=>setFile(f=>f&&{...f,done:true})}>{t('cadence.download')}</ButtonLink></>}<ShareDocument key={ready.id} client={client} caps={shares?caps:[]} kind={ready.kind==='monthly'?'review_pack':'weekly_digest'} disabled={busy||(ready.needsReview&&reviewed!==ready.id)} what={()=>({kind:'report',id:ready.id,locale:getLocale(),acknowledge:reviewed===ready.id})}/></>:stamp&&<Notice tone="warn" role="status">{t('cadence.stale')}</Notice>}
  </>}</Card>;
 }
 const freshRecovery=():RecoveryInput=>({ledger:'',run:'',amount:'',reference:'',from:yearStart(),to:businessToday(),confirmed:false});

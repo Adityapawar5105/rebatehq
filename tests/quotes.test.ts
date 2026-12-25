@@ -253,8 +253,9 @@ test("7B Quote Desk and Price Check need Professional", async () => {
 // Decision 16 (blueprint section 22, item 21). Every command a Sales Rep can reach is listed here and
 // either scanned (its real payload is checked for cost and margin keys and for the cost value) or
 // reviewed (it cannot carry cost). Adding a rep-reachable command fails this test until it is classified.
-const SCANNED = ["quoteCopy","quoteRevise","quoteValidity","quotePdf","brandingGet","priceList","quoteOutcome","winLoss","quoteGuidance","quoteCrossSell","scorecard","scorecardOptIn","rebateProgress","status", "home", "checklist", "search", "roleList", "pricingState", "priceCheck", "quoteCreate", "quoteLines", "quoteSubmit", "quoteWithdraw", "quoteGet", "quoteList"] as const;
+const SCANNED = ["docList","quoteCopy","quoteRevise","quoteValidity","quotePdf","brandingGet","priceList","quoteOutcome","winLoss","quoteGuidance","quoteCrossSell","scorecard","scorecardOptIn","rebateProgress","status", "home", "checklist", "search", "roleList", "pricingState", "priceCheck", "quoteCreate", "quoteLines", "quoteSubmit", "quoteWithdraw", "quoteGet", "quoteList"] as const;
 const REVIEWED: Record<string, string> = {
+  docOpen: "PR 6.3: one shared PDF; a report is refused for a role without cost (below, and tests/sharing-documents-vaults.test.ts), and a quote is the customer's own",
   shareState: "team sharing S1: packs this device received (cost packs hidden from a role without cost) and price changes of packs without cost; scanned in tests/sharing.test.ts",
   shareHistory: "PR 3.5: who changed the team's items, customers, prices and floors, and when, never a cost pack for a role without cost; tests/two-publishers-safety.test.ts",
   shareImportPreview: "team sharing S1: who made a file and its pack row counts; a file with cost is refused for a role without cost (tests/sharing.test.ts)",
@@ -354,6 +355,9 @@ test("decision 16: no Sales Rep payload contains cost or margin", { timeout: 120
     assert.ok(list.rows > 0, "the price-list scan must cover real rows");
     for (const action of ["brandingSet", "priceMailing"] as const) await assert.rejects(call(s, action, { input: { company: "x" }, runId: "r" } as never), code("FORBIDDEN"));
     payloads.roleList = await call(s, "roleList", {});
+    // PR 6.3: even if a report were in a rep's vault, the list would not name or count it, and it could not be opened.
+    { const { smallDoc } = await import("./helpers/shared-documents"), { insert } = await import("../lib/vault/team-documents"), report = { ...await smallDoc("leak_report", "r"), about: `cost ${COST}` }, quote = await smallDoc("quote", "q"); c.query(insert(report, "team") + insert(quote, "team"));
+      const seen = payloads.docList = await call(s, "docList", {}) as { rows: { id: string }[]; grid: { total: string }; used: unknown }; assert.deepEqual([seen.rows.map(r => r.id), seen.grid.total, seen.used], [[quote.id], "1", null]); await assert.rejects(call(s, "docOpen", { id: report.id }), code("INPUT")); await call(s, "docOpen", { id: quote.id }); }
     payloads.checklist = await call(s, "checklist", {});
     payloads.home = await call(s, "home", {});
     payloads.status = await call(s, "status", {});

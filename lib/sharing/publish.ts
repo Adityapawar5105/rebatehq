@@ -8,6 +8,8 @@ import { scanPack, type PackData, type PackId } from "./packs";
 import { checkDelta, type DeltaData } from "./delta";
 import { checkWhole, wholeRows, type WholeData } from "./whole";
 import type { WholeId } from "./catalog";
+import { b64, buf, sha256 as hex, unb64 } from "./bytes";
+import { lockDocs, unlockDocs, type DocLine, type SharedDoc } from "./documents";
 import { RelayError, type Manifest } from "../relay/protocol";
 import { msg } from "../i18n/core";
 
@@ -18,10 +20,6 @@ export const MAX_CHUNKS = 128;
 export const MAX_JSON_BYTES = 256 * 1024 * 1024;
 export type EncryptedChunk = { n: number; iv: string; ciphertext: string };
 const enc = new TextEncoder();
-const buf = (v: Uint8Array) => new Uint8Array(v).buffer;
-const b64 = (v: Uint8Array) => { let s = ""; for (let i = 0; i < v.length; i += 0x8000) s += String.fromCharCode(...v.subarray(i, i + 0x8000)); return btoa(s); };
-const unb64 = (v: string) => Uint8Array.from(atob(v), c => c.charCodeAt(0));
-const hex = async (v: Uint8Array) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", buf(v))), b => b.toString(16).padStart(2, "0")).join("");
 const fail = (): never => { throw new RelayError("CONTENT", msg("relay.crypto.anAuthenticatedButInvalid")); };
 export async function inflate(bytes: Uint8Array, limit: number) {
   const reader = new Blob([buf(bytes)]).stream().pipeThrough(new DecompressionStream("gzip")).getReader(), parts: Uint8Array[] = [];
@@ -52,6 +50,16 @@ export async function sealPack(pack: PackId, data: PackData | DeltaData, packKey
 /** 6.1: seal one whole copy, checked as strictly as a pack: the fields it may have, and that it adds up. */
 export async function sealWhole<K extends WholeId>(pack: K, value: WholeData[K], packKey: string, versionId: string) {
   const v = checkWhole(pack, value); return sealJson(pack, v, wholeRows(pack, v), packKey, versionId);
+}
+/** 6.3: the documents of the team. The count in the manifest is the one of the open documents only: everyone who receives the data set can read it. */
+export async function sealDocs(docs: SharedDoc[], packKey: string, keys: readonly string[], versionId: string, line: DocLine) {
+  const wire = await lockDocs(docs, keys, versionId, line); return sealJson("documents", wire, wire.open.length, packKey, versionId);
+}
+export async function openDocs(manifest: Manifest, chunks: EncryptedChunk[], packKey: string, keys: readonly string[] | null, versionId: string): Promise<{ docs: SharedDoc[]; line: DocLine }> {
+  const json = await openPackJson("documents", manifest, chunks, packKey, versionId); let read: { docs: SharedDoc[]; line: DocLine };
+  try { read = await unlockDocs(json, keys, versionId); } catch { return fail(); }
+  if (String((json as { open: unknown[] }).open.length) !== manifest.rows) fail();
+  return read;
 }
 async function sealJson(pack: string, data: unknown, rows: number, packKey: string, versionId: string): Promise<{ chunks: EncryptedChunk[]; manifest: Manifest }> {
   const json = enc.encode(JSON.stringify(data));
