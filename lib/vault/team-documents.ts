@@ -14,7 +14,7 @@ const read = (r: Record<string, unknown>): StoredDoc => ({ ...JSON.parse(String(
 /** Without the bytes, newest first. */
 export const list = async (e: Engine) => (await rows(e, "SELECT info,state FROM shared_documents")).map(read).sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : a.id < b.id ? -1 : 1);
 export async function full(e: Engine, ids?: readonly string[]): Promise<SharedDoc[]> {
-  return (await rows(e, `SELECT info,state,to_base64(data) AS data FROM shared_documents${ids ? ` WHERE id IN (${ids.map(Q).join(",") || "NULL"})` : ""} ORDER BY id`)).map(r => { const { state: _, from_sender, ...d } = read(r), via = d.via ?? from_sender; return { ...d, ...(via ? { via } : {}), data: String(r.data) }; });
+  return (await rows(e, `SELECT info,state,to_base64(data) AS data FROM shared_documents${ids ? ` WHERE id IN (${ids.map(Q).join(",") || "NULL"})` : ""} ORDER BY id`)).map(r => { const { state: _, from_sender, ...d } = read(r), via = from_sender ?? d.via; return { ...d, ...(via ? { via } : {}), data: String(r.data) }; });
 }
 export const insert = (d: SharedDoc, state: DocState, from_sender?: string) => `INSERT INTO shared_documents VALUES(${Q(d.id)},${Q(d.kind)},${Q(state)},${Q(JSON.stringify({ ...info(d), ...(from_sender ? { from_sender } : {}) }))},from_base64(${Q(d.data)}));`;
 export const setState = (id: string, state: DocState) => `UPDATE shared_documents SET state=${Q(state)} WHERE id=${Q(id)};`;

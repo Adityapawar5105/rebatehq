@@ -73,7 +73,7 @@ test("6.3: a document that names somebody else as its maker says who really sent
     const named = (p: P) => String(q(rep.c, `SELECT display_name AS n FROM role_assignments WHERE user_id='${p.actor.userId}'`)[0].n), row = (await list(rep)).rows[0]; assert.deepEqual([row.by, row.passedBy], [named(owner), named(second)]);
     const own = await share(owner, "quote", "own"); for (let i = 0; i < 2; i++) for (const p of w.people) await p.tick(); assert.equal((await list(rep)).rows.find((r: { id: string }) => r.id === own).passedBy, null);
     // Sent on by a third person after that: the sender is named, who signed, and beside them whom they had it from.
-    await role(w, rep, "sales_manager"); rep.c.query("DELETE FROM shared_documents"); rep.c.query("DELETE FROM shared_copies"); await owner.tick(); await rep.tick(); assert.equal((await w.versions("documents")).at(-1)!.d, owner.actor.deviceId); const seen = (await list(rep)).rows.find((r: { id: string }) => r.id === d.id); assert.deepEqual([seen.by, seen.passedBy, seen.hadFrom], [named(owner), null, null], "the Owner signed it now, and is the maker it names");
+    await role(w, rep, "sales_manager"); rep.c.query("DELETE FROM shared_documents"); rep.c.query("DELETE FROM shared_copies"); await owner.tick(); await rep.tick(); assert.equal((await w.versions("documents")).at(-1)!.d, owner.actor.deviceId); const seen = (await list(rep)).rows.find((r: { id: string }) => r.id === d.id); assert.deepEqual([seen.by, seen.passedBy, seen.hadFrom], [named(owner), null, named(second)], "the Owner signed it now, and says whom they had it from");
   } finally { await w.close(); }
 });
 test("6.3: whoever signs is named, whatever the document says about whom it came from", async () => {
@@ -82,6 +82,8 @@ test("6.3: whoever signs is named, whatever the document says about whom it came
     // A Pricing Owner makes a document that claims to be the Owner's, passed on by the Sales Rep.
     second.c.query(insert({ ...await smallDoc("quote", "forged", { userId: owner.actor.userId, name: "x" }), via: rep.actor.userId }, "waiting")); await second.s.sharedChanged(false); due(second.s); for (let i = 0; i < 2; i++) for (const p of [second, owner, rep]) await p.tick();
     const row = (await list(rep)).rows[0]; assert.deepEqual([row.by, row.passedBy, row.hadFrom], [named(owner), named(second), named(rep)]);
+    // The Owner knows who signed it, and passes on that, not what the document claims.
+    await role(w, rep, "sales_manager"); rep.c.query("DELETE FROM shared_documents"); rep.c.query("DELETE FROM shared_copies"); await owner.tick(); await rep.tick(); const next = (await list(rep)).rows[0]; assert.deepEqual([next.by, next.passedBy, next.hadFrom], [named(owner), null, named(second)]);
   } finally { await w.close(); }
 });
 test("6.3: two people share at the same moment: both documents stay, for everyone", async () => {

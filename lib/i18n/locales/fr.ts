@@ -3795,6 +3795,7 @@ export const fr: Catalog = {
   "docs.shareCost": "Il montre des coûts, des résultats de fuites et des prix contractuels. Seules le reçoivent les personnes qui reçoivent les trois, et les documents partagés. Jamais un commercial ni Admin / IT.",
   "docs.passedOn": "{name}, selon {sender}, qui l’a transmis",
   "docs.passedOnFrom": "{name}, selon {sender}, qui l’a transmis et le tenait de {from}",
+  "docs.hadFrom": "{name}, qui le tenait de {from}",
   "docs.shareNoClaims": "La version partagée ne contient ni réclamations fournisseurs ni accords de remise. Ils sont partagés à part.",
   "docs.shareNoLines": "La version partagée ne contient ni numéros ni lignes de facture, ni noms de fichiers.",
   "docs.shareCustomer": "C’est le devis tel que le client le reçoit, sans coût ni marge.",
