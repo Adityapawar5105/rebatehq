@@ -123,7 +123,7 @@ import { newCode, openHandoff, packHash, sealHandoff, type Payload } from "../sh
 import { ROLE_IDS } from "./schema";
 import { capsFor } from "../roles/access";
 import { DOCS, RECOMMENDED, WHOLE_IDS, isSnapshot, isWhole, packsFor, costRole, type AnyPack, type SnapshotId, type WholeId } from "../sharing/catalog";
-import { DOC_LIMITS, checkDocs, opensAll, showsCost, type DocKind, type SharedDoc } from "../sharing/documents";
+import { DOC_LIMITS, MAX_GONE, checkDocs, opensAll, showsCost, type DocKind, type SharedDoc } from "../sharing/documents";
 import { b64, sha256 } from "../sharing/bytes";
 import { GOVERNED, lockedPacks } from "../sharing/governed";
 import { isInviteRole, type InviteRole } from "../invite-roles";
@@ -1104,7 +1104,8 @@ export class VaultService {
         if (own && "over" in own) over = own.over; else if (own) try { got = await session.docsReceive(own.upTo); trouble = null; } catch (error) { trouble = stop(error); }
       }
       if (got) {
-        const had = await docs.head(e), again = had && had.line.id !== got.line.id && session.isPublisher() ? { all: had.version === got.line.after, me: this.identity.userId, gone: got.line.gone } : null;
+        // Only with the list of what was taken back at hand, and complete: otherwise nothing is added again.
+        const had = await docs.head(e), again = had && had.line.id !== got.line.id && session.isPublisher() && got.whole && got.line.gone.length < MAX_GONE ? { all: had.version === got.line.after, me: this.identity.userId, gone: got.line.gone } : null;
         await note("share.received", { version: got.version, from: got.sender, documents: String(got.data.length) }, docs.taken(here, got.data, got.sender, again) + docs.saveHead(got, new Date().toISOString())); await session.packMarkApplied(DOCS, got.version, got.head); changed = true; here = await docs.list(e);
       } else if (trouble && !over) {
         const code = trouble instanceof RelayError ? trouble.code : "";
@@ -1130,7 +1131,7 @@ export class VaultService {
     // Over the limit together with what a colleague shared meanwhile: the documents here wait, and the page says so.
     const stay = here.filter(d => d.state !== "leaving"), next = docs.fits(stay) ? stay : stay.filter(d => d.state === "team");
     if (!renew && !next.some(d => d.state === "waiting") && !here.some(d => d.state === "leaving")) return changed;
-    { const now = new Set(next.map(d => d.id)); line = { ...line, gone: [...new Set([...line.gone, ...here.filter(d => d.state === "leaving").map(d => d.id)])].filter(id => !now.has(id)).slice(-200) }; }
+    { const now = new Set(next.map(d => d.id)); line = { ...line, gone: [...new Set([...line.gone, ...here.filter(d => d.state === "leaving").map(d => d.id)])].filter(id => !now.has(id)).slice(-MAX_GONE) }; }
     const r = await session.docsPublish(await docs.full(e, next.map(d => d.id)), line, over), sent = new Set(next.map(d => d.id));
     await note("share.published", { version: r.version, kind: r.kind, documents: String(next.length) }, docs.remove(here.filter(d => d.state === "leaving").map(d => d.id)) + here.filter(d => d.state === "waiting" && sent.has(d.id)).map(d => docs.setState(d.id, "team")).join("") + docs.saveHead({ version: r.version, epoch: r.epoch, sender: this.identity.userId, whole: true, line }, new Date().toISOString()));
     await this.compactPack(session, DOCS, r.version); return true;

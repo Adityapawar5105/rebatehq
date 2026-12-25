@@ -36,7 +36,8 @@ export type DocInfo = Omit<SharedDoc, "data">;
 const Line = z.object({ id: z.uuid(), after: z.string().regex(/^(0|[1-9][0-9]{0,18})$/) }).strict();
 /** The documents that were taken back since this list began, so that nobody who was away adds one again. Kept in the closed field: a code of a report
  *  would tell a computer without cost that there had been one. */
-const Gone = z.array(z.string().regex(/^[0-9a-f]{64}$/)).max(200);
+export const MAX_GONE = 1000;
+const Gone = z.array(z.string().regex(/^[0-9a-f]{64}$/)).max(MAX_GONE);
 export type DocLine = z.infer<typeof Line> & { gone: string[] };
 const Docs = z.array(Doc).max(DOC_LIMITS.count), Wire = z.object({ v: z.literal("1"), line: Line, open: Docs, locked: z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/).max(32 * 1024 * 1024) }).strict();
 const damaged = () => new VaultError("SHARE", msg("share.err.damaged"));

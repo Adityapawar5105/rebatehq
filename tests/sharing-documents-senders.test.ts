@@ -70,3 +70,11 @@ test("6.3: a document the new list had and that was taken back again does not re
     await share(second, "quote", "doc"); for (let i = 0; i < 2; i++) for (const p of [second, back, rep]) await p.tick(); assert.equal(held(rep).length, 2);
   } finally { await w.close(); }
 });
+test("6.3: what a colleague had taken back and not sent yet is remembered by the new list as well", async () => {
+  const w = await workspace(["owner", "pricing_owner", "sales_rep"]); try {
+    const [owner, second] = w.people; for (const p of w.people) await p.tick(); const doc = await share(second, "quote", "doc"); await second.tick(); await owner.tick(); second.s.rebateTier = () => undefined; await second.s.docTakeBack(doc); assert.deepEqual(held(second), [[doc, "leaving"]]);
+    const back = await newComputer(w) as unknown as P, three = await share(back, "quote", "three"); await back.tick(); back.s.startOverMs = -1; await back.tick(); const at = (await versions(w)).at(-1)!;
+    for (let i = 0; i < 2; i++) for (const p of [second, back]) await p.tick(); assert.ok((await versions(w)).at(-1)! > at, "the take-back is sent, though the document was not in the new list"); for (const p of [second, back]) assert.deepEqual(held(p), [[three, "team"]]);
+    assert.ok(String(q(back.c, "SELECT payload AS p FROM shared_copies WHERE pack='documents'")[0].p).includes(doc));
+  } finally { await w.close(); }
+});
