@@ -105,3 +105,10 @@ test("6.4: the only person who sends restores a backup on another computer: what
     for (let i = 0; i < 4; i++) for (const p of [back, accountant]) { due(p.s); await p.tick(); } assert.deepEqual(held(back), [["2026-10", 1, "team"], ["2026-11", 1, "team"]]); assert.deepEqual(codes(accountant), codes(back));
   } finally { await w.close(); }
 });
+
+test("6.4: somebody who checks a month right after an import cannot close it yet, and can with the very same check once their results are with the team", async () => {
+  const w = await workspace(["owner", "accountant", "sales_rep"]); try {
+    const [owner, accountant] = w.people; sales(owner); const c = await check(owner); let l = await owner.s.monthList(); assert.deepEqual([l.sends, l.canClose, l.whose], [true, false, null]); await assert.rejects(owner.s.monthClose({ id: c.id, acknowledge: true }), { code: "REPORT" });
+    due(owner.s); await owner.tick(); l = await owner.s.monthList(); assert.equal(l.canClose, true); assert.equal((await owner.s.reportState()).ready?.id, c.id, "the check has to be made again"); await owner.s.monthClose({ id: c.id, acknowledge: true, locale: "en" }); await rounds(w); assert.equal(codes(accountant).length, 1);
+  } finally { await w.close(); }
+});

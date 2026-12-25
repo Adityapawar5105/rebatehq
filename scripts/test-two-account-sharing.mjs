@@ -151,7 +151,11 @@ async function sharedDocument(b,role) {
 // Accountant does not receive the review pack until the Owner ticks shared documents (table 5.4). A Sales Rep has no page for it.
 async function ownMonth(a,own) {
   stage='month';console.log('Stage',stage);await go(a,'A','reports-review');await a.getByTestId('cadence-month').fill(LAST_MONTH);await a.getByTestId('cadence-check').click();await a.getByTestId('cadence-prepare').waitFor({timeout:120000});
-  const ack=a.getByRole('checkbox',{name:'I understand this report has unresolved checks.'});if(await ack.count()) await ack.check();await a.getByTestId('month-close').click();await a.getByTestId('month-close-yes').click();
+  const ack=a.getByRole('checkbox',{name:'I understand this report has unresolved checks.'});if(await ack.count()) await ack.check();
+  // The sales came in seconds ago: their results go to the team after a pause and the next one-minute round. Until then the page says so, and then the button
+  // comes by itself, without another check or a reload (sharing run #104 looked for it for 45 seconds only).
+  await a.evaluate(()=>{window.__sameCheck=1;});const close=a.getByTestId('month-close');if(!await close.count()&&!/have not reached the team yet/.test(await a.getByTestId('month-cannot').innerText())) throw Error('The page does not say why the month cannot be closed yet');
+  const asked=Date.now();try{await close.waitFor({timeout:180000});}catch(e){console.log('Review packs says: '+(await a.getByTestId('cadence-pack').innerText()).replaceAll(INVOICE,'(invoice)').slice(-600));throw e;}own.closeAfterMs=Date.now()-asked;if(!await a.evaluate(()=>window.__sameCheck===1)) throw Error('The page was loaded again');await close.click();await a.getByTestId('month-close-yes').click();
   const row=a.getByTestId('closed-months-grid').locator('tbody tr').first();await row.filter({hasNotText:'On its way'}).waitFor({timeout:120000});await row.getByTestId('month-open').click();own.month=await readMonth(a);await a.keyboard.press('Escape');if(!/^[0-9a-f]{64}$/.test(own.month[0])||!/^\$[1-9]/.test(own.month[1])) throw Error('The closed month has no code or no leak');
 }
 const readMonth=page=>Promise.all(['month-full-code','month-leaks','month-margin'].map(async id=>(await page.locator('dialog[open]').getByTestId(id).innerText()).trim()));
@@ -334,7 +338,7 @@ async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase,joinAs,
     const ms=measurements.filter(x=>x.mode===mode).map(x=>x.t_b_screen_shows-x.t_edit_saved).sort((a,b)=>a-b);
     summary[mode]={medianMs:ms[2],maxMs:ms[4]};
   }
-  summary.lock={ms:lockMs};summary.secondEditor=editors;summary.people=people;summary.results={sameTotalMs:own.seen};summary.claims={paymentToOtherScreenMs:own.claimMs};
+  summary.lock={ms:lockMs};summary.secondEditor=editors;summary.people=people;summary.results={sameTotalMs:own.seen};summary.claims={paymentToOtherScreenMs:own.claimMs};summary.month={buttonAfterMs:own.closeAfterMs};
   // PR 1.5: from the click on Approve until the new person reads a shared price on their screen, as the handoff asks.
   summary.join={approveToDataMs:times.t_b_first_pack-times.t_approve_clicked,approveToLetInMs:times.t_b_let_in-times.t_approve_clicked};
   const evidence={steps,times,measurements,summary,matrix};
