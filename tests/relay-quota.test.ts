@@ -62,7 +62,7 @@ for (const [pack, copy] of [["results", (n: number) => smallResults(n * 100)], [
 test(`the shared copy "${pack}" counts toward a device's 120 versions a minute, and a send over the limit leaves the team's copy as it was`, async () => {
   const w = await team();
   try {
-    const count = async () => (await w.db.query("SELECT count(*)::int AS n FROM public.relay_pack_version WHERE pack=$1", [pack])).rows[0].n, docs = pack === "documents", send = async (n: number) => docs ? w.client(w.owner).docsPublish([await copy(n) as never]) : w.client(w.owner).wholePublish(pack, copy(n) as never);
+    const count = async () => (await w.db.query("SELECT count(*)::int AS n FROM public.relay_pack_version WHERE pack=$1", [pack])).rows[0].n, docs = pack === "documents", send = async (n: number) => docs ? w.client(w.owner).docsPublish([await copy(n) as never], "22222222-2222-4222-8222-2222222222cc") : w.client(w.owner).wholePublish(pack, copy(n) as never);
     await send(1); assert.equal(await count(), 1, "one send is one version");
     // 118 more of the same minute, written straight into the table as versions of another data set.
     await w.db.exec("ALTER TABLE public.relay_pack_version DISABLE TRIGGER USER");

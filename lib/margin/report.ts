@@ -64,7 +64,7 @@ function build(r: ReportInput, compact: boolean): { bytes: Uint8Array; pages: nu
   doc.start([
     tr("report.generated", { when: dateTime(locale, r.generatedAt, true) }),
     tr(r.shared ? r.from ? "report.linesRangeShared" : "report.linesShared" : r.from ? "report.linesRangeSources" : "report.linesSources", { count: Number(r.lines), from: date(locale, r.from), to: date(locale, r.to), sources: r.sources.join(", ") }),
-    scope && scope.chosen < scope.of ? tr("report.scopeSelected", { chosen: n(scope.chosen), total: n(scope.of) }) : tr("report.scopeAll", { count: findings.length }),
+    scope && scope.chosen < scope.of ? tr("report.scopeSelected", { chosen: n(scope.chosen), total: n(scope.of) }) : tr(r.shared ? "report.scopeAllShared" : "report.scopeAll", { count: findings.length }),
     tr("fx.moneyNote", { code: r.currency ?? "USD" }),
   ]);
   if (r.rejected || r.skipped) doc.callout(tr("report.partialImport", {

@@ -52,14 +52,14 @@ export async function sealWhole<K extends WholeId>(pack: K, value: WholeData[K],
   const v = checkWhole(pack, value); return sealJson(pack, v, wholeRows(pack, v), packKey, versionId);
 }
 /** 6.3: the documents of the team. The count in the manifest is the one of the open documents only: everyone who receives the data set can read it. */
-export async function sealDocs(docs: SharedDoc[], packKey: string, keys: readonly string[], versionId: string) {
-  const wire = await lockDocs(docs, keys, versionId); return sealJson("documents", wire, wire.open.length, packKey, versionId);
+export async function sealDocs(docs: SharedDoc[], packKey: string, keys: readonly string[], versionId: string, line: string) {
+  const wire = await lockDocs(docs, keys, versionId, line); return sealJson("documents", wire, wire.open.length, packKey, versionId);
 }
-export async function openDocs(manifest: Manifest, chunks: EncryptedChunk[], packKey: string, keys: readonly string[] | null, versionId: string): Promise<SharedDoc[]> {
-  const json = await openPackJson("documents", manifest, chunks, packKey, versionId); let docs: SharedDoc[];
-  try { docs = await unlockDocs(json, keys, versionId); } catch { return fail(); }
+export async function openDocs(manifest: Manifest, chunks: EncryptedChunk[], packKey: string, keys: readonly string[] | null, versionId: string): Promise<{ docs: SharedDoc[]; line: string }> {
+  const json = await openPackJson("documents", manifest, chunks, packKey, versionId); let read: { docs: SharedDoc[]; line: string };
+  try { read = await unlockDocs(json, keys, versionId); } catch { return fail(); }
   if (String((json as { open: unknown[] }).open.length) !== manifest.rows) fail();
-  return docs;
+  return read;
 }
 async function sealJson(pack: string, data: unknown, rows: number, packKey: string, versionId: string): Promise<{ chunks: EncryptedChunk[]; manifest: Manifest }> {
   const json = enc.encode(JSON.stringify(data));

@@ -30,7 +30,9 @@ const Doc = z.object({
 }).strict();
 export type SharedDoc = z.infer<typeof Doc>;
 export type DocInfo = Omit<SharedDoc, "data">;
-const Docs = z.array(Doc).max(DOC_LIMITS.count), Wire = z.object({ v: z.literal("1"), open: Docs, locked: z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/).max(32 * 1024 * 1024) }).strict();
+/** `line` names this list from its first version on. Somebody who had to start a new list, because they could not read the old one, gives it another name:
+ *  a colleague who comes back then knows that their documents were not taken back, and adds them again. */
+const Docs = z.array(Doc).max(DOC_LIMITS.count), Wire = z.object({ v: z.literal("1"), line: z.uuid(), open: Docs, locked: z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/).max(32 * 1024 * 1024) }).strict();
 const damaged = () => new VaultError("SHARE", msg("share.err.damaged"));
 
 /** Documents as they may be sent, stored or shown: PDFs of the size and with the code they claim, each once, and within the limits together. */
@@ -51,16 +53,16 @@ const aad = (versionId: string) => buf(new TextEncoder().encode(JSON.stringify([
 /** The size of the closed field is rounded up, so that it does not tell one short report from another. */
 const PAD = 64 * 1024;
 /** What travels: the open documents, and one closed field with those that show cost. */
-export async function lockDocs(value: SharedDoc[], keys: readonly string[], versionId: string) {
+export async function lockDocs(value: SharedDoc[], keys: readonly string[], versionId: string, line: string) {
   const docs = await checkDocs(value), plain = new TextEncoder().encode(JSON.stringify(docs.filter(d => showsCost(d.kind)))), padded = new Uint8Array(Math.ceil((plain.length + 1) / PAD) * PAD).fill(0x20); padded.set(plain); plain.fill(0);
   const iv = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: buf(iv), additionalData: aad(versionId) }, await costLock(keys, versionId), buf(padded))); padded.fill(0);
-  const all = new Uint8Array(12 + ct.length); all.set(iv); all.set(ct, 12); return { v: "1" as const, open: docs.filter(d => !showsCost(d.kind)), locked: b64(all) };
+  const all = new Uint8Array(12 + ct.length); all.set(iv); all.set(ct, 12); return { v: "1" as const, line, open: docs.filter(d => !showsCost(d.kind)), locked: b64(all) };
 }
 /** `keys`: those of NEEDS, in that order. Null: this computer lacks one of them. It gets the open documents, and the closed field is dropped here. */
-export async function unlockDocs(value: unknown, keys: readonly string[] | null, versionId: string): Promise<SharedDoc[]> {
-  const r = Wire.safeParse(value); if (!r.success || r.data.open.some(d => showsCost(d.kind))) throw damaged(); if (keys === null) return checkDocs(r.data.open);
+export async function unlockDocs(value: unknown, keys: readonly string[] | null, versionId: string): Promise<{ docs: SharedDoc[]; line: string }> {
+  const r = Wire.safeParse(value); if (!r.success || r.data.open.some(d => showsCost(d.kind))) throw damaged(); if (keys === null) return { docs: await checkDocs(r.data.open), line: r.data.line };
   const all = unb64(r.data.locked); let closed: unknown;
   try { closed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: buf(all.subarray(0, 12)), additionalData: aad(versionId) }, await costLock(keys, versionId), buf(all.subarray(12))))); } catch { throw damaged(); }
   if (!Array.isArray(closed) || closed.some(d => !showsCost(String((d as { kind?: unknown })?.kind)))) throw damaged(); // something under the cost lock that does not belong there
-  return checkDocs([...r.data.open, ...closed]);
+  return { docs: await checkDocs([...r.data.open, ...closed]), line: r.data.line };
 }

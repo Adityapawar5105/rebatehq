@@ -417,12 +417,12 @@ export class RelaySession{
  private docKeys(epochId:string|null|undefined):string[]|null{if(!opensAll(this.heldPacks()))return null;const packs=this.state.epochs.find(e=>e.epoch.id===epochId)?.packs,keys=NEEDS.map(p=>packs?.[p]);return keys.every(k=>!!k)?keys as string[]:null;}
  /** Whether this computer can open everything in a list that was sent under these keys. */
  opensDocs(epochId:string){return !!this.docKeys(epochId);}
- docsPublish(docs:SharedDoc[],over:{version:string;hash:string}|null=null){return this.publish(DOCS,(key,id)=>{const keys=this.docKeys(this.epochId());if(!keys)throw new RelayError('ACCESS',msg("relay.http.sharingRequiresAnApproved"));return sealDocs(docs,key,keys,id);},null,over);}
- async docsReceive(upTo:string|null=null):Promise<(Omit<Received<unknown>,'steps'>&{data:SharedDoc[];/** false: documents that show cost may be in it, which this computer cannot open. */ whole:boolean})|null>{
+ docsPublish(docs:SharedDoc[],line:string,over:{version:string;hash:string}|null=null){return this.publish(DOCS,(key,id)=>{const keys=this.docKeys(this.epochId());if(!keys)throw new RelayError('ACCESS',msg("relay.http.sharingRequiresAnApproved"));return sealDocs(docs,key,keys,id,line);},null,over);}
+ async docsReceive(upTo:string|null=null):Promise<(Omit<Received<unknown>,'steps'>&{data:SharedDoc[];line:string;/** false: documents that show cost may be in it, which this computer cannot open. */ whole:boolean})|null>{
   const got=await this.receive(DOCS,upTo,(v,key,refused)=>this.docsContent(v,key,refused));
   if(!got)return null;const {steps,...rest}=got;if(steps.length!==1)fail();return {...rest,...steps[0].data};
  }
- private async docsContent(v:PackVersion,key:string,refused?:(error:unknown)=>unknown){if(v.kind!=='snapshot')fail();const keys=this.docKeys(v.epochId);return {data:{data:await openDocs(await decryptPackVersion(v,key),await this.packChunks(DOCS,v,key,refused),key,keys,v.id),whole:!!keys}};}
+ private async docsContent(v:PackVersion,key:string,refused?:(error:unknown)=>unknown){if(v.kind!=='snapshot')fail();const keys=this.docKeys(v.epochId),read=await openDocs(await decryptPackVersion(v,key),await this.packChunks(DOCS,v,key,refused),key,keys,v.id);return {data:{data:read.docs,line:read.line,whole:!!keys}};}
  private async wholeContent<K extends WholeId>(pack:K,v:PackVersion,key:string,refused?:(error:unknown)=>unknown){if(v.kind!=='snapshot')fail();return {data:await openWhole(pack,await decryptPackVersion(v,key),await this.packChunks(pack,v,key,refused),key,v.id)};}
  private async receive<T extends object>(pack:PackId|SnapshotId,upTo:string|null,content:(v:PackVersion,key:string,refused:(error:unknown)=>unknown)=>Promise<T>):Promise<Received<T&StepOf>|null>{
   const t=this.packTransport(),start=this.state.packHeads?.[pack]??null;let head=start,after=head?.version??'0';const seen:Array<{v:PackVersion;key:string|null}>=[];
@@ -517,6 +517,8 @@ export class RelaySession{
   return own.length?{over:newest!}:null;
  }
 
+ /** The newest version the server has, when all of them are under keys this computer never had, so that a new list can follow it. Null: there is none. */
+ async packTip(pack:PackId|SnapshotId):Promise<{version:string;hash:string}|null>{const h=this.state.packHeads?.[pack]??PackPageSchema.parse(await this.packTransport().page(pack,'0')).head;return h.version==='0'?null:{version:h.version,hash:h.hash};}
  /** Forget where this pack's walk stopped, so the next receive starts again from its newest snapshot (S4b recovery). */
  /** The newest version of each pack the server listed in this session, whether or not this device could use it (PR 1.4). */
  readonly packSeen:Record<string,string>={};
