@@ -3,7 +3,7 @@
 // never receives the data behind it. The Web Worker and the browser test gate both use this.
 import { RECOVERY_CODE } from "../recovery-code";
 import { ACTION_CAP } from "../roles/access";
-import { GOVERNED, editedPacks } from "../sharing/governed";
+import { GOVERNED, TERMS_EDITS, editedPacks } from "../sharing/governed";
 import { isOwnChange } from "../vault-sync/own";
 import { storageStatus } from "./storage";
 import { VaultError, type Request } from "./protocol";
@@ -18,7 +18,7 @@ export async function dispatch(service: VaultService, request: Request, hooks: H
   service.ownChange = isOwnChange(request.action);
   try { result = await run(service, request, hooks); } finally { service.ownChange = false; if (packs) service.editing(null); }
   // Simple sharing, part 2a: a write to data a shared pack carries is published by itself on a publisher's device.
-  if (packs || GOVERNED[request.action]) await service.sharedChanged(!!packs);
+  if (packs || GOVERNED[request.action] || TERMS_EDITS.has(request.action)) await service.sharedChanged(!!packs);
   return result;
 }
 async function run(service: VaultService, request: Request, hooks: Hooks): Promise<unknown> {
@@ -234,6 +234,10 @@ async function run(service: VaultService, request: Request, hooks: Hooks): Promi
     case "resultsState": return service.resultsState();
     case "resultsFindings": return service.resultsFindings(request.data.view, request.data.offset, request.data.grid);
     case "resultsUse": return service.resultsUse();
+    case "teamClaims": return service.teamClaims(request.data.offset, request.data.grid);
+    case "teamClaim": return service.teamClaim(request.data.id);
+    case "teamPrograms": return service.teamPrograms(request.data.offset, request.data.grid);
+    case "teamClaimsUse": return service.teamClaimsUse();
     case "leakRows": return service.leakRows(request.data.id, request.data.offset ?? 0, request.data.grid);
     case "leakReport": return service.leakReport(request.data.locale, request.data.ids);
     case "search": return service.search(request.data.text);

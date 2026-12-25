@@ -27,7 +27,9 @@ async function importPrice(p, price, first = null, other = second) {
   await go(p, 'home'); await p.getByTestId('after-import').waitFor({ state: 'detached' }); await go(p, 'data-hub-import');
   const csv = n => ({ name: n + '.csv', mimeType: 'text/csv', buffer: Buffer.from(n === 'price-book' ? text[n].replace('111.11', price).replace('42.42', other) : text[n]) });
   await (first ? p.getByTestId('studio-files') : p.getByLabel('Replace price-book.csv', { exact: true })).setInputFiles((first ?? ['price-book']).map(csv));
-  await button(p, 'Review import').click(); await button(p, 'Confirm and import locally').click(); await p.getByTestId('after-import').waitFor();
+  await button(p, 'Review import').click(); await button(p, 'Confirm and import locally').click();
+  // What the page says is the reason; without it a run on GitHub can only be guessed at (run #92).
+  await p.getByTestId('after-import').waitFor().catch(async e => { throw new Error('the import did not finish; the page says: ' + (await p.getByRole('alert').allInnerTexts()).join(' | ').slice(0, 400), { cause: e }); });
 }
 const result = (p, price) => p.getByTestId('price-check-result').filter({ hasText: price });
 const check = async (p, item = 'SHR-ITEM-001') => { await go(p, 'quotes-check'); await p.getByTestId('check-sku').fill(item); await button(p, 'Check price').click(); await p.getByTestId('price-check-result').waitFor(); };

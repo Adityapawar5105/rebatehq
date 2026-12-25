@@ -17,7 +17,7 @@ const ROLES = ["owner", "pricing_owner", "pricing_manager", "sales_manager", "sa
 // Y yes, R read only (with what is left out), o off, # never, - not shared yet. Columns in the order of ROLES.
 const TABLE: Record<string, string[]> = {
   prices: ["Y", "Y", "R", "R", "R", "R guards", "R contracts,guards"], customers: ["Y", "Y", "R", "R", "R", "R", "o"], cost: ["Y", "Y", "R", "R", "#", "R cost_floors", "#"],
-  supplier: ["-", "-", "-", "-", "#", "-", "#"], results: ["Y", "Y", "R", "R", "#", "R", "#"], quotes: ["Y", "Y", "Y", "Y", "Y", "#", "#"], reports: ["Y", "Y", "Y", "Y", "#", "Y", "#"],
+  supplier: ["Y", "Y", "R", "o", "#", "R", "#"], results: ["Y", "Y", "R", "R", "#", "R", "#"], quotes: ["Y", "Y", "Y", "Y", "Y", "#", "#"], reports: ["Y", "Y", "Y", "Y", "#", "Y", "#"],
 };
 const CODE: Record<SeesCell["state"], string> = { yes: "Y", read: "R", off: "o", never: "#", later: "-" };
 const written = (c: SeesCell) => CODE[c.state] + (c.without.length ? " " + c.without.join(",") : "");
@@ -37,7 +37,7 @@ test("whatever an Owner ticks, a Sales Rep and Admin / IT never see cost, suppli
   assert.deepEqual(row(all, "prices"), ["Y", "Y", "R", "R", "R", "R", "R"]);
   // Nothing ticked: off where it can be turned on. What is not built stays "not shared yet".
   const none = signed(Object.fromEntries(ROLES.map(r => [r, []])));
-  assert.deepEqual(row(none, "prices"), ["Y", "Y", "o", "o", "o", "o", "o"]); assert.deepEqual(row(none, "cost"), ["Y", "Y", "o", "o", "#", "o", "#"]); assert.deepEqual(row(none, "supplier"), TABLE.supplier);
+  assert.deepEqual(row(none, "prices"), ["Y", "Y", "o", "o", "o", "o", "o"]); assert.deepEqual(row(none, "cost"), ["Y", "Y", "o", "o", "#", "o", "#"]); assert.deepEqual(row(none, "supplier"), ["Y", "Y", "o", "o", "#", "o", "#"]);
 });
 
 test("the table follows this workspace's ticks and names the people it does not tell about", () => {

@@ -42,8 +42,9 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 5.3 Plain words | [PR #215](https://github.com/Adityapawar5105/rebatehq/pull/215) | `a78be1b` | CI #696, sharing run #84 (two-account test and team simulation, started by hand), both Vercel: passed; security review: nothing found | `2391c11` (squash) | CI #697, smoke #156, both Vercel, staging and production health on `2391c11d0e3a`, relay 401, sync 404 on production and 401 on staging | Verified |
 | 5.4 When prices last changed, on Pricing and Quotes | [PR #216](https://github.com/Adityapawar5105/rebatehq/pull/216) | `f38d4d4` | CI #701, sharing run #88 (two-account test and team simulation), both Vercel: passed; security review: nothing found. Runs #85 to #87 failed on the new check itself (see End of Phase 5) | `fe9e900` (squash) | CI #702, smoke #157, sharing run #90, both Vercel, staging and production health on `fe9e9003ac89`, relay 401, sync 404 on production and 401 on staging | Verified |
 | 5.5 The file on the team page; closing records of Phase 5 | [PR #217](https://github.com/Adityapawar5105/rebatehq/pull/217) | `4f68f36` | CI #703, sharing run #91 (two-account test and team simulation, started by hand), both Vercel: passed; security review: nothing found | `91235c1` (squash) | CI #704, smoke #158, both Vercel, staging and production health on `91235c18e6e2`, relay 401, sync 404 on production and 401 on staging | Verified |
-| 6.1 Leak and margin results of the team | `claude/6-1-results` | | | | | Built, local checks |
-| 6.2 to 6.4 Supplier terms, documents, Close month | | | | | | |
+| 6.1 Leak and margin results of the team | [PR #218](https://github.com/Adityapawar5105/rebatehq/pull/218) | `a84f8d6` | CI #705, sharing run #93 (two-account test with a sales file, and team simulation), both Vercel: passed; security review: three findings while building, fixed | `c8f3c8d` (squash) | CI #706, smoke #159, sharing run #95, both Vercel, staging and production health on `c8f3c8d613fe`, relay 401, sync 404 on production and 401 on staging | Verified |
+| 6.2 Supplier claims and rebate agreements of the team, to read | `claude/6-2-supplier` | | | | | Built, local checks |
+| 6.3 and 6.4 Documents, Close month | | | | | | |
 | 7.1 to 7.4 Professional reports and exports log | | | | | | |
 | 8.1 to 8.6 Remaining items rated 7 or lower | | | | | | |
 
@@ -69,6 +70,7 @@ D1 workspace recovery off. D2 code check off, a second device still needs one Ap
 
 | What | Blocks |
 |---|---|
+| Whether an Accountant may record a supplier payment for the whole team (6.2 shares claims to read; today they tell the person who keeps the claims) | Nothing; a later PR if wanted |
 | Approval to apply each new Supabase migration to staging and production, after its Restore Drill (none waits now) | Work that reads the new tables |
 | The tests in `docs/TESTS_AFTER_PHASE_8.md`. **Owner's decision, 24 December 2026:** the two-laptop test of Phase 4 and everything like it is done after Phase 8. **Later the same day:** the cloud copy is switched on for staging, and what can be tested with made-up accounts is simulated (`scripts/test-team-simulation.mjs`). Production stays off. Every phase adds its own tests to that list when it closes | Full closing of Phase 4, and switching the cloud copy on in production |
 | A schedule for `scripts/purge-compacted-pack-chunks.ts` (PR 1.4 makes about ten times more versions) | Nothing yet; Storage grows until it runs |
@@ -225,6 +227,52 @@ Phase 2 also had no closing record. The two-account test had passed on its last 
 - **A removal** is the server's DELETE and then the worker command `memberLeft`. If the second part is refused (a read-only licence) the person is out all the same, and the page says what is left to do.
 - **Found by the review and by the tests:** with the code check on, a new computer whose code was not typed holds back every new key, so "in a few seconds" would have been untrue (`keysWait`); a renewal that failed once waited five minutes and then longer, also for a removal; a removal on the account page could wait just as long. A computer that is out of the workspace now never waits for a later turn.
 - **Not in it:** "last synced" per person. The server has no such time; it needs a migration, which is the owner's to allow.
+
+## PR 6.2 notes (25 December 2026)
+
+- **Built as designed below.** The code of 6.1 knows a data set by its name now, so 6.3 and 6.4 add a check and a line in a table.
+- **Seen on the screenshots, and changed:** the window of a claim cut off the rate and the payment amounts, which are what one quotes to a supplier; and under the team's list stood an empty card inviting a reader to keep claims nobody else would see. Someone who only reads sees the team's list alone.
+- **When a computer locks,** a payment that has not gone out yet is sent first, as a price is.
+- **Found by the team simulation (run #92), and older than this change:** whatever sharing saved for itself in the background counted as a change of the vault. A person who had just reviewed an import was told to review it again, and finished leak results were thrown away. Such saves are marked now (`write(…, false)`), and only data that really changes counts (`tests/sharing-not-a-data-change.test.ts`, which failed before). The run kept no picture, so that this was its cause is the likely reading and not proven; the simulation prints what the page says from now on.
+- **The two-account test stopped once on its own new check** (run #92): it looked for a typed name where the app shows the one from the team list.
+- **Measured** (run #94, real sign-in and Storage): a payment the Owner recorded was on the Accountant's open screen after 7.3 s; the limit in the test is 15 s. A send of the claims stands under the 120 a minute of a computer (`tests/relay-quota.test.ts`).
+- **Left:** "Export for finance" further down the page still works on the reader's own data, so for someone without imports it is an empty file. That was so before; a finance file of the shared claims was not asked for.
+- **Not verified:** claims in another currency than the reader's vault, a list of thousands of claims, and the Spanish and French texts.
+
+## Design of PR 6.2: supplier terms and claims (25 December 2026, before any code)
+
+**Goal** (handoff): the Accountant can chase a supplier claim without importing a file.
+
+**It is a copy to read, not a list that everybody edits.** Decision D5 (SHARING_DESIGN.md) gives the Accountant supplier terms to read, and the handoff's table 5.4 says the same. Two reasons besides:
+- Only a role that sends can sign a version of a data set, and the Accountant's does not.
+- The rules that stop a remittance from being recorded twice, or a claim from being overpaid, look into one vault. Two vaults could each allow a payment, and joined they would hold a claim that is overpaid.
+
+An Accountant who hears of a payment tells the person who keeps the claims; the page names them. Letting the Accountant record it for the team is a decision for the owner, listed under "Waiting on the owner". It does not hold up 6.2.
+
+**Checked first, read-only:** the server's tables, Storage rule and live signal already accept `supplier`, and every team's keys cover it. No Supabase migration.
+
+**What travels** (one whole copy, like the results):
+- Claims: reference, supplier, programme, kind, period, due date, status, terms and tiers, items in and out, authorization reference, amount claimed.
+- Payments, write-offs and voids: date, amount, reference, method, reason code, who.
+- For a draft, and for progress toward a tier: the amounts as the sender's vault worked them out, because the reader has no purchases.
+- Customer rebate agreements with their tiers: the design lists them beside the supplier terms.
+
+**What never travels:** purchase lines, receipt numbers, file names, the frozen evidence of a claim, and the free-text notes on payments and voids.
+
+**Rules:**
+1. The copy must add up: for each claim, claimed = received + written off + open, worked out again from the payment rows by the one balance formula. A copy that does not is refused whole.
+2. Days past due are worked out on the reader's day. A number that was sent would be wrong the next morning.
+3. A recorded payment goes out like a price does, within seconds, and not with the results after a pause. Otherwise the Accountant chases a claim that is paid.
+4. The author is the person who signed the copy, and names come from the team list.
+5. The same rule as for the results decides whose copy the team has: a second person with claims of their own does not replace the first one's without choosing to.
+6. The copy stands apart from the reader's own claims and never enters their exceptions, finance exports or review packs.
+7. A claim of the Playground is marked as sample data wherever it is shown.
+8. Whoever loses this data set, or cost, loses the copy on their computer. The Owner can take away this data set alone.
+9. Receiving a copy is not the reader's own change.
+
+**The code of 6.1 is made general first:** sealing, sending, receiving, asking again and the rule on whose copy goes out know a data set by its name and its own check.
+
+**Done when:** in the two-account test the Owner records a part payment, and the Accountant, who has imported nothing, sees the new open amount without loading the page again. A Sales Rep and Admin / IT hold no key to it, and neither does a Sales Manager until the Owner ticks it.
 
 ## PR 6.1 notes (25 December 2026)
 

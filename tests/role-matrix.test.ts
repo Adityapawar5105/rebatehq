@@ -15,7 +15,7 @@ const ROLES = ["owner", "pricing_owner", "pricing_manager", "sales_manager", "sa
 // Y received, o the Owner can turn it on, # never, - would be received but is not sent yet. Columns in the order of ROLES.
 const PACKS: Record<AnyPack, string> = {
   items: "Y Y Y Y Y Y Y", customers: "Y Y Y Y Y Y o", book: "Y Y Y Y Y Y Y", contracts: "Y Y Y Y Y Y o", guards: "Y Y Y Y Y o o",
-  cost: "Y Y Y Y # Y #", cost_floors: "Y Y Y Y # o #", supplier: "- - - o # - #", rules: "- - - o # o #", competitors: "- - - o # o #", documents: "- - - - - o o", results: "Y Y Y Y # Y #",
+  cost: "Y Y Y Y # Y #", cost_floors: "Y Y Y Y # o #", supplier: "Y Y Y o # Y #", rules: "- - - o # o #", competitors: "- - - o # o #", documents: "- - - - - o o", results: "Y Y Y Y # Y #",
 };
 const CELL: Record<string, PackCell> = { Y: "yes", o: "off", "#": "locked", "-": "later" };
 const DOES: Record<RoleAction, string> = {

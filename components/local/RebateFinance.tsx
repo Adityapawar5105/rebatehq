@@ -17,9 +17,9 @@ import { download } from "./PricingView";
 import { businessToday } from "@/lib/vault/today";
 import { Button, ButtonLink, Card, DataTable, Field, Grid, Notice } from "@/components/ui/ui";
 
-const METHODS: Record<PaymentMethod, MessageKey> = { transfer: "payment.method.transfer", cheque: "payment.method.cheque", credit_memo: "payment.method.credit_memo", deduction: "payment.method.deduction", other: "payment.method.other" };
-const ADJUST: Record<AdjustReason, MessageKey> = { short_payment_accepted: "payment.adjust.short_payment_accepted", supplier_deduction: "payment.adjust.supplier_deduction", dispute_written_off: "payment.adjust.dispute_written_off", rounding: "payment.adjust.rounding", other: "payment.adjust.other" };
-const VOID: Record<VoidReason, MessageKey> = { duplicate: "payment.void.duplicate", wrong_amount: "payment.void.wrong_amount", wrong_claim: "payment.void.wrong_claim", payment_returned: "payment.void.payment_returned", other: "payment.void.other" };
+export const METHODS: Record<PaymentMethod, MessageKey> = { transfer: "payment.method.transfer", cheque: "payment.method.cheque", credit_memo: "payment.method.credit_memo", deduction: "payment.method.deduction", other: "payment.method.other" };
+export const ADJUST: Record<AdjustReason, MessageKey> = { short_payment_accepted: "payment.adjust.short_payment_accepted", supplier_deduction: "payment.adjust.supplier_deduction", dispute_written_off: "payment.adjust.dispute_written_off", rounding: "payment.adjust.rounding", other: "payment.adjust.other" };
+export const VOID: Record<VoidReason, MessageKey> = { duplicate: "payment.void.duplicate", wrong_amount: "payment.void.wrong_amount", wrong_claim: "payment.void.wrong_claim", payment_returned: "payment.void.payment_returned", other: "payment.void.other" };
 const REOPEN: Record<ReopenReason, MessageKey> = { no_payment_evidence: "payment.reopen.no_payment_evidence", wrong_amount: "payment.reopen.wrong_amount", closed_in_error: "payment.reopen.closed_in_error", other: "payment.reopen.other" };
 type Operation = (work: () => Promise<void>) => Promise<void>;
 type Balance = Results["supplierClaimBalance"];

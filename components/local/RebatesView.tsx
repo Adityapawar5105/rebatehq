@@ -10,6 +10,7 @@ import {Button,ButtonLink,Card,DataTable,Dialog,EmptyState,Field,Grid,Notice,Ske
 import {DataGrid} from '@/components/ui/DataGrid';
 import type {GridQuery} from '@/lib/grid/core';
 import {SupplierClaimsView} from './SupplierClaimsView';
+import {TeamPrograms} from './TeamClaims';
 import {FinanceExport} from './RebateFinance';
 import {AgreementButton} from './Templates';
 import {NearBanner,nearColumns} from './NearMiss';
@@ -36,6 +37,7 @@ function CustomerRebatesView({client,caps,tier,busy,version,operation,refresh}:{
  async function showMath(p:Program,offset=0,grid=eq){const request=++mathRequest.current;if(math?.id!==p.id&&grid===eq&&eq.filters?.length){grid={};setEq({});}setMath(p);setEvidence(null);setMathError(false);try{const value=await client.call('rebateRows',{id:p.id,offset,grid});if(request===mathRequest.current)setEvidence(value);}catch{if(request===mathRequest.current)setMathError(true);}}
  const closeMath=()=>{mathRequest.current++;setMath(null);};
  return <>
+ {cost&&<TeamPrograms client={client} version={version}/>}
  <Card title={t('rebate.heading')} description={t('rebate.scopeHelp')} data-testid="rebate-progress" aria-busy={loading} actions={manage&&<Button disabled={disabled} onClick={()=>void operation(async()=>{setResult(await client.call('rebateRecalculate',{}));await refresh();})}>{t('rebate.recalculate')}</Button>}>
  {error&&<Notice tone="warn" role="alert">{error}</Notice>}{loading&&!progress?<Skeleton/>:!progress?.rows.length&&!gq.filters?.length?<EmptyState title={t('rebate.empty')} body={t('rebate.emptyHelp')}/>:<>
  <NearBanner kind="customer" near={progress!.near} query={gq} onQuery={q=>{setGq(q);void page(0,q);}} disabled={disabled}/>

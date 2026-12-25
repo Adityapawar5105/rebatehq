@@ -321,7 +321,7 @@ test("simple sharing, part 2a: only a publisher's governed writes schedule an au
 
 test("simple sharing, part 2a: every governed write passes through dispatch's automatic-publish hook, and so does the folder pickup's import", () => {
   const dispatch = readFileSync("lib/vault/dispatch.ts", "utf8"), service = readFileSync("lib/vault/service.ts", "utf8");
-  assert.match(dispatch, /try \{ result = await run\(service, request, hooks\); \} finally \{ service\.ownChange = false; if \(packs\) service\.editing\(null\); \}\s*\/\/[^\n]*\n\s*if \(packs \|\| GOVERNED\[request\.action\]\) await service\.sharedChanged\(!!packs\);/);
+  assert.match(dispatch, /try \{ result = await run\(service, request, hooks\); \} finally \{ service\.ownChange = false; if \(packs\) service\.editing\(null\); \}\s*\/\/[^\n]*\n\s*if \(packs \|\| GOVERNED\[request\.action\] \|\| TERMS_EDITS\.has\(request\.action\)\) await service\.sharedChanged\(!!packs\);/);
   assert.match(service, /await this\.studioCommit\(false, \(\) => undefined\); \} finally \{ this\.ownChange = false; \} imported = true; await this\.sharedChanged\(\);/);
 });
 

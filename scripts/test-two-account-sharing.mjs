@@ -15,6 +15,8 @@ assert.ok(markers.length >= 3);
 const INVOICE='SHAREMARK-INVOICE-3Q8J',day=n=>new Date(Date.now()-n*86400000).toISOString().slice(0,10);markers.push(INVOICE);
 // A finding of the shared results names customers, so this is a value that really is inside them.
 markers.push('SHR-CUST-001','SHR-CUST-002');
+// PR 6.2: the supplier and the claim are inside the shared copy; the receipt number and the note must not even be in it.
+const SUPPLIER='SHAREMARK-SUPPLIER-5M2T',CLAIM='SHAREMARK-CLAIM-8P4N',RECEIPT='SHAREMARK-RECEIPT-6V1B',REMITTANCE='SHAREMARK-REMIT-2D9K';markers.push(SUPPLIER,CLAIM,RECEIPT,REMITTANCE);
 const salesFile='line_id,invoice_id,product_id,customer_id,sale_date,quantity,list_amount,discount_amount,freight_amount,rebate_amount,cost_amount\n'
   +Array.from({length:24},(_,i)=>`${i+1},${INVOICE}-${i+1},SHR-ITEM-00${i%2+1},SHR-CUST-00${i%2+1},${day(5+i)},1,${i%2?'45.00':'120.00'},${i<4?'60.17':'2.00'},1.25,0.00,${i%2?'28.28':'73.37'}`).join('\n')+'\n';
 const steps=[], times={}, measurements=[], matrix=[], scans=[];
@@ -72,9 +74,9 @@ async function priceCheck(b,actor='B'){
   await b.getByTestId('check-sku').fill('SHR-ITEM-001');
   await button(b,'Check price').click();
 }
-const names=['Items (no cost)','Customers and tiers','Book prices','Customer contract prices','Guardrails','Item cost and cost basis','Floors based on cost','Leak and margin results'];
-const defaults={sales_rep:'11111000',sales_manager:'11111111',accountant:'11110101',pricing_manager:'11111111',pricing_owner:'11111111',admin:'10100000'};
-const packs=['items','customers','book','contracts','guards','cost','cost_floors','results'];
+const names=['Items (no cost)','Customers and tiers','Book prices','Customer contract prices','Guardrails','Item cost and cost basis','Floors based on cost','Leak and margin results','Supplier terms, rebates and claims'];
+const defaults={sales_rep:'111110000',sales_manager:'111111110',accountant:'111101011',pricing_manager:'111111111',pricing_owner:'111111111',admin:'101000000'};
+const packs=['items','customers','book','contracts','guards','cost','cost_floors','results','supplier'];
 // Admin / IT cannot open Settings › Sharing (tests/roles.test.ts), so what they hold cannot be read there. For that role: the role
 // on their own Home, the Sharing page gone from their screen, and the keys the newest signed list gives their device.
 async function adminHolds(b,db,device) {
@@ -105,6 +107,29 @@ async function sameResults(b,role,own) {
   if((await b.getByTestId('results-leak-recent').innerText()).trim()!==own.recent) throw Error('Not the 90-day total of the importer');
   await go(b,'B','home');if((await b.getByTestId('team-leak-value').innerText()).trim()!==own.recent) throw Error('Home shows another total');
   own.seen[role]=Date.now()-began;
+}
+// PR 6.2: the Owner keeps a supplier claim of $1,300.00 (4% of $32,500.00), past due, with nothing received yet.
+async function ownClaim(a) {
+  stage='claims';console.log('Stage',stage);await go(a,'A','home');await a.getByTestId('cash-leak-value').waitFor();
+  await go(a,'A','data-hub-import');await a.getByTestId('studio-files').setInputFiles([{name:'purchases.csv',mimeType:'text/csv',buffer:Buffer.from('line_id,receipt_ref,supplier,product_id,receipt_date,quantity,purchase_amount,entry_kind,uom\n1,'+RECEIPT+','+SUPPLIER+',SHR-ITEM-001,2026-07-05,10,32500.00,receipt,EA\n')}]);
+  await button(a,'Review import').click();await button(a,'Confirm and import locally').click();await button(a,'Confirm and import locally').waitFor({state:'detached'});await a.getByTestId('after-import').waitFor();
+  await go(a,'A','rebates-claims');await a.getByTestId('supplier-add').click();
+  for(const [k,v] of [['reference',CLAIM],['supplier',SUPPLIER],['program','Quarterly rebate'],['from','2026-07-01'],['to','2026-09-30'],['due','2026-10-31']]) await a.getByTestId('supplier-'+k).fill(v);
+  await a.getByTestId('supplier-form').getByLabel('Tier 1 rate (%)',{exact:true}).fill('4');await a.getByTestId('supplier-confirm').check();await button(a.getByTestId('supplier-form'),'Save claim draft').click();
+  const claim=a.getByTestId('supplier-review');await a.getByTestId('supplier-earned').filter({hasText:'$1,300.00'}).waitFor();await button(claim,'Prepare claim CSV').click();await claim.getByTestId('claim-file-state').waitFor();
+  await button(claim,'Mark submitted').click();await claim.getByTestId('claim-payments').waitFor();
+}
+/** The Accountant, who has imported nothing, finds the claim, and the new open amount after a part payment, without loading the page again. */
+async function chaseClaim(a,b,own) {
+  await go(b,'B','rebates-claims');const row=b.getByTestId('team-claims-grid').getByRole('row').filter({hasText:CLAIM});await row.filter({hasText:'$1,300.00'}).filter({hasText:'days past due'}).waitFor({timeout:90000});
+  if((await b.getByTestId('team-claims-open').innerText()).trim()!=='$1,300.00') throw Error('Another amount is owed');
+  await b.evaluate(()=>{window.__sameLoad=true;});await go(a,'A','rebates-claims');const claim=a.getByTestId('supplier-review');if(!await claim.count()) await a.getByTestId('supplier-claims-grid').getByRole('row').filter({hasText:CLAIM}).getByRole('button',{name:'Review claim',exact:true}).click();
+  await claim.getByTestId('payment-received').fill('2026-10-20');await claim.getByTestId('payment-amount').fill('950.00');await claim.getByTestId('payment-reference').fill(REMITTANCE);await claim.getByTestId('payment-record').click();
+  await claim.getByTestId('claim-payment-row').filter({hasText:REMITTANCE}).waitFor();const recorded=Date.now();
+  await b.getByTestId('team-claims-open').filter({hasText:/^\s*\$350\.00\s*$/}).waitFor({timeout:60000});own.claimMs=Date.now()-recorded;if(own.claimMs>15000) throw Error('The payment took '+own.claimMs+' ms to reach the Accountant');
+  await row.getByRole('button',{name:'Open claim '+CLAIM}).click();const one=b.getByTestId('team-claim');await one.getByText(REMITTANCE).waitFor();if(!/\$350\.00/.test(await one.getByTestId('team-claim-open').innerText())) throw Error('The claim shows another open amount');
+  const said=await one.innerText();if(said.includes(RECEIPT)) throw Error('A receipt number travelled');const who=(await one.locator('tbody tr').filter({hasText:REMITTANCE}).locator('td').last().innerText()).trim();if(!who||/^Someone|^[0-9a-f-]{36}$/.test(who)) throw Error('Nobody is named for the payment');
+  await b.keyboard.press('Escape');if(!await b.evaluate(()=>window.__sameLoad===true)) throw Error('The page was loaded again');
 }
 async function roles(a,b,db,device,own) {
   // PR 1.2: one confirm by the Owner changes the role on the other person's screen. Nobody publishes anything.
@@ -154,7 +179,9 @@ async function roles(a,b,db,device,own) {
       if(cells[section] && bits[5]==='0') throw Error('Restricted value');
     }
     if(['accountant','sales_manager'].includes(role)) await sameResults(b,role,own);
-    else if(bits[7]==='0'){await go(b,'B','home');if(await b.getByTestId('team-leak').count()||await b.getByTestId('team-results').count()) throw Error('Results for a role without cost');}
+    if(role==='accountant') await chaseClaim(a,b,own);
+    else if(bits[8]==='0'){await go(b,'B','rebates-claims');await b.waitForTimeout(800);if(await b.getByTestId('team-claims').count()) throw Error('Supplier claims for a role that does not receive them');}
+    if(bits[7]==='0'){await go(b,'B','home');if(await b.getByTestId('team-leak').count()||await b.getByTestId('team-results').count()) throw Error('Results for a role without cost');}
     matrix.push(cells);
     if(!right()) throw Error('Role not in force within 60 s');
   }
@@ -267,7 +294,7 @@ async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase,joinAs,
   await button(a,'Unlock vault').click();
   await button(a,'Lock vault').waitFor();
   const editors=await thirdPerson(a,b,joinAs,head);
-  const own=await ownResults(a);
+  const own=await ownResults(a);await ownClaim(a);
   console.log('Stage roles');await roles(a,b,db,{id:device.id,tenantId:owner.tenantId},own);
   stage='people';console.log('Stage',stage);const people=await peoplePage(a,b,{db,owner,device,base,mails});
   stage='privacy';console.log('Stage',stage);for(const verify of scans) await verify(db,owner.tenantId);
@@ -276,7 +303,7 @@ async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase,joinAs,
     const ms=measurements.filter(x=>x.mode===mode).map(x=>x.t_b_screen_shows-x.t_edit_saved).sort((a,b)=>a-b);
     summary[mode]={medianMs:ms[2],maxMs:ms[4]};
   }
-  summary.lock={ms:lockMs};summary.secondEditor=editors;summary.people=people;summary.results={sameTotalMs:own.seen};
+  summary.lock={ms:lockMs};summary.secondEditor=editors;summary.people=people;summary.results={sameTotalMs:own.seen};summary.claims={paymentToOtherScreenMs:own.claimMs};
   // PR 1.5: from the click on Approve until the new person reads a shared price on their screen, as the handoff asks.
   summary.join={approveToDataMs:times.t_b_first_pack-times.t_approve_clicked,approveToLetInMs:times.t_b_let_in-times.t_approve_clicked};
   const evidence={steps,times,measurements,summary,matrix};
