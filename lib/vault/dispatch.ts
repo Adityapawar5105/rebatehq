@@ -243,6 +243,10 @@ async function run(service: VaultService, request: Request, hooks: Hooks): Promi
     case "docAudience": return service.docAudience(request.data.kind);
     case "docShare": return service.docShare(request.data.what);
     case "docTakeBack": return service.docTakeBack(request.data.id);
+    case "monthList": return service.monthList(request.data.offset, request.data.grid);
+    case "monthOpen": return service.monthOpen(request.data.code);
+    case "monthClose": return service.monthClose(request.data);
+    case "monthSeen": return service.monthSeen();
     case "leakRows": return service.leakRows(request.data.id, request.data.offset ?? 0, request.data.grid);
     case "leakReport": return service.leakReport(request.data.locale, request.data.ids);
     case "search": return service.search(request.data.text);

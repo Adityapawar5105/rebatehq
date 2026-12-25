@@ -1,5 +1,5 @@
 import { msg } from "../i18n/core";
-export const SCHEMA_VERSION = 31;
+export const SCHEMA_VERSION = 32;
 const V1_TABLES = ["vault_meta", "products", "customers", "price_matrix", "price_guardrails", "source_files", "import_batches", "sales_lines", "vendor_costs", "cost_basis_settings", "rules", "rule_runs", "price_versions", "roi_ledger", "audit_log", "import_issues", "converter_recipes"] as const;
 const V4_TABLES = [...V1_TABLES, "rejected_rows"] as const;
 const V5_TABLES = [...V4_TABLES, "agg_cpm", "agg_cm", "agg_p", "recon_issues"] as const;
@@ -23,9 +23,10 @@ const V26_TABLES = [...V24_TABLES,"shared_pack_rows","shared_published"] as cons
 const V28_TABLES = [...V26_TABLES,"workspace_prefs"] as const;
 const V29_TABLES = [...V28_TABLES,"shared_edits"] as const;
 const V30_TABLES = [...V29_TABLES,"shared_copies"] as const;
-export const TABLES = [...V30_TABLES,"shared_documents"] as const;
+const V31_TABLES = [...V30_TABLES,"shared_documents"] as const;
+export const TABLES = [...V31_TABLES,"closed_months"] as const;
 /** Tables that exist at a schema version (in creation order, so copy-on-write inserts parents first). */
-export function tablesFor(version: number): readonly string[] { return version >= 31 ? TABLES : version >= 30 ? V30_TABLES : version >= 29 ? V29_TABLES : version >= 27 ? V28_TABLES : version >= 25 ? V26_TABLES : version >= 24 ? V24_TABLES : version >= 23 ? V23_TABLES : version >= 22 ? V22_TABLES : version >= 21 ? V21_TABLES : version >= 20 ? V20_TABLES : version >= 19 ? V19_TABLES : version >= 18 ? V18_TABLES : version >= 17 ? V17_TABLES : version >= 16 ? V16_TABLES : version >= 14 ? V15_TABLES : version >= 12 ? V12_TABLES : version >= 11 ? V11_TABLES : version >= 10 ? V10_TABLES : version >= 9 ? V9_TABLES : version >= 7 ? V7_TABLES : version >= 6 ? V6_TABLES : version >= 5 ? V5_TABLES : version >= 4 ? V4_TABLES : V1_TABLES; }
+export function tablesFor(version: number): readonly string[] { return version >= 32 ? TABLES : version >= 31 ? V31_TABLES : version >= 30 ? V30_TABLES : version >= 29 ? V29_TABLES : version >= 27 ? V28_TABLES : version >= 25 ? V26_TABLES : version >= 24 ? V24_TABLES : version >= 23 ? V23_TABLES : version >= 22 ? V22_TABLES : version >= 21 ? V21_TABLES : version >= 20 ? V20_TABLES : version >= 19 ? V19_TABLES : version >= 18 ? V18_TABLES : version >= 17 ? V17_TABLES : version >= 16 ? V16_TABLES : version >= 14 ? V15_TABLES : version >= 12 ? V12_TABLES : version >= 11 ? V11_TABLES : version >= 10 ? V10_TABLES : version >= 9 ? V9_TABLES : version >= 7 ? V7_TABLES : version >= 6 ? V6_TABLES : version >= 5 ? V5_TABLES : version >= 4 ? V4_TABLES : V1_TABLES; }
 // These are local DuckDB migrations, not Supabase migrations. V1 stays frozen
 // so the committed encrypted compatibility fixture exercises a real upgrade.
 export const V1_SQL = `
@@ -277,7 +278,9 @@ export const V30_SQL = `CREATE TABLE shared_copies(pack VARCHAR NOT NULL,kind VA
 // PR 6.3 (25 Dec 2026): the documents of the team, PDFs that RebateHQ made (lib/vault/team-documents.ts). What waits to be shared or taken back stands in the
 // same table. The bytes have a column of their own, so that a list never reads them.
 export const V31_SQL = `CREATE TABLE shared_documents(id VARCHAR PRIMARY KEY,kind VARCHAR NOT NULL,state VARCHAR NOT NULL CHECK(state IN ('team','waiting','leaving')),info VARCHAR NOT NULL,data BLOB NOT NULL);`;
-const STEPS = [V1_SQL, V2_SQL, V3_SQL, V4_SQL, V5_SQL, V6_SQL, V7_SQL, V8_SQL, V9_SQL, V10_SQL, V11_SQL, V12_SQL, V13_SQL,V14_SQL,V15_SQL,V16_SQL,V17_SQL,V18_SQL,V19_SQL,V20_SQL,V21_SQL,V22_SQL,V23_SQL,V24_SQL,V25_SQL,V26_SQL,V27_SQL,V28_SQL,V29_SQL,V30_SQL,V31_SQL];
+/** Sharing programme 6.4: the closed months of the team (lib/vault/team-months.ts). */
+export const V32_SQL = `CREATE TABLE closed_months(code VARCHAR PRIMARY KEY,month VARCHAR NOT NULL,revision INTEGER NOT NULL CHECK(revision>0),state VARCHAR NOT NULL CHECK(state IN ('waiting','team','again','lost')),sender VARCHAR NOT NULL,via VARCHAR,payload VARCHAR NOT NULL,received_at VARCHAR NOT NULL);`;
+const STEPS = [V1_SQL, V2_SQL, V3_SQL, V4_SQL, V5_SQL, V6_SQL, V7_SQL, V8_SQL, V9_SQL, V10_SQL, V11_SQL, V12_SQL, V13_SQL,V14_SQL,V15_SQL,V16_SQL,V17_SQL,V18_SQL,V19_SQL,V20_SQL,V21_SQL,V22_SQL,V23_SQL,V24_SQL,V25_SQL,V26_SQL,V27_SQL,V28_SQL,V29_SQL,V30_SQL,V31_SQL, V32_SQL];
 function checkVersion(version: number) {
   if (!Number.isInteger(version) || version < 1 || version > SCHEMA_VERSION) throw new Error(msg("vault.schema.unsupportedVaultSchemaVersion"));
 }

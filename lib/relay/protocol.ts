@@ -80,11 +80,14 @@ export type Content = z.infer<typeof ContentSchema>;
  * times and history. So the server takes data and keys only from, and gives data only to, a tab that names this format; an older one keeps its
  * last good copy, and its unsent edits, until it is reloaded.
  */
-export const SHARED_FORMAT='2';
+ /* PR 6.4: 3, the results carry the closed months. */
+export const SHARED_FORMAT='3';
+// Any short text is understood here, so that an older tab is told to reload (knowsFormat) instead of getting an error it cannot explain.
+const format=z.string().max(4).optional();
 export const PostSchema = z.discriminatedUnion('action',[
  z.object({action:z.literal('register'),device:DeviceSchema}).strict(),
- z.object({action:z.literal('epoch'),epoch:EpochSchema,format:z.literal(SHARED_FORMAT).optional()}).strict(),
- z.object({action:z.literal('pack'),pack:PackVersionSchema,format:z.literal(SHARED_FORMAT).optional()}).strict(),
+ z.object({action:z.literal('epoch'),epoch:EpochSchema,format}).strict(),
+ z.object({action:z.literal('pack'),pack:PackVersionSchema,format}).strict(),
  z.object({action:z.literal('event'),event:EventSchema}).strict(),
  // Stress test F10 (15 Dec 2026): a publisher drops one pack's versions older than its newest snapshot (`keep`).
  z.object({action:z.literal('compact'),deviceId:uuid,pack:PackId,keep:positive}).strict(),

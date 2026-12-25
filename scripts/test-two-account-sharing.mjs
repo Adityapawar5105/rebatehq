@@ -17,8 +17,11 @@ const INVOICE='SHAREMARK-INVOICE-3Q8J',day=n=>new Date(Date.now()-n*86400000).to
 markers.push('SHR-CUST-001','SHR-CUST-002');
 // PR 6.2: the supplier and the claim are inside the shared copy; the receipt number and the note must not even be in it.
 const SUPPLIER='SHAREMARK-SUPPLIER-5M2T',CLAIM='SHAREMARK-CLAIM-8P4N',RECEIPT='SHAREMARK-RECEIPT-6V1B',REMITTANCE='SHAREMARK-REMIT-2D9K';markers.push(SUPPLIER,CLAIM,RECEIPT,REMITTANCE);
+const LAST_MONTH=(()=>{const d=new Date();return new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()-1,1)).toISOString().slice(0,7);})();
 const salesFile='line_id,invoice_id,product_id,customer_id,sale_date,quantity,list_amount,discount_amount,freight_amount,rebate_amount,cost_amount\n'
-  +Array.from({length:24},(_,i)=>`${i+1},${INVOICE}-${i+1},SHR-ITEM-00${i%2+1},SHR-CUST-00${i%2+1},${day(5+i)},1,${i%2?'45.00':'120.00'},${i<4?'60.17':'2.00'},1.25,0.00,${i%2?'28.28':'73.37'}`).join('\n')+'\n';
+  +Array.from({length:24},(_,i)=>`${i+1},${INVOICE}-${i+1},SHR-ITEM-00${i%2+1},SHR-CUST-00${i%2+1},${day(5+i)},1,${i%2?'45.00':'120.00'},${i<4?'60.17':'2.00'},1.25,0.00,${i%2?'28.28':'73.37'}`).join('\n')+'\n'
+  // PR 6.4: one line below cost in the middle of last month, whatever day it is today, so that there is a month to close.
+  +`25,${INVOICE}-25,SHR-ITEM-001,SHR-CUST-001,${LAST_MONTH}-15,1,120.00,60.17,1.25,0.00,73.37\n`;
 const steps=[], times={}, measurements=[], matrix=[], scans=[];
 const mark = key => times[key]=Date.now();
 const COST=['pricing_owner','pricing_manager','sales_manager','accountant'];
@@ -141,8 +144,25 @@ async function sharedDocument(b,role) {
   await go(b,'B','reports-documents');const rows=b.getByTestId('documents-grid').locator('tbody tr');
   if(role==='accountant'){await b.getByTestId('documents-off').waitFor({timeout:60000});return;}
   if(role==='sales_rep'){await b.waitForTimeout(20000);if(await rows.count()||!await b.getByText('No documents yet',{exact:true}).isVisible()) throw Error('A Sales Rep learns of a document with cost');return;}
-  await rows.filter({hasText:'Margin Leak Report'}).waitFor({timeout:60000});const [file]=await Promise.all([b.waitForEvent('download'),rows.getByTestId('document-open').click()]),parts=[];for await(const c of await file.createReadStream()) parts.push(c);
+  await rows.filter({hasText:'Margin Leak Report'}).waitFor({timeout:60000});const [file]=await Promise.all([b.waitForEvent('download'),rows.filter({hasText:'Margin Leak Report'}).getByTestId('document-open').click()]),parts=[];for await(const c of await file.createReadStream()) parts.push(c);
   const text=Buffer.concat(parts).toString('latin1');if(!text.startsWith('%PDF-')||!text.includes('version for the team')) throw Error('Not the shared report');for(const x of ['SHAREMARK-INV','sales-history']) if(text.includes(x)) throw Error('An invoice or a file name travelled in the report');
+}
+// PR 6.4: the Owner closes last month. Whoever receives the results finds the same totals and the same check code, worked out by their own computer; the
+// Accountant does not receive the review pack until the Owner ticks shared documents (table 5.4). A Sales Rep has no page for it.
+async function ownMonth(a,own) {
+  stage='month';console.log('Stage',stage);await go(a,'A','reports-review');await a.getByTestId('cadence-month').fill(LAST_MONTH);await a.getByTestId('cadence-check').click();await a.getByTestId('cadence-prepare').waitFor({timeout:120000});
+  const ack=a.getByRole('checkbox',{name:'I understand this report has unresolved checks.'});if(await ack.count()) await ack.check();
+  // The sales came in seconds ago: their results go to the team after a pause and the next one-minute round. Until then the page says so, and then the button
+  // comes by itself, without another check or a reload (sharing run #104 looked for it for 45 seconds only).
+  await a.evaluate(()=>{window.__sameCheck=1;});const close=a.getByTestId('month-close');if(!await close.count()&&!/have not reached the team yet/.test(await a.getByTestId('month-cannot').innerText())) throw Error('The page does not say why the month cannot be closed yet');
+  const asked=Date.now();try{await close.waitFor({timeout:180000});}catch(e){console.log('Review packs says: '+(await a.getByTestId('cadence-pack').innerText()).replaceAll(INVOICE,'(invoice)').slice(-600));throw e;}own.closeAfterMs=Date.now()-asked;if(!await a.evaluate(()=>window.__sameCheck===1)) throw Error('The page was loaded again');await close.click();await a.getByTestId('month-close-yes').click();
+  const row=a.getByTestId('closed-months-grid').locator('tbody tr').first();await row.filter({hasNotText:'On its way'}).waitFor({timeout:120000});await row.getByTestId('month-open').click();own.month=await readMonth(a);await a.keyboard.press('Escape');if(!/^[0-9a-f]{64}$/.test(own.month[0])||!/^\$[1-9]/.test(own.month[1])) throw Error('The closed month has no code or no leak');
+}
+const readMonth=page=>Promise.all(['month-full-code','month-leaks','month-margin'].map(async id=>(await page.locator('dialog[open]').getByTestId(id).innerText()).trim()));
+async function sameMonth(b,role,own) {
+  await go(b,'B','reports-review');if(role==='sales_rep'){await b.waitForTimeout(800);if(await b.getByTestId('closed-months').count()) throw Error('A Sales Rep sees closed months');return;}
+  await b.getByTestId('closed-months-grid').locator('tbody tr').first().getByTestId('month-open').click({timeout:90000});if(JSON.stringify(await readMonth(b))!==JSON.stringify(own.month)) throw Error('Another code or other figures than the person who closed the month');
+  if((await b.getByTestId('month-pack').count()>0)!==(role!=='accountant')) throw Error('The review pack of the month is not where the table says');await b.keyboard.press('Escape');
 }
 async function roles(a,b,db,device,own) {
   // PR 1.2: one confirm by the Owner changes the role on the other person's screen. Nobody publishes anything.
@@ -193,6 +213,7 @@ async function roles(a,b,db,device,own) {
     }
     if(['accountant','sales_manager'].includes(role)) await sameResults(b,role,own);
     if(['sales_rep','sales_manager','accountant'].includes(role)) await sharedDocument(b,role);
+    if(['sales_rep','sales_manager','accountant'].includes(role)) await sameMonth(b,role,own);
     if(role==='accountant') await chaseClaim(a,b,own);
     else if(bits[8]==='0'){await go(b,'B','rebates-claims');await b.waitForTimeout(800);if(await b.getByTestId('team-claims').count()) throw Error('Supplier claims for a role that does not receive them');}
     if(bits[7]==='0'){await go(b,'B','home');if(await b.getByTestId('team-leak').count()||await b.getByTestId('team-results').count()) throw Error('Results for a role without cost');}
@@ -308,7 +329,7 @@ async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase,joinAs,
   await button(a,'Unlock vault').click();
   await button(a,'Lock vault').waitFor();
   const editors=await thirdPerson(a,b,joinAs,head);
-  const own=await ownResults(a);await ownClaim(a);await ownDocument(a);
+  const own=await ownResults(a);await ownClaim(a);await ownDocument(a);await ownMonth(a,own);
   console.log('Stage roles');await roles(a,b,db,{id:device.id,tenantId:owner.tenantId},own);
   stage='people';console.log('Stage',stage);const people=await peoplePage(a,b,{db,owner,device,base,mails});
   stage='privacy';console.log('Stage',stage);for(const verify of scans) await verify(db,owner.tenantId);
@@ -317,7 +338,7 @@ async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase,joinAs,
     const ms=measurements.filter(x=>x.mode===mode).map(x=>x.t_b_screen_shows-x.t_edit_saved).sort((a,b)=>a-b);
     summary[mode]={medianMs:ms[2],maxMs:ms[4]};
   }
-  summary.lock={ms:lockMs};summary.secondEditor=editors;summary.people=people;summary.results={sameTotalMs:own.seen};summary.claims={paymentToOtherScreenMs:own.claimMs};
+  summary.lock={ms:lockMs};summary.secondEditor=editors;summary.people=people;summary.results={sameTotalMs:own.seen};summary.claims={paymentToOtherScreenMs:own.claimMs};summary.month={buttonAfterMs:own.closeAfterMs};
   // PR 1.5: from the click on Approve until the new person reads a shared price on their screen, as the handoff asks.
   summary.join={approveToDataMs:times.t_b_first_pack-times.t_approve_clicked,approveToLetInMs:times.t_b_let_in-times.t_approve_clicked};
   const evidence={steps,times,measurements,summary,matrix};

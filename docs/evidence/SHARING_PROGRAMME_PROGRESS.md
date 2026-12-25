@@ -44,8 +44,8 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 5.5 The file on the team page; closing records of Phase 5 | [PR #217](https://github.com/Adityapawar5105/rebatehq/pull/217) | `4f68f36` | CI #703, sharing run #91 (two-account test and team simulation, started by hand), both Vercel: passed; security review: nothing found | `91235c1` (squash) | CI #704, smoke #158, both Vercel, staging and production health on `91235c18e6e2`, relay 401, sync 404 on production and 401 on staging | Verified |
 | 6.1 Leak and margin results of the team | [PR #218](https://github.com/Adityapawar5105/rebatehq/pull/218) | `a84f8d6` | CI #705, sharing run #93 (two-account test with a sales file, and team simulation), both Vercel: passed; security review: three findings while building, fixed | `c8f3c8d` (squash) | CI #706, smoke #159, sharing run #95, both Vercel, staging and production health on `c8f3c8d613fe`, relay 401, sync 404 on production and 401 on staging | Verified |
 | 6.2 Supplier claims and rebate agreements of the team, to read | [PR #219](https://github.com/Adityapawar5105/rebatehq/pull/219) | `2e5921f` | CI #707, sharing run #96 (two-account test with a claim, and team simulation), both Vercel: passed; security review: nothing found | `76e26cf` (squash) | CI #708, smoke #160, sharing run #97, both Vercel, staging and production health on `76e26cf76886`, relay 401, sync 404 on production and 401 on staging | Verified |
-| 6.3 Shared documents | `claude/6-3-documents` | | | | | Built, local checks |
-| 6.4 Close month | | | | | | |
+| 6.3 Shared documents | [PR #220](https://github.com/Adityapawar5105/rebatehq/pull/220) | `8359342` | CI #712, sharing run #102 (two-account test with the shared PDFs for six roles, and team simulation), both Vercel: passed; security review: eleven findings while building, ten fixed, one shown on the page. CI #710 and #711 failed on earlier heads (see the notes) | `06e5d18` (squash) | CI #713, smoke #161, sharing run #103, both Vercel, staging and production health on `06e5d1832819`, relay and vault-copy answers signed out: passed | Verified |
+| 6.4 Close month | `claude/6-4-close-month` | | | | | Built, local checks |
 | 7.1 to 7.4 Professional reports and exports log | | | | | | |
 | 8.1 to 8.6 Remaining items rated 7 or lower | | | | | | |
 
@@ -245,7 +245,7 @@ Phase 2 also had no closing record. The two-account test had passed on its last 
 **Rules:**
 1. What shows cost is decided by the kind of document, in one table: leak report, review pack and digest do, a quote does not, and a kind nobody listed does. The person never chooses. It is checked when sending and when receiving.
 2. Documents of several people stand side by side, so the rule of 6.1 and 6.2 on whose copy goes out does not fit. What waits here is "share this" and "take this back"; it is applied to the team's newest copy. A list made from "my documents" would let a person's second computer delete them.
-3. The code of a document is the SHA-256 of its bytes. The same document shared twice is one document, and PR 6.4 freezes a month by these codes.
+3. The code of a document is the SHA-256 of its bytes. The same document shared twice is one document, and PR 6.4 names a closed month’s review pack by this code.
 4. Two copies are compared by what is in them once opened. The second lock gives other bytes each time, and compared closed they would be sent for ever.
 5. At most 2 MB for a document, 10 MB and 60 documents in all, said before sharing. Every change sends the whole set, and every save of a vault carries it.
 6. Nothing is shared by itself: a button says who will receive it. Only a person who sends has the button, because only they can sign.
@@ -255,6 +255,45 @@ Phase 2 also had no closing record. The two-account test had passed on its last 
 **Tests that would be easy to miss:** a Sales Manager who becomes a Sales Rep keeps the quotes and loses the rest; a real Sales Rep session cannot open the closed field, and their vault holds no trace of it; two people share at the same moment and both documents stay; a document taken back does not return after another person sends or after access is renewed.
 
 **For the owner, does not hold this up:** the Accountant does not receive documents unless the Owner ticks it (handoff, table 5.4), so they would not get the documents of a closed month (PR 6.4) either.
+
+## Design of PR 6.4: close a month (25 December 2026, before any code)
+
+**Goal** (handoff): the results and documents of a month are frozen with a hash, so that everyone sees the same closed numbers. Signed by a person who sends; to read for everyone; the hash is shown on every receiver's copy. The action is called **Close month**; there is no Publish button. The lock on imports and edits of a closed month is PR 8.4.
+
+**Closed months travel in the data set `results`.** The Accountant is their main reader and receives results, but shared documents only when the Owner ticks them. An event in the relay's log was not chosen: a person who joins later never sees the old ones. No Supabase migration. The figures are not those of the live results (6.1), which cover the last 90 days and everything that was imported: a month has its own.
+
+**What a closed month holds:** the month, its number of revision, the currency, who closed it and when, whether it is sample data, the leak totals by rule (so that they add up), the margin waterfall and the ten largest findings, whether open differences were acknowledged, and the code of that month's review pack. No invoice, no claim, no rebate agreement and no single price exception, as in 6.3.
+
+**The check code** is the SHA-256 of that content in one fixed form. Every receiver works it out again and shows it; a copy whose code does not fit is refused.
+
+**The list only grows.** Most of the review rounds of 6.3 came from lists that can shrink.
+- A receiver never drops a closed month because a newer copy lacks it. A person who sends and holds one that is missing adds it again.
+- A correction is a second revision that names the code of the first. Nothing is deleted, and both stay visible.
+- The same month and revision with another code: **changed while building.** The plan was to keep the one held here and not to send it again. Two computers would then show different closings for ever, and a newcomer a third thing. Now both stand in every list, marked "Closed twice", until somebody closes the month again. All computers join lists the same way, so they end with the same one and sending stops.
+- It has a table of its own (local vault v32), apart from the live results: "use mine", sales that were removed or an Owner who starts again must not take closed months along.
+
+**Who and when:** a person who sends and whose results the team sees now, for a finished month with sales, after the monthly check on Review packs. Open differences need the acknowledgement that the review pack asks for already. The page says "closed" only when the server has it; if a colleague was first, the one that waited here is dropped and the page says who closed it.
+
+**The review pack of the month is shared with it** (6.3), and a document that a closed month names cannot be taken back.
+
+**The two date filters differ:** the leak window ends before its last date, while the waterfall takes whole calendar months, the last one included. November is therefore 1 November to 1 December for the leaks and `2026-11` to `2026-11` for the waterfall, never `2026-12`. A test has a sale on the last day and one on the 1st. `SHARED_FORMAT` is raised, because the format of the results is strict, and the new version still reads a copy of 6.1 that lies on the server.
+
+**Tests that decide it:** close November, import another November sale: the live figures change, the closed ones and their code do not, on both computers. The closed leak total is the one of the review pack, to the cent. Closed months survive renewed access, another person's results, removed sales and a restarted Owner. Somebody who joins later sees the same code. Two people close the same month at once: one stands, and sending stops. A Sales Rep has no trace; a role that loses results loses them. The two-account test compares code and totals of the Owner and the Accountant.
+
+## PR 6.4 notes (25 December 2026)
+
+- **Close month** stands beside the finished monthly check on Review packs; the closed months stand below it, for everyone who receives the results. The code is worked out by each computer from the figures it shows.
+- **A closed month is refused when one figure differs from its code or a sum does not add up.** Who closed it is the person whose signature was checked; when somebody passed it on, the page says so, as for the results (6.1).
+- **Changed from the design:** two closings of one month that both reached the team stand side by side (above). The review pack of a month's newest closing (24 newest months) can be taken back only by an Owner, who is told what it is; the figures and the code stay. The design had said nobody can, but then a person who sends could make any document of the Owner's stay by naming it.
+- **Three faults found while building, older than this change, all fixed with a test that fails without the fix** (`tests/sharing-results-restart.test.ts`):
+  - An Owner on a new, empty computer could never send results again (live since 6.1): every try was refused as a conflict, and nobody was asked for the team's copy. Now a colleague who sends is asked first, as for documents; with nobody to ask, or without an answer for a day, the new computer begins again.
+  - Only the computer that had sent the last copy answered such a request. When that was the lost one, nobody answered for a day although a colleague had the copy (documents as well, 6.3). Now a colleague who holds exactly that version answers after two minutes, or at once when the other computer has left the team.
+  - An edit found after an unlock was left unsaved, and everything the team sent was refused until something else was saved.
+- **An old tab is told to reload.** `SHARED_FORMAT` is 3. Until now a tab with an older number would have got an error it could not explain.
+- **Second review and the automated security review** (five points, all fixed with tests): somebody who sends could close a month in the Owner's name, and the Owner's own computer would have made it genuine by sending the list on, so a month travels with the word of whom it came from unless its own person signed it; a month could name any document and keep it; a list of made-up months could have pushed real ones out; the review pack of a closing that was not used stayed with the team; and a window that was already open said that the pack was not there although it had just arrived.
+- **Sharing run #104 failed on the new step of the two-account test.** It imported the sales and looked for Close a few seconds later, for 45 seconds. Results go to the team after a pause and the next one-minute round; until then the page says that they are not there yet. The test waits as a person would now, checks that the page says why, and records the time. That the wait was the reason is likely and not proven: the run kept nothing of the page.
+- **A fourth older fault, found with the test for this order:** the team's role list, when it was copied into a vault, counted as a change of the vault's own data. A finished monthly check was thrown away, and an import that had just been reviewed was refused (`tests/sharing-not-a-data-change.test.ts`).
+- **Left:** somebody who sends and does not run the real app can add a month of their own making; it carries their name. A closed month that only people who do not send still hold (every sender started again on an empty computer) stays on their screens and does not reach newcomers. Imports and edits of a closed month are not blocked until PR 8.4: the closed figures stay, the live ones move.
 
 ## PR 6.3 notes (25 December 2026)
 

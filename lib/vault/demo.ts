@@ -48,7 +48,7 @@ export const DEMO_BLOCKED: ReadonlySet<Action> = new Set<Action>([
   // Exports meant for the ERP (a 20-row watermarked preview is shown instead).
   "priceExport",
   // Sharing, the relay and the hand-off file.
-  "docList", "docOpen", "docAudience", "docShare", "docTakeBack", "shareExport", "shareImportPreview", "shareImport", "shareGridSave", "shareGridDiscard", "sharePublish",
+  "docList", "docOpen", "docAudience", "docShare", "docTakeBack", "monthList", "monthOpen", "monthClose", "monthSeen", "shareExport", "shareImportPreview", "shareImport", "shareGridSave", "shareGridDiscard", "sharePublish",
   "relayView", "relayRegister", "relayJoin", "relayRotate", "relaySync", "relayShare", "relayRequest", "relayDecide",
   "relayRetry", "relayDiscard", "relayAuto", "deviceWait", "deviceList", "deviceApprove", "deviceDecline", "memberLeft",
   "quoteShare", "quoteRelaySync", "quoteRelayInbox", "quoteRelayDecide",

@@ -8,6 +8,7 @@ import { scanPack, type PackData, type PackId } from "./packs";
 import { checkDelta, type DeltaData } from "./delta";
 import { checkWhole, wholeRows, type WholeData } from "./whole";
 import type { WholeId } from "./catalog";
+import { checkMonths, type PassedMonth } from "./months";
 import { b64, buf, sha256 as hex, unb64 } from "./bytes";
 import { lockDocs, unlockDocs, type DocLine, type SharedDoc } from "./documents";
 import { RelayError, type Manifest } from "../relay/protocol";
@@ -50,6 +51,18 @@ export async function sealPack(pack: PackId, data: PackData | DeltaData, packKey
 /** 6.1: seal one whole copy, checked as strictly as a pack: the fields it may have, and that it adds up. */
 export async function sealWhole<K extends WholeId>(pack: K, value: WholeData[K], packKey: string, versionId: string) {
   const v = checkWhole(pack, value); return sealJson(pack, v, wholeRows(pack, v), packKey, versionId);
+}
+/** 6.4: the closed months of the team travel beside the live results, in one version: whoever receives the results gets both, and nobody else. */
+export async function sealResults(value: WholeData["results"], closed: readonly PassedMonth[], packKey: string, versionId: string) {
+  const live = checkWhole("results", value), months = await checkMonths(closed); return sealJson("results", { v: "2", live, closed: months }, wholeRows("results", live) + months.length, packKey, versionId);
+}
+/** Also reads the results as 6.1 sent them, without closed months: such a version stays the newest one until somebody sends again. */
+export async function openResults(manifest: Manifest, chunks: EncryptedChunk[], packKey: string, versionId: string): Promise<{ data: WholeData["results"]; closed: PassedMonth[] }> {
+  const json = await openPackJson("results", manifest, chunks, packKey, versionId) as Record<string, unknown> | null; let read: { data: WholeData["results"]; closed: PassedMonth[] };
+  try {
+    if (json?.v === "2") { if (Object.keys(json).sort().join() !== "closed,live,v") fail(); read = { data: checkWhole("results", json.live), closed: await checkMonths(json.closed) }; } else read = { data: checkWhole("results", json), closed: [] };
+  } catch { return fail(); }
+  if (String(wholeRows("results", read.data) + read.closed.length) !== manifest.rows) fail(); return read;
 }
 /** 6.3: the documents of the team. The count in the manifest is the one of the open documents only: everyone who receives the data set can read it. */
 export async function sealDocs(docs: SharedDoc[], packKey: string, keys: readonly string[], versionId: string, line: DocLine) {

@@ -88,7 +88,7 @@ import { SyncError, cleanUp, purgeOlder } from "../vault-sync/upload";
 import { WARM_QUIET_MS, WARM_LATEST_MS, LOCK_WARNING_MS, LEASE_WAIT_MS, VaultError, vaultPhase, type CloudFetched, type CloudLook, type CloudNewer, type CloudState, type Leaving, type LeaksView, type Scope, type Tier, type VaultStatus } from "./protocol";
 import { RECON_PREVIEW, REBUILD_SQL, differencesChanged, effectiveRebuildSql, findDifferences, reconSummary, recordSql } from "../margin/aggregate";
 import { drill, math, waterfall, whale, type Dim, type Filters, type Metric } from "../margin/views";
-import { findLeaks, leakRows, scopeTotals, type LeakResult, type LeakWatch } from "../margin/leaks";
+import { LEAK_LABELS, findLeaks, leakRows, scopeTotals, type LeakResult, type LeakWatch } from "../margin/leaks";
 import { REMOVE_SAMPLE_SQL, ledgerSql, roiSummary } from "../margin/roi";
 import { leakReport } from "../margin/report";
 import { loadCredits } from "../margin/credits";
@@ -118,6 +118,8 @@ import * as outcome from "./team-results";
 import * as whole from "./team-whole";
 import * as terms from "./team-terms";
 import * as docs from "./team-documents";
+import * as months from "./team-months";
+import { MAX_MONTHS, buildMonth, sameFigures, sealMonth } from "../sharing/months";
 import { buildResults, type SharedLeaks } from "../sharing/results";
 import { sameWhole, type WholeData } from "../sharing/whole";
 import { Timings } from "../sharing/timing";
@@ -702,10 +704,15 @@ export class VaultService {
     if (!this.engine || this.demo || !this.licence.claims || !this.licence.writable || this.licence.tier === "starter" || this.publishDueAt) return false;
     const e = this.engine, state = await this.relayStateRead(), signed = this.signedGrid(state);
     if (!state.epochs.length || !signed || !gridPublisher(signed, this.identity.userId)) return false;
+    const clean = !this.dirty;
     for (const p of sharing.PACK_IDS) { const a = await team.agreed(e, p, state); if (a) await this.settleOwn(p, a); }
+    // What was noted is saved now: left open, it would refuse the next change, the one that takes in or sends the team's data among them.
+    if (clean && this.dirty && !this.oneSave) await this.save().catch(() => undefined);
     const newest = state.epochs.at(-1)!.epoch, sent = (await e.conn.query("SELECT pack,version,epoch FROM shared_published")).toArray();
     const owes = newest.signerDevice === state.identity?.device.deviceId && Object.keys(state.epochs.at(-1)!.packs ?? {}).some(p => (sharing.PACK_IDS as readonly string[]).includes(p) && !sent.some(r => String(r.pack) === p && String(r.epoch) === newest.id));
-    if (owes || Number((await e.conn.query("SELECT count(*) AS n FROM shared_edits WHERE kind<>'kept'")).toArray()[0].n)) { await this.sharedChanged(false); return true; }
+    // Also a month that was closed, or a document that was shared, just before the app went away (6.3 and 6.4).
+    const waits = Number((await e.conn.query("SELECT (SELECT count(*) FROM closed_months WHERE state='waiting')+(SELECT count(*) FROM shared_documents WHERE state<>'team') AS n")).toArray()[0].n) > 0;
+    if (owes || waits || Number((await e.conn.query("SELECT count(*) AS n FROM shared_edits WHERE kind<>'kept'")).toArray()[0].n)) { await this.sharedChanged(false); return true; }
     return false;
   }
   /**
@@ -716,7 +723,7 @@ export class VaultService {
     if (!this.engine || this.demo || !(this.publishDueAt || this.republishAt)) return;
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), VaultService.LOCK_SEND_MS);
     this.quiet = true;
-    try { const session = await this.relaySession(stop.signal); await session.sync(); if (session.isPublisher()) { await this.publishAll(session, false, true); await this.workOutTerms(); await this.wholeTurn(session, "supplier"); await this.docsTurn(session); }
+    try { const session = await this.relaySession(stop.signal); await session.sync(); if (session.isPublisher()) { await this.publishAll(session, false, true); await this.workOutTerms(); await this.wholeTurn(session, "supplier"); if (months.owes(await months.list(this.requireEngine()))) await this.wholeTurn(session, "results"); await this.docsTurn(session); }
       this.publishDueAt = 0; this.unsentSince = 0; this.republishAt = 0; } // it is out: nothing waits any more (PR 4.7 asks)
     catch { /* sent after the next unlock */ }
     finally { clearTimeout(timer); this.quiet = false; }
@@ -981,7 +988,7 @@ export class VaultService {
     let sent=false;
     for(const r of session.resends()){
       if(this.resendDone.has(r.id)||!session.heldPacks().includes(r.pack))continue;
-      if(!await session.mustResend(r)){this.resendDone.add(r.id);continue;}
+      const must=await session.mustResend(r);if(must==='later')continue;if(!must){this.resendDone.add(r.id);continue;}
       if(Date.now()-(this.resendAt.get(r.pack)??0)<VaultService.RESEND_GAP_MS)continue;
       if(r.pack===DOCS)await this.docsTurn(session,true);else if(isWhole(r.pack))await this.wholeTurn(session,r.pack,true);else await this.publishAll(session,true,false,r.pack);
       this.resendAt.set(r.pack,Date.now());this.resendDone.add(r.id);sent=true;
@@ -1038,13 +1045,14 @@ export class VaultService {
   /** Takes in a newer copy and sends this person's when they owe the team one. Returns whether anything changed. */
   private wholeTurn(session: RelaySession, pack: WholeId, again = false) { return this.withOneSave(() => this.wholeTurnOnce(session, pack, again)); }
   private async wholeTurnOnce<K extends WholeId>(session: RelaySession, pack: K, again: boolean): Promise<boolean> {
-    const e = this.requireEngine(); let changed = false, over: { version: string; hash: string } | null = null;
+    const e = this.requireEngine(), closing = pack === "results"; let changed = false, over: { version: string; hash: string } | null = null, held = closing ? await months.list(e) : [];
     // A role that no longer receives them loses the copy, as with cost.
     if (!session.heldPacks().includes(pack)) {
-      if (!await whole.hasCopies(e, pack)) return false;
-      await this.write("share.cost_removed", { actor: this.identity.userId, pack }, async w => { await w.conn.query(whole.clearCopies(pack)); }, false); session.packReset(pack); await session.packForget(); return true;
+      if (!held.length && !await whole.hasCopies(e, pack)) return false;
+      await this.write("share.cost_removed", { actor: this.identity.userId, pack }, async w => { await w.conn.query(whole.clearCopies(pack) + (closing ? months.CLEAR : "")); }, false); session.packReset(pack); await session.packForget(); return true;
     }
-    if (!session.heads) return false; // what the server has is not known now
+    if (!session.isPublisher() && held.some(m => m.state === "waiting" || m.state === "lost")) { await this.write("months.dropped", { actor: this.identity.userId }, async w => { await w.conn.query(months.NO_SENDER); }, false); held = await months.list(e); changed = true; }
+    if (!session.heads) return changed; // what the server has is not known now
     if (session.applied(pack) !== "0" && !await whole.teamCopy(e, pack)) session.packReset(pack); // noted as taken in, but not here: from the start
     if (!session.heads.walked(pack)) {
       const stop = (error: unknown) => { if (error instanceof DOMException && error.name === "AbortError") throw error; return error; };
@@ -1058,8 +1066,10 @@ export class VaultService {
       }
       if (got) {
         const copy: whole.TeamCopy<K> = { data: got.data, at: new Date().toISOString(), version: got.version, epoch: got.epoch, sender: whole.vouchedBy(pack, { data: got.data, sender: got.sender }, await whole.teamCopy(e, pack)) }, head = got.head;
-        await this.write("share.received", { actor: this.identity.userId, pack, version: got.version, from: got.sender }, async w => { await w.conn.query(whole.saveTeam(pack, copy)); }, false);
-        await session.packMarkApplied(pack, copy.version, head); changed = true;
+        // A colleague closed the month first: the review pack that went with the closing made here goes too, or the team would have two with other figures.
+        const lost = closing ? months.beaten(held, got.closed) : [], unused = lost.length ? (await docs.list(e)).filter(d => d.state !== "leaving" && lost.some(m => months.isPackOf(m, d) && d.at === m.at) && !got!.closed.some(x => x.month.pack === d.id)) : [];
+        await this.write("share.received", { actor: this.identity.userId, pack, version: got.version, from: got.sender }, async w => { await w.conn.query(whole.saveTeam(pack, copy) + (closing ? months.taken(held, got!.closed, got!.sender, copy.at, businessToday()) : "") + docs.remove(unused.filter(d => d.state === "waiting").map(d => d.id)) + unused.filter(d => d.state === "team").map(d => docs.setState(d.id, "leaving")).join("")); }, false);
+        await session.packMarkApplied(pack, copy.version, head); changed = true; if (closing) held = await months.list(e);
       } else if (trouble && !over) {
         const code = trouble instanceof RelayError ? trouble.code : "";
         if (code === "NOT_READY") this.lookAgain(true); else if (!["NETWORK", "LIMIT", "ROTATE", "CONFLICT"].includes(code)) await session.requestResend(pack);
@@ -1068,12 +1078,19 @@ export class VaultService {
     }
     if (!session.isPublisher() || await this.cloudBehind()) return changed;
     const state = session.held(), me = this.wholeMe(state), signer = state.epochs.at(-1)?.epoch.signerDevice === me.deviceId, mine = await whole.teamCopy(e, pack);
-    // Only versions under keys this computer never had: the one that made the newest keys may start again, everyone else waits for it.
-    const head = state.packHeads?.[pack]; if (!over && !mine && head) { if (!signer) return changed; over = head; }
+    // Only versions under keys this computer never had: the one that made the newest keys may start again, everyone else waits for it. It asks a
+    // colleague who sends first, because their copy has the months that were closed (6.4) and an empty computer has not.
+    if (!over && !mine && session.heads.version(pack) !== "0") {
+      if (!signer) return changed; const tip = await session.packTip(pack);
+      if (tip) { if (!await this.mayBeginAgain(session, pack, tip.version, true)) return changed; over = tip; }
+    }
     const own = await whole.ownCopy(e, pack), o = whole.owed(pack, { team: mine, own, me, devices: me.devices, epoch: session.epochId() ?? "", signer, again });
-    if (!o) return changed;
-    const r = await session.wholePublish(pack, o.send, over);
-    await this.write("share.published", { actor: this.identity.userId, pack, version: r.version, kind: r.kind }, async w => { await w.conn.query(whole.saveTeam(pack, { data: o.send, at: new Date().toISOString(), version: r.version, epoch: r.epoch, sender: o.why === "access" ? mine!.sender : me.userId })); }, false);
+    // 6.4: a closed month that the team does not have goes out with the results as they are. Never with a copy that carries this person's name under
+    // somebody else's signature: signing that one would make it genuine.
+    const adds = closing && months.owes(held), send = o?.send ?? (adds && mine && !(mine.data.by.userId === me.userId && mine.sender !== me.userId) ? mine.data : null);
+    if (!send) return changed;
+    const closed = closing ? months.all(held) : [], r = await session.wholePublish(pack, send, over, closed);
+    await this.write("share.published", { actor: this.identity.userId, pack, version: r.version, kind: r.kind }, async w => { await w.conn.query(whole.saveTeam(pack, { data: send, at: new Date().toISOString(), version: r.version, epoch: r.epoch, sender: !o || o.why === "access" ? mine!.sender : me.userId }) + months.sent(closed)); }, false);
     await this.compactPack(session, pack, r.version);
     return true;
   }
@@ -1089,6 +1106,14 @@ export class VaultService {
   // PR 6.3: the documents of the team. Several people add to them, so what a person did here is applied to the team's newest list (team-documents.ts).
   /** How long to wait for a colleague who has the documents this computer could not read, before a new list begins. */
   private startOverMs = 86_400_000;
+  /** Whether a new list may follow versions this computer cannot open. Whoever sends to the team as well is asked for theirs first; without anybody to
+   *  ask, or without an answer for a day, it may. `first`: with nobody to ask, only for the computer that made the newest keys (or that has a part). */
+  private async mayBeginAgain(session: RelaySession, pack: SnapshotId, stuck: string, first: boolean): Promise<boolean> {
+    const state = session.held();
+    const grid = state.epochs.at(-1)?.epoch.v === "2" ? this.signedGrid(state) : null, alone = !grid?.people.some(p => p.userId !== this.identity.userId && gridPublisher(grid, p.userId)), asked = session.resends().filter(r => r.pack === pack && r.version === stuck && r.device === this.licence.claims?.device).map(r => Date.parse(r.at)).sort((a, b) => a - b)[0];
+    if ((alone && first) || (asked && Date.now() - asked > this.startOverMs)) return true;
+    await session.requestResend(pack); return false;
+  }
   private docsTurn(session: RelaySession, again = false) { return this.withOneSave(() => this.docsTurnOnce(session, again)); }
   private async docsTurnOnce(session: RelaySession, again: boolean): Promise<boolean> {
     const e = this.requireEngine(), held = session.heldPacks() as readonly string[], note = (action: string, details: Record<string, string>, sql: string) => this.write(action, { actor: this.identity.userId, pack: DOCS, ...details }, async w => { if (sql) await w.conn.query(sql); }, false);
@@ -1130,8 +1155,7 @@ export class VaultService {
     if ((mine && !mine.whole) || first) {
       if (!waits && !(mine && signer)) return changed;
       const stuck = first?.version ?? mine!.version; // a request for an earlier version says nothing about how long this one is missing
-      const grid = state.epochs.at(-1)?.epoch.v === "2" ? this.signedGrid(state) : null, alone = !grid?.people.some(p => p.userId !== this.identity.userId && gridPublisher(grid, p.userId)), asked = session.resends().filter(r => r.pack === DOCS && r.version === stuck && r.device === this.licence.claims?.device).map(r => Date.parse(r.at)).sort((a, b) => a - b)[0];
-      if (!(alone && (signer || !!mine)) && !(asked && Date.now() - asked > this.startOverMs)) { await session.requestResend(DOCS); return changed; }
+      if (!await this.mayBeginAgain(session, DOCS, stuck, signer || !!mine)) return changed;
       line = { id: crypto.randomUUID(), after: stuck, gone: [] }; if (first) over = first;
     }
     const renew = !!mine && (again || (signer && mine.epoch !== session.epochId()));
@@ -1147,7 +1171,7 @@ export class VaultService {
   /** The documents this person may see. Those that show cost are not even counted for a role without it. */
   async docList(offset = 0, query?: unknown) {
     this.rebateTier(); const e = this.requireEngine(), a = await this.access(), cost = a.caps.includes("cost"), share = a.caps.includes("share"), state = await this.relayStateRead(), signed = this.signedGrid(state), all = await docs.list(e), names = await this.historyNames(), me = this.identity.userId;
-    const owner = signed?.people.some(p => p.userId === me && p.role === "owner") ?? false, seen = docs.visible(all, cost).map(({ by, via, from_sender, ...d }) => ({ ...d, restricted: showsCost(d.kind), by: names.get(by.userId) ?? msg("results.someone"), passedBy: from_sender ? names.get(from_sender) ?? msg("results.someone") : null, hadFrom: via && via !== by.userId && via !== from_sender ? names.get(via) ?? msg("results.someone") : null, mine: by.userId === me, canTakeBack: share && d.state !== "leaving" && (by.userId === me || owner) }));
+    const kept = months.keptPacks(await months.list(e), all), owner = signed?.people.some(p => p.userId === me && p.role === "owner") ?? false, seen = docs.visible(all, cost).map(({ by, via, from_sender, ...d }) => ({ ...d, restricted: showsCost(d.kind), by: names.get(by.userId) ?? msg("results.someone"), passedBy: from_sender ? names.get(from_sender) ?? msg("results.someone") : null, hadFrom: via && via !== by.userId && via !== from_sender ? names.get(via) ?? msg("results.someone") : null, mine: by.userId === me, /** The newest closing of a month names it: only an Owner may take it back, and is told so. */ closed: kept.has(d.id), canTakeBack: share && d.state !== "leaving" && (owner || (by.userId === me && !kept.has(d.id))) }));
     const spec = { kind: "text", about: "text", from: "date", to: "date", by: "text", at: "date", bytes: "int" } as const, cols = (Object.keys(spec) as (keyof typeof spec)[]).map(id => ({ id, type: spec[id], value: (d: typeof seen[number]) => id === "at" ? d.at.slice(0, 10) : d[id] === null ? null : String(d[id]) }));
     return { ...await memoryPage(e, seen, cols, spec, gridQuery(spec, query), { limit: 25, offset }), offset, receives: !!state.epochs.at(-1)?.packs?.documents, full: share && !docs.fits(all.filter(d => d.state !== "leaving")), used: share ? docs.size(all.filter(d => d.state !== "leaving")) : null, limits: { count: DOC_LIMITS.count, total: DOC_LIMITS.total } };
   }
@@ -1169,23 +1193,72 @@ export class VaultService {
     if (!signed || !gridPublisher(signed, this.identity.userId)) throw new VaultError("INPUT", msg("docs.err.off"));
     let kind: DocKind, bytes: Uint8Array, about = "", from: string | null = null, to: string | null = null, sample = false; const stem = new Date().toISOString().slice(0, 10);
     if (what.kind === "leak_report") { const r = await this.leakPdf(locale, what.ids ?? undefined, true); kind = "leak_report"; ({ bytes, from, to } = r); sample = r.view.sample; }
-    else if (what.kind === "report") { const p = this.currentPack(); if (!p || p.id !== what.id) throw new VaultError("REPORT", msg("cadence.stale")); if (p.needsReview && what.acknowledge !== true) throw new VaultError("REPORT", msg("checks.review", { rows: p.openIssues }));
-      kind = p.kind === "monthly" ? "review_pack" : "weekly_digest"; bytes = reportPdf(p, locale, await documents.documentBrand(e), true); from = p.window.from; to = new Date(Date.parse(p.window.to) - 86_400_000).toISOString().slice(0, 10); sample = await this.isSample(e); }
+    else if (what.kind === "report") { const p = this.checkedPack(what.id, what.acknowledge); ({ kind, bytes, from, to, sample } = await this.packDocument(p, locale)); }
     else if (what.kind === "quote" && typeof what.id === "string") { await this.ownQuote(what.id); const v = await quotes.view(e, what.id, this.identity.userId, false, false), f = await this.quotePdf(what.id, locale); kind = "quote"; bytes = f.bytes; sample = await this.isSample(e); about = [v.number, v.customerName || v.customerId].join(" · ").replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 200); }
     else throw new VaultError("INPUT", msg("vault.badInput"));
-    if (bytes.length > DOC_LIMITS.bytes) throw new VaultError("INPUT", msg("docs.err.big"));
-    const doc: SharedDoc = { id: await sha256(bytes), kind, about, file: `rebatehq-${kind.replace("_", "-")}-${to ?? stem}.pdf`, from, to, by: { userId: this.identity.userId, name: (await this.who()).name || "RebateHQ" }, at: new Date().toISOString(), bytes: bytes.length, sample, data: b64(bytes) };
-    await checkDocs([doc]); const all = await docs.list(e), same = all.find(d => d.id === doc.id);
-    if (!same && !docs.fits([...all.filter(d => d.state !== "leaving"), doc])) throw new VaultError("INPUT", msg("docs.err.full"));
-    if (!same || same.state === "leaving") await this.write("documents.shared", { id: doc.id, kind, actor: this.identity.userId }, async w => { await w.conn.query(same ? docs.setState(doc.id, "team") : docs.insert(doc, "waiting")); }, false);
+    const x = await this.documentSql({ kind, bytes, about, from, to, sample, stem });
+    if (x.sql) await this.write("documents.shared", { id: x.id, kind, actor: this.identity.userId }, async w => { await w.conn.query(x.sql); }, false);
     return this.docList();
+  }
+  /** The check on the screen, if it is still this one; with open differences only after they were acknowledged. */
+  private checkedPack(id: unknown, acknowledge: unknown): cadence.Pack {
+    const p = this.currentPack(); if (!p || p.id !== id) throw new VaultError("REPORT", msg("cadence.stale"));
+    if (p.needsReview && acknowledge !== true) throw new VaultError("REPORT", msg("checks.review", { rows: p.openIssues })); return p;
+  }
+  /** A review pack or weekly digest as the team gets it: without supplier claims, rebate agreements and single price exceptions. */
+  private async packDocument(p: cadence.Pack, locale: Parameters<typeof reportPdf>[1]) {
+    const e = this.requireEngine(), kind: DocKind = p.kind === "monthly" ? "review_pack" : "weekly_digest";
+    return { kind, bytes: reportPdf(p, locale, await documents.documentBrand(e), true), from: p.window.from, to: new Date(Date.parse(p.window.to) - 86_400_000).toISOString().slice(0, 10), sample: await this.isSample(e) };
+  }
+  /** What stores a document as waiting to be sent. Nothing when the very same one is there already. */
+  private async documentSql(d: { at?: string; kind: DocKind; bytes: Uint8Array; about: string; from: string | null; to: string | null; sample: boolean; stem: string }): Promise<{ id: string; sql: string }> {
+    const { kind, bytes, about, from, to, sample } = d; if (bytes.length > DOC_LIMITS.bytes) throw new VaultError("INPUT", msg("docs.err.big"));
+    const doc: SharedDoc = { id: await sha256(bytes), kind, about, file: `rebatehq-${kind.replace("_", "-")}-${to ?? d.stem}.pdf`, from, to, by: { userId: this.identity.userId, name: (await this.who()).name || "RebateHQ" }, at: d.at ?? new Date().toISOString(), bytes: bytes.length, sample, data: b64(bytes) };
+    await checkDocs([doc]); const all = await docs.list(this.requireEngine()), same = all.find(x => x.id === doc.id);
+    if (!same && !docs.fits([...all.filter(x => x.state !== "leaving"), doc])) throw new VaultError("INPUT", msg("docs.err.full"));
+    return { id: doc.id, sql: !same ? docs.insert(doc, "waiting") : same.state === "leaving" ? docs.setState(doc.id, "team") : "" };
   }
   async docTakeBack(id: unknown) {
     this.rebateTier(); const d = (await docs.list(this.requireEngine())).find(x => x.id === id && x.state !== "leaving"), me = this.identity.userId, owner = this.signedGrid(await this.relayStateRead())?.people.some(p => p.userId === me && p.role === "owner");
     if (!d || (d.by.userId !== me && !owner)) throw new VaultError("INPUT", msg("docs.err.gone"));
+    if (!owner && months.keptPacks(await months.list(this.requireEngine()), [d]).has(d.id)) throw new VaultError("INPUT", msg("months.err.packStays"));
     await this.write("documents.taken_back", { id: d.id, kind: d.kind, actor: me }, async w => { await w.conn.query(d.state === "waiting" ? docs.remove([d.id]) : docs.setState(d.id, "leaving")); }, false);
     return this.docList();
   }
+  // PR 6.4: closing a month (lib/sharing/months.ts, team-months.ts). The figures are frozen here, once, from the check the person has on the screen.
+  /** The closed months, for everyone who receives the results, and for a person who sends whether they can close one now. */
+  async monthList(offset = 0, query?: unknown) {
+    this.rebateTier(); const e = this.requireEngine(), held = await months.list(e), names = await this.historyNames(), someone = msg("results.someone"), { got, sends, mine } = await this.wholeState("results"), here = new Set((await docs.list(e)).filter(d => d.state !== "leaving").map(d => d.id));
+    const stands = months.standing(held), row = (m: months.StoredMonth) => ({ code: m.code, month: m.month, revision: m.revision, state: m.state, at: m.at, currency: m.currency, sample: m.sample, by: names.get(m.by.userId) ?? (months.genuine(m) ? m.by.name : someone), passedBy: m.sender === m.by.userId ? null : names.get(m.sender) ?? someone, hadFrom: m.via === null ? null : names.get(m.via) ?? someone,
+      newest: months.current(held, m.month)?.code === m.code, /** Two people closed it with different figures, and both reached the team. */ twice: stands.some(x => x.code !== m.code && x.month === m.month && x.revision === m.revision), leaks: m.leaks.dedupedCents, netPocket: m.margin.netPocket, margin: m.margin.margin, rate: m.margin.rate, pack: here.has(m.pack) ? m.pack : null });
+    const seen = stands.map(row), spec = { month: "text", by: "text", at: "date", leaks: "money", netPocket: "money", margin: "money", code: "text" } as const, cols = (Object.keys(spec) as (keyof typeof spec)[]).map(id => ({ id, type: spec[id], value: (r: typeof seen[number]) => id === "at" ? r.at.slice(0, 10) : r[id] }));
+    // Closed here while a colleague was faster: who it was, until the person has read it.
+    const lost = held.filter(m => m.state === "lost").map(m => { const w = months.current(held, m.month); return { month: m.month, by: w ? row(w).by : someone }; });
+    return { ...await memoryPage(e, seen, cols, spec, gridQuery(spec, query), { limit: 25, offset }), offset, sends, /** Only whose results the team sees now may close a month. */ canClose: sends && !!got && mine, whose: got && !mine ? (names.get(got.sender) ?? someone) : null, lost, closed: seen.filter(r => r.newest).map(r => ({ month: r.month, revision: r.revision, waits: r.state === "waiting" })) };
+  }
+  /** One closed month with everything that was frozen. */
+  async monthOpen(code: unknown) {
+    this.rebateTier(); const held = await months.list(this.requireEngine()), m = months.standing(held).find(x => x.code === code); if (!m) throw new VaultError("INPUT", msg("months.err.gone"));
+    const { by: _, sender: __, via: ___, state, ...rest } = m; return { ...rest, leaks: { ...m.leaks, types: m.leaks.types.map(x => ({ ...x, label: LEAK_LABELS[x.type] })) }, state, newest: months.current(held, m.month)?.code === m.code };
+  }
+  /** Freezes the month of the check on the screen, and shares its review pack with it. */
+  async monthClose(input: { id?: unknown; acknowledge?: unknown; locale?: unknown }) {
+    this.rebateTier(); if (!input || typeof input !== "object") throw new VaultError("INPUT", msg("vault.badInput"));
+    const e = this.requireEngine(), state = await this.relayStateRead(), signed = this.signedGrid(state), locale = isLocale(input.locale) ? input.locale : "en";
+    if (!signed || !gridPublisher(signed, this.identity.userId)) throw new VaultError("INPUT", msg("docs.err.off"));
+    const p = this.checkedPack(input.id, input.acknowledge); if (p.kind !== "monthly" || p.lines === "0") throw new VaultError("REPORT", msg("months.err.noSales"));
+    if (p.window.to > businessToday()) throw new VaultError("REPORT", msg("months.err.notOver"));
+    const { got, mine } = await this.wholeState("results"); if (!got) throw new VaultError("REPORT", msg("months.err.notYet")); if (!mine) throw new VaultError("REPORT", msg("months.err.notYours"));
+    const held = await months.list(e), last = months.current(held, p.window.month); if (last?.state === "waiting") throw new VaultError("REPORT", msg("months.err.waits")); if (held.length >= MAX_MONTHS || Number(last?.revision ?? 0) >= 999) throw new VaultError("REPORT", msg("months.err.full"));
+    const at = new Date().toISOString(), file = await this.packDocument(p, locale), doc = await this.documentSql({ ...file, at, about: "", stem: p.window.month }), me = this.wholeMe(state);
+    const content = buildMonth({ month: p.window.month, revision: String(Number(last?.revision ?? 0) + 1), replaces: last?.code ?? null, by: { userId: me.userId, deviceId: me.deviceId, name: (await this.who()).name || msg("role.owner") }, at, currency: p.currency, sample: file.sample, acknowledged: p.needsReview, openIssues: p.openIssues, leaks: p.leaks, margin: await waterfall(e, { by: [], from: p.window.month, to: p.window.month }), pack: doc.id });
+    if (last && sameFigures(last, content)) throw new VaultError("REPORT", msg("months.err.same"));
+    const month = await sealMonth(content);
+    await this.write("month.closed", { month: month.month, revision: month.revision, code: month.code, exceptionsAcknowledged: String(month.acknowledged), actor: this.identity.userId }, async w => { await w.conn.query(doc.sql + months.insert(month, "waiting", this.identity.userId, at)); }, false);
+    return this.monthList();
+  }
+  /** The person has read that a colleague was first. */
+  async monthSeen() { this.rebateTier(); if ((await months.list(this.requireEngine())).some(m => m.state === "lost")) await this.write("month.seen", { actor: this.identity.userId }, async w => { await w.conn.query("DELETE FROM closed_months WHERE state='lost'"); }, false); return this.monthList(); }
   /** What the pages show: the team's results without their findings, whose they are, and whether this person's own say something else. Cost roles only. */
   async resultsState() {
     const { got, sends, mine, by, passedBy, canUseMine, chosen } = await this.wholeState("results"), sales = await outcome.hasSales(this.requireEngine());
@@ -1467,7 +1540,7 @@ export class VaultService {
     await this.write('roles.mirrored_from_grid',{actor:this.identity.userId,people:String(grid.people.length)},async w=>{
       await w.conn.query(`DELETE FROM role_assignments;INSERT INTO role_assignments VALUES ${grid.people.map(p=>`(${sqlText(p.userId)},${sqlText(name(p.userId))},${sqlText(p.role)},'relay',${sqlText(at)})`).join(',')};`);
       await w.conn.query(grid.namedOwner?`INSERT INTO pricing_settings VALUES(1,${sqlText(grid.namedOwner)},${sqlText(name(grid.namedOwner))},7) ON CONFLICT(id) DO UPDATE SET owner_id=excluded.owner_id,owner_name=excluded.owner_name`:`UPDATE pricing_settings SET owner_id='',owner_name='' WHERE id=1`);
-    });
+    },false);
     this.accessCache=null;
   }
   // ---- Team sharing S3a: the signed grid, the Owner's draft, and the Settings Ã¢â‚¬Âº Sharing grid ----

@@ -135,6 +135,9 @@
 
 /* Dialog */
 .dialog{box-sizing:border-box;width:min(560px,94vw);max-height:88vh;overflow:auto;border:1px solid var(--border-strong);border-radius:var(--radius-lg);padding:var(--space-5);background:var(--surface);color:var(--text);box-shadow:var(--shadow-3)}
+/* A table in a window has the width of the window: with the minimum width of a page its last column, the amount, stood out of view. */
+.dialog .table{min-width:0}
+.dialog .table td:first-child{white-space:normal}
 .dialog::backdrop{background:var(--backdrop)}
 
 /* Data views (7V-2): KPI rows, number links, filter chips, waterfall bars and SVG charts */

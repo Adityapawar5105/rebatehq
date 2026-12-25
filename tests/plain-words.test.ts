@@ -12,9 +12,9 @@ import { catalog } from "../lib/i18n/core";
 const SUPPORT = ["relay.currentVerificationHeadEpoch", "relay.compareThisHeadWith"];
 /** Benchmarks really are published: anonymous figures for everyone who takes part. */
 const PUBLIC_FIGURES = /^bench\./;
-/** Reports are called packs on purpose: the review pack and the audit pack, also where one is shared (PR 6.3). */
-const REPORT_PACKS = /^(auditpack|cadence)\.|^docs\.(emptyHelp|kind\.review_pack)|^pagedesc\.reports|^glossary\.auditChain/;
-const SHARING = /^(share|claims|results|docs|relay|people|devices|team|live|history|sees|quotes|users|licencePanel|api|vault\.crypto)\./;
+/** Reports are called packs on purpose: the review pack and the audit pack, also where one is shared (PR 6.3) or belongs to a closed month (PR 6.4). */
+const REPORT_PACKS = /^(auditpack|cadence)\.|^docs\.(emptyHelp|kind\.review_pack)|^months\.(pack|packTo|packNobody|noPack|takeBackPack|err\.packStays)$|^pagedesc\.reports|^glossary\.auditChain/;
+const SHARING = /^(share|months|claims|results|docs|relay|people|devices|team|live|history|sees|quotes|users|licencePanel|api|vault\.crypto)\./;
 
 const texts = (m: unknown): string[] => typeof m === "string" ? [m] : Object.values(m as Record<string, string>);
 /** The words of a text without the names of its placeholders ({pack}). */
@@ -23,7 +23,7 @@ const offending = (catalog: Record<string, unknown>, bad: RegExp, only?: RegExp)
 
 test("no normal screen uses the words for how sharing works inside", () => {
   assert.deepEqual(offending(en, /\bpublish\w*|\brotat\w*|\bfingerprints?\b|\bkey versions?\b|\bepochs?\b|\brelays?\b|\bverification heads?\b/i), []);
-  assert.deepEqual(offending(en, /\bpacks?\b/i).filter(x => !REPORT_PACKS.test(x)), []);
+  assert.deepEqual(offending(en, /\bpacks?\b/i).filter(x => !REPORT_PACKS.test(x.split(": ")[0])), []);
   assert.deepEqual(offending(en, /\bkeys?\b|\bsigned (?!in\b|out\b)|\bgrids?\b|\badministrators?\b/i, SHARING), []);
 });
 
