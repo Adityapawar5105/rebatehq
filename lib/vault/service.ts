@@ -1540,7 +1540,7 @@ export class VaultService {
     await this.write('roles.mirrored_from_grid',{actor:this.identity.userId,people:String(grid.people.length)},async w=>{
       await w.conn.query(`DELETE FROM role_assignments;INSERT INTO role_assignments VALUES ${grid.people.map(p=>`(${sqlText(p.userId)},${sqlText(name(p.userId))},${sqlText(p.role)},'relay',${sqlText(at)})`).join(',')};`);
       await w.conn.query(grid.namedOwner?`INSERT INTO pricing_settings VALUES(1,${sqlText(grid.namedOwner)},${sqlText(name(grid.namedOwner))},7) ON CONFLICT(id) DO UPDATE SET owner_id=excluded.owner_id,owner_name=excluded.owner_name`:`UPDATE pricing_settings SET owner_id='',owner_name='' WHERE id=1`);
-    });
+    },false);
     this.accessCache=null;
   }
   // ---- Team sharing S3a: the signed grid, the Owner's draft, and the Settings Ã¢â‚¬Âº Sharing grid ----

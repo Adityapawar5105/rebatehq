@@ -17,3 +17,12 @@ test("a sync, a send, new keys and the shared copies leave a reviewed import val
     await w.edit(second, 11100); due(second.s); await second.tick(); await owner.tick(); assert.equal(owner.price(), "11100"); assert.ok(owner.s.dataVersion > before.first, "a new price must count");
   } finally { await w.close(); }
 });
+test("a role change that arrives from the team leaves a reviewed import and a finished monthly check valid", async () => {
+  const w = await workspace(["owner", "pricing_owner", "sales_rep"]); try {
+    const [owner, second] = w.people, first = owner.s.dataVersion, roles = (p: typeof owner) => p.c.query("SELECT role FROM role_assignments WHERE user_id='" + w.people[2].actor.userId + "'").toArray().map(r => String(r.role));
+    for (const p of [owner, second]) await p.tick(); assert.deepEqual(roles(second), ["sales_rep"], "the first list of the team"); assert.equal(owner.s.dataVersion, first, "the first list counts as a change");
+    const before = [first, second.s.dataVersion]; // the second person took in the team's prices just now, which is one
+    const x = owner.session(), v = await x.view(); await x.rotate(v.devices.map((d: { deviceId: string; fingerprint: string }) => ({ deviceId: d.deviceId, fingerprint: d.fingerprint })), (_: string[], g: Grid | null) => ({ ...g!, people: g!.people.map(p => p.userId === w.people[2].actor.userId ? { ...p, role: "accountant" as const } : p) }));
+    for (const p of [owner, second]) await p.tick(); assert.deepEqual([roles(owner), roles(second)], [["accountant"], ["accountant"]]); assert.deepEqual([owner.s.dataVersion, second.s.dataVersion], before, "the vault counts as changed");
+  } finally { await w.close(); }
+});
