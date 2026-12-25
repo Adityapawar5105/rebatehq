@@ -1,5 +1,5 @@
 import { msg } from "../i18n/core";
-export const SCHEMA_VERSION = 29;
+export const SCHEMA_VERSION = 30;
 const V1_TABLES = ["vault_meta", "products", "customers", "price_matrix", "price_guardrails", "source_files", "import_batches", "sales_lines", "vendor_costs", "cost_basis_settings", "rules", "rule_runs", "price_versions", "roi_ledger", "audit_log", "import_issues", "converter_recipes"] as const;
 const V4_TABLES = [...V1_TABLES, "rejected_rows"] as const;
 const V5_TABLES = [...V4_TABLES, "agg_cpm", "agg_cm", "agg_p", "recon_issues"] as const;
@@ -21,9 +21,10 @@ const V23_TABLES = [...V22_TABLES,"claim_payments","export_layouts","sim_runs"] 
 const V24_TABLES = [...V23_TABLES,"shared_books","shared_changes"] as const;
 const V26_TABLES = [...V24_TABLES,"shared_pack_rows","shared_published"] as const;
 const V28_TABLES = [...V26_TABLES,"workspace_prefs"] as const;
-export const TABLES = [...V28_TABLES,"shared_edits"] as const;
+const V29_TABLES = [...V28_TABLES,"shared_edits"] as const;
+export const TABLES = [...V29_TABLES,"shared_copies"] as const;
 /** Tables that exist at a schema version (in creation order, so copy-on-write inserts parents first). */
-export function tablesFor(version: number): readonly string[] { return version >= 29 ? TABLES : version >= 27 ? V28_TABLES : version >= 25 ? V26_TABLES : version >= 24 ? V24_TABLES : version >= 23 ? V23_TABLES : version >= 22 ? V22_TABLES : version >= 21 ? V21_TABLES : version >= 20 ? V20_TABLES : version >= 19 ? V19_TABLES : version >= 18 ? V18_TABLES : version >= 17 ? V17_TABLES : version >= 16 ? V16_TABLES : version >= 14 ? V15_TABLES : version >= 12 ? V12_TABLES : version >= 11 ? V11_TABLES : version >= 10 ? V10_TABLES : version >= 9 ? V9_TABLES : version >= 7 ? V7_TABLES : version >= 6 ? V6_TABLES : version >= 5 ? V5_TABLES : version >= 4 ? V4_TABLES : V1_TABLES; }
+export function tablesFor(version: number): readonly string[] { return version >= 30 ? TABLES : version >= 29 ? V29_TABLES : version >= 27 ? V28_TABLES : version >= 25 ? V26_TABLES : version >= 24 ? V24_TABLES : version >= 23 ? V23_TABLES : version >= 22 ? V22_TABLES : version >= 21 ? V21_TABLES : version >= 20 ? V20_TABLES : version >= 19 ? V19_TABLES : version >= 18 ? V18_TABLES : version >= 17 ? V17_TABLES : version >= 16 ? V16_TABLES : version >= 14 ? V15_TABLES : version >= 12 ? V12_TABLES : version >= 11 ? V11_TABLES : version >= 10 ? V10_TABLES : version >= 9 ? V9_TABLES : version >= 7 ? V7_TABLES : version >= 6 ? V6_TABLES : version >= 5 ? V5_TABLES : version >= 4 ? V4_TABLES : V1_TABLES; }
 // These are local DuckDB migrations, not Supabase migrations. V1 stays frozen
 // so the committed encrypted compatibility fixture exercises a real upgrade.
 export const V1_SQL = `
@@ -269,7 +270,10 @@ export const V28_SQL = `ALTER TABLE products ADD COLUMN cost_on_file BOOLEAN;`;
 // shared_published now describes the team's copy in shared_pack_rows, sent or received; merged is empty for one from an earlier version.
 export const V29_SQL = `CREATE TABLE shared_edits(pack VARCHAR NOT NULL,id VARCHAR NOT NULL,part INTEGER NOT NULL,row_key VARCHAR NOT NULL,kind VARCHAR NOT NULL CHECK(kind IN ('edit','add','delete','kept')),edited_at BIGINT NOT NULL CHECK(edited_at>=0),seen BIGINT NOT NULL CHECK(seen>=0),raw_clock BOOLEAN NOT NULL,user_id VARCHAR NOT NULL,user_name VARCHAR NOT NULL,before_json VARCHAR NOT NULL,after_json VARCHAR NOT NULL,bulk BOOLEAN NOT NULL,PRIMARY KEY(pack,id,part,row_key));
 ALTER TABLE shared_published ADD COLUMN merged BOOLEAN;`;
-const STEPS = [V1_SQL, V2_SQL, V3_SQL, V4_SQL, V5_SQL, V6_SQL, V7_SQL, V8_SQL, V9_SQL, V10_SQL, V11_SQL, V12_SQL, V13_SQL,V14_SQL,V15_SQL,V16_SQL,V17_SQL,V18_SQL,V19_SQL,V20_SQL,V21_SQL,V22_SQL,V23_SQL,V24_SQL,V25_SQL,V26_SQL,V27_SQL,V28_SQL,V29_SQL];
+// PR 6.1 (25 Dec 2026): data sets that travel as one whole copy: the team's, and this person's own last one (lib/vault/team-results.ts). The first is
+// 'results', the leak and margin results: totals, findings and customer IDs, never an invoice line. Kept apart from this vault's own findings, recovery log, checks and reports.
+export const V30_SQL = `CREATE TABLE shared_copies(pack VARCHAR NOT NULL,kind VARCHAR NOT NULL CHECK(kind IN ('team','own')),payload VARCHAR NOT NULL,stored_at VARCHAR NOT NULL,version VARCHAR,epoch VARCHAR,sender VARCHAR,fingerprint VARCHAR,chosen_over VARCHAR,PRIMARY KEY(pack,kind));`;
+const STEPS = [V1_SQL, V2_SQL, V3_SQL, V4_SQL, V5_SQL, V6_SQL, V7_SQL, V8_SQL, V9_SQL, V10_SQL, V11_SQL, V12_SQL, V13_SQL,V14_SQL,V15_SQL,V16_SQL,V17_SQL,V18_SQL,V19_SQL,V20_SQL,V21_SQL,V22_SQL,V23_SQL,V24_SQL,V25_SQL,V26_SQL,V27_SQL,V28_SQL,V29_SQL,V30_SQL];
 function checkVersion(version: number) {
   if (!Number.isInteger(version) || version < 1 || version > SCHEMA_VERSION) throw new Error(msg("vault.schema.unsupportedVaultSchemaVersion"));
 }

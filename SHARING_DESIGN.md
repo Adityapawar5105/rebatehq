@@ -60,7 +60,7 @@ There are also three role systems with no mapping between them (audit I-1):
    - A lost Owner is covered by a second approved device or an encrypted backup (the recovery kit, S2).
 5. **Raw invoices stay where they were imported.**
    - Sales lines, purchases and AR aging are never shared.
-   - Sharing published results to cost roles (decision D17, option 2) is a later pack.
+   - Results are shared with cost roles, without the lines (decision D17, option 2; built in PR 6.1 of the sharing programme).
 
 ## 3. Packs and the sharing grid
 
@@ -83,7 +83,7 @@ The **Cost** column marks a pack that contains cost or can reveal it.
 | `rules` | rules, revisions, previews and run history | **yes** |
 | `competitors` | competitor observations (they can reveal target margin) | **yes** |
 | `documents` | shared PDFs: quotes, price lists, review packs (S6) | no |
-| `results` | published leak and margin results (S6, if D17 is option 2) | **yes** |
+| `results` | leak and margin results of one person: totals, waterfall, findings; no invoice lines (sharing programme PR 6.1; D17 is option 2) | **yes** |
 
 **Rules for packs:**
 - **Columns are allow-listed.**

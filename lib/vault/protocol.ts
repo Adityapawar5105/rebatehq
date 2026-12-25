@@ -244,6 +244,8 @@ export type Commands = {
   marginWhale: { filters?: Filters };
   marginMath: { metric: Metric; filters?: Filters; offset?: number; grid?: GridQuery };
   leaks: Record<string, never>;
+  /** PR 6.1: the team's shared leak and margin results. */
+  resultsState: Record<string, never>; resultsUse: Record<string, never>; resultsFindings: { view: "recent" | "all"; offset?: number; grid?: import("../grid/core").GridQuery };
   leakRows: { id: string; offset?: number; grid?: GridQuery };
   leakReport: { locale?: string; ids?: string[] };
   search: { text: string };
@@ -372,6 +374,7 @@ export type Results = {
   health: Health; playgroundLoad: { status: VaultStatus; manifest: PlaygroundManifest }; playgroundRemove: { status: VaultStatus; removed: string }; demoClear: { status: VaultStatus; removed: string }; demoRestore: { status: VaultStatus; restored: boolean }; demoAudit: import("./demo").DemoAudit;
   creditsLoad: { status: VaultStatus; groups: FixGroup[]; loaded: string; stillRejected: string };
   marginWaterfall: Waterfall; marginDrill: Drill; marginWhale: Whale; marginMath: MathPanel;
+  resultsState: Awaited<ReturnType<VaultService["resultsState"]>>; resultsUse: Awaited<ReturnType<VaultService["resultsState"]>>; resultsFindings: Awaited<ReturnType<VaultService["resultsFindings"]>>;
   leaks: LeaksView; leakRows: { rows: LeakRow[]; count: string; sum: string; engineAgrees: boolean; grid: GridMeta };
   leakReport: { name: string; blob: Blob; bytes: string; status: VaultStatus }; roi: RoiSummary;
   reconcile: ReconSummary; reconAccept: { status: VaultStatus; recon: ReconSummary }; reconRebuild: { status: VaultStatus; recon: ReconSummary };

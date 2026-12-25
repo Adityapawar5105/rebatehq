@@ -18,6 +18,7 @@ import type { RoiSummary } from "@/lib/margin/roi";
 import { fmt, getLocale, msg, say, t, type MessageKey } from "@/lib/i18n";
 import { Badge, Button, ButtonLink, Card, EmptyState, Field, Grid, Notice, Skeleton, StatTile, numCell, uiStyles as ui } from "@/components/ui/ui";
 import { Term } from "./Glossary";
+import { TeamResults, WhoseResults, useTeamResults } from "./TeamResults";
 import { MARGIN_FILTER_EVENT } from "./CommandPalette";
 import styles from "./vault.module.css";
 import { DataGrid } from "@/components/ui/DataGrid";
@@ -50,7 +51,7 @@ function WaterfallView({ client, busy, operation, setMessage, onStatus, status }
   const fail = (k: "waterfall" | "drill" | "leaks") => setFailed(f => ({ ...f, [k]: true })), clear = (k: "waterfall" | "drill" | "leaks") => setFailed(f => f[k] ? { ...f, [k]: false } : f);
   const retryBox = (k: "waterfall" | "drill" | "leaks") => failed[k] ? <Notice tone="warn" role="alert" data-testid={`margin-failed-${k}`} actions={<Button size="sm" onClick={() => { clear(k); setRetry(n => n + 1); }}>{t("margin.retry")}</Button>}>{t("margin.loadFailed")}</Notice> : null;
   const [gq, setGq] = useState<GridQuery>({}), [d, setD] = useState<Drill | null>(null), [whale, setWhale] = useState<Whale | null>(null), [leaks, setLeaks] = useState<LeaksView | null>(null), [target, setTarget] = useState<MathTarget>(null);
-  const version = `${status.lines}|${status.generation}`;
+  const version = `${status.lines}|${status.generation}`, shared = useTeamResults(client, version);
   useEffect(() => { let on = true; void client.call("marginWaterfall", { filters }).then(x => { if (on) { setW(x); clear("waterfall"); } }).catch(() => { if (on) fail("waterfall"); }); void client.call("marginWhale", { filters }).then(x => { if (on) setWhale(x); }).catch(() => { if (on) fail("waterfall"); }); return () => { on = false; }; }, [client, filters, version, retry]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setGq({}); }, [dim]);
   useEffect(() => { let on = true; void client.call("marginDrill", { dim, filters, sort, grid: gq }).then(x => { if (on) { setD(x); clear("drill"); } }).catch(() => { if (on) fail("drill"); }); return () => { on = false; }; }, [client, dim, filters, sort, version, gq, retry]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -62,6 +63,7 @@ function WaterfallView({ client, busy, operation, setMessage, onStatus, status }
     window.addEventListener(MARGIN_FILTER_EVENT, onFilter); return () => window.removeEventListener(MARGIN_FILTER_EVENT, onFilter);
   }, []);
   const open = (metric: Metric, title: string, f: Filters = filters) => setTarget({ metric, filters: f, title });
+  if (status.lines === "0" && shared.state?.team) return <TeamResults client={client} team={shared.state.team} version={version}/>;
   if (status.lines === "0") return <Card headingId="waterfall-heading" title={t("margin.waterfall")}><EmptyState icon="chart" title={t("margin.waterfall")} body={t("margin.empty")} action={<ButtonLink variant="primary" href="#data-hub" icon="database">{t("margin.openDataHub")}</ButtonLink>}/></Card>;
   // The leaks come a moment after the other figures, and the page can be used by then. Their tile keeps the place of the text it will have (main CI #683: it was
   // reserved for the sample's long text, so with a company's own data the figures below moved up from under the pointer).
@@ -69,6 +71,7 @@ function WaterfallView({ client, busy, operation, setMessage, onStatus, status }
   const leakHint = <span className={styles.oneOf}>{[leaks ? found(leaks.result.findings.length) : t("margin.calculating"), t("margin.calculating"), found(88)].map((x, i) => <span key={i} data-shown={i ? "no" : "yes"} aria-hidden={i ? true : undefined}>{x}</span>)}</span>;
   const bars = w ? waterfallBars(w) : [], list = w?.steps.find(s => s.key === "list");
   return <>
+    {shared.state && <WhoseResults client={client} state={shared.state} onChange={shared.setState}/>}
     {target && <MathView client={client} target={target} onClose={() => setTarget(null)}/>}
     {/* Stress test S28 (17 Dec 2026): each part keeps roughly its loaded size while it is calculating, so the cards
         below do not jump down when the figures arrive. */}

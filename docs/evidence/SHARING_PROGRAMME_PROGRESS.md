@@ -41,8 +41,9 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 5.2 Who sees what, with a printable PDF | [PR #213](https://github.com/Adityapawar5105/rebatehq/pull/213) | `b151389` | CI #692, two-account test #78 (started by hand), both Vercel: passed; security review: nothing found | `884d27e` (squash) | CI #693, smoke #154, both Vercel, staging and production health on `884d27e4f5b0`, relay 401, sync 404 on production and 401 on staging, where it is on now | Verified |
 | 5.3 Plain words | [PR #215](https://github.com/Adityapawar5105/rebatehq/pull/215) | `a78be1b` | CI #696, sharing run #84 (two-account test and team simulation, started by hand), both Vercel: passed; security review: nothing found | `2391c11` (squash) | CI #697, smoke #156, both Vercel, staging and production health on `2391c11d0e3a`, relay 401, sync 404 on production and 401 on staging | Verified |
 | 5.4 When prices last changed, on Pricing and Quotes | [PR #216](https://github.com/Adityapawar5105/rebatehq/pull/216) | `f38d4d4` | CI #701, sharing run #88 (two-account test and team simulation), both Vercel: passed; security review: nothing found. Runs #85 to #87 failed on the new check itself (see End of Phase 5) | `fe9e900` (squash) | CI #702, smoke #157, sharing run #90, both Vercel, staging and production health on `fe9e9003ac89`, relay 401, sync 404 on production and 401 on staging | Verified |
-| 5.5 The file on the team page; closing records of Phase 5 | `claude/5-5-close-phase-5` | | | | | Built, local checks |
-| 6.1 to 6.4 Results, supplier terms, documents, Close month | | | | | | |
+| 5.5 The file on the team page; closing records of Phase 5 | [PR #217](https://github.com/Adityapawar5105/rebatehq/pull/217) | `4f68f36` | CI #703, sharing run #91 (two-account test and team simulation, started by hand), both Vercel: passed; security review: nothing found | `91235c1` (squash) | CI #704, smoke #158, both Vercel, staging and production health on `91235c18e6e2`, relay 401, sync 404 on production and 401 on staging | Verified |
+| 6.1 Leak and margin results of the team | `claude/6-1-results` | | | | | Built, local checks |
+| 6.2 to 6.4 Supplier terms, documents, Close month | | | | | | |
 | 7.1 to 7.4 Professional reports and exports log | | | | | | |
 | 8.1 to 8.6 Remaining items rated 7 or lower | | | | | | |
 
@@ -224,6 +225,46 @@ Phase 2 also had no closing record. The two-account test had passed on its last 
 - **A removal** is the server's DELETE and then the worker command `memberLeft`. If the second part is refused (a read-only licence) the person is out all the same, and the page says what is left to do.
 - **Found by the review and by the tests:** with the code check on, a new computer whose code was not typed holds back every new key, so "in a few seconds" would have been untrue (`keysWait`); a renewal that failed once waited five minutes and then longer, also for a removal; a removal on the account page could wait just as long. A computer that is out of the workspace now never waits for a later turn.
 - **Not in it:** "last synced" per person. The server has no such time; it needs a migration, which is the owner's to allow.
+
+## PR 6.1 notes (25 December 2026)
+
+- **Built as designed below,** with one addition: someone who removes all their sales sends an empty copy over their own, or the team would go on reading results of data that is gone.
+- **When it is sent:** the worker compares a short fingerprint of everything the results rest on, once a minute and only after a change in the vault. A scan starts only when nobody has used the app for 20 seconds, or not at all when the pages have just worked the figures out.
+- **The automated security review found three faults, all fixed with a test:** the name shown came from inside the copy, so a sender could put a colleague's name on their own figures; a false copy would have become genuine when that colleague renewed access; a day that does not exist would have stopped the page of everyone who received it.
+- **Left:** whoever may send can share false figures under their own name, and a copy that is passed on carries the signature of the one who passed it on, not of the author. The page then says so.
+- **Found on the way:** three browser checks that a Sales Rep's computer holds no key to cost knew two of the six data sets with cost. They read the app's own list now (`scripts/cost-packs.mjs`).
+- **The unit suite found** that the pages would have loaded the validation library through a one-line list. The list is in `catalog.ts` now, which imports nothing.
+- **Local gates, all passed:** relay (27 checks), join flow in Chrome and Firefox, Playground in Chrome and Firefox, vault gate in Chrome. The two-account test passed on the branch before its pull request (run #89): the Sales Manager had the importer's totals 57 s after their role was changed, the Accountant at once.
+- **Limits and privacy, as the handoff asks for each data set:** a send of the results is one version and stands under the 120 a minute of a computer; one over it leaves the team's copy as it was (`tests/relay-quota.test.ts`). The two-account test looks in all traffic and in the server's tables for a customer that is inside the results, and for an invoice number that must not be.
+- **Not verified:** a workspace whose results are in another currency than the reader's vault, results of 2 million lines (the size of the copy and the pause of the scan), and the Spanish and French texts.
+
+## Design of PR 6.1: shared results (25 December 2026, before any code)
+
+**Goal** (handoff): the Accountant and the Sales Manager see the same leak total as the person who imported the sales, to the cent. Decision D17 is option 2: results are shared, invoice lines never.
+
+**Checked first, read-only:**
+- The server already accepts the data set `results` in its tables, the Storage rule and the live signal, so there is no Supabase migration.
+- The keys of existing teams already cover it (`packWraps` runs over `ALL_PACKS`). Nobody has to renew access.
+- A tab from before this version goes over its own list of data sets and never asks for this one.
+- A finding holds counts, amounts, customer IDs and categories. It has no invoice or line number, and its texts are message keys, so each reader gets their own language.
+
+**It is a whole snapshot and not rows that are merged.** The way prices travel since PR 3.5 joins the rows of two senders. Joined findings would add up to a total that nobody calculated. So `results` uses the same keys, signed versions, pieces and checksum, and none of the edit times, history or merging. 6.3 and 6.4 need the same kind, so it is built once.
+
+**Rules:**
+1. The numbers are sent as the importer's screen shows them (`leakFor`) and are never worked out again on the other side.
+2. Both totals travel: the 90 days of Home and the whole history, each with its dates. Uncosted lines, rejected rows and "sample data" travel too.
+3. How long a scan took is left out, or every look would be a change.
+4. Sending never starts a scan (10 s at 2 million lines). The last finished result goes; a new one is worked out when the app is idle after sales, prices or costs changed.
+5. A sender without sales never sends an empty result. When access is renewed they pass the team's copy on unchanged, with the first person's name and time in it.
+6. A second importer never replaces the first one's results without choosing to.
+7. The received copy has a table of its own (vault v30) and never mixes with the person's own findings, recovery, checks or reports. Someone with sales of their own sees both, named.
+8. What needs invoice lines (evidence, filters, going deeper) is not offered on a received result.
+9. Working out or receiving a result is not the person's own change, or two computers with cloud copies would overtake each other.
+10. "Share with a file" does not get it.
+
+**Cost:** the data set is locked like cost. The tests that a Sales Rep's computer holds no key to cost name two data sets by hand (two-account test, team simulation, join flow) and would miss this one: they go over `COST_PACKS` instead. Losing cost deletes the received results.
+
+**Done when:** the two-account test imports a sales file, and the total on the Owner's screen equals the one on the Accountant's and the Sales Manager's.
 
 ## PR 5.5 notes (24 and 25 December 2026)
 

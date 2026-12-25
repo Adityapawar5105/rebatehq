@@ -2,13 +2,13 @@
 // anything: every cell is worked out from the rules the app enforces (the default ticks and the cost lock in
 // lib/sharing/catalog.ts, and the capabilities and command rules in lib/roles/access.ts). tests/role-matrix.test.ts holds the
 // expected table written out by hand, so a change to a rule cannot pass unnoticed, and a page about roles can be drawn from here.
-import { ALL_PACKS, COST_PACKS, RECOMMENDED, VAULT_ROLES, costRole, publisherRole, type AnyPack, type RoleId } from "../sharing/catalog";
+import { ALL_PACKS, COST_PACKS, RECOMMENDED, VAULT_ROLES, WHOLE_IDS, costRole, publisherRole, type AnyPack, type RoleId } from "../sharing/catalog";
 import { PACK_IDS } from "../sharing/packs";
 import type { Action } from "../vault/protocol";
 import { ACTION_CAP, capsFor, sectionsFor } from "./access";
 
 /** The packs this release can send. The others are part of the design and are listed as not shared yet. */
-export const BUILT_PACKS: readonly AnyPack[] = PACK_IDS;
+export const BUILT_PACKS: readonly AnyPack[] = [...PACK_IDS, ...WHOLE_IDS];
 export const packLocked = (role: RoleId, pack: AnyPack) => !costRole(role) && COST_PACKS.includes(pack);
 /**
  * yes: received by default. off: not by default, the Owner can turn it on. locked: never, whatever the Owner ticks (the cost

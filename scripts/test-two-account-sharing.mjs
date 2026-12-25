@@ -4,12 +4,19 @@ import { observe } from './sharing-privacy.mjs';
 import { seeUploads } from './readable-scan.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
+import { COST_SQL } from './cost-packs.mjs';
 
 const root = 'tests/fixtures/sharing-sample/';
 const raw = await readFile(root+'price-book.csv','utf8');
 const markers = [raw, ...await Promise.all(['item-master','customer-list','vendor-cost'].map(n=>readFile(root+n+'.csv','utf8')))]
   .join(' ').match(/SHAREMARK-[A-Z0-9-]+/g);
 assert.ok(markers.length >= 3);
+// PR 6.1: a sales file of the last weeks, with lines below cost and a marked invoice number that must never leave the Owner's browser.
+const INVOICE='SHAREMARK-INVOICE-3Q8J',day=n=>new Date(Date.now()-n*86400000).toISOString().slice(0,10);markers.push(INVOICE);
+// A finding of the shared results names customers, so this is a value that really is inside them.
+markers.push('SHR-CUST-001','SHR-CUST-002');
+const salesFile='line_id,invoice_id,product_id,customer_id,sale_date,quantity,list_amount,discount_amount,freight_amount,rebate_amount,cost_amount\n'
+  +Array.from({length:24},(_,i)=>`${i+1},${INVOICE}-${i+1},SHR-ITEM-00${i%2+1},SHR-CUST-00${i%2+1},${day(5+i)},1,${i%2?'45.00':'120.00'},${i<4?'60.17':'2.00'},1.25,0.00,${i%2?'28.28':'73.37'}`).join('\n')+'\n';
 const steps=[], times={}, measurements=[], matrix=[], scans=[];
 const mark = key => times[key]=Date.now();
 const COST=['pricing_owner','pricing_manager','sales_manager','accountant'];
@@ -65,9 +72,9 @@ async function priceCheck(b,actor='B'){
   await b.getByTestId('check-sku').fill('SHR-ITEM-001');
   await button(b,'Check price').click();
 }
-const names=['Items (no cost)','Customers and tiers','Book prices','Customer contract prices','Guardrails','Item cost and cost basis','Floors based on cost'];
-const defaults={sales_rep:'1111100',sales_manager:'1111111',accountant:'1111010',pricing_manager:'1111111',pricing_owner:'1111111',admin:'1010000'};
-const packs=['items','customers','book','contracts','guards','cost','cost_floors'];
+const names=['Items (no cost)','Customers and tiers','Book prices','Customer contract prices','Guardrails','Item cost and cost basis','Floors based on cost','Leak and margin results'];
+const defaults={sales_rep:'11111000',sales_manager:'11111111',accountant:'11110101',pricing_manager:'11111111',pricing_owner:'11111111',admin:'10100000'};
+const packs=['items','customers','book','contracts','guards','cost','cost_floors','results'];
 // Admin / IT cannot open Settings › Sharing (tests/roles.test.ts), so what they hold cannot be read there. For that role: the role
 // on their own Home, the Sharing page gone from their screen, and the keys the newest signed list gives their device.
 async function adminHolds(b,db,device) {
@@ -82,7 +89,24 @@ async function adminHolds(b,db,device) {
   const held=(await db.query('SELECT pack FROM public.relay_pack_wrap WHERE recipient_device=$1 AND epoch_id=(SELECT id FROM public.relay_epoch WHERE tenant_id=$2 ORDER BY epoch_number DESC LIMIT 1)',[device.id,device.tenantId])).rows.map(r=>r.pack);
   return names.filter((n,i)=>held.includes(packs[i])).join(', ');
 }
-async function roles(a,b,db,device) {
+// PR 6.1: what the Owner's own Margin and Home pages say, once their sales are in.
+async function ownResults(a) {
+  stage='results';console.log('Stage',stage);
+  await go(a,'A','data-hub-import');await a.getByTestId('studio-files').setInputFiles([{name:'sales-history.csv',mimeType:'text/csv',buffer:Buffer.from(salesFile)}]);
+  await button(a,'Review import').click();await button(a,'Confirm and import locally').click();await a.getByTestId('after-import').waitFor();
+  await go(a,'A','home');const recent=(await a.getByTestId('cash-leak-value').innerText()).trim();await go(a,'A','margin');const all=(await a.getByTestId('leak-total').innerText()).trim();
+  if(!/^\$[1-9]/.test(all)||!/^\$[1-9]/.test(recent)) throw Error('The sales file shows no leak');
+  return {all,recent,seen:{}};
+}
+/** The colleague, who has imported nothing, sees those very totals; a role without cost has neither the page nor the card. */
+async function sameResults(b,role,own) {
+  await go(b,'B','margin');const began=Date.now(),tile=b.getByTestId('results-leak');
+  while(!await tile.isVisible()||(await tile.innerText()).trim()!==own.all){if(Date.now()-began>180000) throw Error('Not the leak total of the importer');await b.waitForTimeout(500);}
+  if((await b.getByTestId('results-leak-recent').innerText()).trim()!==own.recent) throw Error('Not the 90-day total of the importer');
+  await go(b,'B','home');if((await b.getByTestId('team-leak-value').innerText()).trim()!==own.recent) throw Error('Home shows another total');
+  own.seen[role]=Date.now()-began;
+}
+async function roles(a,b,db,device,own) {
   // PR 1.2: one confirm by the Owner changes the role on the other person's screen. Nobody publishes anything.
   for(const [role,bits] of Object.entries(defaults)){
     stage=role;
@@ -129,6 +153,8 @@ async function roles(a,b,db,device) {
       cells[section]=/\b(?:cost|margin)\b[^\n]{0,30}(?:\$\s*\d|\d[\d.]*%)/i.test(body);
       if(cells[section] && bits[5]==='0') throw Error('Restricted value');
     }
+    if(['accountant','sales_manager'].includes(role)) await sameResults(b,role,own);
+    else if(bits[7]==='0'){await go(b,'B','home');if(await b.getByTestId('team-leak').count()||await b.getByTestId('team-results').count()) throw Error('Results for a role without cost');}
     matrix.push(cells);
     if(!right()) throw Error('Role not in force within 60 s');
   }
@@ -193,7 +219,7 @@ async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase,joinAs,
   await priceCheck(b);
   await result.filter({hasText:'120.00'}).waitFor();
   mark('t_b_first_pack');
-  assert.equal((await db.query("SELECT 1 FROM public.relay_pack_wrap WHERE recipient_device=$1 AND pack IN ('cost','cost_floors')",[device.id])).rowCount,0);
+  assert.equal((await db.query(`SELECT 1 FROM public.relay_pack_wrap WHERE recipient_device=$1 AND pack IN ${COST_SQL}`,[device.id])).rowCount,0);
   const head=async()=>Number((await db.query("SELECT max(version) AS v FROM public.relay_pack_version WHERE tenant_id=$1 AND pack='book'",[owner.tenantId])).rows[0].v);
   for(let i=1;i<=10;i++){
     const before=await head();
@@ -241,7 +267,8 @@ async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase,joinAs,
   await button(a,'Unlock vault').click();
   await button(a,'Lock vault').waitFor();
   const editors=await thirdPerson(a,b,joinAs,head);
-  console.log('Stage roles');await roles(a,b,db,{id:device.id,tenantId:owner.tenantId});
+  const own=await ownResults(a);
+  console.log('Stage roles');await roles(a,b,db,{id:device.id,tenantId:owner.tenantId},own);
   stage='people';console.log('Stage',stage);const people=await peoplePage(a,b,{db,owner,device,base,mails});
   stage='privacy';console.log('Stage',stage);for(const verify of scans) await verify(db,owner.tenantId);
   const summary={};
@@ -249,7 +276,7 @@ async function run({ownerPage:a,inviteePage:b,db,owner,device,passphrase,joinAs,
     const ms=measurements.filter(x=>x.mode===mode).map(x=>x.t_b_screen_shows-x.t_edit_saved).sort((a,b)=>a-b);
     summary[mode]={medianMs:ms[2],maxMs:ms[4]};
   }
-  summary.lock={ms:lockMs};summary.secondEditor=editors;summary.people=people;
+  summary.lock={ms:lockMs};summary.secondEditor=editors;summary.people=people;summary.results={sameTotalMs:own.seen};
   // PR 1.5: from the click on Approve until the new person reads a shared price on their screen, as the handoff asks.
   summary.join={approveToDataMs:times.t_b_first_pack-times.t_approve_clicked,approveToLetInMs:times.t_b_let_in-times.t_approve_clicked};
   const evidence={steps,times,measurements,summary,matrix};

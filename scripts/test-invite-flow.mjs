@@ -9,6 +9,7 @@ import { chromium, firefox } from '@playwright/test';
 import { localUrl } from './vault-test-auth.mjs';
 import { assertNoRelayPlaintext } from './relay-privacy-scan.mjs';
 import { keepRecoveryCode } from './recovery-step.mjs';
+import { COST_SQL } from './cost-packs.mjs';
 
 const channel = process.argv.find(v => v.startsWith('--browser='))?.split('=')[1] ?? 'chrome', codeCheck = process.argv.includes('--code-check'), shots = process.argv.includes('--screenshots');
 const base = process.env.VAULT_TEST_URL ?? 'http://127.0.0.1:3100', secret = 'invite-flow-passphrase-' + randomUUID(), storageUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'http://127.0.0.1:54321';
@@ -89,7 +90,7 @@ try {
   await b.getByTestId('waiting').waitFor({ state: 'detached' }); const arrivedMs = Date.now() - t0; await shot(b, '4-data');
   await go(b, 'quotes-check'); await b.getByTestId('check-sku').fill('P-00001'); await b.getByTestId('check-sku').press('Enter'); await button(b, 'Check price').click(); await b.getByTestId('price-check-result').filter({ hasText: '$' }).waitFor();
   assert.equal(await b.getByRole('link', { name: 'Margin', exact: true }).count(), 0, 'decision 16: a Sales Rep sees Margin');
-  const cost = (await db.query("SELECT count(*)::int AS n FROM public.relay_pack_wrap WHERE recipient_device=$1::uuid AND pack IN ('cost','cost_floors')", [maria.deviceId])).rows[0].n; assert.equal(cost, 0);
+  const cost = (await db.query(`SELECT count(*)::int AS n FROM public.relay_pack_wrap WHERE recipient_device=$1::uuid AND pack IN ${COST_SQL}`, [maria.deviceId])).rows[0].n; assert.equal(cost, 0);
   checks.approved = { ownerActions: actions, approvedMs, arrivedMs, roleFromInvitation: true, costWraps: cost }; if (!codeCheck) assert.ok(arrivedMs <= 10000, 'The data took ' + arrivedMs + ' ms');
   assert.deepEqual(sent.filter(s => !s.path.startsWith('/api/relay')).map(s => [s.who, s.method, s.path, s.body]), [['person', 'POST', '/api/profile', '{"name":"Maria Rep"}'], ['owner', 'POST', '/api/licence/devices', `{"id":"${maria.deviceId}","status":"active"}`]], 'Something else was sent');
 
@@ -114,7 +115,7 @@ try {
     await b.getByLabel('Your name').fill('Maria Rep'); await b.getByLabel('Vault passphrase').fill(secret); await b.getByLabel('Type the passphrase again').fill(secret); await keepRecoveryCode(b); await button(b, 'Create encrypted vault').click();
     await b.getByTestId('key-lost').waitFor(); assert.equal(maria.deviceId, known); await shot(b, '7-key-lost'); await b.getByTestId('key-lost-ask').click(); stage = 'approved again'; await b.getByLabel('Vault passphrase').fill(secret); await button(b, 'Unlock vault').click(); await b.getByTestId('waiting-status').filter({ hasText: 'Waiting for' }).waitFor(); assert.notEqual(maria.deviceId, known);
     const again = a.locator(`[data-testid="needs-you-row"][data-device="${maria.deviceId}"]`); await again.waitFor({ timeout: 45000 }); await again.getByTestId('needs-you-approve').click(); await b.getByTestId('waiting').waitFor({ state: 'detached', timeout: 90000 }); assert.equal(await b.getByTestId('key-lost').count(), 0);
-    await go(b, 'quotes-check'); await b.getByTestId('check-sku').fill('P-00001'); await b.getByTestId('check-sku').press('Enter'); await button(b, 'Check price').click(); await b.getByTestId('price-check-result').filter({ hasText: '$' }).waitFor(); assert.equal((await db.query("SELECT count(*)::int AS n FROM public.relay_pack_wrap WHERE recipient_device=$1::uuid AND pack IN ('cost','cost_floors')", [maria.deviceId])).rows[0].n, 0); checks.startAgain = true;
+    await go(b, 'quotes-check'); await b.getByTestId('check-sku').fill('P-00001'); await b.getByTestId('check-sku').press('Enter'); await button(b, 'Check price').click(); await b.getByTestId('price-check-result').filter({ hasText: '$' }).waitFor(); assert.equal((await db.query(`SELECT count(*)::int AS n FROM public.relay_pack_wrap WHERE recipient_device=$1::uuid AND pack IN ${COST_SQL}`, [maria.deviceId])).rows[0].n, 0); checks.startAgain = true;
   }
   // PR 5.1a: the Owner invites, changes a role and removes a person on one page of the vault, which is never loaded again on the way.
   stage = 'people'; await a.evaluate(() => { window.__samePage = 1; }); await go(a, 'settings-team'); const people = a.getByTestId('people'), line = text => people.locator('tr[data-person]', { hasText: text }), one = async (sql, args) => (await db.query(sql, args)).rows[0], sentBefore = sent.length;
