@@ -70,6 +70,7 @@ D1 workspace recovery off. D2 code check off, a second device still needs one Ap
 
 | What | Blocks |
 |---|---|
+| Whether an Accountant should receive shared documents by default (6.3, 6.4). The plan's table says no; without the tick they miss the documents of a closed month | Nothing; the Owner of a workspace can tick it |
 | Whether an Accountant may record a supplier payment for the whole team (6.2 shares claims to read; today they tell the person who keeps the claims) | Nothing; a later PR if wanted |
 | Approval to apply each new Supabase migration to staging and production, after its Restore Drill (none waits now) | Work that reads the new tables |
 | The tests in `docs/TESTS_AFTER_PHASE_8.md`. **Owner's decision, 24 December 2026:** the two-laptop test of Phase 4 and everything like it is done after Phase 8. **Later the same day:** the cloud copy is switched on for staging, and what can be tested with made-up accounts is simulated (`scripts/test-team-simulation.mjs`). Production stays off. Every phase adds its own tests to that list when it closes | Full closing of Phase 4, and switching the cloud copy on in production |
@@ -228,9 +229,35 @@ Phase 2 also had no closing record. The two-account test had passed on its last 
 - **Found by the review and by the tests:** with the code check on, a new computer whose code was not typed holds back every new key, so "in a few seconds" would have been untrue (`keysWait`); a renewal that failed once waited five minutes and then longer, also for a removal; a removal on the account page could wait just as long. A computer that is out of the workspace now never waits for a later turn.
 - **Not in it:** "last synced" per person. The server has no such time; it needs a migration, which is the owner's to allow.
 
+## Design of PR 6.3: shared documents (25 December 2026, before any code)
+
+**Goal** (handoff): review packs, leak reports and quote PDFs reach the team, encrypted and with a size limit. A document that shows cost is tagged so and follows the cost lock: a Sales Rep never receives one.
+
+**The hard part.** A Sales Rep receives the data set `documents`, so their computer holds its key. A cost document under that key alone would be readable there, and a tag with a filter on the page is no lock.
+
+**Cost documents are locked a second time, inside the copy,** with a key made from the `cost` key of the same keys' generation, under a label of its own. Opening one takes both keys, which is the rule of the handoff. All of them stand in one closed field, so that a Sales Rep's computer learns neither a title nor how many there are, and that field is dropped before anything is saved on a computer without cost. What is left, for SECURITY_REVIEW.md: such a computer can fetch the closed bytes and cannot open them. No Supabase migration. A thirteenth data set was not chosen: the server's rules list twelve names, and an app that asked for one more before its migration could not renew anybody's keys.
+
+**Checked first, read-only:**
+- The **Leak Report prints invoice numbers, source file names and the largest lines behind each finding.** Decision D17 says they are never shared, so the report that is shared is built without its evidence pages and file names, and says so. The review pack and the weekly digest hold none.
+- A quote PDF is the customer's own document. A test reads its text for cost, floor and margin.
+
+**Rules:**
+1. What shows cost is decided by the kind of document, in one table: leak report, review pack and digest do, a quote does not, and a kind nobody listed does. The person never chooses. It is checked when sending and when receiving.
+2. Documents of several people stand side by side, so the rule of 6.1 and 6.2 on whose copy goes out does not fit. What waits here is "share this" and "take this back"; it is applied to the team's newest copy. A list made from "my documents" would let a person's second computer delete them.
+3. The code of a document is the SHA-256 of its bytes. The same document shared twice is one document, and PR 6.4 freezes a month by these codes.
+4. Two copies are compared by what is in them once opened. The second lock gives other bytes each time, and compared closed they would be sent for ever.
+5. At most 2 MB for a document, 10 MB and 60 documents in all, said before sharing. Every change sends the whole set, and every save of a vault carries it.
+6. Nothing is shared by itself: a button says who will receive it. Only a person who sends has the button, because only they can sign.
+7. The bytes stand in a table of their own (local vault v31), not in the text that is read at every look.
+8. Whoever made it, or an Owner, can take a document back. It then goes from everyone's vault; a file somebody saved outside RebateHQ stays, and the button says so.
+
+**Tests that would be easy to miss:** a Sales Manager who becomes a Sales Rep keeps the quotes and loses the rest; a real Sales Rep session cannot open the closed field, and their vault holds no trace of it; two people share at the same moment and both documents stay; a document taken back does not return after another person sends or after access is renewed.
+
+**For the owner, does not hold this up:** the Accountant does not receive documents unless the Owner ticks it (handoff, table 5.4), so they would not get the documents of a closed month (PR 6.4) either.
+
 ## PR 6.2 notes (25 December 2026)
 
-- **Built as designed below.** The code of 6.1 knows a data set by its name now, so 6.3 and 6.4 add a check and a line in a table.
+- **Built as designed below.** The code of 6.1 knows a data set by its name now.
 - **Seen on the screenshots, and changed:** the window of a claim cut off the rate and the payment amounts, which are what one quotes to a supplier; and under the team's list stood an empty card inviting a reader to keep claims nobody else would see. Someone who only reads sees the team's list alone.
 - **When a computer locks,** a payment that has not gone out yet is sent first, as a price is.
 - **Found by the team simulation (run #92), and older than this change:** whatever sharing saved for itself in the background counted as a change of the vault. A person who had just reviewed an import was told to review it again, and finished leak results were thrown away. Such saves are marked now (`write(…, false)`), and only data that really changes counts (`tests/sharing-not-a-data-change.test.ts`, which failed before). The run kept no picture, so that this was its cause is the likely reading and not proven; the simulation prints what the page says from now on.
