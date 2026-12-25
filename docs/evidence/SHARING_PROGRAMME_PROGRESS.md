@@ -233,6 +233,8 @@ Phase 2 also had no closing record. The two-account test had passed on its last 
 - **Built as designed below.** The code of 6.1 knows a data set by its name now, so 6.3 and 6.4 add a check and a line in a table.
 - **Seen on the screenshots, and changed:** the window of a claim cut off the rate and the payment amounts, which are what one quotes to a supplier; and under the team's list stood an empty card inviting a reader to keep claims nobody else would see. Someone who only reads sees the team's list alone.
 - **When a computer locks,** a payment that has not gone out yet is sent first, as a price is.
+- **Found by the team simulation (run #92), and older than this change:** whatever sharing saved for itself in the background counted as a change of the vault. A person who had just reviewed an import was told to review it again, and finished leak results were thrown away. Such saves are marked now (`write(…, false)`), and only data that really changes counts (`tests/sharing-not-a-data-change.test.ts`, which failed before). The run kept no picture, so that this was its cause is the likely reading and not proven; the simulation prints what the page says from now on.
+- **The two-account test stopped once on its own new check** (run #92): it looked for a typed name where the app shows the one from the team list.
 - **Left:** "Export for finance" further down the page still works on the reader's own data, so for someone without imports it is an empty file. That was so before; a finance file of the shared claims was not asked for.
 - **Not verified:** claims in another currency than the reader's vault, a list of thousands of claims, and the Spanish and French texts.
 

@@ -663,7 +663,7 @@ export class VaultService {
         if (p === "items") { const used = await capUsage(w, new Set(), null); if (!fitsLicenceCapacity(this.tier, used.products, BigInt(0))) throw new VaultError("LICENCE", msg("share.overCapacity", { tier: msg(`tier.${this.tier}` as import("../i18n/core").MessageKey) })); }
         if (Number((await w.conn.query("SELECT count(*) AS n FROM (SELECT 1 FROM sales_lines LIMIT 1)")).toArray()[0].n)) await this.financialBody(w);
       } else if (list.length) await w.conn.query("UPDATE vault_meta SET pricing_revision=pricing_revision+1 WHERE id=1");
-    });
+    }, list.length > 0); // a copy that says what this vault has already changes nothing
     if (got.waitingSince !== null && got.waitingSince >= this.followingSince) this.appliedTimes.add(Date.now() - got.waitingSince);
     await session.packMarkApplied(p, got.version, got.head);
     if (added.length) await this.sharedChanged(false);
@@ -930,7 +930,7 @@ export class VaultService {
       // a session that went on saving after a key publication (publishing the packs) put the draft just signed back in place.
       const own=await this.relayStateRead(),value:RelayState={...session};
       for(const field of ['gridDraft','gridDraftBase','gridChanges','gridDefaulted','confirmed'] as const){delete value[field];if(own[field]!==undefined)Object.assign(value,{[field]:own[field]});}
-      await this.write('relay.'+stage,{actor:this.identity.userId},async e=>{await e.conn.query(`INSERT INTO relay_state VALUES(1,${sqlText(JSON.stringify(value))}) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload`);});
+      await this.write('relay.'+stage,{actor:this.identity.userId},async e=>{await e.conn.query(`INSERT INTO relay_state VALUES(1,${sqlText(JSON.stringify(value))}) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload`);},false);
     };
   }
   /**
@@ -988,7 +988,7 @@ export class VaultService {
     if (look === this.resultsLooked || this.derivedStale || !signed || !gridPublisher(signed, this.identity.userId) || !state.epochs.at(-1)?.packs?.results || await this.cloudBehind()) return;
     const old = await whole.ownCopy(e, "results"), sent = await whole.teamCopy(e, "results"), me = this.wholeMe(state);
     // Someone who removed all their sales says so with an empty copy, but only over a copy of their own.
-    if (!await outcome.hasSales(e) && !(sent && whole.isMine(sent, me, me.devices))) { if (old) await this.write("results.removed", {}, async w => { await w.conn.query(whole.clearOwn("results")); }); this.resultsLooked = [this.dataVersion, monitoringWindow().to].join("|"); return; }
+    if (!await outcome.hasSales(e) && !(sent && whole.isMine(sent, me, me.devices))) { if (old) await this.write("results.removed", {}, async w => { await w.conn.query(whole.clearOwn("results")); }, false); this.resultsLooked = [this.dataVersion, monitoringWindow().to].join("|"); return; }
     const currency = await workspaceCurrency(e), print = await outcome.fingerprint(e, "full", currency);
     if (old?.fingerprint === print) { this.resultsLooked = look; return; }
     const window = monitoringWindow(), key = (from: string, to: string) => ["true", from, to].join("|"), cache = this.leakCache;
@@ -998,7 +998,7 @@ export class VaultService {
     const days = (await e.conn.query("SELECT strftime(min(sale_date),'%Y-%m-%d') AS a, strftime(max(sale_date),'%Y-%m-%d') AS b FROM sales_lines")).toArray()[0], day = (v: unknown) => v === null || v === undefined ? null : String(v);
     const results = buildResults({ by: { userId: me.userId, deviceId: me.deviceId, name: who.name || msg("role.owner") }, at, currency, sample: await this.isSample(e), rejected: sales.reduce((n, s) => n + Number(s.rowsRejected), 0), skipped: sales.reduce((n, s) => n + Number(s.rowsSkipped), 0),
       recent: { leaks: recent, range: { from: window.from, to: window.to } }, all: { leaks: all, range: { from: day(days.a), to: day(days.b) } }, margin });
-    await this.write("results.worked_out", { findings: String(results.all.findings.length), sample: String(results.sample) }, async w => { await w.conn.query(whole.saveOwn("results", { data: results, at, fingerprint: print, over: old?.over ?? null })); });
+    await this.write("results.worked_out", { findings: String(results.all.findings.length), sample: String(results.sample) }, async w => { await w.conn.query(whole.saveOwn("results", { data: results, at, fingerprint: print, over: old?.over ?? null })); }, false);
     this.resultsLooked = [this.dataVersion, monitoringWindow().to].join("|");
   }
   private termsLooked = -1;
@@ -1009,11 +1009,11 @@ export class VaultService {
     if (look === this.termsLooked || !signed || !gridPublisher(signed, this.identity.userId) || !state.epochs.at(-1)?.packs?.supplier || await this.cloudBehind()) return;
     const old = await whole.ownCopy(e, "supplier"), sent = await whole.teamCopy(e, "supplier"), me = this.wholeMe(state);
     // Someone who removed all of theirs says so with an empty copy, but only over a copy of their own.
-    if (!await terms.hasTerms(e) && !(sent && whole.isMine(sent, me, me.devices))) { if (old) await this.write("claims.removed", {}, async w => { await w.conn.query(whole.clearOwn("supplier")); }); this.termsLooked = this.dataVersion; return; }
+    if (!await terms.hasTerms(e) && !(sent && whole.isMine(sent, me, me.devices))) { if (old) await this.write("claims.removed", {}, async w => { await w.conn.query(whole.clearOwn("supplier")); }, false); this.termsLooked = this.dataVersion; return; }
     const currency = await workspaceCurrency(e), print = await terms.fingerprint(e, "full", currency);
     if (old?.fingerprint === print) { this.termsLooked = look; return; }
     const at = new Date().toISOString(), data = await terms.buildTerms(e, { userId: me.userId, deviceId: me.deviceId, name: (await this.who()).name || msg("role.owner") }, at, currency);
-    await this.write("claims.worked_out", { claims: String(data.claims.length), programs: String(data.programs.length) }, async w => { await w.conn.query(whole.saveOwn("supplier", { data, at, fingerprint: print, over: old?.over ?? null })); });
+    await this.write("claims.worked_out", { claims: String(data.claims.length), programs: String(data.programs.length) }, async w => { await w.conn.query(whole.saveOwn("supplier", { data, at, fingerprint: print, over: old?.over ?? null })); }, false);
     this.termsLooked = this.dataVersion;
   }
   private wholeMe(state: Readonly<RelayState>) { return { userId: this.identity.userId, deviceId: state.identity?.device.deviceId ?? "", devices: (state.epochs.at(-1)?.epoch.members ?? []).map(m => m.deviceId) }; }
@@ -1030,7 +1030,7 @@ export class VaultService {
     // A role that no longer receives them loses the copy, as with cost.
     if (!session.heldPacks().includes(pack)) {
       if (!await whole.hasCopies(e, pack)) return false;
-      await this.write("share.cost_removed", { actor: this.identity.userId, pack }, async w => { await w.conn.query(whole.clearCopies(pack)); }); session.packReset(pack); await session.packForget(); return true;
+      await this.write("share.cost_removed", { actor: this.identity.userId, pack }, async w => { await w.conn.query(whole.clearCopies(pack)); }, false); session.packReset(pack); await session.packForget(); return true;
     }
     if (!session.heads) return false; // what the server has is not known now
     if (session.applied(pack) !== "0" && !await whole.teamCopy(e, pack)) session.packReset(pack); // noted as taken in, but not here: from the start
@@ -1046,7 +1046,7 @@ export class VaultService {
       }
       if (got) {
         const copy: whole.TeamCopy<K> = { data: got.data, at: new Date().toISOString(), version: got.version, epoch: got.epoch, sender: whole.vouchedBy(pack, { data: got.data, sender: got.sender }, await whole.teamCopy(e, pack)) }, head = got.head;
-        await this.write("share.received", { actor: this.identity.userId, pack, version: got.version, from: got.sender }, async w => { await w.conn.query(whole.saveTeam(pack, copy)); });
+        await this.write("share.received", { actor: this.identity.userId, pack, version: got.version, from: got.sender }, async w => { await w.conn.query(whole.saveTeam(pack, copy)); }, false);
         await session.packMarkApplied(pack, copy.version, head); changed = true;
       } else if (trouble && !over) {
         const code = trouble instanceof RelayError ? trouble.code : "";
@@ -1061,7 +1061,7 @@ export class VaultService {
     const own = await whole.ownCopy(e, pack), o = whole.owed(pack, { team: mine, own, me, devices: me.devices, epoch: session.epochId() ?? "", signer, again });
     if (!o) return changed;
     const r = await session.wholePublish(pack, o.send, over);
-    await this.write("share.published", { actor: this.identity.userId, pack, version: r.version, kind: r.kind }, async w => { await w.conn.query(whole.saveTeam(pack, { data: o.send, at: new Date().toISOString(), version: r.version, epoch: r.epoch, sender: o.why === "access" ? mine!.sender : me.userId })); });
+    await this.write("share.published", { actor: this.identity.userId, pack, version: r.version, kind: r.kind }, async w => { await w.conn.query(whole.saveTeam(pack, { data: o.send, at: new Date().toISOString(), version: r.version, epoch: r.epoch, sender: o.why === "access" ? mine!.sender : me.userId })); }, false);
     await this.compactPack(session, pack, r.version);
     return true;
   }
@@ -1094,7 +1094,7 @@ export class VaultService {
   }
   private async useMine(pack: WholeId, event: string) {
     const got = (await whole.teamCopy(this.requireEngine(), pack))!;
-    await this.write(event, { over: got.version }, async w => { await w.conn.query(whole.chooseOwn(pack, got.version)); });
+    await this.write(event, { over: got.version }, async w => { await w.conn.query(whole.chooseOwn(pack, got.version)); }, false);
     this.changesHook?.();
   }
   // PR 6.2: the supplier claims and rebate agreements a colleague shares, to read. They never mix with this vault's own claims, exceptions, finance
@@ -1163,7 +1163,7 @@ export class VaultService {
         await this.write('share.published',{actor:this.identity.userId,pack:p,version:r.version,kind:r.kind},async w=>{
           await team.saveAgreed(w,p,{epoch:r.epoch,version:r.version,hash:r.hash,snapshotVersion:snap?r.version:a!.snapshotVersion,snapshotAt:snap?at:a!.snapshotAt,deltas:snap?0:a!.deltas+1},rows,a?.rows);
           for(const id of new Set(edits.filter(x=>x.kind!=='kept').map(x=>x.id)))await w.conn.query(`DELETE FROM shared_edits WHERE pack=${sqlText(p)} AND id=${sqlText(id)}`);
-        });
+        },false);
         out.push({pack:p,version:r.version,rows:r.rows,kind:r.kind});
         if(snap)await this.compactPack(session,p,r.version);
       }
@@ -1226,7 +1226,7 @@ export class VaultService {
     const sent=await count(`SELECT count(*) AS n FROM shared_published WHERE pack=${sqlText(p)} AND merged`)>0,received=sent||await count(`SELECT count(*) AS n FROM shared_books WHERE pack=${sqlText(p)} AND via='relay'`)>0;
     const clear=`DELETE FROM shared_pack_rows WHERE pack=${sqlText(p)};DELETE FROM shared_edits WHERE pack=${sqlText(p)};DELETE FROM shared_published WHERE pack=${sqlText(p)}`;
     if(!received&&!await count(`SELECT (SELECT count(*) FROM shared_pack_rows WHERE pack=${sqlText(p)})+(SELECT count(*) FROM shared_edits WHERE pack=${sqlText(p)}) AS n`))return false;
-    if(!received){await this.write('share.base_cleared',{actor:this.identity.userId,pack:p},async w=>{await w.conn.query(clear);});return false;}
+    if(!received){await this.write('share.base_cleared',{actor:this.identity.userId,pack:p},async w=>{await w.conn.query(clear);},false);return false;}
     const kept=await team.packRows(e,p),own=kept.slice(0,sharing.stampsPart(p)),ids=(i:number)=>[...own[i]?.keys()??[]].map(k=>String((JSON.parse(k) as unknown[])[0])),products=own.some(m=>m.size)?ids(0):null;
     await this.write('share.cost_removed',{actor:this.identity.userId,pack:p},async w=>{
       await sharing.removeCostPack(w,p,products,p==='cost'?ids(1):[]);
@@ -1250,7 +1250,7 @@ export class VaultService {
       return;
     }
     // Edits noted while this person could send, and not sent before their role changed, are not theirs to send any more.
-    if(Number((await this.requireEngine().conn.query('SELECT count(*) AS n FROM shared_edits')).toArray()[0].n))await this.write('share.edits_dropped',{actor:this.identity.userId},async w=>{await w.conn.query('DELETE FROM shared_edits');});
+    if(Number((await this.requireEngine().conn.query('SELECT count(*) AS n FROM shared_edits')).toArray()[0].n))await this.write('share.edits_dropped',{actor:this.identity.userId},async w=>{await w.conn.query('DELETE FROM shared_edits');},false);
     // One pack that fails its checks (a chunk missing after a restore or a half-finished publish, or changed bytes) is
     // skipped without touching the vault; the others still apply, and the person is told to ask for a fresh publish.
     // PR 1.4: the device then asks for a fresh copy by itself. Only a copy that arrived and is unusable counts as failed, not a
@@ -2740,12 +2740,15 @@ export class VaultService {
 
   private async pricingWrite(action: string, work: (e: Engine) => Promise<void>) { await this.write(action, { actor: this.identity.userId }, work); }
   /** One audited, atomic change that is saved before it returns. */
-  private async write(action: string, details: Record<string, string>, work: (e: Engine) => Promise<void>) {
+  /** `data`: false for what sharing keeps for itself (its keys and log, the copies of the team). It is audited and saved the same way, but it is no
+   *  change of the vault's own data: an import someone has just reviewed stays valid, and finished results are kept. */
+  private async write(action: string, details: Record<string, string>, work: (e: Engine) => Promise<void>, data = true) {
     const e=await this.writable(); await e.conn.query('BEGIN');
     // Review flaw 16: totals left out of date by a failed rebuild after an import are rebuilt inside the next change.
+    const counts=data||this.derivedStale;
     try {await work(e);if(this.derivedStale)await this.financialBody(e);await appendAudit(e,action,details);await e.conn.query('COMMIT');this.derivedStale=false;}
     catch(error){await e.conn.query('ROLLBACK').catch(()=>undefined);throw error;}
-    this.dirty=true;this.dataVersion++;this.leakCache=null;if(!this.oneSave)await this.save();this.touch();
+    this.dirty=true;if(counts){this.dataVersion++;this.leakCache=null;}if(!this.oneSave)await this.save();this.touch();
   }
   // ---- 5A: access, home, checklist, item cleanup, cost basis -----------------------------
   /** What the signed-in person may do here (cached until a role, the owner or the preview changes). */

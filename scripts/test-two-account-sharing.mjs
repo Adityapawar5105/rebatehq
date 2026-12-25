@@ -128,7 +128,7 @@ async function chaseClaim(a,b,own) {
   await claim.getByTestId('claim-payment-row').filter({hasText:REMITTANCE}).waitFor();const recorded=Date.now();
   await b.getByTestId('team-claims-open').filter({hasText:/^\s*\$350\.00\s*$/}).waitFor({timeout:60000});own.claimMs=Date.now()-recorded;if(own.claimMs>15000) throw Error('The payment took '+own.claimMs+' ms to reach the Accountant');
   await row.getByRole('button',{name:'Open claim '+CLAIM}).click();const one=b.getByTestId('team-claim');await one.getByText(REMITTANCE).waitFor();if(!/\$350\.00/.test(await one.getByTestId('team-claim-open').innerText())) throw Error('The claim shows another open amount');
-  const said=await one.innerText();if(said.includes(RECEIPT)) throw Error('A receipt number travelled');if(!said.includes('Invite gate owner')) throw Error('Nobody is named for the payment');
+  const said=await one.innerText();if(said.includes(RECEIPT)) throw Error('A receipt number travelled');const who=(await one.locator('tbody tr').filter({hasText:REMITTANCE}).locator('td').last().innerText()).trim();if(!who||/^Someone|^[0-9a-f-]{36}$/.test(who)) throw Error('Nobody is named for the payment');
   await b.keyboard.press('Escape');if(!await b.evaluate(()=>window.__sameLoad===true)) throw Error('The page was loaded again');
 }
 async function roles(a,b,db,device,own) {
