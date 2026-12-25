@@ -135,7 +135,12 @@ try {
   assert.equal(await card.getByTestId('needs-you-role').inputValue(), 'sales_rep', 'The card does not show the role on the invitation');
   probe?.mark("t_approve_clicked");
   await card.getByTestId('needs-you-approve').click();
-  await until(async () => (await db.query('SELECT status FROM public.licence_device WHERE id=$1::uuid', [device.id])).rows[0]?.status === 'active', 'Approving did not activate the device');
+  await until(async () => (await db.query('SELECT status FROM public.licence_device WHERE id=$1::uuid', [device.id])).rows[0]?.status === 'active', 'Approving did not activate the device').catch(async error => {
+    // CI #711 (25 Dec 2026) stopped here and kept nothing of what the Owner's page said.
+    const said = await ownerPage.locator('[role="alert"],[data-testid="needs-you-status"],[data-testid="needs-you-approve"]').allInnerTexts().catch(() => ['(the page did not answer)']);
+    await ownerPage.screenshot({ path: 'test-results/invite-approve-failure.png', fullPage: true }).catch(() => {});
+    throw new Error(`${error.message}; the Owner's page said ${JSON.stringify(said.filter(x => x.trim()).map(x => x.replaceAll(invitee, 'the colleague').slice(0, 300)))}`);
+  });
   probe?.mark("t_device_approved");
   checks.deviceApproved = { byOwner: true };
   await ownerPage.getByTestId('needs-you-status').filter({ hasText: 'is approved' }).waitFor({ timeout: 60000 });

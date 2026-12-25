@@ -268,6 +268,9 @@ Phase 2 also had no closing record. The two-account test had passed on its last 
 - **Tests:** `tests/sharing-documents.test.ts` (the second lock), `tests/sharing-documents-vaults.test.ts` and `tests/sharing-documents-senders.test.ts` (three real vaults: a role that loses cost, two people at once, taking back, the limit, a damaged copy, the quote and the Leak Report through the real builders; a new, a restarted and a former sender), the limit of sends, the relay gate and the two-account test.
 - **Left:** the shared documents are sent whole at each change (at most 10 MB); a price list file is not among the kinds yet.
 
+- **CI #710 and #711 failed in the authenticated gate for two reasons.** #710 was cut off by the step's 30 minutes with every check passed; `main` already needed 29. The step has 40 now. #711: Approve did not activate the computer within a minute, and the gate kept nothing of what the page said. Not explained; the gate records the page now.
+- **A fault found while looking for it, older than this change:** on a deliberately overloaded computer the join flow failed twice. The person was approved and their access was not sent, because one failed try made the Owner's computer wait five minutes, while the page said that it goes out at once. It tries again after ten seconds now, then 30, 90 and so on (`tests/device-approve-renewal.test.ts`, which fails with the old wait).
+
 ## PR 6.2 notes (25 December 2026)
 
 - **Built as designed below.** The code of 6.1 knows a data set by its name now.

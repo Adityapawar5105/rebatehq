@@ -57,6 +57,8 @@ import type { SyncTransport } from "../vault-sync/upload";
 import { classifySaveError, publishWithRetry, type SaveFailure } from "./save-errors";
 import { MAX_VAULT_BYTES, NEAR_VAULT_BYTES, decrypt, deriveKey, enrolledKey, opensWith, type Key } from "./crypto";
 /** Whole MiB, for the size messages. */
+/** The first new try after access could not be sent (25 Dec 2026; it was five minutes). */
+const RENEW_AGAIN_MS = 10_000;
 export const mib = (bytes: number) => String(Math.ceil(bytes / (1024 * 1024)));
 /** Ten seconds plus one for every 4 MiB of the last snapshot, at most three minutes (review flaw 11). */
 export const snapshotTimeout = (bytes: number) => Math.min(180_000, 10_000 + Math.ceil(bytes / (4 * 1024 * 1024)) * 1000);
@@ -536,7 +538,7 @@ export class VaultService {
    */
   private relayOn = false;
   private autoRotateAt = 0;
-  private autoRotateWait = 300_000;
+  private autoRotateWait = RENEW_AGAIN_MS;
   /** PR 1.4 (22 Dec 2026): an edit goes out five seconds after the last one, sends start at least 15 seconds apart, and steady
    *  editing cannot hold one back for longer than that. They were one and five minutes. */
   static readonly AUTO_PUBLISH_QUIET_MS = 5_000;
@@ -828,7 +830,7 @@ export class VaultService {
     try {
       if (!await session.autoRotate(build, !same, state.confirmed ?? [])) { if (!same) this.changesWait = session.waiting ?? "sending"; this.keysWait = session.waiting; return false; }
       this.keysWait = null;
-      this.autoRotateAt = Date.now() + 300_000; this.autoRotateWait = 300_000;
+      this.autoRotateAt = Date.now() + 300_000; this.autoRotateWait = RENEW_AGAIN_MS;
       await this.gridChangesDone(same ? [] : sorted.ready, defaulted);
       if (state.confirmed?.length) await this.gridStateWrite("sharing.devices_added", s => { const left = (s.confirmed ?? []).filter(c => !s.epochs.at(-1)?.epoch.members.some(m => m.deviceId === c.deviceId)); if (left.length) s.confirmed = left; else delete s.confirmed; });
       await this.mirrorGrid(session, await session.view());
@@ -837,9 +839,15 @@ export class VaultService {
     } catch (error) {
       this.keysWait = notSent(error);
       if (!same) this.changesWait = notSent(error);
-      else { this.autoRotateAt = Date.now() + this.autoRotateWait; this.autoRotateWait = Math.min(this.autoRotateWait * 2, 3_600_000); }
+      // One request that got lost must not keep somebody who was just approved waiting for minutes: again after ten seconds, then 30, 90 and so on.
+      this.renewAgain(this.autoRotateWait); this.autoRotateAt = same ? Date.now() + this.autoRotateWait : 0; this.autoRotateWait = Math.min(this.autoRotateWait * 3, 3_600_000);
       return false;
     }
+  }
+  private renewTimer: ReturnType<typeof setTimeout> | null = null;
+  private renewAgain(ms: number) {
+    if (this.renewTimer) clearTimeout(this.renewTimer); this.renewTimer = null;
+    if (this.ringHook) this.renewTimer = setTimeout(() => { this.renewTimer = null; this.ringHook?.(); }, ms + 50);
   }
   /** PR 1.2: why confirmed changes have not gone out yet. Kept in memory; every try works it out again. */
   private changesWait: "sending" | "device" | "lost" | "access" | "offline" | null = null;
