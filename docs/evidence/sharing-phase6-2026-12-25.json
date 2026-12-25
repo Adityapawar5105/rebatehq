@@ -1,0 +1,211 @@
+{
+  "source": "Workflow \"Sharing baseline\" run 51756073864 (#106) on PR #221 head 7f24022, the last of Phase 6: an Owner with a sales file and a supplier claim, a colleague in six roles and a Pricing Owner who joins later, real local Supabase, Chromium, synthetic data. Copied from the run log; the click-by-click list is reduced to counts and the ten data sets of each role to right and wrong. In the summary, \"results\" is the time until the colleague saw the importer's leak totals, \"claims\" until a payment stood on their open screen, and \"month\" until the Close button came after a fresh import.",
+  "stepsByStage": {
+    "A setup": 12,
+    "A invite": 6,
+    "B invite": 11,
+    "B join": 4,
+    "A spaced": 26,
+    "A backToBack": 25,
+    "A lock": 7,
+    "A two editors": 21,
+    "C two editors": 27,
+    "B two editors": 8,
+    "A results": 6,
+    "A claims": 17,
+    "A documents": 3,
+    "A month": 6,
+    "A sales_rep": 4,
+    "B sales_rep": 22,
+    "A sales_manager": 5,
+    "B sales_manager": 27,
+    "A accountant": 12,
+    "B accountant": 21,
+    "A pricing_manager": 5,
+    "B pricing_manager": 20,
+    "A pricing_owner": 5,
+    "B pricing_owner": 14,
+    "A admin": 5,
+    "B admin": 15,
+    "A people": 10
+  },
+  "times": {
+    "t_invite_sent": 1798187830383,
+    "t_link_received": 1798187830383,
+    "t_b_signed_in": 1798187831121,
+    "t_b_vault_ready": 1798187834290,
+    "t_approve_clicked": 1798187834886,
+    "t_device_approved": 1798187835940,
+    "t_b_let_in": 1798187839050,
+    "t_b_first_pack": 1798187839144,
+    "t_lock_edit_seen": 1798188052693
+  },
+  "measurements": [
+    {
+      "mode": "spaced",
+      "t_edit_saved": 1798187856196,
+      "t_published_observed": 1798187860975,
+      "t_b_screen_shows": 1798187862916
+    },
+    {
+      "mode": "spaced",
+      "t_edit_saved": 1798187879978,
+      "t_published_observed": 1798187884749,
+      "t_b_screen_shows": 1798187886693
+    },
+    {
+      "mode": "spaced",
+      "t_edit_saved": 1798187903749,
+      "t_published_observed": 1798187908522,
+      "t_b_screen_shows": 1798187910457
+    },
+    {
+      "mode": "spaced",
+      "t_edit_saved": 1798187927512,
+      "t_published_observed": 1798187932281,
+      "t_b_screen_shows": 1798187934218
+    },
+    {
+      "mode": "spaced",
+      "t_edit_saved": 1798187951279,
+      "t_published_observed": 1798187956052,
+      "t_b_screen_shows": 1798187957985
+    },
+    {
+      "mode": "backToBack",
+      "t_edit_saved": 1798187959139,
+      "t_published_observed": 1798187971197,
+      "t_b_screen_shows": 1798187973033
+    },
+    {
+      "mode": "backToBack",
+      "t_edit_saved": 1798187974186,
+      "t_published_observed": 1798187986241,
+      "t_b_screen_shows": 1798187988186
+    },
+    {
+      "mode": "backToBack",
+      "t_edit_saved": 1798187989336,
+      "t_published_observed": 1798188001387,
+      "t_b_screen_shows": 1798188003325
+    },
+    {
+      "mode": "backToBack",
+      "t_edit_saved": 1798188004469,
+      "t_published_observed": 1798188016527,
+      "t_b_screen_shows": 1798188018363
+    },
+    {
+      "mode": "backToBack",
+      "t_edit_saved": 1798188019521,
+      "t_published_observed": 1798188031564,
+      "t_b_screen_shows": 1798188033508
+    }
+  ],
+  "summary": {
+    "spaced": {
+      "medianMs": 6708,
+      "maxMs": 6720
+    },
+    "backToBack": {
+      "medianMs": 13987,
+      "maxMs": 14000
+    },
+    "lock": {
+      "ms": 2129
+    },
+    "secondEditor": {
+      "editToOtherScreenMs": 6795
+    },
+    "people": {
+      "removedMs": 1828,
+      "oneLoad": true,
+      "sentAgain": true,
+      "cancelled": true
+    },
+    "results": {
+      "sameTotalMs": {
+        "sales_manager": 784,
+        "accountant": 683
+      }
+    },
+    "claims": {
+      "paymentToOtherScreenMs": 7300
+    },
+    "month": {
+      "buttonAfterMs": 62455
+    },
+    "join": {
+      "approveToDataMs": 4258,
+      "approveToLetInMs": 4164
+    }
+  },
+  "matrix": [
+    {
+      "role": "sales_rep",
+      "saved": 1798188189934,
+      "observed": 1798188196250,
+      "appliedMs": 6316,
+      "dataSetsRight": 10,
+      "dataSetsWrong": 0,
+      "Margin": false,
+      "Data Hub": false,
+      "Vendors & inventory": false
+    },
+    {
+      "role": "sales_manager",
+      "saved": 1798188222467,
+      "observed": 1798188230235,
+      "appliedMs": 7768,
+      "dataSetsRight": 10,
+      "dataSetsWrong": 0,
+      "Margin": true,
+      "Data Hub": false,
+      "Vendors & inventory": true
+    },
+    {
+      "role": "accountant",
+      "saved": 1798188236478,
+      "observed": 1798188244347,
+      "appliedMs": 7869,
+      "dataSetsRight": 10,
+      "dataSetsWrong": 0,
+      "Margin": true,
+      "Data Hub": false,
+      "Vendors & inventory": true
+    },
+    {
+      "role": "pricing_manager",
+      "saved": 1798188257731,
+      "observed": 1798188265610,
+      "appliedMs": 7879,
+      "dataSetsRight": 10,
+      "dataSetsWrong": 0,
+      "Margin": true,
+      "Data Hub": true,
+      "Vendors & inventory": true
+    },
+    {
+      "role": "pricing_owner",
+      "saved": 1798188270181,
+      "observed": 1798188271864,
+      "appliedMs": 1683,
+      "dataSetsRight": 10,
+      "dataSetsWrong": 0,
+      "Margin": true,
+      "Data Hub": true,
+      "Vendors & inventory": true
+    },
+    {
+      "role": "admin",
+      "saved": 1798188275865,
+      "observed": 1798188285002,
+      "appliedMs": 9137,
+      "dataSetsRight": 10,
+      "dataSetsWrong": 0,
+      "Margin": false,
+      "Data Hub": false,
+      "Vendors & inventory": false
+    }
+  ]
+}
