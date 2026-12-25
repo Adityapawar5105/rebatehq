@@ -4218,6 +4218,7 @@ const share = {
   "docs.shareNobody": "Nobody receives documents of this kind yet. It will be there for people who may see it later.",
   "docs.shareCost": "It shows cost, leak results and contract prices. Only people who receive all three, and shared documents, get it. A Sales Rep and Admin / IT never do.",
   "docs.passedOn": "{name}, as {sender} says, who passed it on",
+  "docs.passedOnFrom": "{name}, as {sender} says, who passed it on and had it from {from}",
   "docs.shareNoClaims": "Supplier claims and rebate agreements are left out of the shared version. They are shared on their own.",
   "docs.shareNoLines": "Invoice numbers, invoice lines and file names are left out of the shared version.",
   "docs.shareCustomer": "It is the quote as the customer gets it, without cost or margin.",
