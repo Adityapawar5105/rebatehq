@@ -44,7 +44,8 @@ This file is the resume point: **start from the first row that is not Verified.*
 | 5.5 The file on the team page; closing records of Phase 5 | [PR #217](https://github.com/Adityapawar5105/rebatehq/pull/217) | `4f68f36` | CI #703, sharing run #91 (two-account test and team simulation, started by hand), both Vercel: passed; security review: nothing found | `91235c1` (squash) | CI #704, smoke #158, both Vercel, staging and production health on `91235c18e6e2`, relay 401, sync 404 on production and 401 on staging | Verified |
 | 6.1 Leak and margin results of the team | [PR #218](https://github.com/Adityapawar5105/rebatehq/pull/218) | `a84f8d6` | CI #705, sharing run #93 (two-account test with a sales file, and team simulation), both Vercel: passed; security review: three findings while building, fixed | `c8f3c8d` (squash) | CI #706, smoke #159, sharing run #95, both Vercel, staging and production health on `c8f3c8d613fe`, relay 401, sync 404 on production and 401 on staging | Verified |
 | 6.2 Supplier claims and rebate agreements of the team, to read | `claude/6-2-supplier` | | | | | Built, local checks |
-| 6.3 and 6.4 Documents, Close month | | | | | | |
+| 6.3 Shared documents | `claude/6-3-documents` | | | | | Built, local checks |
+| 6.4 Close month | | | | | | |
 | 7.1 to 7.4 Professional reports and exports log | | | | | | |
 | 8.1 to 8.6 Remaining items rated 7 or lower | | | | | | |
 
@@ -254,6 +255,17 @@ Phase 2 also had no closing record. The two-account test had passed on its last 
 **Tests that would be easy to miss:** a Sales Manager who becomes a Sales Rep keeps the quotes and loses the rest; a real Sales Rep session cannot open the closed field, and their vault holds no trace of it; two people share at the same moment and both documents stay; a document taken back does not return after another person sends or after access is renewed.
 
 **For the owner, does not hold this up:** the Accountant does not receive documents unless the Owner ticks it (handoff, table 5.4), so they would not get the documents of a closed month (PR 6.4) either.
+
+## PR 6.3 notes (25 December 2026)
+
+- **Built as designed above, with a wider second lock.** The automated security review of the first commit found that a review pack also shows supplier claims, which a Sales Manager does not receive by default. The shared pack leaves them out, and opening a report takes the keys for cost, results and contract prices together, so what an Owner does not tick does not arrive inside a report.
+- **Two more findings of that review, fixed:** a person raised from Sales Rep to Pricing Owner held a list without the reports and could have sent it on (the test fails without the fix); and the maker a document names was shown as if it were checked. Now the page says who passed it on when the signature is another person’s.
+- **Shared reports have their own footer.** The usual one says that nothing was uploaded, which is not true of a shared copy.
+- The closed field is padded to steps of 64 KB, so that its size does not tell one short report from none.
+- **The page Reports › Shared documents is there for every role while sharing is on.** A role that receives none is told that an Owner can turn it on.
+- **"Who sees what" has a row of its own** for shared documents, which says that those with cost go only to roles that see cost.
+- **Tests:** `tests/sharing-documents.test.ts` (the second lock), `tests/sharing-documents-vaults.test.ts` (three real vaults: a role that loses cost, two people at once, taking back, the limit, a damaged copy, the quote and the Leak Report through the real builders), the limit of sends, the relay gate and the two-account test.
+- **Left:** the shared documents are sent whole at each change (at most 10 MB); a price list file is not among the kinds yet.
 
 ## PR 6.2 notes (25 December 2026)
 

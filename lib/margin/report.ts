@@ -55,7 +55,7 @@ function build(r: ReportInput, compact: boolean): { bytes: Uint8Array; pages: nu
   const leaks = r.leaks, findings = [...leaks.findings].sort((a, b) => BigInt(b.cents) > BigInt(a.cents) ? 1 : BigInt(b.cents) < BigInt(a.cents) ? -1 : a.id < b.id ? -1 : 1);
   const sumOf = BigInt(leaks.totalCents), headline = BigInt(leaks.dedupedCents), w = r.waterfall, pocket = BigInt(w.netPocket);
   const doc = new Doc({ title: tr("report.marginLeakReport"), kind: "internal", brand: r.brand ?? null, date: date(locale, r.generatedAt.slice(0, 10)),
-    labels: { page: (p, of) => tr("report.page", { page: n(p), pages: n(of) }), footer: tr("report.footer"), contents: tr("report.contents") } });
+    labels: { page: (p, of) => tr("report.page", { page: n(p), pages: n(of) }), footer: tr(r.shared ? "docs.footer" : "report.footer"), contents: tr("report.contents") } });
   const { pdf, L, R, W } = doc;
   const pill = (x: number, y: number, p: Priority) => { const label = tr(PRIORITY[p].key), wd = Pdf.widthOf(label, 7) + 10; pdf.roundRect(x, y - 3, wd, 11, 2, PRIORITY[p].color); pdf.text(x + 5, y, label, 7, true, WHITE); return wd; };
 

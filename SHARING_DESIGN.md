@@ -15,7 +15,7 @@
 - rolling or per-tier caps;
 - email notices;
 - "who's viewing";
-- the `rules`, `competitors` and `documents` packs (`results` and `supplier` are built in PRs 6.1 and 6.2 of the sharing programme).
+- the `rules` and `competitors` packs (`results`, `supplier` and `documents` are built in PRs 6.1 to 6.3 of the sharing programme).
 
 The status written before building read: nothing here is built yet, apart from the comments and approvals relay (chunk 7A, `RELAY_DESIGN.md`), which exists and is off by default. Each release in section 9 is its own pull request, with tests and an evidence file in `docs/evidence/`.
 
@@ -82,7 +82,7 @@ The **Cost** column marks a pack that contains cost or can reveal it.
 | `supplier` | supplier claims with their terms, tiers, payments and write-offs, and customer rebate agreements with tiers; to read, one whole copy; no receipts, files or notes (sharing programme PR 6.2) | **yes** |
 | `rules` | rules, revisions, previews and run history | **yes** |
 | `competitors` | competitor observations (they can reveal target margin) | **yes** |
-| `documents` | shared PDFs: quotes, price lists, review packs (S6) | no |
+| `documents` | PDFs somebody chose to share: quotes, leak reports without invoices, review packs, digests (sharing programme PR 6.3) | not the data set; each document that shows cost is locked again with the cost key |
 | `results` | leak and margin results of one person: totals, waterfall, findings; no invoice lines (sharing programme PR 6.1; D17 is option 2) | **yes** |
 
 **Rules for packs:**

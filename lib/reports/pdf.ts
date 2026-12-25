@@ -11,14 +11,17 @@ type Place=[MessageKey,MessageKey];
 const LEAKS:Place=['shell.section.reports','shell.report.heading'],EXCEPTIONS:Place=['shell.section.pricing','ops.exceptions'],EXPIRY:Place=['shell.section.pricing','ops.expiry'];
 const CLAIMS:Place=['rebate.section','supplier.claims'],PROGRESS:Place=['rebate.section','supplier.progress'],CUSTOMER_REBATES:Place=['rebate.section','rebate.heading'],HEALTH:Place=['shell.section.margin','monitor.healthTab'];
 const big=(v:unknown)=>{try{return BigInt(String(v??'0'));}catch{return BigInt(0);}};
-export function reportPdf(p:Pack,locale:Locale,brand:Brand|null=null){
+/** `shared`: the version for the team (sharing programme 6.3). Supplier claims and rebate agreements are a data set of their own, which not everyone who gets the report receives, so they are left out. */
+export function reportPdf(pack:Pack,locale:Locale,brand:Brand|null=null,shared=false){
+ const p:Pack=shared?{...pack,near:{...pack.near,rows:[],count:'0'},claims:{...pack.claims,unpaid:'0',paid:'0',cases:'0'}}:pack;
  const title=p.kind==='monthly'?'cadence.monthly':'cadence.weekly',tr=(key:MessageKey,params?:Params)=>translate(locale,key,params),money=(v:string|bigint)=>currency(locale,v,p.currency),n=(v:string|number)=>integer(locale,v);
  const lastDay=new Date(Date.parse(p.window.to)-86400000).toISOString().slice(0,10),where=(w:Place)=>`${tr(w[0])} › ${tr(w[1])}`;
- const doc=new Doc({title:tr(title),kind:'internal',brand,date:date(locale,p.asOf),labels:{page:(pg,of)=>tr('report.page',{page:n(pg),pages:n(of)}),footer:tr('cadence.footerNote'),contents:tr('report.contents')}});
+ const doc=new Doc({title:tr(title),kind:'internal',brand,date:date(locale,p.asOf),labels:{page:(pg,of)=>tr('report.page',{page:n(pg),pages:n(of)}),footer:tr(shared?'docs.footer':'cadence.footerNote'),contents:tr('report.contents')}});
  doc.start([tr('cadence.checked',{at:dateTime(locale,p.checkedAt,true)+' UTC'}),tr('cadence.scope',{from:date(locale,p.window.from),to:date(locale,lastDay),lines:n(p.lines)}),tr('fx.moneyNote',{code:p.currency})]);
  if(p.lines==='0')doc.callout(tr('cadence.noInvoices'),{tone:'plain',size:9});
  doc.callout(tr('cadence.openOnly'),{tone:'plain',size:8.5});
- const sections=8+(p.bridge?1:0)+(p.health?1:0);doc.contents(sections);
+ if(shared)doc.callout(tr('cadence.sharedNote'),{tone:'plain',size:8.5});
+ const sections=(shared?7:8)+(p.bridge?1:0)+(p.health?1:0);doc.contents(sections);
 
  // ---------------------------------------------------------------- 1. Summary
  doc.heading(tr('cadence.summary'),100);
@@ -86,7 +89,7 @@ export function reportPdf(p:Pack,locale:Locale,brand:Brand|null=null){
  else doc.para(`${tr('cadence.expiring')}: ${n(p.contracts.count)}`,{size:9.5});
 
  // ---------------------------------------------------------------- 7. Rebates and claims, with the programs near their next tier
- doc.space(4).heading(tr('cadence.rebates'),120);
+ if(!shared){doc.space(4).heading(tr('cadence.rebates'),120);
  doc.para(tr('cadence.currentAt',{at:date(locale,p.asOf)}),{size:8,color:[0.42,0.45,0.49],after:6});
  doc.table([{label:tr('cadence.col.measure'),width:354},{label:tr('cadence.col.amount'),width:150,align:'right'}],
   [[tr('cadence.rebateLiability'),money(p.rebates.recognized)],[tr('cadence.unpaidClaims'),money(p.claims.unpaid)],[tr('cadence.paidClaims'),money(p.claims.paid)]]);
@@ -95,7 +98,7 @@ export function reportPdf(p:Pack,locale:Locale,brand:Brand|null=null){
  if(p.near.rows.length){doc.table([{label:tr('cadence.col.program'),width:150},{label:tr('cadence.col.party'),width:120},{label:tr('cadence.col.toGo'),width:86,align:'right'},{label:tr('cadence.col.adds'),width:86,align:'right'},{label:tr('cadence.col.daysLeft'),width:62,align:'right'}],
   p.near.rows.map(r=>[`${r.reference} (${tr(r.kind==='customer'?'cadence.col.customerKind':'cadence.col.supplierKind')})`,r.party,money(r.remaining),money(r.extra),n(r.daysLeft)] as Cell[]),{size:8});
   doc.para(tr('cadence.topRows',{shown:n(p.near.rows.length),total:n(p.near.count)}),{size:8,color:[0.42,0.45,0.49]});}
- else doc.para(tr('cadence.nearNone'),{size:9.5});
+ else doc.para(tr('cadence.nearNone'),{size:9.5});}
 
  // ---------------------------------------------------------------- 8. Customer health (weekly)
  if(p.health){doc.space(4).heading(tr('cadence.health'),80);

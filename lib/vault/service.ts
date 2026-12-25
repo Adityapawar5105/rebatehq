@@ -123,7 +123,7 @@ import { newCode, openHandoff, packHash, sealHandoff, type Payload } from "../sh
 import { ROLE_IDS } from "./schema";
 import { capsFor } from "../roles/access";
 import { DOCS, RECOMMENDED, WHOLE_IDS, isSnapshot, isWhole, packsFor, costRole, type AnyPack, type SnapshotId, type WholeId } from "../sharing/catalog";
-import { DOC_LIMITS, checkDocs, showsCost, type DocKind, type SharedDoc } from "../sharing/documents";
+import { DOC_LIMITS, checkDocs, opensAll, showsCost, type DocKind, type SharedDoc } from "../sharing/documents";
 import { b64, sha256 } from "../sharing/bytes";
 import { GOVERNED, lockedPacks } from "../sharing/governed";
 import { isInviteRole, type InviteRole } from "../invite-roles";
@@ -1087,10 +1087,11 @@ export class VaultService {
       if (!here.length && !await docs.head(e)) return false;
       await note("share.documents_removed", { documents: String(here.length) }, docs.CLEAR); session.packReset(DOCS); await session.packForget(); return true;
     }
-    // A role that lost cost keeps the documents without it, and loses the others at once, also those that waited here.
-    if (!held.includes("cost") && here.some(d => showsCost(d.kind))) { await note("share.cost_removed", {}, docs.remove(here.filter(d => showsCost(d.kind)).map(d => d.id))); here = await docs.list(e); changed = true; }
+    // A role that lost cost, results or contract prices keeps the quotes, and loses the reports at once, also those that waited here.
+    if (!opensAll(held) && here.some(d => showsCost(d.kind))) { await note("share.cost_removed", {}, docs.remove(here.filter(d => showsCost(d.kind)).map(d => d.id)) + docs.PARTIAL); here = await docs.list(e); changed = true; }
     if (!session.heads) return changed;
-    if (session.applied(DOCS) !== "0" && !await docs.head(e)) session.packReset(DOCS);
+    // Gone from this vault, or read when a part could not be opened that can be opened now: read again.
+    { const h = await docs.head(e); if (session.applied(DOCS) !== "0" && (!h || (!h.whole && session.opensDocs(h.epoch)))) session.packReset(DOCS); }
     if (!session.heads.walked(DOCS)) {
       const stop = (error: unknown) => { if (error instanceof DOMException && error.name === "AbortError") throw error; return error; };
       let got: Awaited<ReturnType<RelaySession["docsReceive"]>> = null, trouble: unknown = null;
@@ -1100,7 +1101,7 @@ export class VaultService {
         if (own && "over" in own) over = own.over; else if (own) try { got = await session.docsReceive(own.upTo); trouble = null; } catch (error) { trouble = stop(error); }
       }
       if (got) {
-        await note("share.received", { version: got.version, from: got.sender, documents: String(got.data.length) }, docs.taken(here, got.data) + docs.saveHead(got, new Date().toISOString())); await session.packMarkApplied(DOCS, got.version, got.head); changed = true; here = await docs.list(e);
+        await note("share.received", { version: got.version, from: got.sender, documents: String(got.data.length) }, docs.taken(here, got.data, got.sender) + docs.saveHead(got, new Date().toISOString())); await session.packMarkApplied(DOCS, got.version, got.head); changed = true; here = await docs.list(e);
       } else if (trouble && !over) {
         const code = trouble instanceof RelayError ? trouble.code : "";
         if (code === "NOT_READY") this.lookAgain(true); else if (!["NETWORK", "LIMIT", "ROTATE", "CONFLICT"].includes(code)) await session.requestResend(DOCS);
@@ -1110,20 +1111,23 @@ export class VaultService {
     if (!session.isPublisher() || await this.cloudBehind()) return changed;
     const state = session.held(), signer = state.epochs.at(-1)?.epoch.signerDevice === state.identity?.device.deviceId, mine = await docs.head(e), first = state.packHeads?.[DOCS];
     // Only versions under keys this computer never had: the one that made the newest keys may start again, everyone else waits for it.
-    if (!over && !mine && first) { if (!signer) return changed; over = first; }
-    const waits = here.some(d => d.state !== "team"), renew = !!mine && (again || (signer && mine.epoch !== session.epochId()));
+    const waits = here.some(d => d.state !== "team");
+    // The list here has a part missing (this person became a sender a moment ago): sending it would take reports away from everyone. Ask for the whole one.
+    if (mine && !mine.whole) { if (waits || signer) await session.requestResend(DOCS); return changed; }
+    if (!over && !mine && first) { if (!signer || !waits || await session.requestResend(DOCS)) return changed; over = first; }
+    const renew = !!mine && (again || (signer && mine.epoch !== session.epochId()));
     if (!waits && !renew) return changed;
     // Over the limit together with what a colleague shared meanwhile: the documents here wait, and the page says so.
     const stay = here.filter(d => d.state !== "leaving"), next = docs.fits(stay) ? stay : stay.filter(d => d.state === "team");
     if (!renew && !next.some(d => d.state === "waiting") && !here.some(d => d.state === "leaving")) return changed;
-    const r = await session.docsPublish((await docs.full(e, next.map(d => d.id))).map(({ state: _, ...d }) => d), over), sent = new Set(next.map(d => d.id));
-    await note("share.published", { version: r.version, kind: r.kind, documents: String(next.length) }, docs.remove(here.filter(d => d.state === "leaving").map(d => d.id)) + here.filter(d => d.state === "waiting" && sent.has(d.id)).map(d => docs.setState(d.id, "team")).join("") + docs.saveHead({ version: r.version, epoch: r.epoch, sender: this.identity.userId }, new Date().toISOString()));
+    const r = await session.docsPublish(await docs.full(e, next.map(d => d.id)), over), sent = new Set(next.map(d => d.id));
+    await note("share.published", { version: r.version, kind: r.kind, documents: String(next.length) }, docs.remove(here.filter(d => d.state === "leaving").map(d => d.id)) + here.filter(d => d.state === "waiting" && sent.has(d.id)).map(d => docs.setState(d.id, "team")).join("") + docs.saveHead({ version: r.version, epoch: r.epoch, sender: this.identity.userId, whole: true }, new Date().toISOString()));
     await this.compactPack(session, DOCS, r.version); return true;
   }
   /** The documents this person may see. Those that show cost are not even counted for a role without it. */
   async docList(offset = 0, query?: unknown) {
     this.rebateTier(); const e = this.requireEngine(), a = await this.access(), cost = a.caps.includes("cost"), share = a.caps.includes("share"), state = await this.relayStateRead(), signed = this.signedGrid(state), all = await docs.list(e), names = await this.historyNames(), me = this.identity.userId;
-    const owner = signed?.people.some(p => p.userId === me && p.role === "owner") ?? false, seen = docs.visible(all, cost).map(({ by, ...d }) => ({ ...d, cost: showsCost(d.kind), by: names.get(by.userId) ?? msg("results.someone"), mine: by.userId === me, canTakeBack: share && d.state !== "leaving" && (by.userId === me || owner) }));
+    const owner = signed?.people.some(p => p.userId === me && p.role === "owner") ?? false, seen = docs.visible(all, cost).map(({ by, via, ...d }) => ({ ...d, cost: showsCost(d.kind), by: names.get(by.userId) ?? msg("results.someone"), passedBy: via ? names.get(via) ?? msg("results.someone") : null, mine: by.userId === me, canTakeBack: share && d.state !== "leaving" && (by.userId === me || owner) }));
     const spec = { kind: "text", about: "text", from: "date", to: "date", by: "text", at: "date", bytes: "int" } as const, cols = (Object.keys(spec) as (keyof typeof spec)[]).map(id => ({ id, type: spec[id], value: (d: typeof seen[number]) => id === "at" ? d.at.slice(0, 10) : d[id] === null ? null : String(d[id]) }));
     return { ...await memoryPage(e, seen, cols, spec, gridQuery(spec, query), { limit: 25, offset }), offset, receives: !!state.epochs.at(-1)?.packs?.documents, full: share && !docs.fits(all.filter(d => d.state !== "leaving")), used: share ? docs.size(all.filter(d => d.state !== "leaving")) : null, limits: { count: DOC_LIMITS.count, total: DOC_LIMITS.total } };
   }
@@ -1135,7 +1139,7 @@ export class VaultService {
   /** Who will receive a document of this kind, by the list that is in force. */
   async docAudience(kind: unknown) {
     this.rebateTier(); if (typeof kind !== "string") throw new VaultError("INPUT", msg("vault.badInput")); const signed = this.signedGrid(await this.relayStateRead()), names = await this.historyNames(), cost = showsCost(kind);
-    const gets = (signed?.people ?? []).filter(p => p.userId !== this.identity.userId).map(p => ({ name: names.get(p.userId) ?? msg("results.someone"), packs: packsFor(p.role, signed!.namedOwner === p.userId, Object.fromEntries(signed!.ticks), p.extras) })).filter(p => p.packs.includes(DOCS) && (!cost || p.packs.includes("cost")));
+    const gets = (signed?.people ?? []).filter(p => p.userId !== this.identity.userId).map(p => ({ name: names.get(p.userId) ?? msg("results.someone"), packs: packsFor(p.role, signed!.namedOwner === p.userId, Object.fromEntries(signed!.ticks), p.extras) })).filter(p => p.packs.includes(DOCS) && (!cost || opensAll(p.packs)));
     return { on: !!signed, cost, people: gets.map(p => p.name) };
   }
   /** Shares a document this vault makes now. The page names what to share and never sends the bytes. */
@@ -1146,7 +1150,7 @@ export class VaultService {
     let kind: DocKind, bytes: Uint8Array, about = "", from: string | null = null, to: string | null = null, sample = false; const stem = new Date().toISOString().slice(0, 10);
     if (what.kind === "leak_report") { const r = await this.leakPdf(locale, what.ids ?? undefined, true); kind = "leak_report"; ({ bytes, from, to } = r); sample = r.view.sample; }
     else if (what.kind === "report") { const p = this.currentPack(); if (!p || p.id !== what.id) throw new VaultError("REPORT", msg("cadence.stale")); if (p.needsReview && what.acknowledge !== true) throw new VaultError("REPORT", msg("checks.review", { rows: p.openIssues }));
-      kind = p.kind === "monthly" ? "review_pack" : "weekly_digest"; bytes = reportPdf(p, locale, await documents.documentBrand(e)); from = p.window.from; to = new Date(Date.parse(p.window.to) - 86_400_000).toISOString().slice(0, 10); sample = await this.isSample(e); }
+      kind = p.kind === "monthly" ? "review_pack" : "weekly_digest"; bytes = reportPdf(p, locale, await documents.documentBrand(e), true); from = p.window.from; to = new Date(Date.parse(p.window.to) - 86_400_000).toISOString().slice(0, 10); sample = await this.isSample(e); }
     else if (what.kind === "quote" && typeof what.id === "string") { await this.ownQuote(what.id); const v = await quotes.view(e, what.id, this.identity.userId, false, false), f = await this.quotePdf(what.id, locale); kind = "quote"; bytes = f.bytes; about = [v.number, v.customerName || v.customerId].join(" · ").replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 200); }
     else throw new VaultError("INPUT", msg("vault.badInput"));
     if (bytes.length > DOC_LIMITS.bytes) throw new VaultError("INPUT", msg("docs.err.big"));

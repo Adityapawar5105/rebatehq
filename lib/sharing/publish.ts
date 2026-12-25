@@ -52,12 +52,12 @@ export async function sealWhole<K extends WholeId>(pack: K, value: WholeData[K],
   const v = checkWhole(pack, value); return sealJson(pack, v, wholeRows(pack, v), packKey, versionId);
 }
 /** 6.3: the documents of the team. The count in the manifest is the one of the open documents only: everyone who receives the data set can read it. */
-export async function sealDocs(docs: SharedDoc[], packKey: string, costKey: string, versionId: string) {
-  const wire = await lockDocs(docs, costKey, versionId); return sealJson("documents", wire, wire.open.length, packKey, versionId);
+export async function sealDocs(docs: SharedDoc[], packKey: string, keys: readonly string[], versionId: string) {
+  const wire = await lockDocs(docs, keys, versionId); return sealJson("documents", wire, wire.open.length, packKey, versionId);
 }
-export async function openDocs(manifest: Manifest, chunks: EncryptedChunk[], packKey: string, costKey: string | null, versionId: string): Promise<SharedDoc[]> {
+export async function openDocs(manifest: Manifest, chunks: EncryptedChunk[], packKey: string, keys: readonly string[] | null, versionId: string): Promise<SharedDoc[]> {
   const json = await openPackJson("documents", manifest, chunks, packKey, versionId); let docs: SharedDoc[];
-  try { docs = await unlockDocs(json, costKey, versionId); } catch { return fail(); }
+  try { docs = await unlockDocs(json, keys, versionId); } catch { return fail(); }
   if (String((json as { open: unknown[] }).open.length) !== manifest.rows) fail();
   return docs;
 }

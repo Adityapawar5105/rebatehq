@@ -36,7 +36,7 @@ export function DocumentsView({ client, version }: { client: VaultClient; versio
           { id: "kind", name: t("docs.col.kind"), value: (r: Row) => r.kind, label: v => kindName(String(v)), cell: (r: Row) => <><button className={ui.numLink} disabled={busy} data-testid="document-open" aria-label={t("docs.open", { name: r.about || kindName(r.kind) })} onClick={() => void open(r.id)}>{kindName(r.kind)}</button>{r.cost && <> <Badge>{t("docs.shows")}</Badge></>}{r.sample && <> <Badge tone="info">{t("monitor.sampleBadge")}</Badge></>}{r.state !== "team" && <> <Badge tone="warn">{t(r.state === "waiting" ? "docs.waiting" : "docs.leaving")}</Badge></>}</> },
           { id: "about", name: t("docs.col.about"), value: r => r.about, cell: r => <span translate="no">{r.about}</span> },
           { id: "from", name: t("docs.col.from"), type: "date", value: r => r.from }, { id: "to", name: t("docs.col.to"), type: "date", value: r => r.to },
-          { id: "by", name: t("docs.col.by"), value: r => r.by, cell: r => say(r.by) }, { id: "at", name: t("docs.col.at"), type: "date", value: r => r.at.slice(0, 10), cell: r => fmt.dateTime(r.at) },
+          { id: "by", name: t("docs.col.by"), value: r => r.by, cell: r => r.passedBy ? t("docs.passedOn", { name: say(r.by), sender: say(r.passedBy) }) : say(r.by) }, { id: "at", name: t("docs.col.at"), type: "date", value: r => r.at.slice(0, 10), cell: r => fmt.dateTime(r.at) },
           { id: "bytes", name: t("docs.col.size"), type: "int", num: true, value: r => String(r.bytes), cell: r => t("docs.size", { kb: Math.max(1, Math.round(r.bytes / 1024)) }) },
           ...(sends ? [{ id: "back", name: t("docs.takeBack"), header: "", cell: (r: Row) => r.canTakeBack ? <Button size="sm" disabled={busy} data-testid="document-take-back" onClick={() => setBack(r)}>{t("docs.takeBack")}</Button> : null }] : []),
         ]}/>
@@ -59,7 +59,7 @@ export function ShareDocument({ client, caps, kind, what, disabled }: { client: 
     {done && <span role="status" data-testid="share-document-done">{t("docs.shared")} <a href="#reports-documents">{t("docs.title")}</a></span>}{error && !ask && <Notice tone="bad" role="alert">{error}</Notice>}
     <Dialog open={!!ask} onClose={() => { if (!busy) { setAsk(null); setError(""); } }} labelledBy="share-document-title">{ask && <><h2 id="share-document-title">{t("docs.shareTitle")}</h2>
       <p data-testid="share-document-to">{ask.people.length ? t("docs.shareTo", { count: ask.people.length, names: ask.people.map(say).join(", ") }) : t("docs.shareNobody")}</p>
-      {ask.cost && <p>{t("docs.shareCost")}</p>}{kind === "leak_report" && <p>{t("docs.shareNoLines")}</p>}{kind === "quote" && <p>{t("docs.shareCustomer")}</p>}
+      {ask.cost && <p>{t("docs.shareCost")}</p>}{kind === "leak_report" && <p>{t("docs.shareNoLines")}</p>}{(kind === "review_pack" || kind === "weekly_digest") && <p>{t("docs.shareNoClaims")}</p>}{kind === "quote" && <p>{t("docs.shareCustomer")}</p>}
       {error && <Notice tone="bad" role="alert">{error}</Notice>}
       <div className={ui.actionRow}><Button variant="primary" disabled={busy} data-testid="share-document-yes" onClick={() => void run(async () => { await client.call("docShare", { what: what() }); setAsk(null); setDone(true); })}>{t("docs.share")}</Button><Button disabled={busy} onClick={() => setAsk(null)}>{t("docs.cancel")}</Button></div></>}</Dialog></>;
 }

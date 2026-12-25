@@ -1,7 +1,8 @@
 // Sharing programme 6.3 (docs/evidence/SHARING_PROGRAMME_PROGRESS.md, "Design of PR 6.3"): the documents of the team, PDFs that RebateHQ made.
 //
 // A Sales Rep receives the data set 'documents', so their computer holds its key. A document that shows cost is therefore locked a second time, with
-// a key made from the 'cost' key of the same generation: opening one takes both. All of them stand in one closed field, present even when there is
+// a key made from the keys of every data set such a document draws on (NEEDS) of the same generation: opening one takes all of them, so what an Owner
+// does not give a role does not reach it inside a report either. All of them stand in one closed field, present even when there is
 // none, so that a computer without cost learns neither a title nor how many there are.
 import { z } from "zod";
 import { VaultError } from "../vault/protocol";
@@ -11,6 +12,9 @@ import { b64, buf, sha256, unb64 } from "./bytes";
 /** What shows cost is decided here, by the kind, and never by the person who shares. A kind nobody listed shows cost. */
 const KINDS = { leak_report: true, review_pack: true, weekly_digest: true, quote: false } as const;
 export type DocKind = keyof typeof KINDS;
+/** The reports show cost, leak and margin results, and contract prices with their end dates. Supplier claims and rebate agreements are left out of them. */
+export const NEEDS = ["cost", "results", "contracts"] as const;
+export const opensAll = (packs: readonly string[]) => NEEDS.every(p => packs.includes(p));
 export const showsCost = (kind: string): boolean => Object.hasOwn(KINDS, kind) ? KINDS[kind as DocKind] : true;
 /** Every change sends the whole set, and every save of a vault carries it. */
 export const DOC_LIMITS = { bytes: 2 * 1024 * 1024, total: 10 * 1024 * 1024, count: 60 } as const;
@@ -33,8 +37,9 @@ export async function checkDocs(value: unknown): Promise<SharedDoc[]> {
   for (const d of r.data) { const v = unb64(d.data); if (v.length !== d.bytes || String.fromCharCode(...v.subarray(0, 5)) !== "%PDF-" || await sha256(v) !== d.id || (d.from !== null && d.to !== null && d.from > d.to)) throw damaged(); }
   return r.data;
 }
-async function costLock(costKey: string, versionId: string) {
-  const raw = unb64(costKey);
+async function costLock(keys: readonly string[], versionId: string) {
+  if (keys.length !== NEEDS.length) throw damaged(); const parts = keys.map(unb64); if (parts.some(p => p.length !== 32)) throw damaged();
+  const raw = new Uint8Array(32 * parts.length); parts.forEach((p, i) => { raw.set(p, 32 * i); p.fill(0); });
   try {
     const base = await crypto.subtle.importKey("raw", buf(raw), "HKDF", false, ["deriveKey"]), enc = new TextEncoder();
     return await crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: buf(enc.encode(versionId)), info: buf(enc.encode("rehq.relay.costdocs.v1")) }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
@@ -44,16 +49,16 @@ const aad = (versionId: string) => buf(new TextEncoder().encode(JSON.stringify([
 /** The size of the closed field is rounded up, so that it does not tell one short report from another. */
 const PAD = 64 * 1024;
 /** What travels: the open documents, and one closed field with those that show cost. */
-export async function lockDocs(value: SharedDoc[], costKey: string, versionId: string) {
+export async function lockDocs(value: SharedDoc[], keys: readonly string[], versionId: string) {
   const docs = await checkDocs(value), plain = new TextEncoder().encode(JSON.stringify(docs.filter(d => showsCost(d.kind)))), padded = new Uint8Array(Math.ceil((plain.length + 1) / PAD) * PAD).fill(0x20); padded.set(plain); plain.fill(0);
-  const iv = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: buf(iv), additionalData: aad(versionId) }, await costLock(costKey, versionId), buf(padded))); padded.fill(0);
+  const iv = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: buf(iv), additionalData: aad(versionId) }, await costLock(keys, versionId), buf(padded))); padded.fill(0);
   const all = new Uint8Array(12 + ct.length); all.set(iv); all.set(ct, 12); return { v: "1" as const, open: docs.filter(d => !showsCost(d.kind)), locked: b64(all) };
 }
-/** `costKey` null: this computer may not see cost. It gets the open documents, and the closed field is dropped here. */
-export async function unlockDocs(value: unknown, costKey: string | null, versionId: string): Promise<SharedDoc[]> {
-  const r = Wire.safeParse(value); if (!r.success || r.data.open.some(d => showsCost(d.kind))) throw damaged(); if (costKey === null) return checkDocs(r.data.open);
+/** `keys`: those of NEEDS, in that order. Null: this computer lacks one of them. It gets the open documents, and the closed field is dropped here. */
+export async function unlockDocs(value: unknown, keys: readonly string[] | null, versionId: string): Promise<SharedDoc[]> {
+  const r = Wire.safeParse(value); if (!r.success || r.data.open.some(d => showsCost(d.kind))) throw damaged(); if (keys === null) return checkDocs(r.data.open);
   const all = unb64(r.data.locked); let closed: unknown;
-  try { closed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: buf(all.subarray(0, 12)), additionalData: aad(versionId) }, await costLock(costKey, versionId), buf(all.subarray(12))))); } catch { throw damaged(); }
+  try { closed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: buf(all.subarray(0, 12)), additionalData: aad(versionId) }, await costLock(keys, versionId), buf(all.subarray(12))))); } catch { throw damaged(); }
   if (!Array.isArray(closed) || closed.some(d => !showsCost(String((d as { kind?: unknown })?.kind)))) throw damaged(); // something under the cost lock that does not belong there
   return checkDocs([...r.data.open, ...closed]);
 }

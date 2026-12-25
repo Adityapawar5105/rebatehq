@@ -18,8 +18,13 @@ const kinds = async (p: P) => (await list(p)).rows.map((r: { kind: string }) => 
 const versions = async (w: W) => (await w.versions("documents")).map(v => v.v);
 const held = (p: P) => q(p.c, "SELECT id,state FROM shared_documents ORDER BY id").map(r => [String(r.id), String(r.state)]);
 /** The Owner gives a person another role, as a role change does. */
-async function role(w: W, who: P, to: Grid["people"][number]["role"]) {
+async function role(w: W, who: P, to: Grid["people"][number]["role"], send = true) {
   const owner = w.people[0], x = owner.session(), v = await x.view(); await x.rotate(v.devices.map((d: { deviceId: string; fingerprint: string }) => ({ deviceId: d.deviceId, fingerprint: d.fingerprint })), (_: string[], g: Grid | null) => ({ ...g!, people: g!.people.map(p => p.userId === who.actor.userId ? { ...p, role: to } : p) }));
+  if (send) { await owner.s.publishAll(x, true); await owner.tick(); }
+}
+/** The Owner changes what a role receives. */
+async function ticks(w: W, of: string, without: string) {
+  const owner = w.people[0], x = owner.session(), v = await x.view(); await x.rotate(v.devices.map((d: { deviceId: string; fingerprint: string }) => ({ deviceId: d.deviceId, fingerprint: d.fingerprint })), (_: string[], g: Grid | null) => ({ ...g!, ticks: g!.ticks.map(([r, p]) => [r, r === of ? p.filter(k => k !== without) : p]) as Grid["ticks"] }));
   await owner.s.publishAll(x, true); await owner.tick();
 }
 
@@ -39,6 +44,28 @@ test("6.3: a Sales Manager who becomes a Sales Rep keeps the quote and loses the
   const w = await workspace(["owner", "sales_manager", "sales_rep"]); try {
     const [owner, manager] = w.people, report = await share(owner, "leak_report", "r"); await share(owner, "quote", "q"); await owner.tick(); await manager.tick(); assert.deepEqual(await kinds(manager), ["leak_report", "quote"]);
     await role(w, manager, "sales_rep"); await manager.tick(); assert.deepEqual(await kinds(manager), ["quote"]); assert.ok(!held(manager).some(([id]) => id === report)); await owner.tick(); await manager.tick(); assert.deepEqual(await kinds(manager), ["quote"]);
+  } finally { await w.close(); }
+});
+test("6.3: a Sales Manager who no longer gets results keeps cost and the quote, and loses the report, which shows results", async () => {
+  const w = await workspace(["owner", "sales_manager", "sales_rep"]); try {
+    const [owner, manager] = w.people; await share(owner, "review_pack", "r"); await share(owner, "quote", "q"); await owner.tick(); await manager.tick(); assert.deepEqual(await kinds(manager), ["quote", "review_pack"]);
+    await ticks(w, "sales_manager", "results"); await manager.tick(); assert.ok(manager.session().heldPacks().includes("cost")); assert.deepEqual(await kinds(manager), ["quote"]); owner.s.rebateTier = () => undefined; assert.deepEqual([(await owner.s.docAudience("review_pack")).people.length, (await owner.s.docAudience("quote")).people.length], [0, 2]);
+  } finally { await w.close(); }
+});
+test("6.3: somebody who has just become a sender holds a list without the reports, and never sends it on: no report is lost", async () => {
+  const w = await workspace(["owner", "sales_rep", "sales_manager"]); try {
+    const [owner, second, manager] = w.people, report = await share(owner, "leak_report", "r"); await share(owner, "quote", "q"); for (let i = 0; i < 2; i++) for (const p of w.people) await p.tick(); assert.deepEqual(await kinds(second), ["quote"]);
+    await w.db.query("UPDATE public.membership SET role='manager' WHERE tenant_id=$1::uuid AND user_id=$2::uuid", [w.tenantId, second.actor.userId]);
+    await role(w, second, "pricing_owner", false); await share(second, "quote", "mine"); const before = (await versions(w)).length; for (let i = 0; i < 2; i++) await second.tick();
+    assert.ok(second.session().isPublisher()); assert.equal((await versions(w)).length, before, "the list with a part missing is not sent"); assert.equal(held(second).filter(([, s]) => s === "waiting").length, 1);
+    for (let i = 0; i < 3; i++) for (const p of [owner, second, manager]) await p.tick(); for (const p of [owner, second, manager]) { assert.deepEqual(await kinds(p), ["leak_report", "quote", "quote"]); assert.ok(held(p).some(([id, s]) => id === report && s === "team")); }
+  } finally { await w.close(); }
+});
+test("6.3: a document that names somebody else as its maker says who really sent it", async () => {
+  const w = await workspace(["owner", "pricing_owner", "sales_rep"]); try {
+    const [owner, second, rep] = w.people, d = await smallDoc("quote", "forged", { userId: owner.actor.userId, name: "x" }); second.c.query(insert(d, "waiting")); await second.s.sharedChanged(false); due(second.s); for (let i = 0; i < 2; i++) for (const p of [second, owner, rep]) await p.tick();
+    const named = (p: P) => String(q(rep.c, `SELECT display_name AS n FROM role_assignments WHERE user_id='${p.actor.userId}'`)[0].n), row = (await list(rep)).rows[0]; assert.deepEqual([row.by, row.passedBy], [named(owner), named(second)]);
+    const own = await share(owner, "quote", "own"); for (let i = 0; i < 2; i++) for (const p of w.people) await p.tick(); assert.equal((await list(rep)).rows.find((r: { id: string }) => r.id === own).passedBy, null);
   } finally { await w.close(); }
 });
 test("6.3: two people share at the same moment: both documents stay, for everyone", async () => {
@@ -87,7 +114,7 @@ INSERT INTO sales_lines(source_id,line_id,invoice_id,product_id,customer_id,sale
     const own = Buffer.from((await owner.s.leakPdf("en", undefined, false)).bytes).toString("latin1"); assert.ok(own.includes("INV-S") && own.includes("SECRET-FILE"), "their own report has them");
     const [a, b] = [await owner.s.docAudience("leak_report"), await owner.s.docAudience("quote")]; assert.deepEqual([a.on, a.cost, a.people.length, b.cost, b.people.length], [true, true, 1, false, 2]);
     const id = (await owner.s.docShare({ kind: "leak_report", locale: "en" })).rows[0].id; due(owner.s); await owner.tick(); await manager.tick(); await rep.tick();
-    const got = Buffer.from(await (await manager.s.docOpen(id)).blob.arrayBuffer()).toString("latin1"); for (const x of ["INV-", "SECRET-FILE", "sales.csv"]) assert.ok(!got.includes(x), x); assert.ok(got.includes("version for the team")); assert.equal((await list(rep)).rows.length, 0);
+    const got = Buffer.from(await (await manager.s.docOpen(id)).blob.arrayBuffer()).toString("latin1"); for (const x of ["INV-", "SECRET-FILE", "sales.csv"]) assert.ok(!got.includes(x), x); assert.ok(got.includes("version for the team") && !got.includes("uploaded")); assert.equal((await list(rep)).rows.length, 0);
     await assert.rejects(owner.s.docShare({ kind: "other" }), { code: "INPUT" }); await assert.rejects(owner.s.docShare({ kind: "report", id: "x" }), { code: "REPORT" });
   } finally { await w.close(); }
 });

@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DOC_LIMITS, checkDocs, lockDocs, showsCost, unlockDocs } from "../lib/sharing/documents";
-import { b64, unb64 } from "../lib/sharing/bytes";
+import { b64, sha256, unb64 } from "../lib/sharing/bytes";
 import { smallDoc } from "./helpers/shared-documents";
 import { team } from "./helpers/whole-copy-team";
 
@@ -10,16 +10,16 @@ const key = () => b64(crypto.getRandomValues(new Uint8Array(32))), V = "11111111
 test("6.3: what shows cost is decided by the kind, and a kind nobody listed shows cost", () => {
   assert.deepEqual(["leak_report", "review_pack", "weekly_digest", "quote", "new_kind", "constructor", "__proto__", ""].map(showsCost), [true, true, true, false, true, true, true, true]);
 });
-test("6.3: without the cost key the closed field cannot be opened and says nothing; with it everything is there", async () => {
-  const cost = key(), docs = [await smallDoc("leak_report", "SECRET-COST"), await smallDoc("quote", "for the customer")], wire = await lockDocs(docs, cost, V), sent = JSON.stringify(wire);
+test("6.3: without every key the reports draw on (cost, results, contract prices) the closed field cannot be opened and says nothing; with it everything is there", async () => {
+  const cost = [key(), key(), key()], docs = [await smallDoc("leak_report", "SECRET-COST"), await smallDoc("quote", "for the customer")], wire = await lockDocs(docs, cost, V), sent = JSON.stringify(wire);
   let own = 0; while (docs[0].data[own] === docs[1].data[own]) own++; // both PDFs begin alike
   assert.deepEqual(wire.open.map(d => d.kind), ["quote"]); for (const x of ["leak_report", docs[0].id, docs[0].data.slice(own, own + 24)]) assert.ok(!sent.includes(x) && JSON.stringify(docs).includes(x), x);
   assert.deepEqual((await unlockDocs(wire, null, V)).map(d => d.kind), ["quote"]); assert.deepEqual((await unlockDocs(wire, cost, V)).map(d => d.kind).sort(), ["leak_report", "quote"]);
-  for (const [k, v] of [[key(), V], [cost, V.replace("bb", "cc")]] as const) await assert.rejects(unlockDocs(wire, k, v), { code: "SHARE" });
+  for (const [k, v] of [[[key(), cost[1], cost[2]], V], [[cost[0], key(), cost[2]], V], [[cost[0], cost[1], key()], V], [cost.slice(0, 2), V], [cost, V.replace("bb", "cc")]] as const) await assert.rejects(unlockDocs(wire, k, v), { code: "SHARE" });
   const none = await lockDocs([docs[1]], cost, V); assert.equal(none.locked.length, wire.locked.length, "none and one look the same"); assert.notEqual((await lockDocs(docs, cost, V)).locked, wire.locked);
 });
 test("6.3: a cost document in the open part, and an open one under the cost lock, are refused", async () => {
-  const cost = key(), quote = await smallDoc("quote", "q"), report = await smallDoc("leak_report", "r"), wire = await lockDocs([quote], cost, V);
+  const cost = [key(), key(), key()], quote = await smallDoc("quote", "q"), report = await smallDoc("leak_report", "r"), wire = await lockDocs([quote], cost, V);
   for (const k of [null, cost]) await assert.rejects(unlockDocs({ ...wire, open: [report] }, k, V), { code: "SHARE" });
   await assert.rejects(unlockDocs({ ...wire, extra: 1 }, null, V), { code: "SHARE" }); await assert.rejects(unlockDocs({ ...wire, open: [{ ...quote, kind: "leak_report" }] }, null, V), { code: "SHARE" });
 });
@@ -34,5 +34,12 @@ test("6.3: a real Sales Rep session gets the quote and holds no key for the rest
     const rep = w.client(w.rep); await rep.sync(); assert.ok(rep.heldPacks().includes("documents") && !rep.heldPacks().includes("cost")); const got = await rep.docsReceive(); assert.deepEqual(got!.data.map(d => d.kind), ["quote"]);
     const accountant = w.client(w.accountant); await accountant.sync(); assert.ok(!accountant.heldPacks().includes("documents")); await assert.rejects(accountant.docsPublish(docs), { code: "ACCESS" }); await assert.rejects(rep.docsPublish([docs[1]]), { code: "ACCESS" });
     const kept = JSON.stringify([...w.saved.values()]) + [...w.objects.values()].map(b => Buffer.from(b).toString("latin1")).join(""); for (const x of ["SECRET-COST", "SECRET-QUOTE", docs[0].id, docs[0].data.slice(40, 90)]) assert.ok(!kept.includes(x), x);
+  } finally { await w.db.close(); }
+});
+test("6.3: a full set, five reports of 2 MB, is sent and opened again", async () => {
+  const w = await team(); try {
+    const docs = []; for (let i = 0; i < 5; i++) { const v = new Uint8Array(DOC_LIMITS.bytes); for (let at = 0; at < v.length; at += 65536) crypto.getRandomValues(v.subarray(at, Math.min(v.length, at + 65536))); v.set(new TextEncoder().encode("%PDF-")); docs.push({ ...await smallDoc("leak_report", "x"), id: await sha256(v), bytes: v.length, data: b64(v) }); }
+    const keys = [key(), key(), key()]; assert.deepEqual((await unlockDocs(await lockDocs(docs, keys, V), keys, V)).map(d => d.id).sort(), docs.map(d => d.id).sort());
+    await w.client(w.owner).docsPublish(docs); const rep = w.client(w.rep); await rep.sync(); const got = await rep.docsReceive(); assert.deepEqual([got!.data, got!.whole], [[], false]); await assert.rejects(checkDocs([...docs, await smallDoc("quote", "one more")]), { code: "SHARE" });
   } finally { await w.db.close(); }
 });

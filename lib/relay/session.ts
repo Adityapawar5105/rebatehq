@@ -4,7 +4,7 @@ import {PACK_IDS} from '../sharing/packs';
 import {generateIdentity,verifyDevice,fingerprint,newEpoch,verifyEpoch,unwrapEpoch,unwrapPacks,encryptEvent,verifyEvent,decryptEvent,encryptPackVersion,verifyPackVersion,decryptPackVersion,gridPublisher,gridPerson,base64,unbase64,type Identity} from './crypto';
 import {PackHeadsSchema,PackPageSchema,autoJoinOn,type PackVersion} from './protocol';
 import {sealPack,openPack,openDelta,sealWhole,openWhole,sealDocs,openDocs} from '../sharing/publish';
-import type {SharedDoc} from '../sharing/documents';
+import {NEEDS,type SharedDoc} from '../sharing/documents';
 import type {WholeData} from '../sharing/whole';
 const BUILT=[...PACK_IDS,...WHOLE_IDS,DOCS];
 import type {DeltaData} from '../sharing/delta';
@@ -412,13 +412,16 @@ export class RelaySession{
   const got=await this.receive(pack,upTo,(v,key,refused)=>this.wholeContent(pack,v,key,refused));
   if(!got)return null;const {steps,...rest}=got;if(steps.length!==1)fail();return {...rest,data:steps[0].data};
  }
- /** 6.3: the documents of the team. Those that show cost are locked with the cost key of the same generation as well, so a sender needs both. */
- docsPublish(docs:SharedDoc[],over:{version:string;hash:string}|null=null){return this.publish(DOCS,(key,id)=>{const cost=this.last()?.packs?.cost;if(!cost)throw new RelayError('ACCESS',msg("relay.http.sharingRequiresAnApproved"));return sealDocs(docs,key,cost,id);},null,over);}
- async docsReceive(upTo:string|null=null):Promise<(Omit<Received<unknown>,'steps'>&{data:SharedDoc[]})|null>{
+ /** 6.3: the documents of the team. Those that show cost are locked with more keys of the same generation as well (NEEDS), so a sender needs them all. */
+ private docKeys(epochId:string|null|undefined):string[]|null{const packs=this.state.epochs.find(e=>e.epoch.id===epochId)?.packs,keys=NEEDS.map(p=>packs?.[p]);return keys.every(k=>!!k)?keys as string[]:null;}
+ /** Whether this computer can open everything in a list that was sent under these keys. */
+ opensDocs(epochId:string){return !!this.docKeys(epochId);}
+ docsPublish(docs:SharedDoc[],over:{version:string;hash:string}|null=null){return this.publish(DOCS,(key,id)=>{const keys=this.docKeys(this.epochId());if(!keys)throw new RelayError('ACCESS',msg("relay.http.sharingRequiresAnApproved"));return sealDocs(docs,key,keys,id);},null,over);}
+ async docsReceive(upTo:string|null=null):Promise<(Omit<Received<unknown>,'steps'>&{data:SharedDoc[];/** false: documents that show cost may be in it, which this computer cannot open. */ whole:boolean})|null>{
   const got=await this.receive(DOCS,upTo,(v,key,refused)=>this.docsContent(v,key,refused));
-  if(!got)return null;const {steps,...rest}=got;if(steps.length!==1)fail();return {...rest,data:steps[0].data};
+  if(!got)return null;const {steps,...rest}=got;if(steps.length!==1)fail();return {...rest,...steps[0].data};
  }
- private async docsContent(v:PackVersion,key:string,refused?:(error:unknown)=>unknown){if(v.kind!=='snapshot')fail();return {data:await openDocs(await decryptPackVersion(v,key),await this.packChunks(DOCS,v,key,refused),key,this.state.epochs.find(e=>e.epoch.id===v.epochId)?.packs?.cost??null,v.id)};}
+ private async docsContent(v:PackVersion,key:string,refused?:(error:unknown)=>unknown){if(v.kind!=='snapshot')fail();const keys=this.docKeys(v.epochId);return {data:{data:await openDocs(await decryptPackVersion(v,key),await this.packChunks(DOCS,v,key,refused),key,keys,v.id),whole:!!keys}};}
  private async wholeContent<K extends WholeId>(pack:K,v:PackVersion,key:string,refused?:(error:unknown)=>unknown){if(v.kind!=='snapshot')fail();return {data:await openWhole(pack,await decryptPackVersion(v,key),await this.packChunks(pack,v,key,refused),key,v.id)};}
  private async receive<T extends object>(pack:PackId|SnapshotId,upTo:string|null,content:(v:PackVersion,key:string,refused:(error:unknown)=>unknown)=>Promise<T>):Promise<Received<T&StepOf>|null>{
   const t=this.packTransport(),start=this.state.packHeads?.[pack]??null;let head=start,after=head?.version??'0';const seen:Array<{v:PackVersion;key:string|null}>=[];
