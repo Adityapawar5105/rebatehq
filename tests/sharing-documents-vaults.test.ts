@@ -1,32 +1,12 @@
 // Sharing programme 6.3: shared documents through real vault services on the real relay store. Several people add to one list; a role without cost
-// neither gets nor keeps a document that shows it; what is taken back stays away.
+// neither gets nor keeps a document that shows it; what is taken back stays away. Who becomes, starts again or stops as a sender: sharing-documents-senders.test.ts.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { rows as q } from "./helpers/duckdb-node";
-import { stored, workspace, due } from "./helpers/send-workspace";
-import { smallDoc } from "./helpers/shared-documents";
-import { insert } from "../lib/vault/team-documents";
+import { workspace, due } from "./helpers/send-workspace";
+import { held, kinds, list, role, share, ticks, versions } from "./helpers/document-team";
 import { DOC_LIMITS } from "../lib/sharing/documents";
 import { REBUILD_SQL } from "../lib/margin/aggregate";
-import type { Grid } from "../lib/relay/protocol";
-
-type W = Awaited<ReturnType<typeof workspace>>; type P = W["people"][number];
-/** As docShare leaves it: made here, and waiting to be sent. */
-const share = async (p: P, kind: string, text: string) => { const d = await smallDoc(kind, text, { userId: p.actor.userId, name: "x" }); p.c.query(insert(d, "waiting")); await p.s.sharedChanged(false); due(p.s); return d.id; };
-const list = async (p: P) => { p.s.rebateTier = () => undefined; return p.s.docList(); };
-const kinds = async (p: P) => (await list(p)).rows.map((r: { kind: string }) => r.kind).sort();
-const versions = async (w: W) => (await w.versions("documents")).map(v => v.v);
-const held = (p: P) => q(p.c, "SELECT id,state FROM shared_documents ORDER BY id").map(r => [String(r.id), String(r.state)]);
-/** The Owner gives a person another role, as a role change does. */
-async function role(w: W, who: P, to: Grid["people"][number]["role"], send = true) {
-  const owner = w.people[0], x = owner.session(), v = await x.view(); await x.rotate(v.devices.map((d: { deviceId: string; fingerprint: string }) => ({ deviceId: d.deviceId, fingerprint: d.fingerprint })), (_: string[], g: Grid | null) => ({ ...g!, people: g!.people.map(p => p.userId === who.actor.userId ? { ...p, role: to } : p) }));
-  if (send) { await owner.s.publishAll(x, true); await owner.tick(); }
-}
-/** The Owner changes what a role receives. */
-async function ticks(w: W, of: string, without: string) {
-  const owner = w.people[0], x = owner.session(), v = await x.view(); await x.rotate(v.devices.map((d: { deviceId: string; fingerprint: string }) => ({ deviceId: d.deviceId, fingerprint: d.fingerprint })), (_: string[], g: Grid | null) => ({ ...g!, ticks: g!.ticks.map(([r, p]) => [r, r === of ? p.filter(k => k !== without) : p]) as Grid["ticks"] }));
-  await owner.s.publishAll(x, true); await owner.tick();
-}
 
 test("6.3: the Sales Manager gets the report and the quote, the Sales Rep only the quote and no trace of the other; nothing is sent again for nothing", async () => {
   const w = await workspace(["owner", "sales_manager", "sales_rep"]); try {
@@ -56,57 +36,6 @@ test("6.3: a Sales Manager who no longer gets results keeps cost and the quote, 
   const w = await workspace(["owner", "sales_manager", "sales_rep"]); try {
     const [owner, manager] = w.people; await share(owner, "review_pack", "r"); await share(owner, "quote", "q"); await owner.tick(); await manager.tick(); assert.deepEqual(await kinds(manager), ["quote", "review_pack"]);
     await ticks(w, "sales_manager", "results"); await manager.tick(); assert.ok(manager.session().heldPacks().includes("cost")); assert.deepEqual(await kinds(manager), ["quote"]); owner.s.rebateTier = () => undefined; assert.deepEqual([(await owner.s.docAudience("review_pack")).people.length, (await owner.s.docAudience("quote")).people.length], [0, 2]);
-  } finally { await w.close(); }
-});
-for (const late of [false, true])
-test(`6.3: somebody who has just become a sender holds a list without the reports: ${late ? "even when nobody answers for a day and a new list begins" : "it is never sent on"}, no report is lost`, async () => {
-  const w = await workspace(["owner", "sales_rep", "sales_manager"]); try {
-    const [owner, second, manager] = w.people, report = await share(owner, "leak_report", "r"); await share(owner, "quote", "q"); for (let i = 0; i < 2; i++) for (const p of w.people) await p.tick(); assert.deepEqual(await kinds(second), ["quote"]);
-    await w.db.query("UPDATE public.membership SET role='manager' WHERE tenant_id=$1::uuid AND user_id=$2::uuid", [w.tenantId, second.actor.userId]);
-    await role(w, second, "pricing_owner", false); await share(second, "quote", "mine"); const before = (await versions(w)).length; for (let i = 0; i < 2; i++) await second.tick();
-    assert.ok(second.session().isPublisher()); assert.equal((await versions(w)).length, before, "the list with a part missing is not sent"); assert.equal(held(second).filter(([, s]) => s === "waiting").length, 1);
-    if (late) { second.s.startOverMs = -1; await second.tick(); assert.equal((await w.versions("documents")).at(-1)!.d, second.actor.deviceId); assert.ok(held(second).every(([, s]) => s === "team")); }
-    for (let i = 0; i < 3; i++) for (const p of [owner, second, manager]) await p.tick(); for (const p of [owner, second, manager]) { assert.deepEqual(await kinds(p), ["leak_report", "quote", "quote"]); assert.ok(held(p).some(([id, s]) => id === report && s === "team")); }
-  } finally { await w.close(); }
-});
-test("6.3: a document that names somebody else as its maker says who really sent it", async () => {
-  const w = await workspace(["owner", "pricing_owner", "sales_rep"]); try {
-    const [owner, second, rep] = w.people, d = await smallDoc("quote", "forged", { userId: owner.actor.userId, name: "x" }); second.c.query(insert(d, "waiting")); await second.s.sharedChanged(false); due(second.s); for (let i = 0; i < 2; i++) for (const p of [second, owner, rep]) await p.tick();
-    const named = (p: P) => String(q(rep.c, `SELECT display_name AS n FROM role_assignments WHERE user_id='${p.actor.userId}'`)[0].n), row = (await list(rep)).rows[0]; assert.deepEqual([row.by, row.passedBy], [named(owner), named(second)]);
-    const own = await share(owner, "quote", "own"); for (let i = 0; i < 2; i++) for (const p of w.people) await p.tick(); assert.equal((await list(rep)).rows.find((r: { id: string }) => r.id === own).passedBy, null);
-    // Sent on by a third person after that: the sender is named, who signed, and beside them whom they had it from.
-    await role(w, rep, "sales_manager"); rep.c.query("DELETE FROM shared_documents"); rep.c.query("DELETE FROM shared_copies"); await owner.tick(); await rep.tick(); assert.equal((await w.versions("documents")).at(-1)!.d, owner.actor.deviceId); const seen = (await list(rep)).rows.find((r: { id: string }) => r.id === d.id); assert.deepEqual([seen.by, seen.passedBy, seen.hadFrom], [named(owner), null, named(second)], "the Owner signed it now, and says whom they had it from");
-  } finally { await w.close(); }
-});
-test("6.3: whoever signs is named, whatever the document says about whom it came from", async () => {
-  const w = await workspace(["owner", "pricing_owner", "sales_rep"]); try {
-    const [owner, second, rep] = w.people, named = (p: P) => String(q(rep.c, `SELECT display_name AS n FROM role_assignments WHERE user_id='${p.actor.userId}'`)[0].n);
-    // A Pricing Owner makes a document that claims to be the Owner's, passed on by the Sales Rep.
-    second.c.query(insert({ ...await smallDoc("quote", "forged", { userId: owner.actor.userId, name: "x" }), via: rep.actor.userId }, "waiting")); await second.s.sharedChanged(false); due(second.s); for (let i = 0; i < 2; i++) for (const p of [second, owner, rep]) await p.tick();
-    const row = (await list(rep)).rows[0]; assert.deepEqual([row.by, row.passedBy, row.hadFrom], [named(owner), named(second), null], "the app does not even send what the document claims");
-    // The Owner knows who signed it, and passes on that.
-    await role(w, rep, "sales_manager"); rep.c.query("DELETE FROM shared_documents"); rep.c.query("DELETE FROM shared_copies"); await owner.tick(); await rep.tick(); const next = (await list(rep)).rows[0]; assert.deepEqual([next.by, next.passedBy, next.hadFrom], [named(owner), null, named(second)]);
-  } finally { await w.close(); }
-});
-/** The Owner loses their computer and starts with an empty vault on a new one, which is let in and makes the newest keys. */
-async function newComputer(w: W) {
-  const [owner, second] = w.people, empty = await w.backup(owner); for (const t of ["relay_state", "shared_books", "shared_pack_rows", "shared_published", "shared_copies", "shared_documents"]) empty.query(`DELETE FROM ${t}`);
-  const back = await w.restore(0, empty); await back.session().register(); const turn = async (p: { session: P["session"] }) => { const x = p.session(), v = await x.view(); await x.rotate(v.devices.map((d: { deviceId: string; fingerprint: string }) => ({ deviceId: d.deviceId, fingerprint: d.fingerprint })), (_: string[], g: Grid | null) => g!); return v; };
-  await turn(second); const pin = stored(second.c).epochs[0].epoch, mine = back.session(); await mine.join((await mine.view()).devices.find((d: { deviceId: string }) => d.deviceId === pin.signerDevice)!.fingerprint); await turn(back); return back;
-}
-test("6.3: an Owner on a new, empty computer shares while a colleague who sends is away: nothing of the colleague is lost, however long it takes", async () => {
-  const w = await workspace(["owner", "pricing_owner", "sales_rep"]); try {
-    const [owner, second, rep] = w.people; for (const p of w.people) await p.tick(); const one = await share(second, "quote", "one"), two = await share(second, "leak_report", "two"); await second.tick(); await owner.tick(); await rep.tick(); assert.equal((await list(owner)).rows.length, 2);
-    const back = await newComputer(w) as unknown as P, three = await share(back, "quote", "three"), before = (await versions(w)).at(-1)!; for (let i = 0; i < 3; i++) await back.tick(); assert.equal((await versions(w)).at(-1), before, "it waits for the colleague"); assert.deepEqual(held(back).map(x => x[1]), ["waiting"]);
-    // A day without an answer: a new list begins. The colleague returns and adds theirs to it.
-    back.s.startOverMs = -1; await back.tick(); assert.equal((await versions(w)).at(-1), before + 1); assert.deepEqual(held(back), [[three, "team"]]);
-    for (let i = 0; i < 3; i++) for (const p of [second, back, rep]) await p.tick(); for (const p of [second, back]) assert.deepEqual(held(p).map(x => x[0]).sort(), [one, two, three].sort()); assert.deepEqual(held(rep).map(x => x[0]).sort(), [one, three].sort()); assert.ok([...held(second), ...held(back)].every(x => x[1] === "team"));
-  } finally { await w.close(); }
-});
-test("6.3: a person who no longer sends keeps nothing that waits for ever", async () => {
-  const w = await workspace(["owner", "pricing_owner", "sales_rep"]); try {
-    const [owner, second] = w.people, a = await share(owner, "quote", "a"); for (let i = 0; i < 2; i++) for (const p of w.people) await p.tick(); w.net.down = true; const b = await share(second, "quote", "b"); w.net.down = false;
-    await role(w, second, "sales_manager"); await second.tick(); await second.tick(); assert.deepEqual(held(second), [[a, "team"]]); assert.ok(b);
   } finally { await w.close(); }
 });
 test("6.3: two people share at the same moment: both documents stay, for everyone", async () => {

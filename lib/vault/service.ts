@@ -1104,8 +1104,8 @@ export class VaultService {
         if (own && "over" in own) over = own.over; else if (own) try { got = await session.docsReceive(own.upTo); trouble = null; } catch (error) { trouble = stop(error); }
       }
       if (got) {
-        const had = await docs.head(e), restarted = !!had && had.line !== got.line && session.isPublisher();
-        await note("share.received", { version: got.version, from: got.sender, documents: String(got.data.length) }, docs.taken(here, got.data, got.sender, restarted) + docs.saveHead(got, new Date().toISOString())); await session.packMarkApplied(DOCS, got.version, got.head); changed = true; here = await docs.list(e);
+        const had = await docs.head(e), again = had && had.line.id !== got.line.id && session.isPublisher() ? { all: had.version === got.line.after, me: this.identity.userId } : null;
+        await note("share.received", { version: got.version, from: got.sender, documents: String(got.data.length) }, docs.taken(here, got.data, got.sender, again) + docs.saveHead(got, new Date().toISOString())); await session.packMarkApplied(DOCS, got.version, got.head); changed = true; here = await docs.list(e);
       } else if (trouble && !over) {
         const code = trouble instanceof RelayError ? trouble.code : "";
         if (code === "NOT_READY") this.lookAgain(true); else if (!["NETWORK", "LIMIT", "ROTATE", "CONFLICT"].includes(code)) await session.requestResend(DOCS);
@@ -1117,12 +1117,13 @@ export class VaultService {
     const first = over || mine || !waits ? null : await session.packTip(DOCS);
     // No list here, or one with a part missing (this person became a sender a moment ago): sending it would take documents away from everyone. The
     // colleagues who send are asked for the whole one. With nobody to ask, or without an answer for a day, a new list begins; whoever has the old one adds theirs.
-    let line = mine?.line ?? crypto.randomUUID();
+    let line = mine?.line ?? { id: crypto.randomUUID(), after: "0" };
     if ((mine && !mine.whole) || first) {
       if (!waits && !(mine && signer)) return changed;
-      const grid = state.epochs.at(-1)?.epoch.v === "2" ? this.signedGrid(state) : null, alone = !grid?.people.some(p => p.userId !== this.identity.userId && gridPublisher(grid, p.userId)), asked = session.resends().filter(r => r.pack === DOCS && r.device === this.licence.claims?.device).map(r => Date.parse(r.at)).sort((a, b) => a - b)[0];
+      const stuck = first?.version ?? mine!.version; // a request for an earlier version says nothing about how long this one is missing
+      const grid = state.epochs.at(-1)?.epoch.v === "2" ? this.signedGrid(state) : null, alone = !grid?.people.some(p => p.userId !== this.identity.userId && gridPublisher(grid, p.userId)), asked = session.resends().filter(r => r.pack === DOCS && r.version === stuck && r.device === this.licence.claims?.device).map(r => Date.parse(r.at)).sort((a, b) => a - b)[0];
       if (!(alone && (signer || !!mine)) && !(asked && Date.now() - asked > this.startOverMs)) { await session.requestResend(DOCS); return changed; }
-      line = crypto.randomUUID(); if (first) over = first;
+      line = { id: crypto.randomUUID(), after: stuck }; if (first) over = first;
     }
     const renew = !!mine && (again || (signer && mine.epoch !== session.epochId()));
     if (!waits && !renew) return changed;
@@ -1136,7 +1137,7 @@ export class VaultService {
   /** The documents this person may see. Those that show cost are not even counted for a role without it. */
   async docList(offset = 0, query?: unknown) {
     this.rebateTier(); const e = this.requireEngine(), a = await this.access(), cost = a.caps.includes("cost"), share = a.caps.includes("share"), state = await this.relayStateRead(), signed = this.signedGrid(state), all = await docs.list(e), names = await this.historyNames(), me = this.identity.userId;
-    const owner = signed?.people.some(p => p.userId === me && p.role === "owner") ?? false, seen = docs.visible(all, cost).map(({ by, via, from_sender, ...d }) => ({ ...d, cost: showsCost(d.kind), by: names.get(by.userId) ?? msg("results.someone"), passedBy: from_sender ? names.get(from_sender) ?? msg("results.someone") : null, hadFrom: via && via !== by.userId && via !== from_sender ? names.get(via) ?? msg("results.someone") : null, mine: by.userId === me, canTakeBack: share && d.state !== "leaving" && (by.userId === me || owner) }));
+    const owner = signed?.people.some(p => p.userId === me && p.role === "owner") ?? false, seen = docs.visible(all, cost).map(({ by, via, from_sender, ...d }) => ({ ...d, restricted: showsCost(d.kind), by: names.get(by.userId) ?? msg("results.someone"), passedBy: from_sender ? names.get(from_sender) ?? msg("results.someone") : null, hadFrom: via && via !== by.userId && via !== from_sender ? names.get(via) ?? msg("results.someone") : null, mine: by.userId === me, canTakeBack: share && d.state !== "leaving" && (by.userId === me || owner) }));
     const spec = { kind: "text", about: "text", from: "date", to: "date", by: "text", at: "date", bytes: "int" } as const, cols = (Object.keys(spec) as (keyof typeof spec)[]).map(id => ({ id, type: spec[id], value: (d: typeof seen[number]) => id === "at" ? d.at.slice(0, 10) : d[id] === null ? null : String(d[id]) }));
     return { ...await memoryPage(e, seen, cols, spec, gridQuery(spec, query), { limit: 25, offset }), offset, receives: !!state.epochs.at(-1)?.packs?.documents, full: share && !docs.fits(all.filter(d => d.state !== "leaving")), used: share ? docs.size(all.filter(d => d.state !== "leaving")) : null, limits: { count: DOC_LIMITS.count, total: DOC_LIMITS.total } };
   }

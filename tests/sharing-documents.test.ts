@@ -6,7 +6,7 @@ import { b64, sha256, unb64 } from "../lib/sharing/bytes";
 import { smallDoc } from "./helpers/shared-documents";
 import { team } from "./helpers/whole-copy-team";
 
-const key = () => b64(crypto.getRandomValues(new Uint8Array(32))), V = "11111111-1111-4111-8111-1111111111bb", LINE = "22222222-2222-4222-8222-2222222222cc";
+const key = () => b64(crypto.getRandomValues(new Uint8Array(32))), V = "11111111-1111-4111-8111-1111111111bb", LINE = { id: "22222222-2222-4222-8222-2222222222cc", after: "0" };
 test("6.3: what shows cost is decided by the kind, and a kind nobody listed shows cost", () => {
   assert.deepEqual(["leak_report", "review_pack", "weekly_digest", "quote", "new_kind", "constructor", "__proto__", ""].map(showsCost), [true, true, true, false, true, true, true, true]);
 });

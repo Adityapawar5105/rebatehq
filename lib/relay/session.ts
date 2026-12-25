@@ -4,7 +4,7 @@ import {PACK_IDS} from '../sharing/packs';
 import {generateIdentity,verifyDevice,fingerprint,newEpoch,verifyEpoch,unwrapEpoch,unwrapPacks,encryptEvent,verifyEvent,decryptEvent,encryptPackVersion,verifyPackVersion,decryptPackVersion,gridPublisher,gridPerson,base64,unbase64,type Identity} from './crypto';
 import {PackHeadsSchema,PackPageSchema,autoJoinOn,type PackVersion} from './protocol';
 import {sealPack,openPack,openDelta,sealWhole,openWhole,sealDocs,openDocs} from '../sharing/publish';
-import {NEEDS,opensAll,type SharedDoc} from '../sharing/documents';
+import {NEEDS,opensAll,type DocLine,type SharedDoc} from '../sharing/documents';
 import type {WholeData} from '../sharing/whole';
 const BUILT=[...PACK_IDS,...WHOLE_IDS,DOCS];
 import type {DeltaData} from '../sharing/delta';
@@ -417,8 +417,8 @@ export class RelaySession{
  private docKeys(epochId:string|null|undefined):string[]|null{if(!opensAll(this.heldPacks()))return null;const packs=this.state.epochs.find(e=>e.epoch.id===epochId)?.packs,keys=NEEDS.map(p=>packs?.[p]);return keys.every(k=>!!k)?keys as string[]:null;}
  /** Whether this computer can open everything in a list that was sent under these keys. */
  opensDocs(epochId:string){return !!this.docKeys(epochId);}
- docsPublish(docs:SharedDoc[],line:string,over:{version:string;hash:string}|null=null){return this.publish(DOCS,(key,id)=>{const keys=this.docKeys(this.epochId());if(!keys)throw new RelayError('ACCESS',msg("relay.http.sharingRequiresAnApproved"));return sealDocs(docs,key,keys,id,line);},null,over);}
- async docsReceive(upTo:string|null=null):Promise<(Omit<Received<unknown>,'steps'>&{data:SharedDoc[];line:string;/** false: documents that show cost may be in it, which this computer cannot open. */ whole:boolean})|null>{
+ docsPublish(docs:SharedDoc[],line:DocLine,over:{version:string;hash:string}|null=null){return this.publish(DOCS,(key,id)=>{const keys=this.docKeys(this.epochId());if(!keys)throw new RelayError('ACCESS',msg("relay.http.sharingRequiresAnApproved"));return sealDocs(docs,key,keys,id,line);},null,over);}
+ async docsReceive(upTo:string|null=null):Promise<(Omit<Received<unknown>,'steps'>&{data:SharedDoc[];line:DocLine;/** false: documents that show cost may be in it, which this computer cannot open. */ whole:boolean})|null>{
   const got=await this.receive(DOCS,upTo,(v,key,refused)=>this.docsContent(v,key,refused));
   if(!got)return null;const {steps,...rest}=got;if(steps.length!==1)fail();return {...rest,...steps[0].data};
  }

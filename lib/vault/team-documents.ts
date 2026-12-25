@@ -4,7 +4,7 @@
 import { sqlText as Q } from "../spike/exact";
 import type { Engine } from "./engine";
 import { rows } from "../pricing/rules";
-import { DOC_LIMITS, showsCost, type DocInfo, type SharedDoc } from "../sharing/documents";
+import { DOC_LIMITS, showsCost, type DocInfo, type DocLine, type SharedDoc } from "../sharing/documents";
 
 export type DocState = "team" | "waiting" | "leaving";
 /** `from_sender`: who signed the copy in which it first came here, when that is not the person it names as its maker. It is verified, and stays here. */
@@ -21,16 +21,17 @@ export const insert = (d: SharedDoc, state: DocState, from_sender?: string) => `
 export const setState = (id: string, state: DocState) => `UPDATE shared_documents SET state=${Q(state)} WHERE id=${Q(id)};`;
 export const remove = (ids: readonly string[]) => ids.length ? `DELETE FROM shared_documents WHERE id IN (${ids.map(Q).join(",")});` : "";
 /** Which version of the team's list this vault holds, and whether it could open all of it: a list with a part missing is never sent on. The bytes are not in it, because it is read at every look. */
-export async function head(e: Engine): Promise<{ version: string; epoch: string; whole: boolean; line: string } | null> { const r = (await rows(e, "SELECT payload,version,epoch,fingerprint FROM shared_copies WHERE pack='documents' AND kind='team'"))[0]; return r ? { version: String(r.version), epoch: String(r.epoch), whole: r.fingerprint === "whole", line: String(JSON.parse(String(r.payload)).line) } : null; }
-export const saveHead = (h: { version: string; epoch: string; sender: string; whole: boolean; line: string }, at: string) => `DELETE FROM shared_copies WHERE pack='documents';INSERT INTO shared_copies VALUES('documents','team',${Q(JSON.stringify({ line: h.line }))},${Q(at)},${Q(h.version)},${Q(h.epoch)},${Q(h.sender)},${h.whole ? "'whole'" : "NULL"},NULL);`;
+export async function head(e: Engine): Promise<{ version: string; epoch: string; whole: boolean; line: DocLine } | null> { const r = (await rows(e, "SELECT payload,version,epoch,fingerprint FROM shared_copies WHERE pack='documents' AND kind='team'"))[0]; return r ? { version: String(r.version), epoch: String(r.epoch), whole: r.fingerprint === "whole", line: JSON.parse(String(r.payload)).line as DocLine } : null; }
+export const saveHead = (h: { version: string; epoch: string; sender: string; whole: boolean; line: DocLine }, at: string) => `DELETE FROM shared_copies WHERE pack='documents';INSERT INTO shared_copies VALUES('documents','team',${Q(JSON.stringify({ line: h.line }))},${Q(at)},${Q(h.version)},${Q(h.epoch)},${Q(h.sender)},${h.whole ? "'whole'" : "NULL"},NULL);`;
 export const PARTIAL = "UPDATE shared_copies SET fingerprint=NULL WHERE pack='documents';";
 export const CLEAR = "DELETE FROM shared_documents;DELETE FROM shared_copies WHERE pack='documents';";
 
-/** The team's newest list was read: this vault holds exactly it, and keeps what still waits here. `restarted`: a colleague had to begin a new list
- *  without the old one, so what is missing there was not taken back, and this person, who sends, adds it again. */
-export function taken(held: readonly StoredDoc[], team: readonly SharedDoc[], sender: string, restarted = false): string {
+/** The team's newest list was read: this vault holds exactly it, and keeps what still waits here. `again`: a colleague had to begin a new list
+ *  without the old one, so what is missing there was not taken back, and this person, who sends, adds it again. All of it when they held the very list
+ *  that was replaced; otherwise something may have been taken back meanwhile, and they add only what they made themselves. */
+export function taken(held: readonly StoredDoc[], team: readonly SharedDoc[], sender: string, again: { all: boolean; me: string } | null = null): string {
   const now = new Set(team.map(d => d.id)), here = new Map(held.map(d => [d.id, d.state]));
-  const gone = held.filter(d => !now.has(d.id) && d.state !== "waiting"), back = restarted ? gone.filter(d => d.state === "team") : [];
+  const gone = held.filter(d => !now.has(d.id) && d.state !== "waiting"), back = again ? gone.filter(d => d.state === "team" && (again.all || d.by.userId === again.me)) : [];
   return remove(gone.filter(d => !back.includes(d)).map(d => d.id)) + back.map(d => setState(d.id, "waiting")).join("") + team.map(d => { const s = here.get(d.id); return s === undefined ? insert(d, "team", sender === d.by.userId ? undefined : sender) : s === "waiting" ? setState(d.id, "team") : ""; }).join("");
 }
 /** A person who no longer sends: what waited here goes nowhere, and what was to be taken back stays. */

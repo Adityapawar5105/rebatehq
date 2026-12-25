@@ -9,7 +9,7 @@ import { checkDelta, type DeltaData } from "./delta";
 import { checkWhole, wholeRows, type WholeData } from "./whole";
 import type { WholeId } from "./catalog";
 import { b64, buf, sha256 as hex, unb64 } from "./bytes";
-import { lockDocs, unlockDocs, type SharedDoc } from "./documents";
+import { lockDocs, unlockDocs, type DocLine, type SharedDoc } from "./documents";
 import { RelayError, type Manifest } from "../relay/protocol";
 import { msg } from "../i18n/core";
 
@@ -52,11 +52,11 @@ export async function sealWhole<K extends WholeId>(pack: K, value: WholeData[K],
   const v = checkWhole(pack, value); return sealJson(pack, v, wholeRows(pack, v), packKey, versionId);
 }
 /** 6.3: the documents of the team. The count in the manifest is the one of the open documents only: everyone who receives the data set can read it. */
-export async function sealDocs(docs: SharedDoc[], packKey: string, keys: readonly string[], versionId: string, line: string) {
+export async function sealDocs(docs: SharedDoc[], packKey: string, keys: readonly string[], versionId: string, line: DocLine) {
   const wire = await lockDocs(docs, keys, versionId, line); return sealJson("documents", wire, wire.open.length, packKey, versionId);
 }
-export async function openDocs(manifest: Manifest, chunks: EncryptedChunk[], packKey: string, keys: readonly string[] | null, versionId: string): Promise<{ docs: SharedDoc[]; line: string }> {
-  const json = await openPackJson("documents", manifest, chunks, packKey, versionId); let read: { docs: SharedDoc[]; line: string };
+export async function openDocs(manifest: Manifest, chunks: EncryptedChunk[], packKey: string, keys: readonly string[] | null, versionId: string): Promise<{ docs: SharedDoc[]; line: DocLine }> {
+  const json = await openPackJson("documents", manifest, chunks, packKey, versionId); let read: { docs: SharedDoc[]; line: DocLine };
   try { read = await unlockDocs(json, keys, versionId); } catch { return fail(); }
   if (String((json as { open: unknown[] }).open.length) !== manifest.rows) fail();
   return read;
