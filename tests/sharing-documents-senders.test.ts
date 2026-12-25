@@ -60,3 +60,13 @@ test("6.3: a colleague who comes back after a new list began does not bring back
     for (let i = 0; i < 3; i++) for (const p of [second, back, rep]) await p.tick(); for (const p of [second, back, rep]) assert.deepEqual(held(p).map(x => x[0]).sort(), [mine, three].sort());
   } finally { await w.close(); }
 });
+test("6.3: a document the new list had and that was taken back again does not return with a colleague who missed all of it", async () => {
+  const w = await workspace(["owner", "pricing_owner", "sales_rep"]); try {
+    const [owner, second, rep] = w.people; for (const p of w.people) await p.tick(); const doc = await share(second, "quote", "doc"), other = await share(second, "quote", "other"); await second.tick(); await owner.tick(); assert.equal(held(second).length, 2);
+    // The Owner starts again; the new list gets the same quote, and it is taken back there. The colleague still holds the very list that was replaced.
+    const back = await newComputer(w) as unknown as P; await share(back, "quote", "doc"); await back.tick(); back.s.startOverMs = -1; await back.tick(); assert.deepEqual(held(back).map(x => x[0]), [doc]); back.s.rebateTier = () => undefined; await back.s.docTakeBack(doc); due(back.s); await back.tick(); assert.deepEqual(held(back), []);
+    for (let i = 0; i < 3; i++) for (const p of [second, back, rep]) await p.tick(); for (const p of [second, back, rep]) assert.deepEqual(held(p), [[other, "team"]]);
+    // Shared anew on purpose, it is there again and is no longer remembered as gone.
+    await share(second, "quote", "doc"); for (let i = 0; i < 2; i++) for (const p of [second, back, rep]) await p.tick(); assert.equal(held(rep).length, 2);
+  } finally { await w.close(); }
+});

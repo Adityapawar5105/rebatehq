@@ -6,7 +6,7 @@ import { b64, sha256, unb64 } from "../lib/sharing/bytes";
 import { smallDoc } from "./helpers/shared-documents";
 import { team } from "./helpers/whole-copy-team";
 
-const key = () => b64(crypto.getRandomValues(new Uint8Array(32))), V = "11111111-1111-4111-8111-1111111111bb", LINE = { id: "22222222-2222-4222-8222-2222222222cc", after: "0" };
+const key = () => b64(crypto.getRandomValues(new Uint8Array(32))), V = "11111111-1111-4111-8111-1111111111bb", LINE = { id: "22222222-2222-4222-8222-2222222222cc", after: "0", gone: [] as string[] };
 test("6.3: what shows cost is decided by the kind, and a kind nobody listed shows cost", () => {
   assert.deepEqual(["leak_report", "review_pack", "weekly_digest", "quote", "new_kind", "constructor", "__proto__", ""].map(showsCost), [true, true, true, false, true, true, true, true]);
 });
@@ -17,6 +17,10 @@ test("6.3: without every key the reports draw on (cost, results, contract prices
   assert.deepEqual((await unlockDocs(wire, null, V)).docs.map(d => d.kind), ["quote"]); assert.deepEqual((await unlockDocs(wire, cost, V)).docs.map(d => d.kind).sort(), ["leak_report", "quote"]);
   for (const [k, v] of [[[key(), cost[1], cost[2]], V], [[cost[0], key(), cost[2]], V], [[cost[0], cost[1], key()], V], [cost.slice(0, 2), V], [cost, V.replace("bb", "cc")]] as const) await assert.rejects(unlockDocs(wire, k, v), { code: "SHARE" });
   const none = await lockDocs([docs[1]], cost, V, LINE); assert.equal(none.locked.length, wire.locked.length, "none and one look the same"); assert.notEqual((await lockDocs(docs, cost, V, LINE)).locked, wire.locked);
+});
+test("6.3: what was taken back is remembered in the closed part, and a computer without the keys does not learn of it", async () => {
+  const keys = [key(), key(), key()], line = { ...LINE, gone: ["a".repeat(64)] }, wire = await lockDocs([], keys, V, line); assert.ok(!JSON.stringify(wire).includes("aaaa")); assert.deepEqual([(await unlockDocs(wire, keys, V)).line.gone, (await unlockDocs(wire, null, V)).line.gone], [line.gone, []]);
+  await assert.rejects(lockDocs([], keys, V, { ...LINE, gone: ["x"] }));
 });
 test("6.3: a cost document in the open part, and an open one under the cost lock, are refused", async () => {
   const cost = [key(), key(), key()], quote = await smallDoc("quote", "q"), report = await smallDoc("leak_report", "r"), wire = await lockDocs([quote], cost, V, LINE);

@@ -1104,7 +1104,7 @@ export class VaultService {
         if (own && "over" in own) over = own.over; else if (own) try { got = await session.docsReceive(own.upTo); trouble = null; } catch (error) { trouble = stop(error); }
       }
       if (got) {
-        const had = await docs.head(e), again = had && had.line.id !== got.line.id && session.isPublisher() ? { all: had.version === got.line.after, me: this.identity.userId } : null;
+        const had = await docs.head(e), again = had && had.line.id !== got.line.id && session.isPublisher() ? { all: had.version === got.line.after, me: this.identity.userId, gone: got.line.gone } : null;
         await note("share.received", { version: got.version, from: got.sender, documents: String(got.data.length) }, docs.taken(here, got.data, got.sender, again) + docs.saveHead(got, new Date().toISOString())); await session.packMarkApplied(DOCS, got.version, got.head); changed = true; here = await docs.list(e);
       } else if (trouble && !over) {
         const code = trouble instanceof RelayError ? trouble.code : "";
@@ -1117,19 +1117,20 @@ export class VaultService {
     const first = over || mine || !waits ? null : await session.packTip(DOCS);
     // No list here, or one with a part missing (this person became a sender a moment ago): sending it would take documents away from everyone. The
     // colleagues who send are asked for the whole one. With nobody to ask, or without an answer for a day, a new list begins; whoever has the old one adds theirs.
-    let line = mine?.line ?? { id: crypto.randomUUID(), after: "0" };
+    let line = mine?.line ?? { id: crypto.randomUUID(), after: "0", gone: [] };
     if ((mine && !mine.whole) || first) {
       if (!waits && !(mine && signer)) return changed;
       const stuck = first?.version ?? mine!.version; // a request for an earlier version says nothing about how long this one is missing
       const grid = state.epochs.at(-1)?.epoch.v === "2" ? this.signedGrid(state) : null, alone = !grid?.people.some(p => p.userId !== this.identity.userId && gridPublisher(grid, p.userId)), asked = session.resends().filter(r => r.pack === DOCS && r.version === stuck && r.device === this.licence.claims?.device).map(r => Date.parse(r.at)).sort((a, b) => a - b)[0];
       if (!(alone && (signer || !!mine)) && !(asked && Date.now() - asked > this.startOverMs)) { await session.requestResend(DOCS); return changed; }
-      line = { id: crypto.randomUUID(), after: stuck }; if (first) over = first;
+      line = { id: crypto.randomUUID(), after: stuck, gone: [] }; if (first) over = first;
     }
     const renew = !!mine && (again || (signer && mine.epoch !== session.epochId()));
     if (!waits && !renew) return changed;
     // Over the limit together with what a colleague shared meanwhile: the documents here wait, and the page says so.
     const stay = here.filter(d => d.state !== "leaving"), next = docs.fits(stay) ? stay : stay.filter(d => d.state === "team");
     if (!renew && !next.some(d => d.state === "waiting") && !here.some(d => d.state === "leaving")) return changed;
+    { const now = new Set(next.map(d => d.id)); line = { ...line, gone: [...new Set([...line.gone, ...here.filter(d => d.state === "leaving").map(d => d.id)])].filter(id => !now.has(id)).slice(-200) }; }
     const r = await session.docsPublish(await docs.full(e, next.map(d => d.id)), line, over), sent = new Set(next.map(d => d.id));
     await note("share.published", { version: r.version, kind: r.kind, documents: String(next.length) }, docs.remove(here.filter(d => d.state === "leaving").map(d => d.id)) + here.filter(d => d.state === "waiting" && sent.has(d.id)).map(d => docs.setState(d.id, "team")).join("") + docs.saveHead({ version: r.version, epoch: r.epoch, sender: this.identity.userId, whole: true, line }, new Date().toISOString()));
     await this.compactPack(session, DOCS, r.version); return true;

@@ -34,7 +34,10 @@ export type DocInfo = Omit<SharedDoc, "data">;
  *  a colleague who comes back then knows that their documents were not taken back, and adds them again. `after` is the version it replaced: only who
  *  held that very version knows that nothing had been taken back since. */
 const Line = z.object({ id: z.uuid(), after: z.string().regex(/^(0|[1-9][0-9]{0,18})$/) }).strict();
-export type DocLine = z.infer<typeof Line>;
+/** The documents that were taken back since this list began, so that nobody who was away adds one again. Kept in the closed field: a code of a report
+ *  would tell a computer without cost that there had been one. */
+const Gone = z.array(z.string().regex(/^[0-9a-f]{64}$/)).max(200);
+export type DocLine = z.infer<typeof Line> & { gone: string[] };
 const Docs = z.array(Doc).max(DOC_LIMITS.count), Wire = z.object({ v: z.literal("1"), line: Line, open: Docs, locked: z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/).max(32 * 1024 * 1024) }).strict();
 const damaged = () => new VaultError("SHARE", msg("share.err.damaged"));
 
@@ -57,15 +60,16 @@ const aad = (versionId: string) => buf(new TextEncoder().encode(JSON.stringify([
 const PAD = 64 * 1024;
 /** What travels: the open documents, and one closed field with those that show cost. */
 export async function lockDocs(value: SharedDoc[], keys: readonly string[], versionId: string, line: DocLine) {
-  const docs = await checkDocs(value), plain = new TextEncoder().encode(JSON.stringify(docs.filter(d => showsCost(d.kind)))), padded = new Uint8Array(Math.ceil((plain.length + 1) / PAD) * PAD).fill(0x20); padded.set(plain); plain.fill(0);
+  const docs = await checkDocs(value), plain = new TextEncoder().encode(JSON.stringify({ gone: Gone.parse(line.gone), docs: docs.filter(d => showsCost(d.kind)) })), padded = new Uint8Array(Math.ceil((plain.length + 1) / PAD) * PAD).fill(0x20); padded.set(plain); plain.fill(0);
   const iv = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: buf(iv), additionalData: aad(versionId) }, await costLock(keys, versionId), buf(padded))); padded.fill(0);
-  const all = new Uint8Array(12 + ct.length); all.set(iv); all.set(ct, 12); return { v: "1" as const, line, open: docs.filter(d => !showsCost(d.kind)), locked: b64(all) };
+  const all = new Uint8Array(12 + ct.length); all.set(iv); all.set(ct, 12); return { v: "1" as const, line: { id: line.id, after: line.after }, open: docs.filter(d => !showsCost(d.kind)), locked: b64(all) };
 }
 /** `keys`: those of NEEDS, in that order. Null: this computer lacks one of them. It gets the open documents, and the closed field is dropped here. */
 export async function unlockDocs(value: unknown, keys: readonly string[] | null, versionId: string): Promise<{ docs: SharedDoc[]; line: DocLine }> {
-  const r = Wire.safeParse(value); if (!r.success || r.data.open.some(d => showsCost(d.kind))) throw damaged(); if (keys === null) return { docs: await checkDocs(r.data.open), line: r.data.line };
+  const r = Wire.safeParse(value); if (!r.success || r.data.open.some(d => showsCost(d.kind))) throw damaged(); if (keys === null) return { docs: await checkDocs(r.data.open), line: { ...r.data.line, gone: [] } };
   const all = unb64(r.data.locked); let closed: unknown;
   try { closed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: buf(all.subarray(0, 12)), additionalData: aad(versionId) }, await costLock(keys, versionId), buf(all.subarray(12))))); } catch { throw damaged(); }
-  if (!Array.isArray(closed) || closed.some(d => !showsCost(String((d as { kind?: unknown })?.kind)))) throw damaged(); // something under the cost lock that does not belong there
-  return { docs: await checkDocs([...r.data.open, ...closed]), line: r.data.line };
+  const c = z.object({ gone: Gone, docs: z.array(z.unknown()) }).strict().safeParse(closed);
+  if (!c.success || c.data.docs.some(d => !showsCost(String((d as { kind?: unknown })?.kind)))) throw damaged(); // something under the cost lock that does not belong there
+  return { docs: await checkDocs([...r.data.open, ...c.data.docs]), line: { ...r.data.line, gone: c.data.gone } };
 }

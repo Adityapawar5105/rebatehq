@@ -29,9 +29,9 @@ export const CLEAR = "DELETE FROM shared_documents;DELETE FROM shared_copies WHE
 /** The team's newest list was read: this vault holds exactly it, and keeps what still waits here. `again`: a colleague had to begin a new list
  *  without the old one, so what is missing there was not taken back, and this person, who sends, adds it again. All of it when they held the very list
  *  that was replaced; otherwise something may have been taken back meanwhile, and they add only what they made themselves. */
-export function taken(held: readonly StoredDoc[], team: readonly SharedDoc[], sender: string, again: { all: boolean; me: string } | null = null): string {
+export function taken(held: readonly StoredDoc[], team: readonly SharedDoc[], sender: string, again: { all: boolean; me: string; gone: readonly string[] } | null = null): string {
   const now = new Set(team.map(d => d.id)), here = new Map(held.map(d => [d.id, d.state]));
-  const gone = held.filter(d => !now.has(d.id) && d.state !== "waiting"), back = again ? gone.filter(d => d.state === "team" && (again.all || d.by.userId === again.me)) : [];
+  const gone = held.filter(d => !now.has(d.id) && d.state !== "waiting"), back = again ? gone.filter(d => d.state === "team" && !again.gone.includes(d.id) && (again.all || d.by.userId === again.me)) : [];
   return remove(gone.filter(d => !back.includes(d)).map(d => d.id)) + back.map(d => setState(d.id, "waiting")).join("") + team.map(d => { const s = here.get(d.id); return s === undefined ? insert(d, "team", sender === d.by.userId ? undefined : sender) : s === "waiting" ? setState(d.id, "team") : ""; }).join("");
 }
 /** A person who no longer sends: what waited here goes nowhere, and what was to be taken back stays. */
