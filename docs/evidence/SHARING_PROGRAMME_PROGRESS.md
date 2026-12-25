@@ -276,7 +276,7 @@ Phase 2 also had no closing record. The two-account test had passed on its last 
 
 **The review pack of the month is shared with it** (6.3), and a document that a closed month names cannot be taken back.
 
-**To check:** the end of the leak window does not count, so the waterfall of the month must stop at the same day (a sale on the last day, one on the 1st). `SHARED_FORMAT` is raised, because the format of the results is strict, and the new version still reads a copy of 6.1 that lies on the server.
+**The two date filters differ:** the leak window ends before its last date, while the waterfall takes whole calendar months, the last one included. November is therefore 1 November to 1 December for the leaks and `2026-11` to `2026-11` for the waterfall, never `2026-12`. A test has a sale on the last day and one on the 1st. `SHARED_FORMAT` is raised, because the format of the results is strict, and the new version still reads a copy of 6.1 that lies on the server.
 
 **Tests that decide it:** close November, import another November sale: the live figures change, the closed ones and their code do not, on both computers. The closed leak total is the one of the review pack, to the cent. Closed months survive renewed access, another person's results, removed sales and a restarted Owner. Somebody who joins later sees the same code. Two people close the same month at once: one stands, and sending stops. A Sales Rep has no trace; a role that loses results loses them. The two-account test compares code and totals of the Owner and the Accountant.
 
