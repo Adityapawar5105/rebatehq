@@ -17,7 +17,7 @@ const ROLES = ["owner", "pricing_owner", "pricing_manager", "sales_manager", "sa
 // Y yes, R read only (with what is left out), o off, # never, - not shared yet. Columns in the order of ROLES.
 const TABLE: Record<string, string[]> = {
   prices: ["Y", "Y", "R", "R", "R", "R guards", "R contracts,guards"], customers: ["Y", "Y", "R", "R", "R", "R", "o"], cost: ["Y", "Y", "R", "R", "#", "R cost_floors", "#"],
-  supplier: ["Y", "Y", "R", "o", "#", "R", "#"], results: ["Y", "Y", "R", "R", "#", "R", "#"], quotes: ["Y", "Y", "Y", "Y", "Y", "#", "#"], reports: ["Y", "Y", "Y", "Y", "#", "Y", "#"],
+  supplier: ["Y", "Y", "R", "o", "#", "R", "#"], results: ["Y", "Y", "R", "R", "#", "R", "#"], documents: ["Y", "Y", "R", "R", "R", "o", "o"], quotes: ["Y", "Y", "Y", "Y", "Y", "#", "#"], reports: ["Y", "Y", "Y", "Y", "#", "Y", "#"],
 };
 const CODE: Record<SeesCell["state"], string> = { yes: "Y", read: "R", off: "o", never: "#", later: "-" };
 const written = (c: SeesCell) => CODE[c.state] + (c.without.length ? " " + c.without.join(",") : "");
@@ -44,9 +44,9 @@ test("the table follows this workspace's ticks and names the people it does not 
   assert.equal(row(signed({ sales_rep: ["items", "customers", "book", "guards"] }), "prices")[4], "R contracts", "an unticked data set is named");
   assert.equal(row(signed({ admin: ["items", "book", "customers"] }), "customers")[6], "R");
   const g = signed({}, [{ userId: "a", role: "accountant", extras: ["guards"] }, { userId: "b", role: "sales_manager", extras: [] }, { userId: "c", role: "admin", extras: ["cost"] }, { userId: "d", role: "owner", extras: [] },
-    { userId: "e", role: "accountant", extras: ["items", "documents"] }, { userId: "f", role: "sales_rep", extras: [] }] as Grid["people"], "b");
-  assert.deepEqual(whoSees(g).people.map(p => [p.userId, p.named, p.more]), [["a", false, ["guards"]], ["b", true, []]], "only what a person really receives on top of the role");
-  assert.deepEqual(whoSees({ ...g, namedOwner: "f" }).people.map(p => p.userId), ["a"], "naming a Sales Rep gives them nothing");
+    { userId: "e", role: "accountant", extras: ["items", "documents", "competitors"] }, { userId: "f", role: "sales_rep", extras: [] }] as Grid["people"], "b");
+  assert.deepEqual(whoSees(g).people.map(p => [p.userId, p.named, p.more]), [["a", false, ["guards"]], ["b", true, []], ["e", false, ["documents"]]], "only what a person really receives on top of the role");
+  assert.deepEqual(whoSees({ ...g, namedOwner: "f" }).people.map(p => p.userId), ["a", "e"], "naming a Sales Rep gives them nothing");
 });
 
 test("the table says of every data set what the matrix and the cost lock say", () => {

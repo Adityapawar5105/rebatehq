@@ -1,6 +1,7 @@
 "use client";
 // Quote Desk and Price Check (chunk 7B). Cost and margin appear only when the worker sends them,
 // which it does only for the "cost" capability (decision 16): this screen never derives them.
+import { ShareDocument } from "./Documents";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useLiveReload } from "./useLiveReload";
 import { useNearError } from "./useNearError";
@@ -110,7 +111,7 @@ function reasonText(r: Reason) {
 const BASIS: Record<Basis, MessageKey> = { history: "guidance.basis.history", similar: "guidance.basis.similar", target: "guidance.basis.target", book: "guidance.basis.book", none: "guidance.basis.none" };
 const BASIS_LABELS = [...new Set([...Object.values(BASIS), "guidance.basis.none"])] as MessageKey[];
 
-export function QuotesView({ client, version, userId, caps, tier, busy, operation, relayEnabled = false, example }: { client: VaultClient; version: string; userId: string; caps: Cap[]; tier: string | undefined; busy: boolean; operation: Op; relayEnabled?: boolean; /** The Playground opens Price Check already run on one sample item and customer (QA 11 Dec 2026: the page was empty). */ example?: { productId: string; customerId: string } }) {
+export function QuotesView({ client, version, userId, caps, tier, busy, operation, relayEnabled = false, example, shares }: { /** Sharing is on for this person: a quote can be shared with the team. */ shares?: boolean; client: VaultClient; version: string; userId: string; caps: Cap[]; tier: string | undefined; busy: boolean; operation: Op; relayEnabled?: boolean; /** The Playground opens Price Check already run on one sample item and customer (QA 11 Dec 2026: the page was empty). */ example?: { productId: string; customerId: string } }) {
   // Sharing works only when the server has the relay on and this role may collaborate; otherwise no one else can see a quote.
   const canApprove = caps.includes("quoteApprove"), seesCost = caps.includes("cost"), canShare = caps.includes("collaborate") && relayEnabled;
   const tabs: Tab[] = ["check", "new", ...(canApprove ? ["inbox" as const] : []), "history", "winloss"];
@@ -295,6 +296,7 @@ export function QuotesView({ client, version, userId, caps, tier, busy, operatio
         {/* Phase 11: copy, revise a sent quote as a new version, and the customer PDF (prices only). */}
         {next.includes("pdf") && <label><input type="checkbox" data-testid="quote-require-expiry" checked={requireExpiry} onChange={e => setRequireExpiry(e.target.checked)}/>{t("qdoc.requireExpiry")}</label>}
         {next.includes("pdf") && <Button icon="download" disabled={busy || (requireExpiry && !quote.validUntil)} data-testid="quote-pdf" onClick={() => { if (!quote.validUntil) setConfirmPdf(true); else downloadPdf(); }}>{t("qdoc.pdfButton")}</Button>}
+        {next.includes("pdf") && <ShareDocument key={quote.id} client={client} caps={shares ? caps : []} kind="quote" disabled={busy || dirty} what={() => ({ kind: "quote", id: quote.id, locale: getLocale() })}/>}
         {next.includes("revise") && <Button disabled={busy} data-testid="quote-revise" onClick={() => void operation(async () => { show(await client.call("quoteRevise", { id: quote.id })); setReason(""); setDecisionNote(""); setNote(msg("qdoc.revised")); })}>{t("qdoc.reviseButton")}</Button>}
         {next.includes("copy") && <Button disabled={busy || dirty} data-testid="quote-copy" onClick={() => void operation(async () => { show(await client.call("quoteCopy", { id: quote.id })); setReason(""); setDecisionNote(""); setNote(msg("qdoc.copied")); })}>{t("qdoc.copyButton")}</Button>}
         <Button icon="plus" disabled={busy} data-testid="quote-new-another" onClick={() => { if (dirty) setConfirmNew(true); else reset(); }}>{t("quotes.new.another")}</Button></>}>

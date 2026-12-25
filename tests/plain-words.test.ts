@@ -12,14 +12,14 @@ import { catalog } from "../lib/i18n/core";
 const SUPPORT = ["relay.currentVerificationHeadEpoch", "relay.compareThisHeadWith"];
 /** Benchmarks really are published: anonymous figures for everyone who takes part. */
 const PUBLIC_FIGURES = /^bench\./;
-/** Reports are called packs on purpose: the review pack and the audit pack. */
-const REPORT_PACKS = /^(auditpack|cadence)\.|^pagedesc\.reports|^glossary\.auditChain/;
-const SHARING = /^(share|relay|people|devices|team|live|history|sees|quotes|users|licencePanel|api|vault\.crypto)\./;
+/** Reports are called packs on purpose: the review pack and the audit pack, also where one is shared (PR 6.3). */
+const REPORT_PACKS = /^(auditpack|cadence)\.|^docs\.(emptyHelp|kind\.review_pack)|^pagedesc\.reports|^glossary\.auditChain/;
+const SHARING = /^(share|claims|results|docs|relay|people|devices|team|live|history|sees|quotes|users|licencePanel|api|vault\.crypto)\./;
 
 const texts = (m: unknown): string[] => typeof m === "string" ? [m] : Object.values(m as Record<string, string>);
 /** The words of a text without the names of its placeholders ({pack}). */
 const words = (m: unknown) => texts(m).join(" ").replace(/\{[a-zA-Z]+\}/g, "");
-const offending = (catalog: Record<string, unknown>, bad: RegExp, only?: RegExp) => Object.entries(catalog).filter(([k, m]) => (!only || only.test(k)) && !SUPPORT.includes(k) && !PUBLIC_FIGURES.test(k) && bad.test(words(m))).map(([k, m]) => `${k}: ${words(m).slice(0, 90)}`);
+const offending = (catalog: Record<string, unknown>, bad: RegExp, only?: RegExp) => Object.entries(catalog).filter(([k, m]) => (!only || (only.test(k) && !REPORT_PACKS.test(k))) && !SUPPORT.includes(k) && !PUBLIC_FIGURES.test(k) && bad.test(words(m))).map(([k, m]) => `${k}: ${words(m).slice(0, 90)}`);
 
 test("no normal screen uses the words for how sharing works inside", () => {
   assert.deepEqual(offending(en, /\bpublish\w*|\brotat\w*|\bfingerprints?\b|\bkey versions?\b|\bepochs?\b|\brelays?\b|\bverification heads?\b/i), []);

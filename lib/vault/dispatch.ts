@@ -238,6 +238,11 @@ async function run(service: VaultService, request: Request, hooks: Hooks): Promi
     case "teamClaim": return service.teamClaim(request.data.id);
     case "teamPrograms": return service.teamPrograms(request.data.offset, request.data.grid);
     case "teamClaimsUse": return service.teamClaimsUse();
+    case "docList": return service.docList(request.data.offset, request.data.grid);
+    case "docOpen": return service.docOpen(request.data.id);
+    case "docAudience": return service.docAudience(request.data.kind);
+    case "docShare": return service.docShare(request.data.what);
+    case "docTakeBack": return service.docTakeBack(request.data.id);
     case "leakRows": return service.leakRows(request.data.id, request.data.offset ?? 0, request.data.grid);
     case "leakReport": return service.leakReport(request.data.locale, request.data.ids);
     case "search": return service.search(request.data.text);

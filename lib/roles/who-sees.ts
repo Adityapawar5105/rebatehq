@@ -14,7 +14,7 @@ export type SeesCell = { state: "yes" | "read" | "off" | "never" | "later"; with
 /** The rows people ask about. Shared data is named by its data sets, the rest by the command that makes it. */
 export const SEES_ROWS = [
   { id: "prices", packs: ["items", "book", "contracts", "guards"] }, { id: "customers", packs: ["customers"] }, { id: "cost", packs: ["cost", "cost_floors"] },
-  { id: "supplier", packs: ["supplier"] }, { id: "results", packs: ["results"] }, { id: "quotes", action: "quoteCreate" }, { id: "reports", action: "reportExport" },
+  { id: "supplier", packs: ["supplier"] }, { id: "results", packs: ["results"] }, { id: "documents", packs: ["documents"] }, { id: "quotes", action: "quoteCreate" }, { id: "reports", action: "reportExport" },
 ] as const satisfies readonly ({ id: string; packs: readonly AnyPack[] } | { id: string; action: keyof typeof ACTION_CAP })[];
 export type SeesRow = typeof SEES_ROWS[number]["id"];
 type Ticks = Partial<Record<RoleId, readonly AnyPack[]>>;

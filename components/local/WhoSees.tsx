@@ -14,7 +14,7 @@ import { download } from "./PricingView";
 import { useLiveReload } from "./useLiveReload";
 import styles from "./vault.module.css";
 
-const ROW: Record<SeesRow, MessageKey> = { prices: "sees.row.prices", customers: "sees.row.customers", cost: "sees.row.cost", supplier: "sees.row.supplier", results: "sees.row.results", quotes: "sees.row.quotes", reports: "sees.row.reports" };
+const ROW: Record<SeesRow, MessageKey> = { prices: "sees.row.prices", customers: "sees.row.customers", cost: "sees.row.cost", supplier: "sees.row.supplier", results: "sees.row.results", documents: "sees.row.documents", quotes: "sees.row.quotes", reports: "sees.row.reports" };
 const CELL: Record<SeesCell["state"], MessageKey> = { yes: "sees.yes", read: "sees.read", off: "sees.off", never: "sees.never", later: "sees.later" };
 const LEGEND: Record<SeesCell["state"], MessageKey> = { yes: "sees.yesNote", read: "sees.readNote", off: "sees.offNote", never: "sees.neverNote", later: "sees.laterNote" };
 const SIGN: Record<SeesCell["state"], string> = { yes: "✓", read: "✓", off: "–", never: "🔒", later: "–" };

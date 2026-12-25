@@ -14,7 +14,7 @@ import type { RoiSummary } from "./roi";
 import { Doc, BODY, BRAND, INK, LOSS, MUTED, PANEL, RULE, WHITE, type Brand, type Cell } from "../pdf/document";
 import { currency, dateTime, date, integer, percent, say, translate, type Locale, type MessageKey, type Params } from "../i18n/core";
 export type ReportScope = { chosen: number; of: number; affectedLines: string };
-export type ReportInput = { rejected?: number; skipped?: number; currency?: string; locale?: Locale; generatedAt: string; sample: boolean; lines: string; from: string | null; to: string | null; sources: string[]; waterfall: Waterfall; leaks: LeakResult; roi: RoiSummary; evidence: Record<string, LeakRow[]>; scope?: ReportScope;
+export type ReportInput = { /** The version for the team (sharing programme 6.3): without invoices, their lines or the names of the source files. */ shared?: boolean; rejected?: number; skipped?: number; currency?: string; locale?: Locale; generatedAt: string; sample: boolean; lines: string; from: string | null; to: string | null; sources: string[]; waterfall: Waterfall; leaks: LeakResult; roi: RoiSummary; evidence: Record<string, LeakRow[]>; scope?: ReportScope;
   /** The workspace's document branding (company name and logo), shown in the header. */ brand?: Brand | null };
 const BAR: Color = [0.75, 0.86, 0.87], LOSS_BAR: Color = [0.93, 0.76, 0.73];
 const PRIORITY = { high: { key: "report.priority.high", color: [0.69, 0.16, 0.12] }, medium: { key: "report.priority.medium", color: [0.76, 0.45, 0.05] }, low: { key: "report.priority.low", color: [0.38, 0.42, 0.48] } } as const satisfies Record<string, { key: MessageKey; color: Color }>;
@@ -63,7 +63,7 @@ function build(r: ReportInput, compact: boolean): { bytes: Uint8Array; pages: nu
   const scope = r.scope;
   doc.start([
     tr("report.generated", { when: dateTime(locale, r.generatedAt, true) }),
-    tr(r.from ? "report.linesRangeSources" : "report.linesSources", { count: Number(r.lines), from: date(locale, r.from), to: date(locale, r.to), sources: r.sources.join(", ") }),
+    tr(r.shared ? r.from ? "report.linesRangeShared" : "report.linesShared" : r.from ? "report.linesRangeSources" : "report.linesSources", { count: Number(r.lines), from: date(locale, r.from), to: date(locale, r.to), sources: r.sources.join(", ") }),
     scope && scope.chosen < scope.of ? tr("report.scopeSelected", { chosen: n(scope.chosen), total: n(scope.of) }) : tr("report.scopeAll", { count: findings.length }),
     tr("fx.moneyNote", { code: r.currency ?? "USD" }),
   ]);
@@ -178,7 +178,8 @@ function build(r: ReportInput, compact: boolean): { bytes: Uint8Array; pages: nu
       { totals });
 
     // -------------------------------------------------------------- 6. Evidence for the largest findings
-    doc.space(4).heading(tr("report.evidence"), findings.length === 1 ? 270 + methodHeight : 150);
+    if (r.shared) doc.para(tr("report.sharedNote"), { size: 8, color: MUTED, after: 8 });
+    else { doc.space(4).heading(tr("report.evidence"), findings.length === 1 ? 270 + methodHeight : 150);
     doc.para(tr("report.evidenceHelp"), { size: 8, color: MUTED, after: 8 });
     const evCols = [{ label: tr("report.sourceFileRow"), width: 126 }, { label: tr("report.invoice"), width: 62 }, { label: tr("report.product"), width: 106 }, { label: tr("report.customer"), width: 102 },
       { label: tr("report.list"), width: 54, align: "right" as const }, { label: tr("report.leak"), width: 54, align: "right" as const }];
@@ -208,7 +209,7 @@ function build(r: ReportInput, compact: boolean): { bytes: Uint8Array; pages: nu
         doc.y -= 12;
       });
     }
-    if (findings.length > 6) doc.para(tr("report.evidenceMore", { count: findings.length - 6 }), { size: 8, color: MUTED, after: 6 });
+    if (findings.length > 6) doc.para(tr("report.evidenceMore", { count: findings.length - 6 }), { size: 8, color: MUTED, after: 6 }); }
   }
 
   // ---------------------------------------------------------------- 7. Method, kept whole with its heading

@@ -15,7 +15,7 @@ const ROLES = ["owner", "pricing_owner", "pricing_manager", "sales_manager", "sa
 // Y received, o the Owner can turn it on, # never, - would be received but is not sent yet. Columns in the order of ROLES.
 const PACKS: Record<AnyPack, string> = {
   items: "Y Y Y Y Y Y Y", customers: "Y Y Y Y Y Y o", book: "Y Y Y Y Y Y Y", contracts: "Y Y Y Y Y Y o", guards: "Y Y Y Y Y o o",
-  cost: "Y Y Y Y # Y #", cost_floors: "Y Y Y Y # o #", supplier: "Y Y Y o # Y #", rules: "- - - o # o #", competitors: "- - - o # o #", documents: "- - - - - o o", results: "Y Y Y Y # Y #",
+  cost: "Y Y Y Y # Y #", cost_floors: "Y Y Y Y # o #", supplier: "Y Y Y o # Y #", rules: "- - - o # o #", competitors: "- - - o # o #", documents: "Y Y Y Y Y o o", results: "Y Y Y Y # Y #",
 };
 const CELL: Record<string, PackCell> = { Y: "yes", o: "off", "#": "locked", "-": "later" };
 const DOES: Record<RoleAction, string> = {
@@ -25,17 +25,17 @@ const DOES: Record<RoleAction, string> = {
 const margin = ["margin-waterfall", "margin-health", "margin-bridge", "margin-competitors", "margin-service"], data = ["data-hub-import", "data-hub-fix", "data-hub-cleanup", "data-hub-records"];
 const pricing = ["pricing-rules", "pricing-grid", "pricing-landed", "pricing-planner", "pricing-versions", "pricing-exceptions", "pricing-expiry", "pricing-simulator"];
 const quotes = ["quotes-check", "quotes-new", "quotes-history", "quotes-winloss"], rebates = ["rebates-customer", "rebates-claims", "rebates-purchases", "rebates-supplier"], vendors = ["vendors-review", "vendors-ppv", "vendors-index", "vendors-dead"];
-const reports = ["reports-review", "reports-leak", "reports-roi", "reports-benchmarks"], own = ["settings-general", "settings-cloud"];
+const reports = ["reports-review", "reports-leak", "reports-roi", "reports-benchmarks"], shared = "reports-documents", own = ["settings-general", "settings-cloud"];
 const manage = ["settings-currency", "settings-glossary", "settings-passphrase", "settings-storage", "settings-offline", "settings-team"];
-const everything = [...data, ...margin, ...pricing, ...quotes, "quotes-inbox", ...rebates, ...vendors, ...reports, "reports-scorecard", "reports-audit", ...own, ...manage, "settings-branding", "settings-backup"];
+const everything = [...data, ...margin, ...pricing, ...quotes, "quotes-inbox", ...rebates, ...vendors, ...reports, "reports-scorecard", "reports-audit", shared, ...own, ...manage, "settings-branding", "settings-backup"];
 /** PR 5.1b: sharing is a part of the team page; only the two roles without that page have Settings › Sharing. */
 /** Every page each role opens on Scale with team sharing on (Home has no sub-page). */
 const PAGES: Record<RoleId, string[]> = {
   owner: everything, pricing_owner: everything, pricing_manager: everything.filter(p => !["quotes-inbox", "settings-backup"].includes(p)),
-  sales_manager: [...margin, "pricing-rules", ...quotes, "quotes-inbox", ...rebates, ...vendors, ...reports, "reports-scorecard", ...own, "settings-sharing"],
-  sales_rep: ["pricing-rules", ...quotes, "rebates-customer", "reports-scorecard", ...own, "settings-sharing"],
-  accountant: [...margin, "pricing-rules", ...rebates, ...vendors, ...reports, "reports-audit", ...own, ...manage],
-  admin: ["pricing-rules", "reports-audit", ...manage, "settings-general", "settings-backup", "settings-cloud"],
+  sales_manager: [...margin, "pricing-rules", ...quotes, "quotes-inbox", ...rebates, ...vendors, ...reports, "reports-scorecard", shared, ...own, "settings-sharing"],
+  sales_rep: ["pricing-rules", ...quotes, "rebates-customer", "reports-scorecard", shared, ...own, "settings-sharing"],
+  accountant: [...margin, "pricing-rules", ...rebates, ...vendors, ...reports, "reports-audit", shared, ...own, ...manage],
+  admin: ["pricing-rules", "reports-audit", shared, ...manage, "settings-general", "settings-backup", "settings-cloud"],
 };
 const pagesFor = (caps: Cap[]) => sectionsFor(caps).flatMap(s => sectionPages(s as never, { caps, tier: "scale", sharing: true, cloud: true }).map(p => p.hash));
 

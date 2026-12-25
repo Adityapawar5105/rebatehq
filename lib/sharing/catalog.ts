@@ -9,6 +9,10 @@ export type AnyPack = typeof ALL_PACKS[number];
 /** Data sets that travel as one whole copy (6.1): the same keys, signed versions, pieces and checksum as the others, and never a small change. */
 export const WHOLE_IDS = ["results", "supplier"] as const satisfies readonly AnyPack[];
 export type WholeId = typeof WHOLE_IDS[number];
+/** 6.3: the documents of the team are sent whole too, but several people add to them, so they have rules of their own (lib/vault/team-documents.ts). */
+export const DOCS = "documents" as const satisfies AnyPack;
+export type SnapshotId = WholeId | typeof DOCS;
+export const isSnapshot = (pack: string): pack is SnapshotId => pack === DOCS || isWhole(pack);
 export const isWhole = (pack: string): pack is WholeId => (WHOLE_IDS as readonly string[]).includes(pack);
 /** Packs that contain cost or something cost can be worked out from. */
 export const COST_PACKS: readonly AnyPack[] = ["cost", "cost_floors", "supplier", "rules", "competitors", "results"];

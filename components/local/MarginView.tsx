@@ -1,4 +1,6 @@
 "use client";
+import { ShareDocument } from "./Documents";
+import type { Cap } from "@/lib/roles/access";
 import {CompetitorLog,ServiceOrders} from './PricingTools';
 import {RebateReconciliation} from "./RebatesView";
 import {MarginBridge} from "./PricingOps";
@@ -23,7 +25,7 @@ import { MARGIN_FILTER_EVENT } from "./CommandPalette";
 import styles from "./vault.module.css";
 import { DataGrid } from "@/components/ui/DataGrid";
 import type { GridQuery } from "@/lib/grid/core";
-type Shared = { client: VaultClient; busy: boolean; operation: (work: () => Promise<void>) => Promise<void>; setMessage: (m: string) => void; onStatus: (s: VaultStatus) => void; status: VaultStatus };
+type Shared = { client: VaultClient; busy: boolean; operation: (work: () => Promise<void>) => Promise<void>; setMessage: (m: string) => void; onStatus: (s: VaultStatus) => void; status: VaultStatus; /** Sharing is on for this person: a report can be shared with the team. */ shares?: boolean };
 const $ = (cents: string | null | undefined) => cents === null || cents === undefined ? t("common.unknown") : fmt.currency(cents);
 /** Basis points ("1234") as a percent with two decimals, exactly. */
 const bpPercent = (bp: string) => { const neg = bp.startsWith("-"), abs = (neg ? bp.slice(1) : bp).padStart(3, "0"); return fmt.percent(`${neg ? "-" : ""}${abs.slice(0, -2)}.${abs.slice(-2)}`); };
@@ -44,7 +46,7 @@ function waterfallBars(w: Waterfall) {
   });
 }
 
-function WaterfallView({ client, busy, operation, setMessage, onStatus, status }: Shared) {
+function WaterfallView({ client, busy, operation, setMessage, onStatus, status, shares }: Shared) {
   const [filters, setFilters] = useState<Filters>(NONE), [w, setW] = useState<Waterfall | null>(null), [dim, setDim] = useState<Dim>("customer"), sort = "pocket" as const;
   // Load failures show a notice with Retry instead of a skeleton that never ends (UI handoff 2.13).
   const [failed, setFailed] = useState<{ waterfall?: boolean; drill?: boolean; leaks?: boolean }>({}), [retry, setRetry] = useState(0);
@@ -116,7 +118,7 @@ function WaterfallView({ client, busy, operation, setMessage, onStatus, status }
         <DrillGrid d={d} gq={gq} setGq={setGq} client={client} dim={dim} filters={filters} sort={sort} open={open} addFilter={addFilter}/></>}
     </Card>
     <WhaleCard whale={whale} open={open}/>
-    <LeaksCard failed={retryBox("leaks")} client={client} leaks={leaks} busy={busy} operation={operation} setMessage={setMessage} onStatus={onStatus} onEvidence={leak => setTarget({ leak })}/>
+    <LeaksCard caps={shares ? status.access?.caps ?? [] : []} failed={retryBox("leaks")} client={client} leaks={leaks} busy={busy} operation={operation} setMessage={setMessage} onStatus={onStatus} onEvidence={leak => setTarget({ leak })}/>
   </>;
 }
 function DrillGrid({ d, gq, setGq, client, dim, filters, sort, open, addFilter }: { d: Drill; gq: GridQuery; setGq: (q: GridQuery) => void; client: VaultClient; dim: Dim; filters: Filters; sort: "pocket" | "margin" | "rate"; open: (metric: Metric, title: string, f?: Filters) => void; addFilter: (dim: Dim, value: string) => void }) {
@@ -166,11 +168,11 @@ function WhaleCard({ whale, open }: { whale: Whale | null; open: (m: Metric, t: 
     ]}/>
   </Card>;
 }
-function LeaksCard({ failed, client, leaks, busy, operation, setMessage, onStatus, onEvidence }: { failed?: React.ReactNode; client: VaultClient; leaks: LeaksView | null; busy: boolean; operation: Shared["operation"]; setMessage: Shared["setMessage"]; onStatus: Shared["onStatus"]; onEvidence: (f: Finding) => void }) {
+function LeaksCard({ caps, failed, client, leaks, busy, operation, setMessage, onStatus, onEvidence }: { caps: readonly Cap[]; failed?: React.ReactNode; client: VaultClient; leaks: LeaksView | null; busy: boolean; operation: Shared["operation"]; setMessage: Shared["setMessage"]; onStatus: Shared["onStatus"]; onEvidence: (f: Finding) => void }) {
   const [picked, setPicked] = useState<Finding[]>([]);
   // What the report will cover, live as findings are ticked (UI handoff 2.10): exact integer cents, no floats.
   const all = leaks?.result.findings.length ?? 0, pickedCents = picked.reduce((sum, f) => sum + BigInt(f.cents), BigInt(0)).toString();
-  return <Card headingId="leaks-heading" title={<Term id="leak">{t("margin.leaks")}</Term>} actions={leaks && <LeakReportButton client={client} busy={busy} operation={operation} setMessage={setMessage} onStatus={onStatus} ids={picked.length ? picked.map(f => f.id) : undefined}/>}>
+  return <Card headingId="leaks-heading" title={<Term id="leak">{t("margin.leaks")}</Term>} actions={leaks && <LeakReportButton caps={caps} client={client} busy={busy} operation={operation} setMessage={setMessage} onStatus={onStatus} ids={picked.length ? picked.map(f => f.id) : undefined}/>}>
     {failed}
     {!leaks ? !failed && <div aria-busy="true"><p className={styles.muted}>{t("margin.lookingForLeaks")}</p><Skeleton/></div> : <>
       <p>{t("margin.leakDollarsFound")}{" "}<strong data-testid="leak-total">{$(leaks.result.dedupedCents)}</strong>{" "}{t(leaks.sample ? "margin.acrossFindingsSample" : "margin.acrossFindings", { count: leaks.result.findings.length })}{leaks.result.overlapLines !== "0" ? " " + t("margin.overlap", { count: Number(leaks.result.overlapLines), overlapCents: $(leaks.result.overlapCents) }) : ""}</p>
@@ -193,12 +195,13 @@ function LeaksCard({ failed, client, leaks, busy, operation, setMessage, onStatu
   </Card>;
 }
 /** Downloads the Leak Report PDF; with `ids` (findings ticked on screen) the report covers only those findings. */
-export function LeakReportButton({ client, busy, operation, setMessage, onStatus, ids }: Pick<Shared, "client" | "busy" | "operation" | "setMessage" | "onStatus"> & { ids?: string[] }) {
-  return <Button variant="primary" icon="download" disabled={busy} data-testid="leak-report-download" onClick={() => void operation(async () => {
+/** `caps`: what this person may do while sharing is on, for "Share with the team"; empty without sharing. */
+export function LeakReportButton({ client, busy, operation, setMessage, onStatus, ids, caps }: Pick<Shared, "client" | "busy" | "operation" | "setMessage" | "onStatus"> & { ids?: string[]; caps: readonly Cap[] }) {
+  return <><Button variant="primary" icon="download" disabled={busy} data-testid="leak-report-download" onClick={() => void operation(async () => {
     const out = await client.call("leakReport", ids ? { locale: getLocale(), ids } : { locale: getLocale() }); onStatus(out.status);
     const url = URL.createObjectURL(out.blob), a = document.createElement("a"); a.href = url; a.download = out.name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 10_000);
     setMessage(msg("margin.reportCreated", { bytes: Number(out.bytes) }));
-  })}>{ids ? t("margin.downloadSelected", { count: ids.length }) : t("margin.downloadLeakReportPdf")}</Button>;
+  })}>{ids ? t("margin.downloadSelected", { count: ids.length }) : t("margin.downloadLeakReportPdf")}</Button><ShareDocument client={client} caps={caps} kind="leak_report" disabled={busy} what={() => ({ kind: "leak_report", ids, locale: getLocale() })}/></>;
 }
 export function RoiCard({ client, version }: { client: VaultClient; version: string }) {
   const [roi, setRoi] = useState<RoiSummary | null>(null);
