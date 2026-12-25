@@ -8,7 +8,7 @@ import { scanPack, type PackData, type PackId } from "./packs";
 import { checkDelta, type DeltaData } from "./delta";
 import { checkWhole, wholeRows, type WholeData } from "./whole";
 import type { WholeId } from "./catalog";
-import { checkMonths, type ClosedMonth } from "./months";
+import { checkMonths, type PassedMonth } from "./months";
 import { b64, buf, sha256 as hex, unb64 } from "./bytes";
 import { lockDocs, unlockDocs, type DocLine, type SharedDoc } from "./documents";
 import { RelayError, type Manifest } from "../relay/protocol";
@@ -53,12 +53,12 @@ export async function sealWhole<K extends WholeId>(pack: K, value: WholeData[K],
   const v = checkWhole(pack, value); return sealJson(pack, v, wholeRows(pack, v), packKey, versionId);
 }
 /** 6.4: the closed months of the team travel beside the live results, in one version: whoever receives the results gets both, and nobody else. */
-export async function sealResults(value: WholeData["results"], closed: readonly ClosedMonth[], packKey: string, versionId: string) {
+export async function sealResults(value: WholeData["results"], closed: readonly PassedMonth[], packKey: string, versionId: string) {
   const live = checkWhole("results", value), months = await checkMonths(closed); return sealJson("results", { v: "2", live, closed: months }, wholeRows("results", live) + months.length, packKey, versionId);
 }
 /** Also reads the results as 6.1 sent them, without closed months: such a version stays the newest one until somebody sends again. */
-export async function openResults(manifest: Manifest, chunks: EncryptedChunk[], packKey: string, versionId: string): Promise<{ data: WholeData["results"]; closed: ClosedMonth[] }> {
-  const json = await openPackJson("results", manifest, chunks, packKey, versionId) as Record<string, unknown> | null; let read: { data: WholeData["results"]; closed: ClosedMonth[] };
+export async function openResults(manifest: Manifest, chunks: EncryptedChunk[], packKey: string, versionId: string): Promise<{ data: WholeData["results"]; closed: PassedMonth[] }> {
+  const json = await openPackJson("results", manifest, chunks, packKey, versionId) as Record<string, unknown> | null; let read: { data: WholeData["results"]; closed: PassedMonth[] };
   try {
     if (json?.v === "2") { if (Object.keys(json).sort().join() !== "closed,live,v") fail(); read = { data: checkWhole("results", json.live), closed: await checkMonths(json.closed) }; } else read = { data: checkWhole("results", json), closed: [] };
   } catch { return fail(); }

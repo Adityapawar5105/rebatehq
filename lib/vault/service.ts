@@ -723,7 +723,7 @@ export class VaultService {
     if (!this.engine || this.demo || !(this.publishDueAt || this.republishAt)) return;
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), VaultService.LOCK_SEND_MS);
     this.quiet = true;
-    try { const session = await this.relaySession(stop.signal); await session.sync(); if (session.isPublisher()) { await this.publishAll(session, false, true); await this.workOutTerms(); await this.wholeTurn(session, "supplier"); if (months.owed(await months.list(this.requireEngine()))) await this.wholeTurn(session, "results"); await this.docsTurn(session); }
+    try { const session = await this.relaySession(stop.signal); await session.sync(); if (session.isPublisher()) { await this.publishAll(session, false, true); await this.workOutTerms(); await this.wholeTurn(session, "supplier"); if (months.owes(await months.list(this.requireEngine()))) await this.wholeTurn(session, "results"); await this.docsTurn(session); }
       this.publishDueAt = 0; this.unsentSince = 0; this.republishAt = 0; } // it is out: nothing waits any more (PR 4.7 asks)
     catch { /* sent after the next unlock */ }
     finally { clearTimeout(timer); this.quiet = false; }
@@ -1066,7 +1066,9 @@ export class VaultService {
       }
       if (got) {
         const copy: whole.TeamCopy<K> = { data: got.data, at: new Date().toISOString(), version: got.version, epoch: got.epoch, sender: whole.vouchedBy(pack, { data: got.data, sender: got.sender }, await whole.teamCopy(e, pack)) }, head = got.head;
-        await this.write("share.received", { actor: this.identity.userId, pack, version: got.version, from: got.sender }, async w => { await w.conn.query(whole.saveTeam(pack, copy) + (closing ? months.taken(held, got!.closed, got!.sender, copy.at) : "")); }, false);
+        // A colleague closed the month first: the review pack that went with the closing made here goes too, or the team would have two with other figures.
+        const lost = closing ? months.beaten(held, got.closed) : [], unused = lost.length ? (await docs.list(e)).filter(d => d.state !== "leaving" && lost.some(m => months.isPackOf(m, d) && d.at === m.at) && !got!.closed.some(x => x.month.pack === d.id)) : [];
+        await this.write("share.received", { actor: this.identity.userId, pack, version: got.version, from: got.sender }, async w => { await w.conn.query(whole.saveTeam(pack, copy) + (closing ? months.taken(held, got!.closed, got!.sender, copy.at, businessToday()) : "") + docs.remove(unused.filter(d => d.state === "waiting").map(d => d.id)) + unused.filter(d => d.state === "team").map(d => docs.setState(d.id, "leaving")).join("")); }, false);
         await session.packMarkApplied(pack, copy.version, head); changed = true; if (closing) held = await months.list(e);
       } else if (trouble && !over) {
         const code = trouble instanceof RelayError ? trouble.code : "";
@@ -1085,7 +1087,7 @@ export class VaultService {
     const own = await whole.ownCopy(e, pack), o = whole.owed(pack, { team: mine, own, me, devices: me.devices, epoch: session.epochId() ?? "", signer, again });
     // 6.4: a closed month that the team does not have goes out with the results as they are. Never with a copy that carries this person's name under
     // somebody else's signature: signing that one would make it genuine.
-    const adds = closing && !!months.owed(held), send = o?.send ?? (adds && mine && !(mine.data.by.userId === me.userId && mine.sender !== me.userId) ? mine.data : null);
+    const adds = closing && months.owes(held), send = o?.send ?? (adds && mine && !(mine.data.by.userId === me.userId && mine.sender !== me.userId) ? mine.data : null);
     if (!send) return changed;
     const closed = closing ? months.all(held) : [], r = await session.wholePublish(pack, send, over, closed);
     await this.write("share.published", { actor: this.identity.userId, pack, version: r.version, kind: r.kind }, async w => { await w.conn.query(whole.saveTeam(pack, { data: send, at: new Date().toISOString(), version: r.version, epoch: r.epoch, sender: !o || o.why === "access" ? mine!.sender : me.userId }) + months.sent(closed)); }, false);
@@ -1169,7 +1171,7 @@ export class VaultService {
   /** The documents this person may see. Those that show cost are not even counted for a role without it. */
   async docList(offset = 0, query?: unknown) {
     this.rebateTier(); const e = this.requireEngine(), a = await this.access(), cost = a.caps.includes("cost"), share = a.caps.includes("share"), state = await this.relayStateRead(), signed = this.signedGrid(state), all = await docs.list(e), names = await this.historyNames(), me = this.identity.userId;
-    const kept = months.keptPacks(await months.list(e)), owner = signed?.people.some(p => p.userId === me && p.role === "owner") ?? false, seen = docs.visible(all, cost).map(({ by, via, from_sender, ...d }) => ({ ...d, restricted: showsCost(d.kind), by: names.get(by.userId) ?? msg("results.someone"), passedBy: from_sender ? names.get(from_sender) ?? msg("results.someone") : null, hadFrom: via && via !== by.userId && via !== from_sender ? names.get(via) ?? msg("results.someone") : null, mine: by.userId === me, canTakeBack: share && d.state !== "leaving" && !kept.has(d.id) && (by.userId === me || owner) }));
+    const kept = months.keptPacks(await months.list(e), all), owner = signed?.people.some(p => p.userId === me && p.role === "owner") ?? false, seen = docs.visible(all, cost).map(({ by, via, from_sender, ...d }) => ({ ...d, restricted: showsCost(d.kind), by: names.get(by.userId) ?? msg("results.someone"), passedBy: from_sender ? names.get(from_sender) ?? msg("results.someone") : null, hadFrom: via && via !== by.userId && via !== from_sender ? names.get(via) ?? msg("results.someone") : null, mine: by.userId === me, /** The newest closing of a month names it: only an Owner may take it back, and is told so. */ closed: kept.has(d.id), canTakeBack: share && d.state !== "leaving" && (owner || (by.userId === me && !kept.has(d.id))) }));
     const spec = { kind: "text", about: "text", from: "date", to: "date", by: "text", at: "date", bytes: "int" } as const, cols = (Object.keys(spec) as (keyof typeof spec)[]).map(id => ({ id, type: spec[id], value: (d: typeof seen[number]) => id === "at" ? d.at.slice(0, 10) : d[id] === null ? null : String(d[id]) }));
     return { ...await memoryPage(e, seen, cols, spec, gridQuery(spec, query), { limit: 25, offset }), offset, receives: !!state.epochs.at(-1)?.packs?.documents, full: share && !docs.fits(all.filter(d => d.state !== "leaving")), used: share ? docs.size(all.filter(d => d.state !== "leaving")) : null, limits: { count: DOC_LIMITS.count, total: DOC_LIMITS.total } };
   }
@@ -1209,9 +1211,9 @@ export class VaultService {
     return { kind, bytes: reportPdf(p, locale, await documents.documentBrand(e), true), from: p.window.from, to: new Date(Date.parse(p.window.to) - 86_400_000).toISOString().slice(0, 10), sample: await this.isSample(e) };
   }
   /** What stores a document as waiting to be sent. Nothing when the very same one is there already. */
-  private async documentSql(d: { kind: DocKind; bytes: Uint8Array; about: string; from: string | null; to: string | null; sample: boolean; stem: string }): Promise<{ id: string; sql: string }> {
+  private async documentSql(d: { at?: string; kind: DocKind; bytes: Uint8Array; about: string; from: string | null; to: string | null; sample: boolean; stem: string }): Promise<{ id: string; sql: string }> {
     const { kind, bytes, about, from, to, sample } = d; if (bytes.length > DOC_LIMITS.bytes) throw new VaultError("INPUT", msg("docs.err.big"));
-    const doc: SharedDoc = { id: await sha256(bytes), kind, about, file: `rebatehq-${kind.replace("_", "-")}-${to ?? d.stem}.pdf`, from, to, by: { userId: this.identity.userId, name: (await this.who()).name || "RebateHQ" }, at: new Date().toISOString(), bytes: bytes.length, sample, data: b64(bytes) };
+    const doc: SharedDoc = { id: await sha256(bytes), kind, about, file: `rebatehq-${kind.replace("_", "-")}-${to ?? d.stem}.pdf`, from, to, by: { userId: this.identity.userId, name: (await this.who()).name || "RebateHQ" }, at: d.at ?? new Date().toISOString(), bytes: bytes.length, sample, data: b64(bytes) };
     await checkDocs([doc]); const all = await docs.list(this.requireEngine()), same = all.find(x => x.id === doc.id);
     if (!same && !docs.fits([...all.filter(x => x.state !== "leaving"), doc])) throw new VaultError("INPUT", msg("docs.err.full"));
     return { id: doc.id, sql: !same ? docs.insert(doc, "waiting") : same.state === "leaving" ? docs.setState(doc.id, "team") : "" };
@@ -1219,7 +1221,7 @@ export class VaultService {
   async docTakeBack(id: unknown) {
     this.rebateTier(); const d = (await docs.list(this.requireEngine())).find(x => x.id === id && x.state !== "leaving"), me = this.identity.userId, owner = this.signedGrid(await this.relayStateRead())?.people.some(p => p.userId === me && p.role === "owner");
     if (!d || (d.by.userId !== me && !owner)) throw new VaultError("INPUT", msg("docs.err.gone"));
-    if (months.keptPacks(await months.list(this.requireEngine())).has(d.id)) throw new VaultError("INPUT", msg("months.err.packStays"));
+    if (!owner && months.keptPacks(await months.list(this.requireEngine()), [d]).has(d.id)) throw new VaultError("INPUT", msg("months.err.packStays"));
     await this.write("documents.taken_back", { id: d.id, kind: d.kind, actor: me }, async w => { await w.conn.query(d.state === "waiting" ? docs.remove([d.id]) : docs.setState(d.id, "leaving")); }, false);
     return this.docList();
   }
@@ -1227,7 +1229,7 @@ export class VaultService {
   /** The closed months, for everyone who receives the results, and for a person who sends whether they can close one now. */
   async monthList(offset = 0, query?: unknown) {
     this.rebateTier(); const e = this.requireEngine(), held = await months.list(e), names = await this.historyNames(), someone = msg("results.someone"), { got, sends, mine } = await this.wholeState("results"), here = new Set((await docs.list(e)).filter(d => d.state !== "leaving").map(d => d.id));
-    const stands = months.standing(held), row = (m: months.StoredMonth) => ({ code: m.code, month: m.month, revision: m.revision, state: m.state, at: m.at, currency: m.currency, sample: m.sample, by: names.get(m.by.userId) ?? (m.sender === m.by.userId ? m.by.name : someone), passedBy: m.sender === m.by.userId ? null : names.get(m.sender) ?? someone,
+    const stands = months.standing(held), row = (m: months.StoredMonth) => ({ code: m.code, month: m.month, revision: m.revision, state: m.state, at: m.at, currency: m.currency, sample: m.sample, by: names.get(m.by.userId) ?? (months.genuine(m) ? m.by.name : someone), passedBy: m.sender === m.by.userId ? null : names.get(m.sender) ?? someone, hadFrom: m.via === null ? null : names.get(m.via) ?? someone,
       newest: months.current(held, m.month)?.code === m.code, /** Two people closed it with different figures, and both reached the team. */ twice: stands.some(x => x.code !== m.code && x.month === m.month && x.revision === m.revision), leaks: m.leaks.dedupedCents, netPocket: m.margin.netPocket, margin: m.margin.margin, rate: m.margin.rate, pack: here.has(m.pack) ? m.pack : null });
     const seen = stands.map(row), spec = { month: "text", by: "text", at: "date", leaks: "money", netPocket: "money", margin: "money", code: "text" } as const, cols = (Object.keys(spec) as (keyof typeof spec)[]).map(id => ({ id, type: spec[id], value: (r: typeof seen[number]) => id === "at" ? r.at.slice(0, 10) : r[id] }));
     // Closed here while a colleague was faster: who it was, until the person has read it.
@@ -1237,7 +1239,7 @@ export class VaultService {
   /** One closed month with everything that was frozen. */
   async monthOpen(code: unknown) {
     this.rebateTier(); const held = await months.list(this.requireEngine()), m = months.standing(held).find(x => x.code === code); if (!m) throw new VaultError("INPUT", msg("months.err.gone"));
-    const { by: _, sender: __, state, ...rest } = m; return { ...rest, leaks: { ...m.leaks, types: m.leaks.types.map(x => ({ ...x, label: LEAK_LABELS[x.type] })) }, state, newest: months.current(held, m.month)?.code === m.code };
+    const { by: _, sender: __, via: ___, state, ...rest } = m; return { ...rest, leaks: { ...m.leaks, types: m.leaks.types.map(x => ({ ...x, label: LEAK_LABELS[x.type] })) }, state, newest: months.current(held, m.month)?.code === m.code };
   }
   /** Freezes the month of the check on the screen, and shares its review pack with it. */
   async monthClose(input: { id?: unknown; acknowledge?: unknown; locale?: unknown }) {
@@ -1248,7 +1250,7 @@ export class VaultService {
     if (p.window.to > businessToday()) throw new VaultError("REPORT", msg("months.err.notOver"));
     const { got, mine } = await this.wholeState("results"); if (!got) throw new VaultError("REPORT", msg("months.err.notYet")); if (!mine) throw new VaultError("REPORT", msg("months.err.notYours"));
     const held = await months.list(e), last = months.current(held, p.window.month); if (last?.state === "waiting") throw new VaultError("REPORT", msg("months.err.waits")); if (held.length >= MAX_MONTHS || Number(last?.revision ?? 0) >= 999) throw new VaultError("REPORT", msg("months.err.full"));
-    const file = await this.packDocument(p, locale), doc = await this.documentSql({ ...file, about: "", stem: p.window.month }), me = this.wholeMe(state), at = new Date().toISOString();
+    const at = new Date().toISOString(), file = await this.packDocument(p, locale), doc = await this.documentSql({ ...file, at, about: "", stem: p.window.month }), me = this.wholeMe(state);
     const content = buildMonth({ month: p.window.month, revision: String(Number(last?.revision ?? 0) + 1), replaces: last?.code ?? null, by: { userId: me.userId, deviceId: me.deviceId, name: (await this.who()).name || msg("role.owner") }, at, currency: p.currency, sample: file.sample, acknowledged: p.needsReview, openIssues: p.openIssues, leaks: p.leaks, margin: await waterfall(e, { by: [], from: p.window.month, to: p.window.month }), pack: doc.id });
     if (last && sameFigures(last, content)) throw new VaultError("REPORT", msg("months.err.same"));
     const month = await sealMonth(content);

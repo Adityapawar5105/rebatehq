@@ -279,7 +279,7 @@ export const V30_SQL = `CREATE TABLE shared_copies(pack VARCHAR NOT NULL,kind VA
 // same table. The bytes have a column of their own, so that a list never reads them.
 export const V31_SQL = `CREATE TABLE shared_documents(id VARCHAR PRIMARY KEY,kind VARCHAR NOT NULL,state VARCHAR NOT NULL CHECK(state IN ('team','waiting','leaving')),info VARCHAR NOT NULL,data BLOB NOT NULL);`;
 /** Sharing programme 6.4: the closed months of the team (lib/vault/team-months.ts). */
-export const V32_SQL = `CREATE TABLE closed_months(code VARCHAR PRIMARY KEY,month VARCHAR NOT NULL,revision INTEGER NOT NULL CHECK(revision>0),state VARCHAR NOT NULL CHECK(state IN ('waiting','team','again','lost')),sender VARCHAR NOT NULL,payload VARCHAR NOT NULL,received_at VARCHAR NOT NULL);`;
+export const V32_SQL = `CREATE TABLE closed_months(code VARCHAR PRIMARY KEY,month VARCHAR NOT NULL,revision INTEGER NOT NULL CHECK(revision>0),state VARCHAR NOT NULL CHECK(state IN ('waiting','team','again','lost')),sender VARCHAR NOT NULL,via VARCHAR,payload VARCHAR NOT NULL,received_at VARCHAR NOT NULL);`;
 const STEPS = [V1_SQL, V2_SQL, V3_SQL, V4_SQL, V5_SQL, V6_SQL, V7_SQL, V8_SQL, V9_SQL, V10_SQL, V11_SQL, V12_SQL, V13_SQL,V14_SQL,V15_SQL,V16_SQL,V17_SQL,V18_SQL,V19_SQL,V20_SQL,V21_SQL,V22_SQL,V23_SQL,V24_SQL,V25_SQL,V26_SQL,V27_SQL,V28_SQL,V29_SQL,V30_SQL,V31_SQL, V32_SQL];
 function checkVersion(version: number) {
   if (!Number.isInteger(version) || version < 1 || version > SCHEMA_VERSION) throw new Error(msg("vault.schema.unsupportedVaultSchemaVersion"));

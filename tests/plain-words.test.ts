@@ -13,7 +13,7 @@ const SUPPORT = ["relay.currentVerificationHeadEpoch", "relay.compareThisHeadWit
 /** Benchmarks really are published: anonymous figures for everyone who takes part. */
 const PUBLIC_FIGURES = /^bench\./;
 /** Reports are called packs on purpose: the review pack and the audit pack, also where one is shared (PR 6.3) or belongs to a closed month (PR 6.4). */
-const REPORT_PACKS = /^(auditpack|cadence)\.|^docs\.(emptyHelp|kind\.review_pack)|^months\.(pack|packTo|packNobody|noPack|err\.packStays)$|^pagedesc\.reports|^glossary\.auditChain/;
+const REPORT_PACKS = /^(auditpack|cadence)\.|^docs\.(emptyHelp|kind\.review_pack)|^months\.(pack|packTo|packNobody|noPack|takeBackPack|err\.packStays)$|^pagedesc\.reports|^glossary\.auditChain/;
 const SHARING = /^(share|months|claims|results|docs|relay|people|devices|team|live|history|sees|quotes|users|licencePanel|api|vault\.crypto)\./;
 
 const texts = (m: unknown): string[] => typeof m === "string" ? [m] : Object.values(m as Record<string, string>);

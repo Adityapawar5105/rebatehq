@@ -44,7 +44,7 @@ export function DocumentsView({ client, version }: { client: VaultClient; versio
       </>}
       {page.used && count > 0 && <p className={styles.small}>{t("docs.used", { count, max: page.limits.count, mb: fmt.decimal(page.used.bytes / MB, 1), maxMb: page.limits.total / MB })}</p>}
     </>}
-    <Dialog open={!!back} onClose={() => setBack(null)} labelledBy="take-back-title"><h2 id="take-back-title">{t("docs.takeBack")}</h2><p>{t("docs.takeBackAsk")}</p>
+    <Dialog open={!!back} onClose={() => setBack(null)} labelledBy="take-back-title"><h2 id="take-back-title">{t("docs.takeBack")}</h2><p>{t("docs.takeBackAsk")}</p>{back?.closed && <Notice tone="warn" data-testid="document-of-month">{t("months.takeBackPack")}</Notice>}
       <div className={ui.actionRow}><Button variant="danger" disabled={busy} data-testid="document-take-back-yes" onClick={() => { const id = back!.id; setBack(null); void act(async () => { setPage(await client.call("docTakeBack", { id })); setOffset(0); }); }}>{t("docs.takeBack")}</Button><Button onClick={() => setBack(null)}>{t("docs.cancel")}</Button></div></Dialog>
   </Card>;
 }

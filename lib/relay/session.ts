@@ -4,7 +4,7 @@ import {PACK_IDS} from '../sharing/packs';
 import {generateIdentity,verifyDevice,fingerprint,newEpoch,verifyEpoch,unwrapEpoch,unwrapPacks,encryptEvent,verifyEvent,decryptEvent,encryptPackVersion,verifyPackVersion,decryptPackVersion,gridPublisher,gridPerson,base64,unbase64,type Identity} from './crypto';
 import {PackHeadsSchema,PackPageSchema,autoJoinOn,type PackVersion} from './protocol';
 import {sealPack,openPack,openDelta,sealWhole,openWhole,sealResults,openResults,sealDocs,openDocs} from '../sharing/publish';
-import type {ClosedMonth} from '../sharing/months';
+import type {PassedMonth} from '../sharing/months';
 import {NEEDS,opensAll,type DocLine,type SharedDoc} from '../sharing/documents';
 import type {WholeData} from '../sharing/whole';
 const BUILT=[...PACK_IDS,...WHOLE_IDS,DOCS];
@@ -376,7 +376,7 @@ export class RelaySession{
   return this.publish(pack,(key,id)=>sealPack(pack,delta?delta.data:data,key,id),delta?{base:delta.data.base,hash:delta.baseHash}:null,over);
  }
  /** 6.1: a data set that travels as one whole copy: always a snapshot. Refused as CONFLICT when someone else's newer copy was not taken in first. */
- wholePublish<K extends WholeId>(pack:K,value:WholeData[K],over:{version:string;hash:string}|null=null,/** 6.4: only with the results. */ closed:readonly ClosedMonth[]=[]){return this.publish(pack,(key,id)=>pack==='results'?sealResults(value as WholeData['results'],closed,key,id):sealWhole(pack,value,key,id),null,over);}
+ wholePublish<K extends WholeId>(pack:K,value:WholeData[K],over:{version:string;hash:string}|null=null,/** 6.4: only with the results. */ closed:readonly PassedMonth[]=[]){return this.publish(pack,(key,id)=>pack==='results'?sealResults(value as WholeData['results'],closed,key,id):sealWhole(pack,value,key,id),null,over);}
  private async publish(pack:PackId|SnapshotId,seal:(key:string,id:string)=>ReturnType<typeof sealPack>,delta:{base:string;hash:string}|null,over:{version:string;hash:string}|null){
   // Several packs go out in a row, right after this session synced: it does not sync again before each one, which was most of a busy sender's
   // reads. The server refuses a version under old keys, and then the caller looks again and repeats the round.
@@ -411,7 +411,7 @@ export class RelaySession{
   */
  packReceive(pack:PackId,upTo:string|null=null):Promise<Received<PackStep>|null>{return this.receive(pack,upTo,(v,key,refused)=>this.packContent(pack,v,key,refused));}
  /** 6.1: the newest whole copy, or null when there is nothing new. A small change of one cannot exist and is refused. */
- async wholeReceive<K extends WholeId>(pack:K,upTo:string|null=null):Promise<(Omit<Received<unknown>,'steps'>&{data:WholeData[K];closed:ClosedMonth[]})|null>{
+ async wholeReceive<K extends WholeId>(pack:K,upTo:string|null=null):Promise<(Omit<Received<unknown>,'steps'>&{data:WholeData[K];closed:PassedMonth[]})|null>{
   const got=await this.receive(pack,upTo,(v,key,refused)=>this.wholeContent(pack,v,key,refused));
   if(!got)return null;const {steps,...rest}=got;if(steps.length!==1)fail();return {...rest,...steps[0].data};
  }
@@ -427,7 +427,7 @@ export class RelaySession{
  }
  private async docsContent(v:PackVersion,key:string,refused?:(error:unknown)=>unknown){if(v.kind!=='snapshot')fail();const keys=this.docKeys(v.epochId),read=await openDocs(await decryptPackVersion(v,key),await this.packChunks(DOCS,v,key,refused),key,keys,v.id);return {data:{data:read.docs,line:read.line,whole:!!keys}};}
  private async wholeContent<K extends WholeId>(pack:K,v:PackVersion,key:string,refused?:(error:unknown)=>unknown){if(v.kind!=='snapshot')fail();const manifest=await decryptPackVersion(v,key),chunks=await this.packChunks(pack,v,key,refused);
-  return {data:pack==='results'?await openResults(manifest,chunks,key,v.id) as {data:WholeData[K];closed:ClosedMonth[]}:{data:await openWhole(pack,manifest,chunks,key,v.id),closed:[] as ClosedMonth[]}};}
+  return {data:pack==='results'?await openResults(manifest,chunks,key,v.id) as {data:WholeData[K];closed:PassedMonth[]}:{data:await openWhole(pack,manifest,chunks,key,v.id),closed:[] as PassedMonth[]}};}
  private async receive<T extends object>(pack:PackId|SnapshotId,upTo:string|null,content:(v:PackVersion,key:string,refused:(error:unknown)=>unknown)=>Promise<T>):Promise<Received<T&StepOf>|null>{
   const t=this.packTransport(),start=this.state.packHeads?.[pack]??null;let head=start,after=head?.version??'0';const seen:Array<{v:PackVersion;key:string|null}>=[];
   // Review R2 (R26): when the server says when it received each version and what time it is now, the not-ready window

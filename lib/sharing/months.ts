@@ -45,10 +45,17 @@ export async function checkMonth(value: unknown): Promise<ClosedMonth> {
   const r = Wire.safeParse(value); if (!r.success) throw damaged(); const { code, ...content } = r.data;
   if (await monthCode(content) !== code) throw damaged(); return { ...checked(content), code };
 }
-export async function checkMonths(value: unknown): Promise<ClosedMonth[]> {
-  if (!Array.isArray(value) || value.length > MAX_MONTHS) throw damaged(); const out: ClosedMonth[] = [];
-  for (const m of value) out.push(await checkMonth(m)); if (new Set(out.map(m => m.code)).size !== out.length) throw damaged(); return out;
+/** A closed month on its way. `via`: whom the sender had it from, when they have not seen it signed by the person it names. Without it, somebody could close
+ *  a month in another person's name, and that person's own computer would make it genuine by sending the list on. */
+export type PassedMonth = { month: ClosedMonth; via: string | null };
+const Passed = z.object({ month: z.unknown(), via: z.uuid().nullable() }).strict();
+export async function checkMonths(value: unknown): Promise<PassedMonth[]> {
+  if (!Array.isArray(value) || value.length > MAX_MONTHS) throw damaged(); const out: PassedMonth[] = [];
+  for (const x of value) { const p = Passed.safeParse(x); if (!p.success) throw damaged(); out.push({ month: await checkMonth(p.data.month), via: p.data.via }); }
+  if (new Set(out.map(m => m.month.code)).size !== out.length) throw damaged(); return out;
 }
+/** Whether a month is over by this computer's day. A clock or a time zone may be a day off; a month that lies ahead was never closed by the app. */
+export const isOver = (month: string, today: string) => month < new Date(Date.parse(today + "T00:00:00Z") + 86_400_000).toISOString().slice(0, 7);
 type Key = { month: string; revision: string; code: string };
 /** Newest month first, its newest revision first. The code decides the rest, so that every computer has the same order. */
 export const byMonth = (a: Key, b: Key) => a.month !== b.month ? (a.month < b.month ? 1 : -1) : a.revision !== b.revision ? Number(b.revision) - Number(a.revision) : a.code < b.code ? -1 : a.code > b.code ? 1 : 0;
