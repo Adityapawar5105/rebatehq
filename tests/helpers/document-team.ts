@@ -25,7 +25,7 @@ export async function ticks(w: W, of: string, without: string) {
 
 /** The Owner loses their computer and starts with an empty vault on a new one, which is let in and makes the newest keys. */
 export async function newComputer(w: W) {
-  const [owner, second] = w.people, empty = await w.backup(owner); for (const t of ["relay_state", "shared_books", "shared_pack_rows", "shared_published", "shared_copies", "shared_documents"]) empty.query(`DELETE FROM ${t}`);
+  const [owner, second] = w.people, empty = await w.backup(owner); for (const t of ["relay_state", "shared_books", "shared_pack_rows", "shared_published", "shared_copies", "shared_documents", "closed_months"]) empty.query(`DELETE FROM ${t}`);
   const back = await w.restore(0, empty); await back.session().register(); const turn = async (p: { session: P["session"] }) => { const x = p.session(), v = await x.view(); await x.rotate(v.devices.map((d: { deviceId: string; fingerprint: string }) => ({ deviceId: d.deviceId, fingerprint: d.fingerprint })), (_: string[], g: Grid | null) => g!); return v; };
   await turn(second); const pin = stored(second.c).epochs[0].epoch, mine = back.session(); await mine.join((await mine.view()).devices.find((d: { deviceId: string }) => d.deviceId === pin.signerDevice)!.fingerprint); await turn(back); return back;
 }

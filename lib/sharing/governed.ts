@@ -44,12 +44,12 @@ const EDITS: Partial<Record<Action, readonly PackId[]>> = {
 };
 /** PR 6.2 and 6.3: the commands that share a document or take it back, and those that change this person's own supplier claims, payments or rebate agreements. They go to the team as one whole copy, and as
  *  soon as a price does: a payment that waits would let a colleague chase a claim that is paid. Imports are in EDITS already. */
-export const TERMS_EDITS: ReadonlySet<string> = new Set<Action>(["supplierClaimSave", "supplierClaimStatus", "supplierClaimExport", "supplierClaimAdjust", "supplierClaimReopen", "supplierPaymentRecord", "supplierPaymentVoid", "supplierStatementConfirm", "rebateSave", "rebateDelete", "teamClaimsUse", "docShare", "docTakeBack"]);
+export const TERMS_EDITS: ReadonlySet<string> = new Set<Action>(["supplierClaimSave", "supplierClaimStatus", "supplierClaimExport", "supplierClaimAdjust", "supplierClaimReopen", "supplierPaymentRecord", "supplierPaymentVoid", "supplierStatementConfirm", "rebateSave", "rebateDelete", "teamClaimsUse", "docShare", "docTakeBack", "monthClose"]);
 export const editedPacks = (action: string): readonly PackId[] | null => EDITS[action as Action] ?? null;
 
 /** Writes that never change a shared row, each with the reason. */
 export const NOT_GOVERNED: Readonly<Partial<Record<Action, string>>> = {
-  resultsUse: "whose results the team sees; only a person who sends may choose (vault service)", docShare: "publishers only; a document of the team, no shared table", docTakeBack: "publishers only; a document of the team, no shared table", teamClaimsUse: "whose supplier claims the team sees; only a person who sends may choose (vault service)", reportCheck: "report history", reportExport: "a generated file", roiRecord: "ROI records", roiVoid: "ROI records", scorecardOptIn: "own consent",
+  resultsUse: "whose results the team sees; only a person who sends may choose (vault service)", docShare: "publishers only; a document of the team, no shared table", docTakeBack: "publishers only; a document of the team, no shared table", monthClose: "publishers only; adds a closed month, changes no shared table", monthSeen: "publishers only; a note this person has read", teamClaimsUse: "whose supplier claims the team sees; only a person who sends may choose (vault service)", reportCheck: "report history", reportExport: "a generated file", roiRecord: "ROI records", roiVoid: "ROI records", scorecardOptIn: "own consent",
   simSave: "saved simulations", simSavedDelete: "saved simulations", shareExport: "a file for a colleague", shareGridSave: "the grid draft",
   shareGridDiscard: "the grid draft", sharePublish: "publishers only", agentRun: "agent findings", agentMark: "agent findings",
   agentSettingsSave: "agent settings", indexTriggerSave: "cost index triggers", indexTriggerDelete: "cost index triggers",

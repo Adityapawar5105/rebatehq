@@ -1,9 +1,10 @@
 import {admin,DirectorySchema,PageSchema,RelayError,ShareInputSchema,ZERO_HASH,levelsFor,fail,type Content,type Directory,type Epoch,type Grid,type RelayEvent,type ShareInput} from './protocol';
-import {ALL_PACKS,DOCS,WHOLE_IDS,isWhole,packsFor,type SnapshotId,type WholeId} from '../sharing/catalog';
+import {ALL_PACKS,DOCS,WHOLE_IDS,isSnapshot,isWhole,packsFor,type SnapshotId,type WholeId} from '../sharing/catalog';
 import {PACK_IDS} from '../sharing/packs';
 import {generateIdentity,verifyDevice,fingerprint,newEpoch,verifyEpoch,unwrapEpoch,unwrapPacks,encryptEvent,verifyEvent,decryptEvent,encryptPackVersion,verifyPackVersion,decryptPackVersion,gridPublisher,gridPerson,base64,unbase64,type Identity} from './crypto';
 import {PackHeadsSchema,PackPageSchema,autoJoinOn,type PackVersion} from './protocol';
-import {sealPack,openPack,openDelta,sealWhole,openWhole,sealDocs,openDocs} from '../sharing/publish';
+import {sealPack,openPack,openDelta,sealWhole,openWhole,sealResults,openResults,sealDocs,openDocs} from '../sharing/publish';
+import type {ClosedMonth} from '../sharing/months';
 import {NEEDS,opensAll,type DocLine,type SharedDoc} from '../sharing/documents';
 import type {WholeData} from '../sharing/whole';
 const BUILT=[...PACK_IDS,...WHOLE_IDS,DOCS];
@@ -111,6 +112,8 @@ export type GridFor=(userIds:string[],previous:Grid|null,roster:Roster)=>Grid;
 type StepOf={sender:string;version:string;receivedAt:number|null};
 export type Received<S>={version:string;createdAt:string;waitingSince:number|null;sender:string;head:{version:string;hash:string};epoch:string;foreignFull:boolean;snapshot:{version:string;at:string}|null;steps:S[]};
 export type PackStep=StepOf&({kind:'snapshot';data:PackData}|{kind:'delta';data:DeltaData});
+/** How long the computer that sent a copy has to answer a request before a colleague does. */
+const ANSWER_FOR_MS=120_000;
 export class RelaySession{
  private directory:Directory|null=null;
  /** The device whose key the vault already holds, so that asking again saves nothing. */
@@ -373,7 +376,7 @@ export class RelaySession{
   return this.publish(pack,(key,id)=>sealPack(pack,delta?delta.data:data,key,id),delta?{base:delta.data.base,hash:delta.baseHash}:null,over);
  }
  /** 6.1: a data set that travels as one whole copy: always a snapshot. Refused as CONFLICT when someone else's newer copy was not taken in first. */
- wholePublish<K extends WholeId>(pack:K,value:WholeData[K],over:{version:string;hash:string}|null=null){return this.publish(pack,(key,id)=>sealWhole(pack,value,key,id),null,over);}
+ wholePublish<K extends WholeId>(pack:K,value:WholeData[K],over:{version:string;hash:string}|null=null,/** 6.4: only with the results. */ closed:readonly ClosedMonth[]=[]){return this.publish(pack,(key,id)=>pack==='results'?sealResults(value as WholeData['results'],closed,key,id):sealWhole(pack,value,key,id),null,over);}
  private async publish(pack:PackId|SnapshotId,seal:(key:string,id:string)=>ReturnType<typeof sealPack>,delta:{base:string;hash:string}|null,over:{version:string;hash:string}|null){
   // Several packs go out in a row, right after this session synced: it does not sync again before each one, which was most of a busy sender's
   // reads. The server refuses a version under old keys, and then the caller looks again and repeats the round.
@@ -408,9 +411,9 @@ export class RelaySession{
   */
  packReceive(pack:PackId,upTo:string|null=null):Promise<Received<PackStep>|null>{return this.receive(pack,upTo,(v,key,refused)=>this.packContent(pack,v,key,refused));}
  /** 6.1: the newest whole copy, or null when there is nothing new. A small change of one cannot exist and is refused. */
- async wholeReceive<K extends WholeId>(pack:K,upTo:string|null=null):Promise<(Omit<Received<unknown>,'steps'>&{data:WholeData[K]})|null>{
+ async wholeReceive<K extends WholeId>(pack:K,upTo:string|null=null):Promise<(Omit<Received<unknown>,'steps'>&{data:WholeData[K];closed:ClosedMonth[]})|null>{
   const got=await this.receive(pack,upTo,(v,key,refused)=>this.wholeContent(pack,v,key,refused));
-  if(!got)return null;const {steps,...rest}=got;if(steps.length!==1)fail();return {...rest,data:steps[0].data};
+  if(!got)return null;const {steps,...rest}=got;if(steps.length!==1)fail();return {...rest,...steps[0].data};
  }
  /** 6.3: the documents of the team. Those that show cost are locked with more keys of the same generation as well (NEEDS), so a sender needs them all. */
  /** Null as soon as this person no longer receives one of them: the keys of an earlier generation are still here, and must not open a report again. */
@@ -423,7 +426,8 @@ export class RelaySession{
   if(!got)return null;const {steps,...rest}=got;if(steps.length!==1)fail();return {...rest,...steps[0].data};
  }
  private async docsContent(v:PackVersion,key:string,refused?:(error:unknown)=>unknown){if(v.kind!=='snapshot')fail();const keys=this.docKeys(v.epochId),read=await openDocs(await decryptPackVersion(v,key),await this.packChunks(DOCS,v,key,refused),key,keys,v.id);return {data:{data:read.docs,line:read.line,whole:!!keys}};}
- private async wholeContent<K extends WholeId>(pack:K,v:PackVersion,key:string,refused?:(error:unknown)=>unknown){if(v.kind!=='snapshot')fail();return {data:await openWhole(pack,await decryptPackVersion(v,key),await this.packChunks(pack,v,key,refused),key,v.id)};}
+ private async wholeContent<K extends WholeId>(pack:K,v:PackVersion,key:string,refused?:(error:unknown)=>unknown){if(v.kind!=='snapshot')fail();const manifest=await decryptPackVersion(v,key),chunks=await this.packChunks(pack,v,key,refused);
+  return {data:pack==='results'?await openResults(manifest,chunks,key,v.id) as {data:WholeData[K];closed:ClosedMonth[]}:{data:await openWhole(pack,manifest,chunks,key,v.id),closed:[] as ClosedMonth[]}};}
  private async receive<T extends object>(pack:PackId|SnapshotId,upTo:string|null,content:(v:PackVersion,key:string,refused:(error:unknown)=>unknown)=>Promise<T>):Promise<Received<T&StepOf>|null>{
   const t=this.packTransport(),start=this.state.packHeads?.[pack]??null;let head=start,after=head?.version??'0';const seen:Array<{v:PackVersion;key:string|null}>=[];
   // Review R2 (R26): when the server says when it received each version and what time it is now, the not-ready window
@@ -550,16 +554,19 @@ export class RelaySession{
  }
  /** Requests for a fresh copy in the verified log. */
  resends():Resend[]{return resendsOf(this.state);}
- /** Whether this device should answer a request: it signed the version that failed, and no full copy went out after it.
+ /** Whether this device should answer a request: it signed the version that failed, and no full copy went out after it. When that computer
+  *  has left the team, or has not answered for two minutes, whoever sends and holds exactly that version of a whole copy answers in its place ('later' until
+  *  then; 25 Dec 2026): a lost laptop answers nobody.
   *  Read from the server's signed chain, so two open publishers do not both answer and an answered request stays answered. */
- async mustResend(r:Resend):Promise<boolean>{
+ async mustResend(r:Resend):Promise<boolean|'later'>{
   const grid=this.grid(),person=grid&&gridPerson(grid,r.user);
   if(!grid||!person||!packsFor(person.role,grid.namedOwner===r.user,Object.fromEntries(grid.ticks),person.extras).includes(r.pack))return false;
-  let after=(BigInt(r.version)-BigInt(1)).toString(),mine=false,first=true;const t=this.packTransport();
+  let after=(BigInt(r.version)-BigInt(1)).toString(),mine:boolean|'later'=false,first=true;const t=this.packTransport();
   for(let round=0;round<400;round++){
    this.signal.throwIfAborted();const page=PackPageSchema.parse(await t.page(r.pack,after));
    for(const v of page.versions){
-    if(first){first=false;if(v.version!==r.version)return false;mine=v.senderDevice===this.scope.deviceId;if(!mine)return false;}
+    if(first){first=false;if(v.version!==r.version)return false;mine=v.senderDevice===this.scope.deviceId;
+     if(!mine){if(!isSnapshot(r.pack)||this.applied(r.pack)!==v.version||!this.isPublisher()||r.device===this.scope.deviceId)return false;mine=!this.last()!.epoch.members.some(m=>m.deviceId===v.senderDevice)||Date.now()-Date.parse(r.at)>ANSWER_FOR_MS?true:'later';}}
     else if(v.kind==='snapshot')return false;
     after=v.version;
    }

@@ -30,6 +30,11 @@ export async function nearTiers(e:Engine,today=businessToday()){
  out.sort((a,b)=>{const x=BigInt(a.extra),y=BigInt(b.extra);return x!==y?(y>x?1:-1):a.reference<b.reference?-1:a.reference>b.reference?1:0;});
  return {count:String(out.length),rows:out.slice(0,10)};
 }
+/** 6.4: what each rule found in the whole period, largest first; together they are the total. */
+export function leakTypes(findings:{type:string;lines:string;cents:string}[]){
+ const by=new Map<string,{findings:bigint;lines:bigint;cents:bigint}>();for(const f of findings){const x=by.get(f.type)??{findings:BigInt(0),lines:BigInt(0),cents:BigInt(0)};by.set(f.type,{findings:x.findings+BigInt(1),lines:x.lines+BigInt(f.lines),cents:x.cents+BigInt(f.cents)});}
+ return [...by].sort(([a,x],[b,y])=>x.cents!==y.cents?(y.cents>x.cents?1:-1):a<b?-1:1).map(([type,x])=>({type,findings:String(x.findings),lines:String(x.lines),cents:String(x.cents)}));
+}
 export const cancelled=()=>new VaultError('CANCELLED',msg('cadence.cancelled'));
 export function windowFor(kind:PackKind,month?:string,today=businessToday()){
  if(!['monthly','weekly'].includes(kind)||!/^\d{4}-\d\d-\d\d$/.test(today))throw new VaultError('REPORT',msg('cadence.invalid'));
@@ -52,6 +57,6 @@ export async function check(e:Engine,kind:PackKind,month:string|undefined,signal
  step('cadence.roi');const recovery=await roi(e),currency=await workspaceCurrency(e),meta=(await rows(e,`SELECT count(*)::VARCHAR lines FROM sales_lines WHERE sale_date>=DATE ${Q(window.from)} AND sale_date<DATE ${Q(window.to)}`))[0];
  if(signal.aborted)throw cancelled();const checkedAt=new Date().toISOString(),revision=(await rows(e,'SELECT pricing_revision::VARCHAR n FROM vault_meta WHERE id=1'))[0].n;
  const openIssues=Number((await rows(e,"SELECT count(*) AS n FROM recon_issues WHERE status='open'"))[0].n);
- return {openIssues,needsReview:openIssues>0||!rebates.valid,id,kind,window,currency,checkedAt,asOf:today,lines:meta.lines,leaks:{...leaks,findings:leaks.findings.slice(0,10),findingCount:String(leaks.findings.length)},bridge:change?.totals??null,exceptions:{count:String(exception.total.count),gap:String(exception.total.gap),rows:exception.rows.slice(0,10)},contracts:{count:contracts.count,rows:contracts.rows.slice(0,10)},rebates,claims,near,health:health?{...health,alerts:health.alerts.slice(0,10)}:null,roi:recovery,stamp:`INSERT INTO report_checks(kind,checked_at,period_start,period_end,revision) VALUES(${Q(kind)},${Q(checkedAt)},DATE ${Q(window.from)},DATE ${Q(window.to)},${revision}) ON CONFLICT(kind) DO UPDATE SET checked_at=excluded.checked_at,period_start=excluded.period_start,period_end=excluded.period_end,revision=excluded.revision;`};
+ return {openIssues,needsReview:openIssues>0||!rebates.valid,id,kind,window,currency,checkedAt,asOf:today,lines:meta.lines,leaks:{...leaks,findings:leaks.findings.slice(0,10),findingCount:String(leaks.findings.length),types:leakTypes(leaks.findings)},bridge:change?.totals??null,exceptions:{count:String(exception.total.count),gap:String(exception.total.gap),rows:exception.rows.slice(0,10)},contracts:{count:contracts.count,rows:contracts.rows.slice(0,10)},rebates,claims,near,health:health?{...health,alerts:health.alerts.slice(0,10)}:null,roi:recovery,stamp:`INSERT INTO report_checks(kind,checked_at,period_start,period_end,revision) VALUES(${Q(kind)},${Q(checkedAt)},DATE ${Q(window.from)},DATE ${Q(window.to)},${revision}) ON CONFLICT(kind) DO UPDATE SET checked_at=excluded.checked_at,period_start=excluded.period_start,period_end=excluded.period_end,revision=excluded.revision;`};
 }
 export type Pack=Omit<Awaited<ReturnType<typeof check>>,'stamp'>;

@@ -63,7 +63,7 @@ These follow from the plan. The exact steps are written when each phase closes.
 |---|---|---|
 | E1 | The Accountant and the Sales Manager see the same leak total as the person who imported, to the cent; the Accountant follows up a claim without an import file, and a payment the Owner records shows there without reloading; a Sales Rep never receives a document that shows cost | 6 |
 | E1b | Share a leak report and a quote; the Sales Manager opens both, the Sales Rep only the quote and sees no sign of the other. Read the shared leak report through: no invoice number, line or file name. Print one | 6 |
-| E2 | Close a month; everyone sees the same frozen numbers and the same check code | 6, 8 |
+| E2 | Close last month (Reports › Review packs). The Accountant and the Sales Manager read the same totals and the same check code aloud; the Sales Rep has no page for it. Import one more invoice of that month: the live figures move, the closed ones do not. Close it again: both closings are there, the first marked as replaced | 6, 8 |
 | E3 | Open every Excel and PDF export in real Excel and a real PDF reader, and print one of each | 7 |
 | E4 | An export on one laptop appears in the Owner's list on the other, without amounts | 7 |
 | E5 | The first screen, the tables and the Create new menu on a real phone and tablet | 8 |

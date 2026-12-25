@@ -83,7 +83,7 @@ The **Cost** column marks a pack that contains cost or can reveal it.
 | `rules` | rules, revisions, previews and run history | **yes** |
 | `competitors` | competitor observations (they can reveal target margin) | **yes** |
 | `documents` | PDFs somebody chose to share: quotes, leak reports without invoices, review packs, digests (sharing programme PR 6.3) | not the data set; each document that shows cost is locked again with the cost key |
-| `results` | leak and margin results of one person: totals, waterfall, findings; no invoice lines (sharing programme PR 6.1; D17 is option 2) | **yes** |
+| `results` | leak and margin results of one person: totals, waterfall, findings; no invoice lines; and the closed months with their check codes (sharing programme PRs 6.1 and 6.4; D17 is option 2) | **yes** |
 
 **Rules for packs:**
 - **Columns are allow-listed.**

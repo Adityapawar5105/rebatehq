@@ -12,23 +12,26 @@ import { msg } from "../i18n/core";
 
 /** Findings are one per customer and rule at most; the limit only keeps a damaged or hostile copy from filling a vault. */
 export const MAX_FINDINGS = 50_000;
-const count = z.string().regex(/^(0|[1-9][0-9]{0,17})$/), cents = z.string().regex(/^(0|-?[1-9][0-9]{0,29})$/), text = z.string().max(2000);
+export const count = z.string().regex(/^(0|[1-9][0-9]{0,17})$/);
+export const cents = z.string().regex(/^(0|-?[1-9][0-9]{0,29})$/);
+const text = z.string().max(2000);
 // Real days only, in years a page can draw: a copy with "2026-02-31" would stop the page of everyone who receives it.
 const day = z.iso.date().refine(d => d >= "1900-01-01" && d <= "2999-12-31").nullable();
-const LEAKS = ["small_order_loss", "free_delivery_loss", "below_floor", "discount_outlier", "unrecovered_freight", "negative_margin", "below_lower_tier", "below_cost"] as const satisfies readonly LeakResult["findings"][number]["type"][];
+export const LEAK_TYPES = ["small_order_loss", "free_delivery_loss", "below_floor", "discount_outlier", "unrecovered_freight", "negative_margin", "below_lower_tier", "below_cost"] as const satisfies readonly LeakResult["findings"][number]["type"][];
 const STEPS = ["list", "discount", "rebate", "freight", "salesPocket", "credits", "netPocket", "uncostedPocket", "costedPocket", "cost", "margin"] as const satisfies readonly Waterfall["steps"][number]["key"][];
-const Finding = z.object({ id: z.string().min(1).max(600), type: z.enum(LEAKS), label: text, title: text, scope: z.array(z.tuple([z.string().max(60), z.string().max(400)])).max(6), lines: count, cents, formula: text, detail: text }).strict();
+export const Finding = z.object({ id: z.string().min(1).max(600), type: z.enum(LEAK_TYPES), label: text, title: text, scope: z.array(z.tuple([z.string().max(60), z.string().max(400)])).max(6), lines: count, cents, formula: text, detail: text }).strict();
 const Leaks = z.object({
   from: day, to: day, findings: z.array(Finding).max(MAX_FINDINGS), totalCents: cents, overlapCents: cents, overlapLines: count, dedupedCents: cents, affectedLines: count,
   checked: z.object({ saleLines: count, creditLines: count, uncostedLines: count, untieredLines: count, tiers: count }).strict(),
 }).strict();
 const Comp = z.object({ lines: count, list: cents, discount: cents, rebate: cents, freight: cents, pocket: cents }).strict();
-const Margin = z.object({
+export const Margin = z.object({
   lines: count, sales: Comp, credits: Comp, netPocket: cents, costedLines: count, costedPocket: cents, cost: cents, margin: cents, rate: z.string().regex(/^(n\/a|-?\d{1,12}(\.\d{1,4})?%)$/), uncostedLines: count, uncostedPocket: cents,
   steps: z.array(z.object({ key: z.enum(STEPS), label: text, cents, kind: z.enum(["start", "minus", "plus", "subtotal", "excluded", "end"]) }).strict()).length(STEPS.length),
 }).strict();
+export const person = z.object({ userId: z.uuid(), deviceId: z.uuid(), name: z.string().trim().min(1).max(320) }).strict();
 const Shared = z.object({
-  v: z.literal("1"), by: z.object({ userId: z.uuid(), deviceId: z.uuid(), name: z.string().trim().min(1).max(320) }).strict(), at: z.iso.datetime(), currency: z.string().regex(/^[A-Z]{3}$/),
+  v: z.literal("1"), by: person, at: z.iso.datetime(), currency: z.string().regex(/^[A-Z]{3}$/),
   /** Only made-up Playground data; rows of the sales files that were left out. */
   sample: z.boolean(), rejected: count, skipped: count,
   /** The 90 days of Home, and everything that was imported. */
@@ -44,7 +47,10 @@ function addsUp(r: SharedResults): boolean {
     if (l.findings.reduce((s, f) => s + n(f.cents), n(0)) !== n(l.totalCents) || n(l.totalCents) - n(l.overlapCents) !== n(l.dedupedCents)) return false;
     if (new Set(l.findings.map(f => f.id)).size !== l.findings.length || (l.from !== null && l.to !== null && l.from > l.to)) return false;
   }
-  const m = r.margin, step = Object.fromEntries(m.steps.map(s => [s.key, n(s.cents)]));
+  return marginAddsUp(r.margin);
+}
+export function marginAddsUp(m: z.infer<typeof Margin>): boolean {
+  const step = Object.fromEntries(m.steps.map(s => [s.key, n(s.cents)]));
   return m.steps.every((s, i) => s.key === STEPS[i]) && n(m.sales.lines) + n(m.credits.lines) === n(m.lines) && n(m.costedLines) + n(m.uncostedLines) === n(m.lines)
     && n(m.sales.pocket) + n(m.credits.pocket) === n(m.netPocket) && n(m.costedPocket) + n(m.uncostedPocket) === n(m.netPocket) && n(m.costedPocket) - n(m.cost) === n(m.margin)
     && step.netPocket === n(m.netPocket) && step.costedPocket === n(m.costedPocket) && -step.cost === n(m.cost) && step.margin === n(m.margin);
@@ -60,14 +66,17 @@ export const resultsText = (r: SharedResults) => JSON.stringify(checkResults(r))
 /** Whether two copies say the same, whoever worked them out and when. */
 export const sameResults = (a: SharedResults, b: SharedResults) => { const bare = (r: SharedResults) => resultsText({ ...r, by: a.by, at: a.at }); return bare(a) === bare(b); };
 
+export const findingOf = (f: LeakResult["findings"][number]) => ({ id: f.id, type: f.type, label: f.label, title: f.title, scope: Object.entries(f.scope).sort(([a], [b]) => a < b ? -1 : 1), lines: f.lines, cents: f.cents, formula: f.formula, detail: f.detail });
 type Range = { from: string | null; to: string | null };
 const leaksOf = (l: LeakResult, range: Range): SharedLeaks => ({
   from: range.from, to: range.to,
-  findings: l.findings.map(f => ({ id: f.id, type: f.type, label: f.label, title: f.title, scope: Object.entries(f.scope).sort(([a], [b]) => a < b ? -1 : 1), lines: f.lines, cents: f.cents, formula: f.formula, detail: f.detail })),
+  findings: l.findings.map(findingOf),
   totalCents: l.totalCents, overlapCents: l.overlapCents, overlapLines: l.overlapLines, dedupedCents: l.dedupedCents, affectedLines: l.affectedLines ?? "0",
   checked: { saleLines: l.checked.saleLines, creditLines: l.checked.creditLines, uncostedLines: l.checked.uncostedLines, untieredLines: l.checked.untieredLines, tiers: l.checked.tiers },
 });
 const compOf = (c: Waterfall["sales"]) => ({ lines: c.lines, list: c.list, discount: c.discount, rebate: c.rebate, freight: c.freight, pocket: c.pocket });
+export const buildMargin = (m: Waterfall) => ({ lines: m.lines, sales: compOf(m.sales), credits: compOf(m.credits), netPocket: m.netPocket, costedLines: m.costedLines, costedPocket: m.costedPocket, cost: m.cost, margin: m.margin, rate: m.rate, uncostedLines: m.uncostedLines, uncostedPocket: m.uncostedPocket,
+  steps: m.steps.map(s => ({ key: s.key, label: s.label, cents: s.cents, kind: s.kind })) });
 /** The copy one person shares, from the very results their own Home, Margin and Leak Report pages show. */
 export function buildResults(x: { by: { userId: string; deviceId: string; name: string }; at: string; currency: string; sample: boolean; rejected: number; skipped: number; recent: { leaks: LeakResult; range: Range }; all: { leaks: LeakResult; range: Range }; margin: Waterfall }): SharedResults {
   const m = x.margin;
