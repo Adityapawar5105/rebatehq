@@ -1199,7 +1199,7 @@ export const es: Catalog = {
   "cadence.nearTitle": "Cerca del siguiente nivel de rebaja",
   "cadence.nearNone": "Ningún programa va al ritmo ni está al alcance de su siguiente nivel.",
   "cadence.footerNote": "Preparado con RebateHQ en este dispositivo; no se subió nada. Confidencial.",
-  "cadence.sharedNote": "Esta es la versión para el equipo. No incluye reclamaciones a proveedores ni acuerdos de bonificación; se comparten aparte.",
+  "cadence.sharedNote": "Esta es la versión para el equipo. No incluye reclamaciones a proveedores ni acuerdos de bonificación, ni las excepciones de precio una por una.",
   "cadence.summary": "Resumen",
   "cadence.sum.findingsNote": {"one": "de 1 hallazgo", "other": "de {count} hallazgos"},
   "cadence.sum.bridgeNote": "frente al mes anterior",

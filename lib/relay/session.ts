@@ -4,7 +4,7 @@ import {PACK_IDS} from '../sharing/packs';
 import {generateIdentity,verifyDevice,fingerprint,newEpoch,verifyEpoch,unwrapEpoch,unwrapPacks,encryptEvent,verifyEvent,decryptEvent,encryptPackVersion,verifyPackVersion,decryptPackVersion,gridPublisher,gridPerson,base64,unbase64,type Identity} from './crypto';
 import {PackHeadsSchema,PackPageSchema,autoJoinOn,type PackVersion} from './protocol';
 import {sealPack,openPack,openDelta,sealWhole,openWhole,sealDocs,openDocs} from '../sharing/publish';
-import {NEEDS,type SharedDoc} from '../sharing/documents';
+import {NEEDS,opensAll,type SharedDoc} from '../sharing/documents';
 import type {WholeData} from '../sharing/whole';
 const BUILT=[...PACK_IDS,...WHOLE_IDS,DOCS];
 import type {DeltaData} from '../sharing/delta';
@@ -413,7 +413,8 @@ export class RelaySession{
   if(!got)return null;const {steps,...rest}=got;if(steps.length!==1)fail();return {...rest,data:steps[0].data};
  }
  /** 6.3: the documents of the team. Those that show cost are locked with more keys of the same generation as well (NEEDS), so a sender needs them all. */
- private docKeys(epochId:string|null|undefined):string[]|null{const packs=this.state.epochs.find(e=>e.epoch.id===epochId)?.packs,keys=NEEDS.map(p=>packs?.[p]);return keys.every(k=>!!k)?keys as string[]:null;}
+ /** Null as soon as this person no longer receives one of them: the keys of an earlier generation are still here, and must not open a report again. */
+ private docKeys(epochId:string|null|undefined):string[]|null{if(!opensAll(this.heldPacks()))return null;const packs=this.state.epochs.find(e=>e.epoch.id===epochId)?.packs,keys=NEEDS.map(p=>packs?.[p]);return keys.every(k=>!!k)?keys as string[]:null;}
  /** Whether this computer can open everything in a list that was sent under these keys. */
  opensDocs(epochId:string){return !!this.docKeys(epochId);}
  docsPublish(docs:SharedDoc[],over:{version:string;hash:string}|null=null){return this.publish(DOCS,(key,id)=>{const keys=this.docKeys(this.epochId());if(!keys)throw new RelayError('ACCESS',msg("relay.http.sharingRequiresAnApproved"));return sealDocs(docs,key,keys,id);},null,over);}

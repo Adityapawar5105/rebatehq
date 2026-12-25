@@ -1199,7 +1199,7 @@ export const fr: Catalog = {
   "cadence.nearTitle": "Proche du palier de ristourne suivant",
   "cadence.nearNone": "Aucun programme n’est en bonne voie ni à portée de son palier suivant.",
   "cadence.footerNote": "Préparé avec RebateHQ sur cet appareil ; rien n'a été envoyé. Confidentiel.",
-  "cadence.sharedNote": "Ceci est la version pour l’équipe. Les réclamations fournisseurs et les accords de remise n’y figurent pas ; ils sont partagés à part.",
+  "cadence.sharedNote": "Ceci est la version pour l’équipe. Les réclamations fournisseurs et les accords de remise n’y figurent pas, ni les exceptions de prix une par une.",
   "cadence.summary": "Résumé",
   "cadence.sum.findingsNote": {"one": "pour 1 constat", "other": "pour {count} constats"},
   "cadence.sum.bridgeNote": "par rapport au mois précédent",

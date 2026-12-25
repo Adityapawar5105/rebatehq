@@ -24,6 +24,8 @@ const Doc = z.object({
   /** SHA-256 of the bytes: the same document shared twice is one document, and a closed month names its documents by it (PR 6.4). */
   id: z.string().regex(/^[0-9a-f]{64}$/), kind: z.string().regex(/^[a-z_]{1,40}$/), about: text(200), file: text(160).regex(/^[A-Za-z0-9._-]+\.pdf$/), from: day, to: day,
   by: z.object({ userId: z.uuid(), name: z.string().trim().min(1).max(320) }).strict(), at: z.iso.datetime(), bytes: z.number().int().min(1).max(DOC_LIMITS.bytes), sample: z.boolean(),
+  /** Who first sent it, when that is not the person in `by`; kept by everyone who sends it on, so that a claimed maker does not become a fact on the way. */
+  via: z.uuid().optional(),
   data: z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/).max(Math.ceil(DOC_LIMITS.bytes / 3) * 4),
 }).strict();
 export type SharedDoc = z.infer<typeof Doc>;

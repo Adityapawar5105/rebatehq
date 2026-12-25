@@ -3606,7 +3606,7 @@ const rebate = {
   "cadence.nearTitle": "Near the next rebate tier",
   "cadence.nearNone": "No program is on pace for, or within reach of, its next tier.",
   "cadence.footerNote": "Prepared with RebateHQ on this device; nothing was uploaded. Confidential.",
-  "cadence.sharedNote": "This is the version for the team. Supplier claims and rebate agreements are left out; they are shared on their own.",
+  "cadence.sharedNote": "This is the version for the team. Supplier claims and rebate agreements, and the single price exceptions, are left out.",
   "cadence.summary": "Summary",
   "cadence.sum.findingsNote": {"one": "from 1 finding", "other": "from {count} findings"},
   "cadence.sum.bridgeNote": "against the previous month",

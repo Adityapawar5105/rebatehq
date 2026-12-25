@@ -11,9 +11,9 @@ type Place=[MessageKey,MessageKey];
 const LEAKS:Place=['shell.section.reports','shell.report.heading'],EXCEPTIONS:Place=['shell.section.pricing','ops.exceptions'],EXPIRY:Place=['shell.section.pricing','ops.expiry'];
 const CLAIMS:Place=['rebate.section','supplier.claims'],PROGRESS:Place=['rebate.section','supplier.progress'],CUSTOMER_REBATES:Place=['rebate.section','rebate.heading'],HEALTH:Place=['shell.section.margin','monitor.healthTab'];
 const big=(v:unknown)=>{try{return BigInt(String(v??'0'));}catch{return BigInt(0);}};
-/** `shared`: the version for the team (sharing programme 6.3). Supplier claims and rebate agreements are a data set of their own, which not everyone who gets the report receives, so they are left out. */
+/** `shared`: the version for the team (sharing programme 6.3). Supplier claims and rebate agreements are a data set of their own, which not everyone who gets the report receives, so they are left out. The rows of price exceptions say how far below a price floor something was sold, and floors are a data set too: only their total stays. */
 export function reportPdf(pack:Pack,locale:Locale,brand:Brand|null=null,shared=false){
- const p:Pack=shared?{...pack,near:{...pack.near,rows:[],count:'0'},claims:{...pack.claims,unpaid:'0',paid:'0',cases:'0'}}:pack;
+ const p:Pack=shared?{...pack,near:{...pack.near,rows:[],count:'0'},exceptions:{...pack.exceptions,rows:[]},claims:{...pack.claims,unpaid:'0',paid:'0',cases:'0'}}:pack;
  const title=p.kind==='monthly'?'cadence.monthly':'cadence.weekly',tr=(key:MessageKey,params?:Params)=>translate(locale,key,params),money=(v:string|bigint)=>currency(locale,v,p.currency),n=(v:string|number)=>integer(locale,v);
  const lastDay=new Date(Date.parse(p.window.to)-86400000).toISOString().slice(0,10),where=(w:Place)=>`${tr(w[0])} › ${tr(w[1])}`;
  const doc=new Doc({title:tr(title),kind:'internal',brand,date:date(locale,p.asOf),labels:{page:(pg,of)=>tr('report.page',{page:n(pg),pages:n(of)}),footer:tr(shared?'docs.footer':'cadence.footerNote'),contents:tr('report.contents')}});

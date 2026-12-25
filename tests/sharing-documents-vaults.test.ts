@@ -46,6 +46,12 @@ test("6.3: a Sales Manager who becomes a Sales Rep keeps the quote and loses the
     await role(w, manager, "sales_rep"); await manager.tick(); assert.deepEqual(await kinds(manager), ["quote"]); assert.ok(!held(manager).some(([id]) => id === report)); await owner.tick(); await manager.tick(); assert.deepEqual(await kinds(manager), ["quote"]);
   } finally { await w.close(); }
 });
+test("6.3: the report is gone and stays gone after a role change, also while the Owner's computer has not sent anything again", async () => {
+  const w = await workspace(["owner", "sales_manager", "sales_rep"]); try {
+    const [owner, manager] = w.people; await share(owner, "leak_report", "r"); await share(owner, "quote", "q"); await owner.tick(); await manager.tick(); assert.deepEqual(await kinds(manager), ["leak_report", "quote"]); const before = (await versions(w)).length;
+    await role(w, manager, "sales_rep", false); for (let i = 0; i < 4; i++) { await manager.tick(); assert.deepEqual(await kinds(manager), ["quote"], "tick " + i); } assert.equal((await versions(w)).length, before, "nothing was sent in between"); assert.ok(!manager.session().opensDocs(manager.session().epochId()!));
+  } finally { await w.close(); }
+});
 test("6.3: a Sales Manager who no longer gets results keeps cost and the quote, and loses the report, which shows results", async () => {
   const w = await workspace(["owner", "sales_manager", "sales_rep"]); try {
     const [owner, manager] = w.people; await share(owner, "review_pack", "r"); await share(owner, "quote", "q"); await owner.tick(); await manager.tick(); assert.deepEqual(await kinds(manager), ["quote", "review_pack"]);
@@ -66,6 +72,8 @@ test("6.3: a document that names somebody else as its maker says who really sent
     const [owner, second, rep] = w.people, d = await smallDoc("quote", "forged", { userId: owner.actor.userId, name: "x" }); second.c.query(insert(d, "waiting")); await second.s.sharedChanged(false); due(second.s); for (let i = 0; i < 2; i++) for (const p of [second, owner, rep]) await p.tick();
     const named = (p: P) => String(q(rep.c, `SELECT display_name AS n FROM role_assignments WHERE user_id='${p.actor.userId}'`)[0].n), row = (await list(rep)).rows[0]; assert.deepEqual([row.by, row.passedBy], [named(owner), named(second)]);
     const own = await share(owner, "quote", "own"); for (let i = 0; i < 2; i++) for (const p of w.people) await p.tick(); assert.equal((await list(rep)).rows.find((r: { id: string }) => r.id === own).passedBy, null);
+    // Sent on by a third person after that: the same person is still named, for somebody who had never seen it.
+    await role(w, rep, "sales_manager"); rep.c.query("DELETE FROM shared_documents"); rep.c.query("DELETE FROM shared_copies"); await owner.tick(); await rep.tick(); assert.equal((await w.versions("documents")).at(-1)!.d, owner.actor.deviceId); assert.equal((await list(rep)).rows.find((r: { id: string }) => r.id === d.id).passedBy, named(second));
   } finally { await w.close(); }
 });
 test("6.3: two people share at the same moment: both documents stay, for everyone", async () => {
