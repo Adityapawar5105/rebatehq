@@ -538,7 +538,7 @@ export class RelaySession{
   * it never blocks an approval or a key renewal.
   */
  async requestResend(pack:PackId|SnapshotId):Promise<boolean>{
-  const version=this.packSeen[pack];if(!version||version==='0'||this.state.pending)return false;
+  const version=this.packSeen[pack]??this.state.packHeads?.[pack]?.version;if(!version||version==='0'||this.state.pending)return false; // read in this session, or known from an earlier one
   const mine=this.resends().filter(r=>r.pack===pack&&r.device===this.scope.deviceId);
   if(mine.some(r=>BigInt(r.version)>=BigInt(version)||Date.now()-Date.parse(r.at)<RESEND_EVERY_MS))return false;
   try{await this.send(crypto.randomUUID(),'price_change',{kind:'resend',pack,version});return true;}
