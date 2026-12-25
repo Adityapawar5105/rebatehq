@@ -55,7 +55,7 @@ export function checkResults(value: unknown): SharedResults {
   if (!r.success || !addsUp(r.data)) throw damaged();
   return r.data;
 }
-/** One text for one content, whatever order the fields came in: the base of the comparison here and of the month's code in PR 6.4. */
+/** One text for one content, whatever order the fields came in: the base of the comparison here. */
 export const resultsText = (r: SharedResults) => JSON.stringify(checkResults(r));
 /** Whether two copies say the same, whoever worked them out and when. */
 export const sameResults = (a: SharedResults, b: SharedResults) => { const bare = (r: SharedResults) => resultsText({ ...r, by: a.by, at: a.at }); return bare(a) === bare(b); };
